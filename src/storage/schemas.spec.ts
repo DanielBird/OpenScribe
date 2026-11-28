@@ -34,6 +34,19 @@ describe('TranscriptDocSchema', () => {
     expect(TranscriptDocSchema.safeParse(by('', 'm1')).success).toBe(false);
   });
 
+  it('reads a translation from any provider, known or not (D63)', () => {
+    const doc = withTranslation(makeDoc());
+    const by = (provider: string) => ({
+      ...doc,
+      translations: { en: { ...doc.translations.en!, provider } },
+    });
+    for (const provider of ['claude', 'gemini', 'local', 'a-later-provider']) {
+      const made = by(provider);
+      expect(TranscriptDocSchema.parse(structuredClone(made))).toEqual(made);
+    }
+    expect(TranscriptDocSchema.safeParse(by('')).success).toBe(false);
+  });
+
   it('still rejects a doc whose known fields are wrong', () => {
     const doc = withFutureFields(makeDoc());
     const turns = [{ ...doc.turns[0], start: 'soon' }];

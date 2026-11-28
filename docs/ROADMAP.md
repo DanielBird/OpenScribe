@@ -306,7 +306,7 @@ export interface Turn {
 }
 
 export interface Translation {
-  provider: LlmProviderId;
+  provider: LlmProviderId | (string & {}); // any non-empty string a newer build wrote (D63)
   model: string;
   createdAt: string;           // ISO
   texts: Record<string, string>; // turnId → translated text (complete for all turns)

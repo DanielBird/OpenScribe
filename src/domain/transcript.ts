@@ -58,7 +58,8 @@ export interface Turn {
 }
 
 export interface Translation {
-  provider: LlmProviderId;
+  /** A known provider, or any other non-empty string a newer build wrote (DECISIONS.md D63). */
+  provider: LlmProviderId | (string & {});
   model: string;
   createdAt: string; // ISO
   texts: Record<string, string>; // turnId → translated text (complete for all turns)

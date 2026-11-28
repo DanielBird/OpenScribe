@@ -56,7 +56,8 @@ export interface SessionSummaryFile {
   sessionId: string; // TranscriptDoc.id
   createdAt: string; // ISO
   model: string; // the model that was chosen
-  provider?: LlmProviderId; // its provider (Phase 19, DECISIONS.md D26); missing = 'claude'
+  /** Its provider (Phase 19, D26), or one a newer build knows (D63); missing = 'claude'. */
+  provider?: LlmProviderId | (string & {});
   transcriptHash: string; // of the session text the summary was made from
   briefHash: string; // of the brief it was made with
   droppedQuotes: number; // quotes removed because they weren't verified in the transcript (T13, D44)

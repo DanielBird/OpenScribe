@@ -219,6 +219,20 @@ describe('buildDocModel', () => {
     );
   });
 
+  it('shows a provider this build does not know as it was saved (D63)', () => {
+    const doc = withTranslation(makeDoc());
+    const by = (provider: string) => ({
+      ...doc,
+      translations: { en: { ...doc.translations.en!, provider, model: 'gemma-4-26b-a4b' } },
+    });
+    expect(metaOf(by('local'), { version: 'en' }).Language).toBe(
+      'English (translated from German with local, gemma-4-26b-a4b)',
+    );
+    expect(metaOf(by('constructor'), { version: 'en' }).Language).toBe(
+      'English (translated from German with constructor, gemma-4-26b-a4b)',
+    );
+  });
+
   it('takes the duration from the result, then the probe, and leaves it out if neither is known', () => {
     const doc = makeDoc();
     const withDurations = (audio: number | null, probed: number | null) => ({

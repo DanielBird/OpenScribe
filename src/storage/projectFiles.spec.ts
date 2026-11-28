@@ -313,18 +313,24 @@ describe('summary files', () => {
     }
   });
 
-  it('keeps the provider, and reads a file without one, or with one it does not know, as having none', async () => {
+  it('keeps any provider, known or not (D63), and reads a file without one, or an empty one, as having none', async () => {
     const { provider: _none, ...older } = makeSummaryFile(doc);
     const folder = memoryFolder('P', {
       'sessions/a--1.summary.json': JSON.stringify({ ...older, provider: 'gemini' }),
       'sessions/b--2.summary.json': JSON.stringify(older),
-      'sessions/c--3.summary.json': JSON.stringify({ ...older, provider: 'mistral' }),
+      'sessions/c--3.summary.json': JSON.stringify({ ...older, provider: 'local' }),
+      'sessions/d--4.summary.json': JSON.stringify({ ...older, provider: 'a-later-provider' }),
+      'sessions/e--5.summary.json': JSON.stringify({ ...older, provider: '' }),
+      'sessions/f--6.summary.json': JSON.stringify({ ...older, provider: 7 }),
     });
     const providerOf = async (file: string) =>
       (await readSummaryFile(folder, `${file}.summary.json`)).file.provider;
     expect(await providerOf('a--1')).toBe('gemini');
     expect(await providerOf('b--2')).toBeUndefined();
-    expect(await providerOf('c--3')).toBeUndefined();
+    expect(await providerOf('c--3')).toBe('local');
+    expect(await providerOf('d--4')).toBe('a-later-provider');
+    expect(await providerOf('e--5')).toBeUndefined();
+    expect(await providerOf('f--6')).toBeUndefined();
   });
 
   describe('a hand edit (Phase 39)', () => {

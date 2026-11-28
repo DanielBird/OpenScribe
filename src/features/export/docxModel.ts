@@ -27,6 +27,13 @@ export interface DocModelOptions {
 
 const PROVIDER_NAMES: Record<LlmProviderId, string> = { claude: 'Claude', gemini: 'Gemini' };
 
+/** A known provider's name; one this build doesn't know is shown as it was saved (DECISIONS.md D63). */
+function providerName(provider: string): string {
+  return Object.hasOwn(PROVIDER_NAMES, provider)
+    ? PROVIDER_NAMES[provider as LlmProviderId]
+    : provider;
+}
+
 /** Throws `Error('translation incomplete')` for `version: 'en'` unless every turn has a translation. */
 export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocModel {
   const { source, request, result } = doc;
@@ -47,7 +54,7 @@ export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocMod
   if (translation) {
     meta.push({
       label: 'Language',
-      value: `English (translated${from} with ${PROVIDER_NAMES[translation.provider]}, ${translation.model})`,
+      value: `English (translated${from} with ${providerName(translation.provider)}, ${translation.model})`,
     });
   } else if (original) {
     meta.push({

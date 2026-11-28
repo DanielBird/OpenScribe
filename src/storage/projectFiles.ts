@@ -56,8 +56,9 @@ export const SessionSummaryFileSchema = z.looseObject({
   sessionId: z.string().min(1),
   createdAt: z.string(),
   model: z.string(),
-  // Optional, so files from before Phase 19 still read (D18); a provider this build doesn't know reads as missing.
-  provider: z.enum(['claude', 'gemini']).optional().catch(undefined),
+  // Optional, so files from before Phase 19 still read (D18). Any provider is kept, so one a newer build knows isn't
+  // read as Claude's (D63); an empty or malformed one reads as missing.
+  provider: z.string().min(1).optional().catch(undefined),
   transcriptHash: z.string(),
   briefHash: z.string(),
   droppedQuotes: z.number(),

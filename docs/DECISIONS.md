@@ -1336,3 +1336,36 @@ summarise them.
   - The data notice under the box no longer repeats its words: "The transcript text is sent to Anthropic."
   - **Summarise** for the session open on Output decides whether to translate from that transcript, not the folder's
     last scan, so edits made on Output since count.
+
+### D63 — Gemma on this computer, and every build reads its translations and summaries (2026-11-28; Phase 40)
+- **Decision (the maintainer, 2026-11-28):** the desktop app offers Google's open model **Gemma 4 26B A4B**,
+  downloaded by the app when the user asks, as the speech models are (D50, D54). It does all three of DeScribe's
+  language-model jobs: translation, session summaries and the project chat. It runs on the graphics card through
+  Vulkan (D58). It is one entry in the model lists, chosen once installed and greyed out until then; the Translate
+  dialog keeps its provider radios with a third, **This computer** (chosen from two mockups), and the web build's
+  dialog stays as it is. No spike: the phase is built directly, and the hardware's numbers are measured, not a gate.
+- **Decided in the phase file** (`phases/40-local-llm.md`, decisions 1–5):
+  - **The file:** Google's quantisation-aware Q4_0 GGUF of the instruction-tuned model (`gemma-4-26B_q4_0-it.gguf`,
+    14.4 GB, Apache 2.0), text only, pinned to a commit with its size and SHA-256 in `src-tauri/llm-pack/pack.json`.
+  - **The engine:** llama.cpp built from a pinned release tag for Vulkan (`src-tauri/llm-runtime.json`), in its own
+    `llm\` folder beside `describe.exe`, so its ggml never meets the speech engine's in one process.
+  - **A worker that stays:** `describe.exe --llm-worker`, started on the first request, keeping the model loaded for
+    10 idle minutes; one request at a time, queued by Rust; a cancel stops the request, not the worker.
+  - **Tauri commands, not HTTP:** the page reaches it through `src/desktop/ipc.ts`, so the CSP and the page's three
+    hosts don't change, and no port is left open.
+  - **A graphics card only:** the card the user chooses, else the first dedicated one, else the first integrated one;
+    the weights all on the card, or the experts on the processor and the rest on the card, or refused, worked out
+    before loading from a budget that doesn't trust an integrated card's reported memory.
+- **The readers (Phase 40's first commit):** `Translation.provider` and `SessionSummaryFile.provider` are a known
+  provider or any other non-empty string. `TranslationSchema` accepts any non-empty string where it had
+  `z.enum(['claude', 'gemini'])`, and `SessionSummaryFileSchema` keeps one where it read an unknown provider as
+  missing. The export's **Language** line names a known provider and shows an unknown one as it was saved.
+- **Why:** a transcript translated with Gemma (`provider: 'local'`) must open everywhere a transcript does, including a
+  shared project folder read by the HTML file, and a Gemma summary must never be called Claude's: a colleague chose
+  Gemma to keep the text on the computer.
+- **Consequences:**
+  - 1.1.0 to 1.4.0 have the enum, so they report a project transcript translated with Gemma as unreadable, ignore it
+    as the last transcript, and read a Gemma summary as Claude's (D38: a new enum value is a shape change).
+  - **The maintainer (2026-11-28):** colleagues are not yet using the app, so no build in their hands can meet one, as
+    D52 found. The change lands as Phase 40's first commit and needs no release of its own.
+  - What the phase builds, and anything it changes from the phase file, is D64.

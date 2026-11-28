@@ -26,7 +26,7 @@ const TurnSchema = z.looseObject({
 });
 
 const TranslationSchema = z.looseObject({
-  provider: z.enum(['claude', 'gemini']),
+  provider: z.string().min(1), // 'claude', 'gemini', 'local' or a provider a newer build knows (DECISIONS.md D63)
   model: z.string(),
   createdAt: z.string(),
   texts: z.record(z.string(), z.string()),
