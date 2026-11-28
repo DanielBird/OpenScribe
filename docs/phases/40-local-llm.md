@@ -652,3 +652,27 @@ of a translation's, and shows an unknown provider as saved, so a `'local'` trans
 local, gemma-4-26b-a4b" until Task 6. `PROVIDER_NAMES` in `src/features/export/docxModel.ts` is a
 `Record<LlmProviderId, string>`, so the compiler asks for Gemma's name ("Gemma 4 on this computer", decision 10) once
 `LlmProviderId` gains `'local'`. `LlmProviderId` itself is unchanged.
+
+**Task 2 (2026-11-28):** `src-tauri/llm-runtime.json`, `scripts/build-llm-runtime.ps1` (`npm run desktop:llm-runtime`)
+and `reference/local-llm.md` (*The engine*, *The pinned API*). Built on the maintainer's PC in 2.9 minutes: 9 files,
+49.7 MB, all imports checked; `-From` reproduces the same hashes. What changed from this file, and what Task 4 needs:
+- **The tag is `b12840`** (`115deee8…`), the newest when the task started; the plan named b12833. It builds with the
+  Vulkan SDK `stt-runtime.json` pins (1.4.363.0), so `llm-runtime.json` pins the same one.
+- **Flags beyond the plan's:** b12840 also has `LLAMA_BUILD_COMMON` and `LLAMA_BUILD_APP` (both default on when
+  standalone) and `LLAMA_OPENSSL` (on), all turned off; `LLAMA_CURL` is deprecated and not passed. Every flag the
+  script checks is passed explicitly, and the script refuses a definition that turns `GGML_CUDA`, `GGML_BACKEND_DL`
+  (or the others) on before it clones anything. `-DCMAKE_PREFIX_PATH=%VULKAN_SDK%` lets ggml-vulkan find the SDK's
+  `SPIRV-Headers` config. `GGML_CPU_REPACK` stays on at build time; the worker turns repacking off with
+  `use_extra_bufts = false`. A `-Definition <file>` switch exists only to test the refusals.
+- **The API moved again (risk 4):** besides `llama_decode`, `llama_batch_get_one`/`_init`/`_free` are deprecated too.
+  Task 4 uses `llama_batch_ext_*` and `llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)`, and sets positions
+  itself. New fields since the plan: `lazy_mode`, `no_alloc` (a dry run that could serve placement),
+  `moe_cache_size`/`moe_cache_cpu_share` (an experimental card cache for experts on the processor).
+- **Decision 9's preferred way is there:** `llama_state_seq_get/set_data_ext` with
+  `LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY` (the window layers' state), so checkpoints rather than `swa_full`.
+- **The abort callback works only on the processor,** says the header: on the card a cancel is seen between
+  `llama_process` calls, so Task 4 keeps prompt batches small enough for decision 3's 5 seconds.
+- **The device functions are in `ggml-base.dll`,** except `ggml_backend_dev_count`/`_get` in `ggml.dll`.
+- `ggml-base.dll` imports `vcomp140.dll` as well as `ggml-cpu.dll`.
+- `.gitignore`, `.prettierignore` and `eslint.config.js`'s ignores gain `src-tauri/llm-runtime/`, `.llm-runtime-build/`
+  and `.llm-pack/` (the clone carries its own ESLint config, which broke `npm run lint` until it was ignored).

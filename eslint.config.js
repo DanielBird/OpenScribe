@@ -44,6 +44,9 @@ export default withVueTs(
     '.speech-pack/**',
     '.speech-pack-test/**',
     '.stt-runtime-build/**',
+    'src-tauri/llm-runtime/**',
+    '.llm-runtime-build/**',
+    '.llm-pack/**',
     // Local agent and design tooling (gitignored); ESLint doesn't read .gitignore.
     '.claude/**',
     '.impeccable/**',

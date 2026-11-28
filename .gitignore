@@ -41,3 +41,8 @@ scripts/spikes/local-stt/ipc-probe/gen/
 .speech-pack-test/
 src-tauri/stt-runtime/
 .stt-runtime-build/
+# Phase 40: the language model engine's DLLs and their build (npm run desktop:llm-runtime), and the Gemma file for
+# debug builds (npm run desktop:fetch-models -- --llm)
+src-tauri/llm-runtime/
+.llm-runtime-build/
+.llm-pack/

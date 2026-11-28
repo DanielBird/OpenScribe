@@ -28,6 +28,7 @@
     "desktop:pack": "node scripts/pack-desktop.mjs",
     "desktop:fetch-models": "node scripts/fetch-speech-pack.mjs",
     "desktop:stt-runtime": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-stt-runtime.ps1",
+    "desktop:llm-runtime": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-llm-runtime.ps1",
     "desktop:test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

@@ -1,0 +1,40 @@
+{
+  "note": "The language model engine the desktop app ships (Phase 40, DECISIONS.md D63): llama.cpp at a pinned release tag, built for Vulkan with the speech engines' CPU flags (AVX2, FMA, F16C, BMI2; no AVX-512, AVX-VNNI or native tuning), one set of DLLs (no GGML_BACKEND_DL), no CUDA, no server, tools, examples, tests or common library. scripts/build-llm-runtime.ps1 builds it into src-tauri/llm-runtime/ (gitignored); pack-desktop.mjs stages those files in llm\\ beside describe.exe. Its ggml*.dll are not the speech engines' (NeMo-Speech.cpp pins an older llama.cpp) and must never share a folder or a process with them. vulkan-1.dll is the graphics driver's and is never shipped.",
+  "name": "llama.cpp",
+  "version": "b12840",
+  "repository": "https://github.com/ggml-org/llama.cpp",
+  "tag": "b12840",
+  "commit": "115deee8ecfbbacb1ab8a6137b62aac1f2f0724d",
+  "folder": "llm",
+  "vulkanSdk": "1.4.363.0",
+  "cmakeArgs": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=ON",
+    "-DGGML_NATIVE=OFF",
+    "-DGGML_SSE42=ON",
+    "-DGGML_AVX=ON",
+    "-DGGML_AVX2=ON",
+    "-DGGML_FMA=ON",
+    "-DGGML_F16C=ON",
+    "-DGGML_BMI2=ON",
+    "-DGGML_AVX_VNNI=OFF",
+    "-DGGML_AVX512=OFF",
+    "-DGGML_OPENMP=ON",
+    "-DGGML_CUDA=OFF",
+    "-DGGML_VULKAN=ON",
+    "-DGGML_BACKEND_DL=OFF",
+    "-DGGML_CPU_ALL_VARIANTS=OFF",
+    "-DLLAMA_BUILD_COMMON=OFF",
+    "-DLLAMA_BUILD_TESTS=OFF",
+    "-DLLAMA_BUILD_TOOLS=OFF",
+    "-DLLAMA_BUILD_EXAMPLES=OFF",
+    "-DLLAMA_BUILD_SERVER=OFF",
+    "-DLLAMA_BUILD_APP=OFF",
+    "-DLLAMA_OPENSSL=OFF"
+  ],
+  "engineFiles": ["llama.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll"],
+  "msvcRuntime": {
+    "minimumVersion": "14.44",
+    "files": ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"]
+  }
+}

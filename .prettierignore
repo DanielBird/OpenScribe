@@ -16,3 +16,7 @@ scripts/spikes/local-stt/profiles.json
 .speech-pack-test/
 src-tauri/stt-runtime/
 .stt-runtime-build/
+# Phase 40: the language model engine's DLLs, their build tree and the debug Gemma file (all gitignored).
+src-tauri/llm-runtime/
+.llm-runtime-build/
+.llm-pack/
