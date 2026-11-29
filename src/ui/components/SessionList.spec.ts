@@ -185,6 +185,7 @@ describe('SessionList', () => {
       steps: ['summarise' as const],
       current: 'summarise' as const,
       progress: null,
+      gemma: null,
       status: 'running' as const,
     };
     vi.spyOn(pipeline, 'current', 'get').mockReturnValue(job);

@@ -1,0 +1,29 @@
+{
+  "replies": [
+    {
+      "tokens": [
+        {
+          "text": "She"
+        },
+        {
+          "text": " typed"
+        },
+        {
+          "text": " <|tool_call>call:search{}"
+        },
+        {
+          "text": " into"
+        },
+        {
+          "text": " the"
+        },
+        {
+          "text": " chat"
+        },
+        {
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

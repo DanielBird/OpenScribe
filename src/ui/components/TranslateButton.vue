@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { normalizeLanguage, type LlmProviderId } from '../../domain/transcript';
+import { gemmaWaitText } from '../../stores/localModel';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
 import IconTranslate from '../icons/IconTranslate.vue';
 import ErrorDetails from './ErrorDetails.vue';
+import OpenSettingsButton from './OpenSettingsButton.vue';
 import TranslateDialog from './TranslateDialog.vue';
 
 // "Translate to English" and, while it runs, its progress in the actions row (DECISIONS.md D14).
@@ -41,8 +43,14 @@ const batches = computed(() => {
   return p && p.totalBatches > 1 ? p : null;
 });
 
+/** "Loading Gemma…" or "Waiting for Gemma…" while a Gemma batch waits (Phase 40, decision 13), else ''. */
+const gemmaLine = computed(() => gemmaWaitText(translation.gemma));
+
 // Screen readers hear the phase; the error is announced by its own alert.
 const announcement = ref('');
+watch(gemmaLine, (line) => {
+  if (line) announcement.value = line;
+});
 watch(
   () => translation.status,
   (status, before) => {
@@ -106,9 +114,13 @@ async function onTranslate(provider: LlmProviderId, model: string): Promise<void
     <div v-if="translation.isRunning" class="running">
       <span class="spinner" aria-hidden="true" />
       <p ref="statusLine" class="status-line" tabindex="-1">
-        Translating…<template v-if="batches">{{
-          ` batch ${batches.batch} of ${batches.totalBatches}`
-        }}</template>
+        <!-- While Gemma waits, the wait alone: the bar below still shows the batches. -->
+        <template v-if="gemmaLine">{{ gemmaLine }}</template
+        ><template v-else
+          >Translating…<template v-if="batches">{{
+            ` batch ${batches.batch} of ${batches.totalBatches}`
+          }}</template></template
+        >
       </p>
       <progress
         v-if="batches"
@@ -125,6 +137,7 @@ async function onTranslate(provider: LlmProviderId, model: string): Promise<void
       <button ref="resumeButton" type="button" class="button" @click="translation.resume()">
         Resume
       </button>
+      <OpenSettingsButton :error="translation.error" />
       <ErrorDetails :error="translation.error" />
     </div>
 

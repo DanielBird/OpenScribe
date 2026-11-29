@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
+import { LOCAL_LLM_MESSAGES } from '../providers/llm/local/errors';
+import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { saveLastTranscript } from '../storage/idb';
 import { staleTurnIds, turnSourceHashes } from '../domain/translation';
@@ -32,8 +34,11 @@ interface Call {
 function fakeProviders() {
   const calls: Call[] = [];
   const created: { id: LlmProviderId; apiKey: string; model: string }[] = [];
-  setLlmProviderFactoryForTests((id, apiKey, model): LlmProvider => {
+  /** Each provider's Gemma options: the card and the activity callback. */
+  const locals: (LocalLlmOptions | undefined)[] = [];
+  setLlmProviderFactoryForTests((id, apiKey, model, local): LlmProvider => {
     created.push({ id, apiKey, model });
+    locals.push(local);
     return {
       id,
       model,
@@ -57,7 +62,7 @@ function fakeProviders() {
       },
     };
   });
-  return { calls, created };
+  return { calls, created, locals };
 }
 
 /** Answers every request as it arrives until the run ends. */
@@ -183,6 +188,52 @@ describe('translation store', () => {
     expect(store.error?.kind).toBe('validation');
     expect(store.error?.userMessage).toBe('Enter your Claude API key first.');
     expect(created).toEqual([]);
+  });
+
+  describe('with Gemma on this computer (Phase 40)', () => {
+    it('needs no key, runs on the saved card, says while Gemma loads, and saves it as local', async () => {
+      const { calls, created, locals } = fakeProviders();
+      const settings = useSettingsStore();
+      settings.claudeKey = '';
+      settings.setLlmDevice({ name: 'Intel(R) UHD Graphics 770', nth: 0 });
+      await withDoc();
+      const store = useTranslationStore();
+      const running = store.start('local', 'gemma-4-26b-a4b');
+      await flushPromises();
+      expect(created).toEqual([{ id: 'local', apiKey: '', model: 'gemma-4-26b-a4b' }]);
+      expect(locals[0]?.device).toEqual({ name: 'Intel(R) UHD Graphics 770', nth: 0 });
+      locals[0]?.onActivity?.({ state: 'loading' });
+      expect(store.gemma).toBe('loading');
+      locals[0]?.onActivity?.({ state: 'writing' });
+      expect(store.gemma).toBeNull();
+      locals[0]?.onActivity?.({ state: 'waiting' });
+      await answerAll(calls);
+      await running;
+      expect(store.gemma).toBeNull();
+      expect(settings.translationProvider).toBe('local');
+      expect(useTranscriptStore().doc?.translations.en).toMatchObject({
+        provider: 'local',
+        model: 'gemma-4-26b-a4b',
+      });
+    });
+
+    it('says Gemma isn’t ready rather than translating with Claude', async () => {
+      const { calls, created } = fakeProviders();
+      await withDoc();
+      const store = useTranslationStore();
+      const running = store.start('local', 'gemma-4-26b-a4b');
+      await flushPromises();
+      calls[0]!.fail(
+        new ProviderError('validation', LOCAL_LLM_MESSAGES.notReady, {
+          local: 'not-ready',
+          fixIn: 'settings',
+        }),
+      );
+      await running;
+      expect(store.status).toBe('error');
+      expect(store.error?.opts.fixIn).toBe('settings');
+      expect(created.map((c) => c.id)).toEqual(['local']);
+    });
   });
 
   it('keeps the finished turns after an error and resumes from the failed batch', async () => {

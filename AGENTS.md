@@ -20,7 +20,7 @@ The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX f
 | UI | Vue 3, Composition API, `<script setup lang="ts">` single-file components |
 | Language | TypeScript 6.0 (`~6.0`; `typescript-eslint` does not support 6.1+/7 yet), `strict: true`. Node ≥ 22.12. |
 | Build | Vite + `vite-plugin-singlefile` → `dist/describe.html` |
-| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). |
+| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). |
 | State | Pinia |
 | Styling | Plain scoped CSS + design tokens in `src/ui/styles/tokens.css`. No UI kit, no CSS framework. |
 | Unit / component tests | Vitest + `@vue/test-utils` + `happy-dom` (+ `fake-indexeddb` where needed) |
@@ -48,9 +48,10 @@ explaining why. Dev dependencies are fine when needed.
 | `npm run desktop:dev` | The desktop window on the Vite dev server in desktop mode, with hot reload |
 | `npm run build:desktop` | `vue-tsc -b && vite build --mode desktop` → `dist-desktop/` (Tauri's `beforeBuildCommand`) |
 | `npm run desktop:build` | `tauri build --no-bundle` → `src-tauri/target/release/describe.exe` |
-| `npm run desktop:pack` | The release exe and both speech engines' DLLs as an unsigned x64 MSIX in `release/`, for the Store; `-- --sign` signs it for this PC |
+| `npm run desktop:pack` | The release exe, both speech engines' DLLs and Gemma's engine (`llm\`) as an unsigned x64 MSIX in `release/`, for the Store; `-- --sign` signs it for this PC |
 | `npm run desktop:stt-runtime` | Builds both speech engines (NeMo-Speech.cpp, `src-tauri/stt-runtime.json`) into `src-tauri/stt-runtime/` and its `vulkan/` (gitignored). The Vulkan one needs the LunarG Vulkan SDK that `stt-runtime.json` pins. `-- -Only cpu\|vulkan` builds one; `-- -Only <engine> -From <bin>` copies an existing build |
-| `npm run desktop:fetch-models` | Puts the speech models `src-tauri/speech-pack/pack.json` lists into `.speech-pack/` (gitignored) for debug builds; `-- --from <folder>` copies verified files |
+| `npm run desktop:llm-runtime` | Builds Gemma's engine (llama.cpp, `src-tauri/llm-runtime.json`) for Vulkan into `src-tauri/llm-runtime/` (gitignored), with the same Vulkan SDK. `-- -From <bin>` copies an existing build |
+| `npm run desktop:fetch-models` | Puts the speech models `src-tauri/speech-pack/pack.json` lists into `.speech-pack/` (gitignored) for debug builds; `-- --llm` puts Gemma's file (`src-tauri/llm-pack/pack.json`, 14.4 GB) into `.llm-pack/`; `-- --from <folder>` copies verified files |
 | `npm run desktop:test` | `cargo test` for `src-tauri/` |
 
 ## Hard rules
@@ -68,12 +69,15 @@ explaining why. Dev dependencies are fine when needed.
      desktop app by the CSP in `src-tauri/tauri.conf.json`. Adding a host means updating the CSP (`API_HOSTS` in
      `vite.config.ts`), `connect-src` in `tauri.conf.json`, `ALLOWED_HOSTS` in `scripts/verify-single-file.mjs` (which
      fails when the three disagree), `docs/DECISIONS.md`, and the data-flow text in Settings' About section.
-   - **Rust, in the desktop app,** downloads only the URLs in `src-tauri/speech-pack/pack.json`, compiled into the
-     exe: each one HTTPS on `huggingface.co`, pinned to a commit (`pack::is_pinned`, checked by `cargo test`), and the
-     HTTPS hosts its redirects name. Only when the user clicks **Download speech models**, and sending nothing about
-     the user (DECISIONS.md D54). The web view's CSP never sees these requests, and the page never talks to Hugging
-     Face. No command takes a URL, a host or a folder from the page. A new model file means a new `pack.json`, its
-     licence in the notices, and a new app version.
+   - **Rust, in the desktop app,** downloads only the URLs in `src-tauri/speech-pack/pack.json` and
+     `src-tauri/llm-pack/pack.json` (Gemma's, D63), compiled into the exe: each one HTTPS on `huggingface.co`, pinned
+     to a commit (`pack::is_pinned`, checked by `cargo test` for both lists), and the HTTPS hosts its redirects name.
+     Only when the user clicks **Download speech models** or **Download Gemma**, and sending nothing about the user
+     (DECISIONS.md D54). The web view's CSP never sees these requests, and the page never talks to Hugging Face. No
+     command takes a URL, a host or a folder from the page. A new model file means a new `pack.json`, its licence in
+     the notices, and a new app version.
+   - **Gemma runs without a host.** The page reaches its worker through Tauri commands (`llm_*`), not HTTP: no local
+     server, no port, and the CSP doesn't change (D63).
 3. **Secrets.** API keys are read and written only through `src/storage/secrets.ts`. Never log keys, put them in
    URLs, include them in error messages, or commit them. Tests use obviously fake keys (`test-key`).
 4. **Layering.**

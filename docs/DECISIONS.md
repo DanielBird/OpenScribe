@@ -1369,3 +1369,54 @@ summarise them.
   - **The maintainer (2026-11-28):** colleagues are not yet using the app, so no build in their hands can meet one, as
     D52 found. The change lands as Phase 40's first commit and needs no release of its own.
   - What the phase builds, and anything it changes from the phase file, is D64.
+
+### D64 — Gemma on this computer as built (2026-11-29; Phase 40)
+- **Decision:** Phase 40 ships D63 as the phase file planned it, with the changes below. Each task's findings are in
+  its Handoff; the reference is [local-llm.md](reference/local-llm.md), and the checklist (LM1–LM13) is in
+  [desktop.md](reference/desktop.md#gemma-on-this-computer-phase-40).
+- **What the build found, and what changed from the phase file:**
+  - **The engine:** llama.cpp **b12840** (the plan named b12833), built with the speech engines' Vulkan SDK
+    (1.4.363.0). b12840 also needed `LLAMA_BUILD_COMMON`, `LLAMA_BUILD_APP` and `LLAMA_OPENSSL` turned off. At this
+    tag `llama_decode` and the old batch functions are deprecated, so the worker uses `llama_batch_ext_*` and
+    `llama_process`.
+  - **No `libloading`:** llama.cpp loads through `LoadLibraryExW`, as the speech engine does, now shared in
+    `src-tauri/src/dll.rs`. No new crate.
+  - **Placement reads the GGUF header itself** (`gguf.rs`): llama.cpp's dry run reports through a C++ map Rust can't
+    call. Its estimates are high, which is safe. The context stays **65,536** tokens: it fits on both of the PC's
+    cards.
+  - **The experts on the processor stay memory-mapped:** `use_extra_bufts = false` (no repacking) and
+    **`no_host = true`**. llama.cpp's default put them in the card's pinned host memory, and read the prompt at 42
+    tokens a second on the RTX 2070 SUPER, against 178 with plain mapped memory and whole batches.
+  - **Prefix reuse uses checkpoints** of the window layers (`PARTIAL_ONLY`), at most three, each about 300 MB of RAM.
+    `swa_full` defaults to `true` at b12840 and is turned off: it would cost 13 GB more at 65,536.
+  - **The grammar comes first** in the sampler chain (the plan put it after the draw, where it would constrain
+    nothing).
+  - **The template's tool calls aren't JSON:** `call:NAME{key:value,…}`, with strings between `<|"|>` tokens. The lazy
+    grammar and the parser follow it. A call's string can't contain `<`.
+  - **The model can write a marker itself.** Transcript text tokenised with special tokens off stays text, but
+    Gemma, asked to repeat such text, wrote a real `<|tool_call>`. So the acceptance criterion now says what holds:
+    the prompt can't contain one, calls and thoughts are read only from special tokens, and the grammars bound what a
+    special token can start (structured output can't contain one, and a call can only be to a listed, read-only
+    tool).
+  - **Two more failure kinds:** `not-ready` (Rust's: not downloaded and checked, damaged, outdated, or being
+    downloaded or removed) and `engine` (an unreadable message or grammar), shown as "Gemma had a problem on this
+    computer. Try again."
+  - **Rust's queue:** a failed load fails every request waiting behind it; a request cancelled while the model loads
+    ends at once and the load carries on; **Remove** is `in-use` while a request runs or waits; a request for another
+    card ends the idle worker; a power request is held while a request runs.
+  - **The packs share one download** (`src-tauri/src/packs/`). Each receipt names its kind (`speech` or `llm`), so one
+    pack's clean-up and **Remove** can't touch the other's files. Free space counts a `.part` as already there.
+  - **The UI:** Gemma's credit is in About, beside the speech models' (decision 12 put it in the band; D13 keeps
+    credits in one place). The chat settings show reading levels in tenths of an hour below 5 hours (Gemma's are 0.7,
+    1.5 and 2.2).
+  - **The MSIX** is 37.7 MB with `llm\`, against 21.3 MB without; installed, 115.8 MB against 66.1 MB. The model is a
+    14.4 GB download, never in the package.
+- **Why:** each change follows a measurement or a fact of the pinned tag (the Handoffs), and none changes what D63
+  promised: nothing Gemma reads or writes leaves the computer, and a saved Gemma choice is never swapped for a cloud
+  model.
+- **Consequences:**
+  - Still open: the certification kit on the MSIX with `llm\`, and the maintainer's LM rows (the real translation,
+    summary and chat, the network off, LM6 near the full context, LM8's memory, and the work laptop, LM13).
+  - The Store listing names the optional 14.4 GB download (desktop.md's Phase 40 wording).
+  - A new Gemma file is a new pack id and another 14.4 GB download for everyone; the model id `gemma-4-26b-a4b` stays
+    (RELEASING.md).

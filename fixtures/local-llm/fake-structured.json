@@ -1,0 +1,73 @@
+{
+  "load": {
+    "delayMs": 300
+  },
+  "replies": [
+    {
+      "promptTokens": 1200,
+      "promptMs": 300,
+      "tokens": [
+        {
+          "text": "{\""
+        },
+        {
+          "text": "turns"
+        },
+        {
+          "text": "\":"
+        },
+        {
+          "text": " [{\""
+        },
+        {
+          "text": "id"
+        },
+        {
+          "text": "\":"
+        },
+        {
+          "text": " \""
+        },
+        {
+          "text": "t1"
+        },
+        {
+          "text": "\","
+        },
+        {
+          "text": " \""
+        },
+        {
+          "text": "text"
+        },
+        {
+          "text": "\":"
+        },
+        {
+          "text": " \""
+        },
+        {
+          "text": "Hello"
+        },
+        {
+          "text": ","
+        },
+        {
+          "text": " how"
+        },
+        {
+          "text": " are"
+        },
+        {
+          "text": " you"
+        },
+        {
+          "text": "?\""
+        },
+        {
+          "text": "}]}"
+        }
+      ]
+    }
+  ]
+}

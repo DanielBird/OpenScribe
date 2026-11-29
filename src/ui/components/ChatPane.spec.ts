@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../../providers/errors';
+import { LOCAL_LLM_MESSAGES } from '../../providers/llm/local/errors';
 import { setAgentProviderFactoryForTests } from '../../providers/index';
 import type { AgentConversation, AgentRunRequest, AgentRunResult } from '../../providers/llm/types';
 import type { ChatFile } from '../../domain/chat';
@@ -122,6 +123,51 @@ describe('ChatPane', () => {
     expect(document.activeElement).toBe(box().element);
     // New chat is in the sidebar's Chats tab (ChatList), not here.
     expect(button('New chat')).toBeUndefined();
+  });
+
+  it('says while Gemma loads or waits, beside the spinner and to screen readers (Phase 40)', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    runs = [
+      (req) =>
+        new Promise((resolve, reject) => {
+          held = resolve;
+          req.signal.addEventListener('abort', () =>
+            reject(new ProviderError('aborted', 'Stopped.')),
+          );
+        }),
+    ];
+    show();
+    await ask('Who charges?');
+    const chat = useChatStore();
+    chat.gemma = 'loading';
+    await flushPromises();
+    expect(status()).toBe('Loading Gemma…');
+    expect(wrapper!.get('.answer .waiting').text()).toBe('Loading Gemma…');
+    chat.gemma = 'waiting';
+    await flushPromises();
+    expect(status()).toBe('Waiting for Gemma…');
+    chat.gemma = null;
+    await flushPromises();
+    expect(status()).toBe('Answering…');
+    expect(wrapper!.get('.answer .waiting').text()).toBe('');
+    held!({ text: 'Ok.', conversation: {} as never, usage, stopped: 'done' });
+    await flushPromises();
+  });
+
+  it('offers Settings beside Try again when Gemma isn’t downloaded', async () => {
+    runs = [
+      async () => {
+        throw new ProviderError('validation', LOCAL_LLM_MESSAGES.notReady, {
+          local: 'not-ready',
+          fixIn: 'settings',
+        });
+      },
+    ];
+    show();
+    await ask('Who charges?');
+    expect(wrapper!.text()).toContain(LOCAL_LLM_MESSAGES.notReady);
+    expect(button('Open Settings')).toBeDefined();
+    expect(button('Try again')).toBeDefined();
   });
 
   it('Stop ends the answer and says so', async () => {

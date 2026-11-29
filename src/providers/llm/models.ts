@@ -1,5 +1,5 @@
 // The selectable translation models and the defaults (DECISIONS.md T7). Changing a model is a one-line edit.
-import type { LlmProviderId } from '../../domain/transcript';
+import type { CloudLlmProviderId, LlmProviderId } from '../../domain/transcript';
 import type { AgentEffort, AgentUsage } from './types';
 
 export const LLM_MODELS = {
@@ -27,7 +27,7 @@ export const LLM_MODELS = {
 export const CLAUDE_EFFORT = 'medium' as const;
 
 /** Whether `id` is one of the selectable models for `provider`. */
-export function isKnownModel(provider: LlmProviderId, id: string): boolean {
+export function isKnownModel(provider: CloudLlmProviderId, id: string): boolean {
   return LLM_MODELS[provider].options.some((o) => o.id === id);
 }
 
@@ -53,21 +53,53 @@ export const GEMINI_THINKING_FOR = {
 } as const satisfies Record<AgentEffort, string>;
 
 /**
+ * Gemma 4 26B A4B on this computer, in the desktop app (Phase 40, DECISIONS.md D63). Its id is stable: a new file of the
+ * same model keeps it, so a saved choice survives the next pack (decision 10). The context and the reply caps repeat
+ * `src-tauri/llm-pack/pack.json`, which Rust caps requests with (`models.spec.ts` checks they agree). The chat's
+ * reading levels and `longChatTokens` fit its 65,536-token context (decision 6).
+ */
+export const LOCAL_MODEL = {
+  id: 'gemma-4-26b-a4b',
+  label: 'Gemma 4',
+  contextTokens: 65_536,
+  replyTokens: { structured: 16_384, chat: 8_192 },
+  readingTokens: { low: 12_000, medium: 24_000, high: 36_000 },
+  longChatTokens: 24_000,
+} as const;
+
+/** Whether Gemma thinks, per effort (D48). It has no levels, so medium and high are the same. */
+export const LOCAL_THINKING_FOR = {
+  low: false,
+  medium: true,
+  high: true,
+} as const satisfies Record<AgentEffort, boolean>;
+
+export interface ProjectModel {
+  id: string;
+  provider: LlmProviderId;
+  label: string;
+}
+
+/**
  * The model for project work: the pipeline's translation, summaries and chat (DECISIONS.md D23, D26). Sonnet 5.5 by
  * default, for cost. Claude models use `CLAUDE_EFFORT`, Gemini models `GEMINI_THINKING`, except in the chat, which
- * uses the effort the user set (D48). The Translate dialog keeps `LLM_MODELS`.
+ * uses the effort the user set (D48). The Translate dialog keeps `LLM_MODELS`. Gemma comes last, in the desktop app
+ * only (Phase 40, decision 11).
  */
-export const PROJECT_MODELS = {
+export const PROJECT_MODELS: {
+  readonly default: string;
+  readonly options: readonly ProjectModel[];
+} = {
   default: 'claude-sonnet-5-5',
   options: [
     { id: 'claude-sonnet-5-5', provider: 'claude', label: 'Sonnet 5.5' },
     { id: 'claude-opus-5-5', provider: 'claude', label: 'Opus 5.5' },
     { id: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini 3.8 Flash' },
     { id: 'gemini-4-argon', provider: 'gemini', label: 'Gemini 4 Argon' },
+    ...(__DESKTOP__
+      ? [{ id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' } as const]
+      : []),
   ],
-} as const satisfies {
-  default: string;
-  options: readonly { id: string; provider: LlmProviderId; label: string }[];
 };
 
 /** Whether `id` is one of the project models. */
@@ -80,8 +112,12 @@ export function projectProviderOf(model: string): LlmProviderId {
   return PROJECT_MODELS.options.find((o) => o.id === model)?.provider ?? 'claude';
 }
 
-/** A project model's label ("Sonnet 5.5"), or the id itself for a model that is no longer offered. */
+/**
+ * A project model's label ("Sonnet 5.5"), or the id itself for a model that is no longer offered. Gemma is named in
+ * both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
+ */
 export function projectModelLabel(model: string): string {
+  if (model === LOCAL_MODEL.id) return LOCAL_MODEL.label;
   return PROJECT_MODELS.options.find((o) => o.id === model)?.label ?? model;
 }
 

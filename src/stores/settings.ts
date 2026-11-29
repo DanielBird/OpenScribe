@@ -7,6 +7,7 @@ import { languageName, type LanguageHint, type LlmProviderId } from '../domain/t
 import {
   agentBudgetLimits,
   BUDGET_LEVELS,
+  READING_LEVELS,
   type AgentBudgetLimits,
   type BudgetLevel,
 } from '../features/agent/limits';
@@ -21,6 +22,7 @@ import {
   isKnownModel,
   isProjectModel,
   LLM_MODELS,
+  LOCAL_MODEL,
   PROJECT_MODELS,
   projectProviderOf,
 } from '../providers/llm/models';
@@ -49,8 +51,11 @@ const PrefsSchema = z.object({
   /** Auto-detect was replaced by English for This computer, so ElevenLabs gives it back (D56). */
   languageAutoReplaced: z.boolean().catch(false),
   zeroRetention: z.boolean().catch(false),
-  /** The provider and model of the last translation, offered first next time. */
-  translationProvider: z.enum(['claude', 'gemini']).catch('claude'),
+  /**
+   * The provider and model of the last translation, offered first next time. `'local'` is Gemma, in the desktop app
+   * only (Phase 40, decision 10); the web build reads it as Claude.
+   */
+  translationProvider: z.enum(['claude', 'gemini', 'local']).catch('claude'),
   translationModel: z.string().optional().catch(undefined),
   /** "Don't show again" on the translation data notice. */
   hideTranslationNotice: z.boolean().catch(false),
@@ -81,6 +86,14 @@ const PrefsSchema = z.object({
       z.object({ name: z.string().min(1), nth: z.number().int().nonnegative() }),
     ])
     .catch('cpu'),
+  /**
+   * The card Gemma runs on in the desktop app (Phase 40, decision 5), by its name and place among the cards with that
+   * name. Optional: without one, Rust uses the first dedicated card, else the first integrated one.
+   */
+  llmDevice: z
+    .object({ name: z.string().min(1), nth: z.number().int().nonnegative() })
+    .optional()
+    .catch(undefined),
 });
 type Prefs = z.infer<typeof PrefsSchema>;
 
@@ -110,17 +123,43 @@ const PROCESSOR_OPTION: DeviceOption = { id: 'cpu', label: 'Processor', choice: 
  * name gets a number in its label (`cardLabel`), so two identical cards can be told apart.
  */
 function deviceOptionsFor(devices: readonly GpuDevice[]): DeviceOption[] {
+  return [PROCESSOR_OPTION, ...cardOptionsFor(devices)];
+}
+
+/** One card in Gemma's **Run on** group (Phase 40): there is no processor choice for it. */
+export interface CardOption {
+  id: string;
+  label: string;
+  choice: GpuChoice;
+  kind: GpuDevice['kind'];
+}
+
+/** Each card in ggml's order, numbered as in the speech models' **Run on**. */
+function cardOptionsFor(devices: readonly GpuDevice[]): CardOption[] {
   const seen = new Map<string, number>();
-  const cards = devices.map((device, index): DeviceOption => {
+  return devices.map((device, index): CardOption => {
     const nth = seen.get(device.name) ?? 0;
     seen.set(device.name, nth + 1);
     return {
       id: `gpu-${index}`,
       label: cardLabel({ name: device.name, nth }),
       choice: { name: device.name, nth },
+      kind: device.kind,
     };
   });
-  return [PROCESSOR_OPTION, ...cards];
+}
+
+const sameCard = (a: GpuChoice, b: GpuChoice) => a.name === b.name && a.nth === b.nth;
+
+/** The reading levels of a project model (D48): Gemma's fit its context (Phase 40, decision 6). */
+export function readingLevelsFor(model: string): Readonly<Record<BudgetLevel, number>> {
+  return projectProviderOf(model) === 'local' ? LOCAL_MODEL.readingTokens : READING_LEVELS;
+}
+
+/** The translation model offered for `provider`: the saved one if it's still offered, else the default. */
+function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
+  if (provider === 'local') return LOCAL_MODEL.id;
+  return saved && isKnownModel(provider, saved) ? saved : LLM_MODELS[provider].default;
 }
 
 const CHAT_AUTHOR_KEY = 'chatAuthor';
@@ -228,6 +267,31 @@ export const useSettingsStore = defineStore('settings', () => {
       ) ?? PROCESSOR_OPTION
     );
   });
+
+  // --- Where Gemma runs (Phase 40, decision 5) -----------------------------------------------------
+
+  /** The saved card, sent with every Gemma request. Kept while the card is gone, so it comes back with it. */
+  const llmDevice = ref<GpuChoice | undefined>(prefs.llmDevice);
+  watch(llmDevice, (device) => savePrefs({ llmDevice: device }), { flush: 'sync' });
+  /** Saves a choice in Gemma's **Run on**; the same choice again is a no-op (audit GPU-4's `click` and `change`). */
+  function setLlmDevice(choice: GpuChoice): void {
+    const saved = llmDevice.value;
+    if (saved && sameCard(saved, choice)) return;
+    llmDevice.value = { name: choice.name, nth: choice.nth };
+  }
+  const llmDeviceOptions = computed(() => cardOptionsFor(gpuDevices.value));
+  /** The card checked in Settings: the saved one if it's listed, else the first dedicated card, else the first. */
+  const checkedLlmDevice = computed<CardOption | null>(() => {
+    const options = llmDeviceOptions.value;
+    const saved = llmDevice.value;
+    return (
+      (saved && options.find((o) => sameCard(o.choice, saved))) ||
+      options.find((o) => o.kind === 'gpu') ||
+      options[0] ||
+      null
+    );
+  });
+
   const transcription = computed(() => getTranscriptionProvider(transcriptionEngine.value));
   const limits = computed(() => transcription.value.limits);
   /** Whether transcribing needs the ElevenLabs key. */
@@ -388,12 +452,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // --- Translation choices -----------------------------------------------------------------------
 
-  const translationProvider = ref<LlmProviderId>(prefs.translationProvider);
+  /** Gemma only in the desktop app: the web build's storage is another browser's, but a saved one reads as Claude. */
+  const savedTranslationProvider: LlmProviderId =
+    prefs.translationProvider === 'local' && !__DESKTOP__ ? 'claude' : prefs.translationProvider;
+  const translationProvider = ref<LlmProviderId>(savedTranslationProvider);
   /** Always one of the provider's models: an unknown or outdated saved model falls back to the default. */
   const translationModel = ref<string>(
-    prefs.translationModel && isKnownModel(prefs.translationProvider, prefs.translationModel)
-      ? prefs.translationModel
-      : LLM_MODELS[prefs.translationProvider].default,
+    translationModelFor(savedTranslationProvider, prefs.translationModel),
   );
   const hideTranslationNotice = ref(prefs.hideTranslationNotice);
   watch(
@@ -428,10 +493,16 @@ export const useSettingsStore = defineStore('settings', () => {
       savePrefs({ agentEffort: effort, agentToolBudget: tools, agentReadingBudget: reading }),
     { flush: 'sync' },
   );
-  /** What a question may use, from the two budget levels. */
-  const agentLimits = computed<AgentBudgetLimits>(() =>
-    agentBudgetLimits(agentToolBudget.value, agentReadingBudget.value),
-  );
+  /** What a question to `model` may use, from the two budget levels and the model's reading levels. */
+  function agentLimitsFor(model: string): AgentBudgetLimits {
+    return agentBudgetLimits(
+      agentToolBudget.value,
+      agentReadingBudget.value,
+      readingLevelsFor(model),
+    );
+  }
+  /** What a question to the project model may use. */
+  const agentLimits = computed<AgentBudgetLimits>(() => agentLimitsFor(projectModel.value));
 
   // --- Chat author (D29) --------------------------------------------------------------------------
 
@@ -458,7 +529,7 @@ export const useSettingsStore = defineStore('settings', () => {
     autoReplaced.value = defaults.languageAutoReplaced;
     zeroRetention.value = defaults.zeroRetention;
     translationProvider.value = defaults.translationProvider;
-    translationModel.value = LLM_MODELS[defaults.translationProvider].default;
+    translationModel.value = translationModelFor(defaults.translationProvider, undefined);
     hideTranslationNotice.value = defaults.hideTranslationNotice;
     followPlayback.value = defaults.followPlayback;
     projectModel.value = PROJECT_MODELS.default;
@@ -469,6 +540,7 @@ export const useSettingsStore = defineStore('settings', () => {
     preferredEngine.value = defaults.transcriptionEngine;
     localTextCleanUp.value = defaults.localTextCleanUp;
     localDevice.value = defaults.localDevice;
+    llmDevice.value = defaults.llmDevice;
     // The watchers above have just saved the defaults (flush: 'sync'); remove them instead.
     removeKey('local', PREFS_KEY);
     // A new chat identity: chats saved before read as someone else's (D29).
@@ -577,6 +649,10 @@ export const useSettingsStore = defineStore('settings', () => {
     refreshDevices,
     deviceOptions,
     checkedDevice,
+    llmDevice,
+    setLlmDevice,
+    llmDeviceOptions,
+    checkedLlmDevice,
     keyRequired,
     languageHint,
     numSpeakers,
@@ -591,6 +667,7 @@ export const useSettingsStore = defineStore('settings', () => {
     agentToolBudget,
     agentReadingBudget,
     agentLimits,
+    agentLimitsFor,
     userName,
     generatedName,
     chatAuthor,

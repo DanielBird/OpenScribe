@@ -40,7 +40,17 @@ describe('agentBudgetLimits (D48)', () => {
   });
 
   it('shows the reading levels as 10, 20 and 40 hours', () => {
-    expect(BUDGET_LEVELS.map(readingHours)).toEqual([10, 20, 40]);
+    expect(BUDGET_LEVELS.map((level) => readingHours(level))).toEqual([10, 20, 40]);
+  });
+
+  it('takes a model’s own reading levels (Gemma’s, Phase 40)', () => {
+    const levels = { low: 12_000, medium: 24_000, high: 36_000 };
+    expect(agentBudgetLimits('medium', 'high', levels)).toMatchObject({
+      toolCalls: 30,
+      transcriptTokens: 36_000 - Math.round((36_000 * 3) / 13),
+      summaryTokens: Math.round((36_000 * 3) / 13),
+    });
+    expect(BUDGET_LEVELS.map((level) => readingHours(level, levels))).toEqual([0.7, 1.5, 2.2]);
   });
 });
 

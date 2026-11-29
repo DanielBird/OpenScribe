@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { usePipelineStore } from '../../stores/pipeline';
 import { useSettingsStore } from '../../stores/settings';
+import { isCloudLlmProvider } from '../../domain/transcript';
 import { PROVIDER_NAMES } from '../providerNames';
 import ApiKeyField from './ApiKeyField.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
@@ -23,8 +24,14 @@ const settings = useSettingsStore();
 
 /** Decided when the dialog opens, so the field stays while the key is typed. */
 const keyNeeded = ref(false);
-const keyMissing = computed(() => settings.keyFor(settings.projectProvider).trim() === '');
-const names = computed(() => PROVIDER_NAMES[settings.projectProvider]);
+/** The project's cloud provider, or `null` for Gemma on this computer, which has no key. */
+const cloud = computed(() =>
+  isCloudLlmProvider(settings.projectProvider) ? settings.projectProvider : null,
+);
+const keyMissing = computed(
+  () => cloud.value !== null && settings.keyFor(cloud.value).trim() === '',
+);
+const names = computed(() => (cloud.value ? PROVIDER_NAMES[cloud.value] : null));
 
 watch(
   () => props.open,
@@ -49,12 +56,8 @@ function onConfirm(): void {
     @confirm="onConfirm"
     @cancel="emit('cancel')"
   >
-    <div v-if="keyNeeded" class="body">
-      <ApiKeyField
-        :key="settings.projectProvider"
-        :provider="settings.projectProvider"
-        :label="names.keyLabel"
-      />
+    <div v-if="keyNeeded && cloud && names" class="body">
+      <ApiKeyField :key="cloud" :provider="cloud" :label="names.keyLabel" />
       <p class="data-notice">
         The transcript text is sent to {{ names.company }} to
         {{ translates ? 'translate and ' : '' }}summarise.

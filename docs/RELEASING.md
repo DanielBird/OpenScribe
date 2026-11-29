@@ -45,10 +45,10 @@ Get-FileHash .\DeScribe-v2.0.0.html -Algorithm SHA256
 
 The hash must match the first word of `DeScribe-v2.0.0.sha256`. The comparison ignores case.
 
-## The desktop app's speech models
+## The desktop app's model packs
 
-`src-tauri/speech-pack/pack.json` is the only list of model files the app downloads (DECISIONS.md D50, D54). Changing
-it is a change to the app:
+`src-tauri/speech-pack/pack.json` (the speech models) and `src-tauri/llm-pack/pack.json` (Gemma) are the only lists of
+model files the app downloads (DECISIONS.md D50, D54, D63). Changing either is a change to the app:
 
 - **Each file's `bytes` and `sha256`** come from Hugging Face's own listing at the pinned commit, never from a file
   downloaded through a network you don't trust. `cargo test` checks every URL is pinned.
@@ -57,6 +57,21 @@ it is a change to the app:
 - **Colleagues download again.** The old files stay usable only by the old version; the new one shows *outdated* and
   deletes them once the new ones are in. Say so in CHANGELOG.md, with the new size.
 - Change `version` in `pack.json` whenever its files change.
+
+**A new Gemma file** (another quantisation, or Google's update of this one):
+- It is a **new pack id** (`google-gemma-4-26b-a4b-it-q4_0-<n>`), so every colleague who has Gemma downloads another
+  14.4 GB. Say so in CHANGELOG.md.
+- **The model id stays `gemma-4-26b-a4b`** (`LOCAL_MODEL.id` in `src/providers/llm/models.ts`), so saved choices of
+  Gemma survive. A different model is a new id and a new entry, never the same one.
+- **Check its chat template:** print it with `describe.exe --llm-worker --template <gguf>`. If it differs from
+  `fixtures/local-llm/chat-template.jinja`, replace the fixture, update its hash in `scripts/make-gemma-fixtures.mjs`,
+  run the script, and fix `format.ts` until `format.spec.ts` passes. Then `cargo test -- --ignored the_pages_grammars`.
+- `contextTokens` and `replyTokens` are in `pack.json` and repeated in `LOCAL_MODEL`; a spec fails if they differ.
+
+**A new llama.cpp tag** (`src-tauri/llm-runtime.json`): read that tag's `llama.h` again and update
+[reference/local-llm.md](reference/local-llm.md#the-pinned-api-b12840) and `llama.rs`'s structs, whose sizes and
+offsets the tests check. Rebuild with `npm run desktop:llm-runtime`, run the opt-in tests on the real file, and check
+the notices (`make-notices.mjs` stops until `NATIVE_LLM` names the new tag).
 
 ## SharePoint
 

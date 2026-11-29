@@ -33,6 +33,7 @@ import IconAdd from '../icons/IconAdd.vue';
 import IconRemove from '../icons/IconRemove.vue';
 import ErrorDetails from './ErrorDetails.vue';
 import FolderNotice from './FolderNotice.vue';
+import OpenSettingsButton from './OpenSettingsButton.vue';
 import PipelineStatus from './PipelineStatus.vue';
 import QuoteCard from './QuoteCard.vue';
 import SummariseDialog from './SummariseDialog.vue';
@@ -303,6 +304,7 @@ watch(
     <div v-else-if="status === 'failed' && failure" class="status status-failed">
       <p role="alert">{{ failure.error.userMessage }}</p>
       <button v-if="!editing" type="button" class="button" @click="summarise">Try again</button>
+      <OpenSettingsButton :error="failure.error" />
       <ErrorDetails :error="failure.error" />
     </div>
     <div v-else-if="status === 'stale'" class="status">

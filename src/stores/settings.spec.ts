@@ -5,8 +5,10 @@ import { createElevenLabsProvider } from '../providers/transcription/elevenlabs/
 import type { LocalSttBridge, LocalSttStatus } from '../providers/transcription/local/bridge';
 import { createLocalProvider } from '../providers/transcription/local/provider';
 import type { KeyCheckResult } from '../providers/transcription/types';
+import { READING_LEVELS } from '../features/agent/limits';
+import { LOCAL_MODEL } from '../providers/llm/models';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
-import { useSettingsStore } from './settings';
+import { readingLevelsFor, useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
 
 const mocks = vi.hoisted(() => ({
@@ -931,6 +933,86 @@ describe('settings store', () => {
       setActivePinia(createPinia());
       localStorage.setItem('describe.v1.prefs', JSON.stringify({ localTextCleanUp: false }));
       expect(useSettingsStore().localTextCleanUp).toBe(false);
+    });
+  });
+
+  describe('Gemma (Phase 40)', () => {
+    const RTX = { name: 'NVIDIA GeForce RTX 2070 SUPER', kind: 'gpu', memoryBytes: 8e9 } as const;
+    const UHD = {
+      name: 'Intel(R) UHD Graphics 770',
+      kind: 'integrated-gpu',
+      memoryBytes: 0,
+    } as const;
+
+    afterEach(() => {
+      setLocalSttBridgeForTests(null);
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps This computer for the Translate dialog in the desktop app, with Gemma as its model', () => {
+      vi.stubGlobal('__DESKTOP__', true);
+      localStorage.setItem(
+        'describe.v1.prefs',
+        JSON.stringify({ translationProvider: 'local', translationModel: 'anything' }),
+      );
+      const settings = useSettingsStore();
+      expect(settings.translationProvider).toBe('local');
+      expect(settings.translationModel).toBe(LOCAL_MODEL.id);
+    });
+
+    it('reads a saved This computer as Claude in the web build', () => {
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ translationProvider: 'local' }));
+      const settings = useSettingsStore();
+      expect(settings.translationProvider).toBe('claude');
+      expect(settings.translationModel).toBe('claude-opus-5-5');
+    });
+
+    it('offers the cards with no processor, a dedicated card first by default', async () => {
+      vi.stubGlobal('__DESKTOP__', true);
+      const bridge = fakeLocalBridge();
+      bridge.nextDevices = [UHD, RTX];
+      setLocalSttBridgeForTests(bridge);
+      const settings = useSettingsStore();
+      expect(settings.llmDeviceOptions).toEqual([]);
+      expect(settings.checkedLlmDevice).toBeNull();
+      await settings.refreshDevices();
+      expect(settings.llmDeviceOptions.map((o) => o.label)).toEqual([UHD.name, RTX.name]);
+      expect(settings.checkedLlmDevice?.label).toBe(RTX.name);
+      bridge.nextDevices = [UHD];
+      await settings.refreshDevices();
+      expect(settings.checkedLlmDevice?.label).toBe(UHD.name);
+    });
+
+    it('saves the card chosen, keeps it while it is gone, and forgets it on reset', async () => {
+      vi.stubGlobal('__DESKTOP__', true);
+      const bridge = fakeLocalBridge();
+      bridge.nextDevices = [RTX, UHD];
+      setLocalSttBridgeForTests(bridge);
+      const settings = useSettingsStore();
+      expect(settings.llmDevice).toBeUndefined();
+      settings.setLlmDevice({ name: UHD.name, nth: 0 });
+      expect(storedPrefs()).toMatchObject({ llmDevice: { name: UHD.name, nth: 0 } });
+
+      setActivePinia(createPinia());
+      bridge.nextDevices = [RTX];
+      const again = useSettingsStore();
+      await again.refreshDevices();
+      expect(again.llmDevice).toEqual({ name: UHD.name, nth: 0 });
+      expect(again.checkedLlmDevice?.label).toBe(RTX.name);
+      again.resetPrefs();
+      expect(again.llmDevice).toBeUndefined();
+    });
+
+    it('reads a malformed saved card as none', () => {
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ llmDevice: { name: '' } }));
+      expect(useSettingsStore().llmDevice).toBeUndefined();
+    });
+
+    it('gives the cloud models their reading levels', () => {
+      expect(readingLevelsFor('claude-sonnet-5-5')).toBe(READING_LEVELS);
+      expect(useSettingsStore().agentLimitsFor('claude-sonnet-5-5')).toEqual(
+        useSettingsStore().agentLimits,
+      );
     });
   });
 

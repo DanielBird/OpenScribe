@@ -6,7 +6,9 @@ import { EMPTY_BRIEF, type ProjectFile } from '../domain/project';
 import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer } from '../features/agent/answer';
 import { COMPACTED_LEAD, compactedHistory, compactPrompt } from '../features/agent/compact';
-import { AGENT_LIMITS } from '../features/agent/limits';
+import { AGENT_LIMITS, agentBudgetLimits } from '../features/agent/limits';
+import type { LocalLlmOptions } from '../providers/llm/local/provider';
+import { LOCAL_MODEL } from '../providers/llm/models';
 import { ProviderError } from '../providers/errors';
 import { setAgentProviderFactoryForTests } from '../providers/index';
 import type {
@@ -35,6 +37,17 @@ import {
 import { useProjectStore } from './project';
 import { useSettingsStore } from './settings';
 
+// Gemma is a project model only in the desktop app (Phase 40); here its id names it in every build, and nothing else
+// changes.
+vi.mock('../providers/llm/models', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../providers/llm/models')>();
+  return {
+    ...actual,
+    projectProviderOf: (model: string) =>
+      model === actual.LOCAL_MODEL.id ? 'local' : actual.projectProviderOf(model),
+  };
+});
+
 vi.mock('../features/agent/answer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../features/agent/answer')>();
   return { ...actual, parseAnswer: vi.fn(actual.parseAnswer) };
@@ -57,8 +70,10 @@ function fakeAgent(runs: Run[]) {
   const requests: AgentRunRequest[] = [];
   const made: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   const resumed: (readonly AgentExchange[])[] = [];
-  setAgentProviderFactoryForTests((id, apiKey, model) => {
+  const locals: (LocalLlmOptions | undefined)[] = [];
+  setAgentProviderFactoryForTests((id, apiKey, model, local) => {
     made.push({ id, apiKey, model });
+    locals.push(local);
     return {
       model,
       run: (req) => {
@@ -73,7 +88,7 @@ function fakeAgent(runs: Run[]) {
       },
     };
   });
-  return { requests, made, resumed };
+  return { requests, made, resumed, locals };
 }
 
 /** The history a request's conversation was resumed from (`fakeAgent`), or `undefined`. */
@@ -494,6 +509,60 @@ describe('chat store', () => {
 
     expect(requests[0]).toMatchObject({ effort: 'high', maxIterations: 20 });
     expect(requests[1]).toMatchObject({ effort: 'low', maxIterations: 65 });
+  });
+
+  describe('with Gemma on this computer (Phase 40)', () => {
+    const usage = (inputTokens: number) => ({ ...USAGE, inputTokens });
+
+    it('needs no key, runs on the saved card, and says while Gemma loads or waits', async () => {
+      seedProject();
+      const settings = useSettingsStore();
+      settings.setKey('claude', '');
+      settings.projectModel = LOCAL_MODEL.id;
+      settings.setLlmDevice({ name: 'NVIDIA GeForce RTX 2070 SUPER', nth: 0 });
+      const chat = useChatStore();
+      expect(chat.needsKey).toBe(false);
+      const seen: unknown[] = [];
+      const { made, locals } = fakeAgent([
+        async () => {
+          locals[0]?.onActivity?.({ state: 'loading' });
+          seen.push(chat.gemma);
+          locals[0]?.onActivity?.({ state: 'waiting' });
+          seen.push(chat.gemma);
+          locals[0]?.onActivity?.({ state: 'writing' });
+          seen.push(chat.gemma);
+          locals[0]?.onActivity?.({ state: 'loading' });
+          return { text: 'Ok.', conversation: conversationOf(1), usage: USAGE, stopped: 'done' };
+        },
+      ]);
+      await chat.ask('One');
+      expect(made).toEqual([{ id: 'local', apiKey: '', model: LOCAL_MODEL.id }]);
+      expect(locals[0]?.device).toEqual({ name: 'NVIDIA GeForce RTX 2070 SUPER', nth: 0 });
+      expect(seen).toEqual(['loading', 'waiting', null]);
+      expect(chat.gemma).toBeNull();
+    });
+
+    it('reads with Gemma’s reading levels, and is long at Gemma’s size', async () => {
+      seedProject();
+      const settings = useSettingsStore();
+      settings.projectModel = LOCAL_MODEL.id;
+      const sized =
+        (inputTokens: number): Run =>
+        async (req) => {
+          req.onEvent({ type: 'usage', usage: usage(inputTokens) });
+          return { text: 'Ok.', conversation: conversationOf(1), usage: USAGE, stopped: 'done' };
+        };
+      fakeAgent([sized(LOCAL_MODEL.longChatTokens), sized(LOCAL_MODEL.longChatTokens + 1)]);
+      const limitsFor = vi.spyOn(settings, 'agentLimitsFor');
+      const chat = useChatStore();
+      await chat.ask('One');
+      expect(chat.isLong).toBe(false);
+      expect(limitsFor).toHaveBeenCalledWith(LOCAL_MODEL.id);
+      const local = agentBudgetLimits('medium', 'medium', LOCAL_MODEL.readingTokens);
+      await chat.ask('Two');
+      expect(chat.isLong).toBe(true);
+      expect(settings.agentLimitsFor(LOCAL_MODEL.id).transcriptTokens).toBe(local.transcriptTokens);
+    });
   });
 
   it("doesn't count a question's own reading as a long chat", async () => {

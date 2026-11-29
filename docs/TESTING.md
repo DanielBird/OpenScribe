@@ -306,10 +306,15 @@ the real engines and models (`npm run desktop:stt-runtime`, `npm run desktop:fet
 both engines (their DLLs share names), so run them in two commands: `cd src-tauri; cargo test --lib -- --ignored
 on_the_processor`, then `cargo test --lib -- --ignored on_a_card` (on the first card; `DESCRIBE_STT_TEST_GPU=1` for the
 second). They load both models from a folder named with ø and ü, and list the cards (none on the processor engine). Run
-them after any change to an engine. For each desktop release, also run E1–E9
+them after any change to an engine. Gemma's opt-in tests need the real file (`npm run desktop:fetch-models -- --llm`,
+14.4 GB, into `.llm-pack/`, where they look for it) and its engine (`npm run desktop:llm-runtime`): `cargo test -- --ignored gguf::tests::the_real_files_header`, `cargo test -- --ignored llm::llama`,
+`cargo test -- --ignored the_pages_grammars` (the vocabulary only, no card needed) and `cargo test -- --ignored
+on_the_real_file --test-threads 1` (the default card; `DESCRIBE_LLM_TEST_GPU=<n>` picks one by its place), listed in
+[reference/local-llm.md](reference/local-llm.md#debug-switches-and-commands). For each desktop release, also run E1–E9
 (transcribing on this computer), S1–S10 (the speech models' download, [reference/local-stt.md](reference/local-stt.md#the-download-as-built-phase-35)),
 L1–L10 (the choice on Setup, [reference/desktop.md](reference/desktop.md#transcribe-on-this-computer-the-choice-phase-36)),
-G1–G10 (the graphics card, [reference/desktop.md](reference/desktop.md#on-the-graphics-card-phase-37))
+G1–G10 (the graphics card, [reference/desktop.md](reference/desktop.md#on-the-graphics-card-phase-37)),
+LM1–LM13 (Gemma, [reference/desktop.md](reference/desktop.md#gemma-on-this-computer-phase-40))
 and W1–W15 in [reference/desktop.md](reference/desktop.md#checklist), on the maintainer's PC and on the work laptop.
 
 ### Results for 1.0.0

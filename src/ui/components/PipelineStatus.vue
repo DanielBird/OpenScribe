@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { gemmaWaitText } from '../../stores/localModel';
 import { usePipelineStore, usesModel, type PipelineJob } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
 import ErrorDetails from './ErrorDetails.vue';
+import OpenSettingsButton from './OpenSettingsButton.vue';
 
 // The pipeline's progress, Cancel, and an error with Resume (PROJECTS.md §5.3), as translation shows its own
 // (DECISIONS.md D14). For one session (Output's actions row, a summary's notice), or for the whole queue (the foot of
@@ -35,7 +37,15 @@ const ofQueue = computed(() => {
   return !props.sessionId && total > 1 ? { done, total } : null;
 });
 
+/** "loading Gemma…" or "waiting for Gemma…" (Phase 40, decision 13), or '' while Gemma works or isn't used. */
+function gemmaText(j: PipelineJob): string {
+  const text = gemmaWaitText(j.gemma);
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 function stepText(j: PipelineJob): string {
+  const gemma = gemmaText(j);
+  if (gemma) return gemma;
   if (j.current === 'translate') {
     const p = j.progress;
     return p && p.totalBatches > 1
@@ -51,7 +61,11 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 const line = computed(() => {
   const j = job.value;
   if (!j) return '';
-  if (ofQueue.value) return `Summarising ${ofQueue.value.done + 1} of ${ofQueue.value.total}`;
+  if (ofQueue.value) {
+    const queue = `Summarising ${ofQueue.value.done + 1} of ${ofQueue.value.total}`;
+    const gemma = gemmaText(j);
+    return gemma ? `${queue} · ${gemma}` : queue;
+  }
   if (j.status === 'queued') {
     return j.kind === 'add' ? 'Waiting to add to the project' : 'Waiting to be summarised';
   }
@@ -136,6 +150,7 @@ defineExpose({ focus });
       <button ref="resumeButton" type="button" class="button" @click="resume">
         {{ failure.reconnect ? 'Reconnect' : 'Resume' }}
       </button>
+      <OpenSettingsButton :error="failure.error" />
       <ErrorDetails :error="failure.error" />
     </div>
   </div>

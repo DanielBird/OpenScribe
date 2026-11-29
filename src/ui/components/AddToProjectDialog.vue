@@ -6,6 +6,7 @@ import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useProjectUi } from '../composables/useProjectUi';
+import { isCloudLlmProvider } from '../../domain/transcript';
 import { PROVIDER_NAMES } from '../providerNames';
 import ApiKeyField from './ApiKeyField.vue';
 import BriefDialog from './BriefDialog.vue';
@@ -32,8 +33,14 @@ const projectSelect = useTemplateRef<HTMLSelectElement>('projectSelect');
 
 /** Decided when the dialog opens, so the field stays while the key is typed. */
 const keyNeeded = ref(false);
-const keyMissing = computed(() => settings.keyFor(settings.projectProvider).trim() === '');
-const names = computed(() => PROVIDER_NAMES[settings.projectProvider]);
+/** The project's cloud provider, or `null` for Gemma on this computer: no key, and no company receives the text. */
+const cloud = computed(() =>
+  isCloudLlmProvider(settings.projectProvider) ? settings.projectProvider : null,
+);
+const keyMissing = computed(
+  () => cloud.value !== null && settings.keyFor(cloud.value).trim() === '',
+);
+const names = computed(() => (cloud.value ? PROVIDER_NAMES[cloud.value] : null));
 const ready = computed(() => project.status === 'ready');
 const loading = computed(() => project.status === 'loading');
 
@@ -250,13 +257,13 @@ async function onConfirm(): Promise<void> {
         </div>
 
         <ApiKeyField
-          v-if="keyNeeded"
-          :key="settings.projectProvider"
-          :provider="settings.projectProvider"
+          v-if="keyNeeded && cloud && names"
+          :key="cloud"
+          :provider="cloud"
           :label="names.keyLabel"
         />
 
-        <p class="data-notice">
+        <p v-if="names" class="data-notice">
           <template v-if="canChoose">The transcript text is sent to {{ names.company }}.</template>
           <template v-else>
             The transcript text is sent to {{ names.company }} to

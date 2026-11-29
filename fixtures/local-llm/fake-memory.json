@@ -1,0 +1,10 @@
+{
+  "load": {
+    "delayMs": 500,
+    "failure": {
+      "kind": "memory",
+      "detail": "Gemma on NVIDIA GeForce RTX 2070 SUPER needs 4.3 GB on the card (it can give 2.0 GB) and 13.4 GB of RAM (6.0 GB available)"
+    }
+  },
+  "replies": []
+}

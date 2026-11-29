@@ -1,7 +1,8 @@
 // Writes the third-party notices that Settings → About shows:
 //   THIRD-PARTY-NOTICES.txt          the npm packages bundled into the app's JavaScript (both builds)
 //   THIRD-PARTY-NOTICES-DESKTOP.txt  the Rust crates, Microsoft's WebView2 loader, the speech engine's native libraries
-//                                    (NATIVE_DESKTOP) and the npm packages only the desktop build bundles
+//                                    (NATIVE_DESKTOP), the language model engine's (NATIVE_LLM) and the npm packages
+//                                    only the desktop build bundles
 // The npm list comes from the production build's module graph, so it is exactly what gets bundled. The Rust list
 // comes from `cargo metadata`: the crates linked into the x64 Windows exe, without build-only crates and proc macros.
 // A package with no licence file, or one that covers more than DeScribe includes (Vite's lists Vite's own bundled
@@ -182,6 +183,47 @@ const NATIVE_DESKTOP = {
       license: 'MIT',
       url: 'https://github.com/protocolbuffers/protobuf',
       file: 'utf8-range.txt',
+    },
+    {
+      name: 'Microsoft Visual C++ and OpenMP runtimes (msvcp140, vcruntime140, vcruntime140_1, vcomp140)',
+      version: '14.44',
+      license: 'Microsoft Software License Terms, Distributable Code',
+      url: 'https://visualstudio.microsoft.com/license-terms/',
+      file: 'msvc-runtime.txt',
+    },
+  ],
+};
+
+/**
+ * The language model engine's DLLs (src-tauri/llm-runtime.json, Phase 40, D63), in llm\: llama.cpp at a pinned tag,
+ * built for Vulkan. Its licence is ggml's text. llama.cpp's vendor/ code (nlohmann/json, cpp-httplib, miniaudio, stb,
+ * the hashes) is used only by common/ and tools/, which the build turns off, so none of it is in these DLLs.
+ * ggml-vulkan.dll compiles in the same Vulkan SDK headers as the speech engine's. `checked` is the llm-runtime.json
+ * version, and the Vulkan SDK, this list was made for; any other stops the script.
+ */
+const NATIVE_LLM = {
+  checked: { version: 'b12840', vulkanSdk: '1.4.363.0' },
+  includes: [
+    {
+      name: 'llama.cpp (llama.dll, ggml.dll, ggml-base.dll, ggml-cpu.dll, ggml-vulkan.dll)',
+      version: 'b12840',
+      license: 'MIT',
+      url: 'https://github.com/ggml-org/llama.cpp',
+      file: 'ggml.txt',
+    },
+    {
+      name: 'Vulkan-Headers (vulkan.h, and vulkan.hpp from Vulkan-Hpp, in ggml-vulkan.dll)',
+      version: '1.4.363',
+      license: 'MIT',
+      url: 'https://github.com/KhronosGroup/Vulkan-Headers',
+      file: 'vulkan-headers.txt',
+    },
+    {
+      name: 'SPIRV-Headers (spirv.hpp, in ggml-vulkan.dll)',
+      version: 'vulkan-sdk-1.4.363.0',
+      license: 'MIT',
+      url: 'https://github.com/KhronosGroup/SPIRV-Headers',
+      file: 'spirv-headers.txt',
     },
     {
       name: 'Microsoft Visual C++ and OpenMP runtimes (msvcp140, vcruntime140, vcruntime140_1, vcomp140)',
@@ -397,29 +439,51 @@ async function npmEntries(mode = 'production') {
   });
 }
 
-/** The engine's native libraries (NATIVE_DESKTOP), checked against the runtime the app is built with. */
-function nativeEntries() {
-  const runtime = JSON.parse(read(path('src-tauri/stt-runtime.json')));
-  const { checked } = NATIVE_DESKTOP;
+/**
+ * An engine's native libraries (NATIVE_DESKTOP or NATIVE_LLM), checked against the runtime definition the app is
+ * built with. `vulkanSdkOf` reads the definition's Vulkan SDK.
+ */
+function nativeEntries({ table, tableName, runtimeFile, vulkanSdkOf, note }) {
+  const runtime = JSON.parse(read(path(runtimeFile)));
+  const { checked } = table;
   if (runtime.version !== checked.version) {
     stop(
-      `src-tauri/stt-runtime.json is ${runtime.name} ${runtime.version}, but NATIVE_DESKTOP lists what ` +
+      `${runtimeFile} is ${runtime.name} ${runtime.version}, but ${tableName} lists what ` +
         `${checked.version} contains. Check what the new build links in, then update the list.`,
     );
   }
-  if (runtime.vulkan?.vulkanSdk !== checked.vulkanSdk) {
+  const vulkanSdk = vulkanSdkOf(runtime);
+  if (vulkanSdk !== checked.vulkanSdk) {
     stop(
-      `src-tauri/stt-runtime.json's Vulkan engine is built with Vulkan SDK ${runtime.vulkan?.vulkanSdk}, but ` +
-        `NATIVE_DESKTOP lists the headers of ${checked.vulkanSdk}. Check which of the SDK's headers ggml-vulkan ` +
-        'compiles in, then update the list.',
+      `${runtimeFile}'s Vulkan engine is built with Vulkan SDK ${vulkanSdk}, but ${tableName} lists the ` +
+        `headers of ${checked.vulkanSdk}. Check which of the SDK's headers ggml-vulkan compiles in, then update ` +
+        'the list.',
     );
   }
-  return NATIVE_DESKTOP.includes.map((item) => {
+  return table.includes.map((item) => {
     const text = vendored('native', item.file);
     if (!text) stop(`scripts/notices/native/${item.file} is missing.`);
-    return { ...item, texts: [text], note: 'in the speech engine' };
+    return { ...item, texts: [text], note };
   });
 }
+
+const speechEngineEntries = () =>
+  nativeEntries({
+    table: NATIVE_DESKTOP,
+    tableName: 'NATIVE_DESKTOP',
+    runtimeFile: 'src-tauri/stt-runtime.json',
+    vulkanSdkOf: (runtime) => runtime.vulkan?.vulkanSdk,
+    note: 'in the speech engine',
+  });
+
+const llmEngineEntries = () =>
+  nativeEntries({
+    table: NATIVE_LLM,
+    tableName: 'NATIVE_LLM',
+    runtimeFile: 'src-tauri/llm-runtime.json',
+    vulkanSdkOf: (runtime) => runtime.vulkanSdk,
+    note: 'in the language model engine',
+  });
 
 /**
  * npm packages that only the desktop build bundles. The web build's module graph still names them (tree-shaking
@@ -528,7 +592,8 @@ if (!webOnly) {
     after: speechModels,
     entries: async () => [
       ...cargoEntries(),
-      ...nativeEntries(),
+      ...speechEngineEntries(),
+      ...llmEngineEntries(),
       ...(await desktopOnlyNpmEntries()),
     ],
   });

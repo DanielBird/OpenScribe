@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../../providers/errors';
+import { LOCAL_LLM_MESSAGES } from '../../providers/llm/local/errors';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
 import { makeDoc, withSourceHashes, withTranslation } from '../../testing/transcriptDoc';
@@ -111,6 +112,42 @@ describe('TranslateButton', () => {
     await flushPromises();
     expect(liveText()).toBe('Translation cancelled.');
     expect(button('Translate to English')).toBeDefined();
+  });
+
+  it('says while Gemma loads or waits, then translates (Phase 40)', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    const { store } = await setup();
+    store.status = 'running';
+    store.gemma = 'loading';
+    await flushPromises();
+    expect(wrapper!.get('.status-line').text()).toBe('Loading Gemma…');
+    expect(liveText()).toBe('Loading Gemma…');
+    store.gemma = 'waiting';
+    await flushPromises();
+    expect(wrapper!.get('.status-line').text()).toBe('Waiting for Gemma…');
+    // A later batch that waits says only the wait; the bar keeps the batches.
+    store.progress = { batch: 2, totalBatches: 3 };
+    await flushPromises();
+    expect(wrapper!.get('.status-line').text()).toBe('Waiting for Gemma…');
+    expect(wrapper!.get('progress').attributes('max')).toBe('3');
+    store.gemma = null;
+    store.progress = { batch: 2, totalBatches: 3 };
+    await flushPromises();
+    expect(wrapper!.get('.status-line').text()).toBe('Translating… batch 2 of 3');
+    vi.unstubAllGlobals();
+  });
+
+  it('offers Settings when Gemma isn’t downloaded', async () => {
+    const { store } = await setup();
+    store.error = new ProviderError('validation', LOCAL_LLM_MESSAGES.notReady, {
+      local: 'not-ready',
+      fixIn: 'settings',
+    });
+    store.status = 'error';
+    await flushPromises();
+    expect(wrapper!.get('[role="alert"]').text()).toBe(LOCAL_LLM_MESSAGES.notReady);
+    expect(button('Open Settings')).toBeDefined();
+    expect(button('Resume')).toBeDefined();
   });
 
   it('shows an error with Resume', async () => {

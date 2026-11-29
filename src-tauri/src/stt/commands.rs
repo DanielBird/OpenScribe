@@ -48,12 +48,21 @@ pub enum LocalSttStatus {
   Downloading { pack: SpeechPackInfo, received_bytes: u64, total_bytes: u64 },
 }
 
-/// A download's progress: bytes of the whole download (every file), a few times a second at most.
+/// A download's progress: bytes of the whole download (every file), a few times a second at most. `checkedBytes` is
+/// there only while a file that has arrived is hashed.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadProgress {
   pub received_bytes: u64,
   pub total_bytes: u64,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub checked_bytes: Option<u64>,
+}
+
+impl From<download::Report> for DownloadProgress {
+  fn from(r: download::Report) -> Self {
+    Self { received_bytes: r.received, total_bytes: r.total, checked_bytes: r.checked }
+  }
 }
 
 /// `TranscriptionProgress`'s local phases.
@@ -262,7 +271,9 @@ pub async fn stt_devices(stt: State<'_, Arc<Stt>>) -> Result<Vec<GpuDevice>, Stt
 
 /// Transcribes the recording chosen under `token`, sending progress on `on_progress`. One run at a time. `run_id` is
 /// the page's name for the run, which `stt_cancel` takes. `device` is the card to run on; none is the processor. A card
-/// that isn't there runs it on the processor (Phase 37, decision 5), and a failure on one is `gpu` (decision 6).
+/// that isn't there runs it on the processor (Phase 37, decision 5), and a failure on one is `gpu` (decision 6). An idle
+/// Gemma on that card makes way once the run is accepted and will use the card (Phase 40, decision 14), so its memory
+/// is free for the speech models.
 #[tauri::command]
 pub async fn stt_start(
   token: String,
@@ -270,9 +281,16 @@ pub async fn stt_start(
   device: Option<Device>,
   on_progress: Channel<Progress>,
   stt: State<'_, Arc<Stt>>,
+  llm: State<'_, Arc<crate::llm::commands::Llm>>,
 ) -> Result<LocalSttResult, SttError> {
   let stt = Arc::clone(&stt);
-  tauri::async_runtime::spawn_blocking(move || start(&stt, &token, &run_id, device, &on_progress))
+  let llm = Arc::clone(&llm);
+  tauri::async_runtime::spawn_blocking(move || {
+    let make_way = |device: &Device| {
+      llm.make_way_for(device);
+    };
+    start(&stt, &token, &run_id, device, &on_progress, &make_way)
+  })
     .await
     .map_err(|e| SttError::new(SttErrorKind::Engine, e.to_string()))?
 }
@@ -323,8 +341,8 @@ fn run_download(
   let _awake = power::KeepAwake::new("DeScribe is downloading its speech models");
   let free = download::free_bytes;
   let opts = download::Options { user_agent, allow_loopback_http: pack::is_test_list(), free_bytes: &free };
-  download::download(def, &root, state, &opts, &mut |received_bytes, total_bytes| {
-    let _ = progress.send(DownloadProgress { received_bytes, total_bytes });
+  download::download(def, &root, state, &opts, &mut |report| {
+    let _ = progress.send(DownloadProgress::from(report));
   })
 }
 
@@ -349,15 +367,17 @@ pub async fn stt_remove_models(stt: State<'_, Arc<Stt>>) -> Result<(), DownloadE
   .map_err(|e| DownloadError::new(DownloadErrorKind::Write, e.to_string()))?
 }
 
+/// `make_way` is told the card the run will use, once it has its place and its job: an idle Gemma there ends.
 fn start(
   stt: &Stt,
   token: &str,
   run_id: &str,
   device: Option<Device>,
   progress: &Channel<Progress>,
+  make_way: &dyn Fn(&Device),
 ) -> Result<LocalSttResult, SttError> {
   let held = stt.begin_run(run_id, CANCELLED_RUN_WAIT)?;
-  run(token, device, &held.running, progress, &stt.recordings, &stt.listing_hung)
+  run(token, device, &held.running, progress, &stt.recordings, &stt.listing_hung, make_way)
 }
 
 fn run(
@@ -367,6 +387,7 @@ fn run(
   progress: &Channel<Progress>,
   recordings: &recording::Recordings,
   listing_hung: &AtomicBool,
+  make_way: &dyn Fn(&Device),
 ) -> Result<LocalSttResult, SttError> {
   let recording = recordings
     .path(token)
@@ -392,6 +413,9 @@ fn run(
   let hung = listing_hung.load(Ordering::SeqCst);
   let requested = device.clone();
   let (job, skipped) = job_for(recording, ready, fake, device, &engines, hung, processor.clone())?;
+  if let Some(device) = &job.device {
+    make_way(device);
+  }
 
   let _ = progress.send(Progress::Preparing);
   let _awake = power::KeepAwake::new("DeScribe is transcribing a recording");
@@ -606,8 +630,12 @@ mod tests {
     assert_eq!((downloading["state"].as_str(), downloading["receivedBytes"].as_u64()), (Some("downloading"), Some(5)));
     assert_eq!(downloading["totalBytes"], 9);
     assert_eq!(
-      serde_json::to_value(DownloadProgress { received_bytes: 1, total_bytes: 2 }).unwrap(),
+      serde_json::to_value(DownloadProgress { received_bytes: 1, total_bytes: 2, checked_bytes: None }).unwrap(),
       serde_json::json!({ "receivedBytes": 1, "totalBytes": 2 })
+    );
+    assert_eq!(
+      serde_json::to_value(DownloadProgress { received_bytes: 2, total_bytes: 2, checked_bytes: Some(1) }).unwrap(),
+      serde_json::json!({ "receivedBytes": 2, "totalBytes": 2, "checkedBytes": 1 })
     );
     assert_eq!(
       serde_json::to_value(DownloadError::new(DownloadErrorKind::InUse, "x")).unwrap(),
@@ -911,7 +939,7 @@ mod exclusion_tests {
     let held = stt.begin_download(Downloading::new(10), Some("d"), NO_WAIT).unwrap();
     assert!(stt.is_busy());
     assert_eq!(stt.begin_download(Downloading::removal(), None, NO_WAIT).unwrap_err().kind, DownloadErrorKind::InUse);
-    assert_eq!(start(&stt, "no-such-token", "r", None, &channel()).unwrap_err().kind, SttErrorKind::Downloading);
+    assert_eq!(start(&stt, "no-such-token", "r", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Downloading);
     assert!(matches!(status_now(&stt), LocalSttStatus::Downloading { total_bytes: 10, .. }));
     stt.cancel_any_download();
     assert!(held.state.is_cancelled());
@@ -934,17 +962,17 @@ mod exclusion_tests {
   fn a_cancel_that_arrives_before_its_run_is_kept() {
     let stt = Stt::default();
     stt.cancel_run("a");
-    assert_eq!(start(&stt, "no-such-token", "a", None, &channel()).unwrap_err().kind, SttErrorKind::Cancelled);
+    assert_eq!(start(&stt, "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
     assert!(!stt.is_running());
     // It counts once.
-    assert_eq!(start(&stt, "no-such-token", "a", None, &channel()).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start(&stt, "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
   }
 
   #[test]
   fn a_cancel_stops_only_the_run_it_names() {
     let stt = Stt::default();
     stt.cancel_run("old");
-    assert_eq!(start(&stt, "no-such-token", "b", None, &channel()).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start(&stt, "no-such-token", "b", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
 
     let held = stt.begin_run("c", NO_WAIT).unwrap();
     stt.cancel_run("other");
@@ -961,18 +989,18 @@ mod exclusion_tests {
     for i in 0..=EARLY_CANCELS {
       stt.cancel_run(&format!("r{i}"));
     }
-    assert_eq!(start(&stt, "no-such-token", "r0", None, &channel()).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start(&stt, "no-such-token", "r0", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
     let last = format!("r{EARLY_CANCELS}");
-    assert_eq!(start(&stt, "no-such-token", &last, None, &channel()).unwrap_err().kind, SttErrorKind::Cancelled);
+    assert_eq!(start(&stt, "no-such-token", &last, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
   }
 
   #[test]
   fn a_run_needs_a_usable_id() {
     let stt = Stt::default();
-    assert_eq!(start(&stt, "no-such-token", "", None, &channel()).unwrap_err().kind, SttErrorKind::Engine);
+    assert_eq!(start(&stt, "no-such-token", "", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
     let long = "x".repeat(65);
     stt.cancel_run(&long);
-    assert_eq!(start(&stt, "no-such-token", &long, None, &channel()).unwrap_err().kind, SttErrorKind::Engine);
+    assert_eq!(start(&stt, "no-such-token", &long, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
     let refused = stt.begin_download(Downloading::new(10), Some(""), NO_WAIT).unwrap_err();
     assert_eq!(refused.kind, DownloadErrorKind::Offline);
   }

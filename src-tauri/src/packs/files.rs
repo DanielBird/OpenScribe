@@ -91,15 +91,26 @@ fn modified_ms(meta: &std::fs::Metadata) -> u128 {
 
 /// The SHA-256 of a file, as lower-case hex, read in 1 MB pieces.
 pub fn sha256_of(path: &Path) -> std::io::Result<String> {
+  sha256_with(path, &mut |_| true)
+}
+
+/// `sha256_of`, telling `each` how many bytes are hashed after every piece. Returning false stops it, with an
+/// `Interrupted` error: a 14 GB file takes a while, and a cancel shouldn't wait for it.
+pub fn sha256_with(path: &Path, each: &mut dyn FnMut(u64) -> bool) -> std::io::Result<String> {
   let mut file = std::fs::File::open(path)?;
   let mut hasher = Sha256::new();
   let mut buffer = vec![0u8; 1 << 20];
+  let mut hashed = 0u64;
   loop {
     let n = file.read(&mut buffer)?;
     if n == 0 {
       break;
     }
     hasher.update(&buffer[..n]);
+    hashed += n as u64;
+    if !each(hashed) {
+      return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped"));
+    }
   }
   Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }

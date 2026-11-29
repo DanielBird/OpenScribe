@@ -1,0 +1,15 @@
+{
+  "replies": [
+    {
+      "tokens": [
+        {
+          "text": "Partly"
+        }
+      ],
+      "failure": {
+        "kind": "gpu",
+        "detail": "decoding failed (status -3)"
+      }
+    }
+  ]
+}

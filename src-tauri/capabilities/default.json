@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), and nothing from Tauri's plugins.",
+  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), and for downloading and running Gemma on this computer (Phase 40), and nothing from Tauri's plugins.",
   "windows": ["main"],
   "permissions": [
     "allow-stt-choose-recording",
@@ -12,6 +12,12 @@
     "allow-set-close-guard",
     "allow-stt-download",
     "allow-stt-download-cancel",
-    "allow-stt-remove-models"
+    "allow-stt-remove-models",
+    "allow-llm-status",
+    "allow-llm-download",
+    "allow-llm-download-cancel",
+    "allow-llm-remove-model",
+    "allow-llm-generate",
+    "allow-llm-cancel"
   ]
 }

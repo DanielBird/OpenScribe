@@ -1,0 +1,58 @@
+{
+  "replies": [
+    {
+      "tokens": [
+        {
+          "text": "<|tool_call>",
+          "special": true
+        },
+        {
+          "text": "call:search{query"
+        },
+        {
+          "text": "<tool_call|>",
+          "special": true
+        }
+      ]
+    },
+    {
+      "tokens": [
+        {
+          "text": "<|tool_call>",
+          "special": true
+        },
+        {
+          "text": "call:search{query:"
+        },
+        {
+          "text": "<|\"|>",
+          "special": true
+        },
+        {
+          "text": "x"
+        },
+        {
+          "text": "<|\"|>",
+          "special": true
+        },
+        {
+          "text": "}"
+        },
+        {
+          "text": "<tool_call|>",
+          "special": true
+        }
+      ]
+    },
+    {
+      "tokens": [
+        {
+          "text": "Done"
+        },
+        {
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

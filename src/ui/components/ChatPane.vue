@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useChatStore } from '../../stores/chat';
+import { gemmaWaitText } from '../../stores/localModel';
 import { useProjectUi } from '../composables/useProjectUi';
+import { isCloudLlmProvider } from '../../domain/transcript';
 import { PROVIDER_NAMES } from '../providerNames';
 import ChatCompaction from './ChatCompaction.vue';
 import ChatInput from './ChatInput.vue';
@@ -16,6 +18,10 @@ import SessionSearch from './SessionSearch.vue';
 // (ChatList); the pane keeps one only in the new-sessions notice. `/compact` in the box summarises the chat (D33).
 const chat = useChatStore();
 const ui = useProjectUi();
+/** The chat's cloud provider, or `null` for Gemma on this computer, which asks for no key. */
+const cloud = computed(() => (isCloudLlmProvider(chat.provider) ? chat.provider : null));
+/** "Loading Gemma…" or "Waiting for Gemma…" while the running answer or compaction waits (Phase 40), else ''. */
+const gemmaLine = computed(() => gemmaWaitText(chat.gemma));
 const list = useTemplateRef<HTMLElement>('list');
 const input = useTemplateRef<InstanceType<typeof ChatInput>>('input');
 const search = useTemplateRef<InstanceType<typeof SessionSearch>>('search');
@@ -121,7 +127,7 @@ const status = computed(() => {
   if (last?.role === 'compaction') {
     switch (last.status) {
       case 'running':
-        return 'Compacting…';
+        return gemmaLine.value || 'Compacting…';
       case 'done':
         return 'Chat compacted';
       case 'error':
@@ -131,7 +137,7 @@ const status = computed(() => {
   if (last?.role !== 'assistant') return '';
   switch (last.status) {
     case 'streaming':
-      return 'Answering…';
+      return gemmaLine.value || 'Answering…';
     case 'done':
     case 'limit':
       return 'Answer ready';
@@ -158,9 +164,10 @@ defineExpose({ focusInput });
             v-if="m.role === 'compaction'"
             :message="m"
             :corpus="chat.corpus"
+            :note="gemmaLine"
             @retry="retry"
           />
-          <ChatMessage v-else :message="m" :corpus="chat.corpus" @retry="retry" />
+          <ChatMessage v-else :message="m" :corpus="chat.corpus" :note="gemmaLine" @retry="retry" />
         </template>
       </div>
 
@@ -198,16 +205,16 @@ defineExpose({ focusInput });
     </div>
 
     <KeyDialog
+      v-if="cloud"
       :open="keyDialog"
       title="Ask about the project"
       confirm-label="Ask"
-      :provider="chat.provider"
+      :provider="cloud"
       @confirm="onKeyConfirmed"
       @cancel="onKeyCancelled"
     >
       Your question, the project brief and the session summaries are sent to
-      {{ PROVIDER_NAMES[chat.provider].company }}, with the transcript passages the agent reads to
-      answer.
+      {{ PROVIDER_NAMES[cloud].company }}, with the transcript passages the agent reads to answer.
     </KeyDialog>
   </section>
 </template>

@@ -8,6 +8,12 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Added
 
+- **Desktop app: Gemma on this computer.** After **Download Gemma** in Settings (14.4 GB from Hugging Face, for a
+  computer with a graphics card), Google's Gemma 4 can translate, summarise sessions and answer questions about a
+  project on the computer: choose **This computer** in the Translate dialog, or **Gemma 4 (this computer)** as the
+  project's model. Nothing is sent anywhere, and no Claude or Gemini key is needed. It is slower than Claude or Gemini,
+  especially on a laptop's built-in graphics. A transcript translated or summarised with Gemma opens in the HTML file
+  too, and names Gemma.
 - **Add to project without a summary:** untick **Summarise** in the **Add to project** dialog to save the transcript
   to the project without a key, and without sending it to Claude or Gemini. The box is ticked when the key is saved.
   **Summarise** on Output, or in Analyse mode, makes the summary later.

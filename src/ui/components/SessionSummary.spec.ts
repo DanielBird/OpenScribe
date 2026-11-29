@@ -372,6 +372,7 @@ describe('SessionSummary', () => {
       steps: ['translate', 'summarise'],
       current: 'translate',
       progress: { batch: 3, totalBatches: 12 },
+      gemma: null,
       status: 'running',
     });
     show({ status: 'stale' });

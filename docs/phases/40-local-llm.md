@@ -495,19 +495,21 @@ and none is a gate.
 
 - [ ] With the model downloaded and a card found, translation, a session summary, a chat question and `/compact` all
       work with Gemma, and nothing is sent anywhere (LM9).
-- [ ] Gemma is the last entry in the project model list, and the Translate dialog's third radio; both are greyed out
+- [x] Gemma is the last entry in the project model list, and the Translate dialog's third radio; both are greyed out
       until it is ready. A saved project model of Gemma that isn't ready is never replaced by a cloud model.
 - [ ] The download, Cancel and Remove work as the speech models' do, from a pinned, checked file.
-- [ ] Placement chooses between the card alone and experts on the processor, and refuses what can't fit, before loading.
-- [ ] Transcript text can't produce Gemma's control tokens, in the prompt or in a reply.
-- [ ] A chat question stays inside the context: past the room guard, tools answer as spent and the model answers.
-- [ ] Every schema the app sends converts to a grammar, or the spec fails.
-- [ ] The readers' widening (Task 1) landed first; a transcript or summary made with Gemma opens in this build and in
+- [x] Placement chooses between the card alone and experts on the processor, and refuses what can't fit, before loading.
+- [x] Transcript text can't produce Gemma's control tokens in the prompt. In a reply, calls and thoughts are read only
+      from special tokens, and the grammars bound what a special token can start: structured output can't contain
+      one, and a call can only be to a listed, read-only tool (reworded in Task 6, from Task 4's finding).
+- [x] A chat question stays inside the context: past the room guard, tools answer as spent and the model answers.
+- [x] Every schema the app sends converts to a grammar, or the spec fails.
+- [x] The readers' widening (Task 1) landed first; a transcript or summary made with Gemma opens in this build and in
       this release's HTML file.
-- [ ] A saved Gemma choice survives a new Gemma file (the stable id).
-- [ ] Claude and Gemini behave exactly as before; the HTML file is unchanged, and `verify:single-file` passes.
+- [x] A saved Gemma choice survives a new Gemma file (the stable id).
+- [x] Claude and Gemini behave exactly as before; the HTML file is unchanged, and `verify:single-file` passes.
 - [ ] New UI reviewed against D13, and for keyboard and screen-reader use.
-- [ ] LM1–LM13 have results, or *not run* with a reason (LM13 doesn't gate the phase).
+- [x] LM1–LM13 have results, or *not run* with a reason (LM13 doesn't gate the phase).
 - [ ] The Definition of Done in AGENTS.md.
 
 ## Required tests
@@ -711,3 +713,298 @@ notices, and `--llm` for `desktop:fetch-models`. The file, its commit and what w
   pack's.
 - `vite.config.ts`'s watcher ignores `.llm-pack/` and `.llm-runtime-build/`. Nothing in the web build changed, and
   `verify:single-file` passes.
+
+**Task 4 (2026-11-29):** the worker, `describe.exe --llm-worker`, in `src-tauri/src/llm/`. The real file was
+downloaded (`desktop:fetch-models -- --llm`, size and SHA-256 checked) and run on both of the maintainer's cards.
+The module list, the template, placement and the measured numbers are in `reference/local-llm.md`. Nothing in `src/`
+changed. What changed from this file, and what later tasks need:
+- **No `libloading`.** llama.cpp loads through `LoadLibraryExW` and `sym!`, as the speech engine does. Both moved from
+  `stt/nemo.rs` into a shared `src-tauri/src/dll.rs`, so there's no new crate. The speech worker's `Emitter` takes any
+  `stt::run::Line`, so both workers share it, and `ToApp::new` is public.
+- **Placement reads the GGUF header itself** (`gguf.rs`). llama.cpp's dry run (`no_alloc` with
+  `llama_get_memory_breakdown`) returns a C++ map from `src/llama-ext.h`, which Rust can't call.
+  - Its KV figure matched llama.cpp's exactly (1.66 GB at 65,536). Its other figures are high, which is safe.
+  - The context stays **65,536** (decision 6's fallback isn't needed).
+- **`no_host = true` and whole batches with the experts on the processor** (decision 5, risk 1).
+  - With llama.cpp's defaults, the experts' `gate_up` tensors went into the card's pinned `Vulkan_Host` memory, which
+    the memory map doesn't back.
+  - Each `llama_process` call of 32 tokens or more uploads the experts to the card, so chunks sized to a second read
+    the prompt at 42 tokens/s on the RTX. Plain memory-mapped experts and 512-token chunks read it at 175–178.
+  - The probe's `--host`, `--min-chunk` and `--no-op-offload` flags reproduce the comparison.
+- **`swa_full` defaults to `true` at b12840.** The worker sets it to `false` explicitly.
+- **The grammar comes first in the sampler chain,** not after the draw as this file put it ("then the grammar"). After
+  the draw it would constrain nothing.
+- **Prefix reuse uses checkpoints** (decision 9's preferred way).
+  - They follow llama-server's `get_reuse`, and one is saved at the end of each prompt of 2,048 tokens or more.
+  - **At most three are kept, not four:** each is about 300 MB of RAM.
+  - On the real file, a chat step restored one and read 28 of 3,202 tokens, and its greedy answer matched a full read.
+- **Timings are measured in `generate.rs`,** not read from `llama_perf_context`. They give the same numbers without
+  another binding.
+- **The template** (`fixtures/local-llm/chat-template.jinja`, 18,683 bytes) is Google's "canonical" one of
+  2026-07-09, newer than llama.cpp's copy for the 31B model. This matters for Task 6:
+  - **Tool-call arguments aren't JSON:** `call:NAME{key:value,…}`, with strings between `<|"|>` special tokens. The
+    lazy grammar and the parser follow the template's `format_argument`.
+  - `<|tool_response>` ends generation, so a reply stops after `<tool_call|>`.
+- **A finding for Task 6 and the acceptance criterion on control tokens.** Tokenising with special tokens off works: a
+  transcript's `<|tool_call>` stays plain text in the prompt. But asked to *repeat* such text, Gemma wrote a real
+  `<|tool_call>` special token itself.
+  - The page can't treat a special token in a reply as proof that the model meant it.
+  - It can rely on the grammars: structured output can't contain the token, and in the chat the lazy grammar holds a
+    call to a listed, read-only tool.
+  - The criterion ("Transcript text can't produce Gemma's control tokens, in the prompt or in a reply") holds for the
+    prompt and for what the worker *reads*, not for what the model chooses to write. Task 6 or the maintainer should
+    word it so.
+- **For Task 5:**
+  - **Send `load` first, then `generate`s one at a time.** A `generate` before `load` answers `engine`.
+  - **Cancel** sets a flag that's checked between prompt chunks and between tokens, and is confirmed with
+    `error { kind: cancelled }`. The model stays loaded.
+  - **Exit codes:** 1 is a failed load (its `error` has no id); 3 is an app that has gone (stdin closed or stdout
+    broken); 5 is after a `gpu` error, when the next request must load again.
+  - **`load.fake`** names a script in debug builds: fill it from `DESCRIBE_LLM_FAKE`. The scripts are
+    `fixtures/local-llm/fake-*.json` (structured, a chat tool call, a malformed call, a marker as text, `gpu`,
+    `memory`, `no-card`, `too-long`, slow).
+  - **Engine folder and stderr:** with no `--engine`, the worker uses `llm\` beside the exe, else
+    `src-tauri/llm-runtime/`. stderr carries only llama.cpp's error lines.
+- **Risk 8 and the laptop (LM13).**
+  - Integrated cards use 256-token batches. With the experts on the processor, every chunk is a whole batch.
+  - If a batch takes more than 5 s on the Radeon 740M, decision 3's 5-second kill would end the worker on Cancel.
+    LM13 should time it.
+  - The UHD 770 ran everything on the card, at 27 prompt and 7–8 output tokens/s, with 12.5 GB committed.
+- **Not done here:** `lazy_mode` stays `OFF` and `moe_cache_*` stays 0 (neither was tried), and LM6 near the full
+  context and LM8 still need measuring.
+
+**Task 5 (2026-11-29):** Rust's commands, in `src-tauri/src/llm/commands.rs`, `host.rs` and `worker.rs`. The shapes,
+the rules and the debug switches are in `reference/local-llm.md` (*The commands*). Nothing in `src/` changed, and
+nothing ran against the real file (the fake worker covers the host). What changed from this file, and what later
+tasks need:
+- **The host is a state machine** (`host.rs`: inputs in, actions out, no processes or clocks), so every rule of
+  decisions 3 and 14 has a unit test. `worker.rs` carries it out on one thread. `src-tauri/tests/llm_worker.rs` runs
+  the built exe's fake worker through that driver.
+- **`not-ready` is a new `LlmErrorKind`**, the app's own: not downloaded and checked, damaged, outdated, or being
+  downloaded or removed. A processor without AVX2 is `no-card`, as the worker says it. Task 6 maps both (decision 13).
+- **`llm_generate { requestId, device, request, onEvent }`.** `device` is the saved `llmDevice` or null; `request`
+  has no paths (`deny_unknown_fields`). Rust caps `maxTokens` with `pack.json`'s `replyTokens` (structured with a
+  `grammar`, else chat), so the page may ask for more. `onEvent` carries `waiting`, `loading`, `prompt`, `token`;
+  the answer is `{ stop, usage, timings }` with the card, placement, `loadSec` and `loadedNow` for Settings' Timings.
+- **Decided here:**
+  - **A failed load fails every request waiting behind it** with the same error, so a queue of summaries doesn't
+    load 14 GB again per session to fail the same way. A crash mid-request fails only that request.
+  - **A request cancelled while the model loads ends at once,** and the load carries on for the next request.
+  - **Remove is refused (`in-use`) while a request runs or waits,** as the speech pack's removal is during a run;
+    otherwise it ends the idle worker and waits for it to exit (its memory map holds the file).
+  - **A request for another card** (*Run on* changed) ends the idle worker and loads on the new one.
+  - **`DESCRIBE_LLM_FAKE` doesn't make the pack ready,** unlike `DESCRIBE_STT_FAKE`. LM2 over CDP needs Gemma greyed
+    out first, and the test server already serves a made-up `gemma.gguf` (Task 3).
+  - **Also added:** a power request while a request runs (a summary can take ten minutes on the laptop), and
+    `DESCRIBE_LLM_IDLE_SECS` (debug builds) to check LM10 without waiting ten minutes.
+- **Decision 14's "same card"** compares the speech job's `device` with the card Gemma's `ready` named, both
+  `{ name, nth }` among each engine's own cards (`gpu_index`). A transcription on the processor never ends Gemma.
+- **Shared, not copied:** `stt::Slot`, `stt::worker::Stopper` and `hidden_command` are `pub(crate)`. The close guard
+  and F5 in `lib.rs` include Gemma, and `stt_start` asks Gemma to make way.
+- `npm run desktop:test` (220 unit tests and 6 integration tests), typecheck, lint, `npm test`, build and
+  `verify:single-file` pass. `cargo check --release` too. The six `permissions/autogenerated/llm_*.toml` are generated
+  by the build.
+
+**Task 6 (2026-11-29):** the page's provider, in `src/providers/llm/local/`: `bridge.ts`, `format.ts`, `grammar.ts`,
+`reply.ts`, `errors.ts`, `provider.ts` and `agent.ts`. The layout and the commands are in `reference/local-llm.md`
+(*The page's provider*). No UI offers Gemma yet, and nothing ran against the real model except the grammar check
+below. What changed from this file, and what Task 7 needs:
+- **The type split landed here, with minimal fixes (the maintainer, 2026-11-29).**
+  - `LlmProviderId` is `CloudLlmProviderId | 'local'`, with `isCloudLlmProvider()` in `domain/transcript.ts`.
+  - Typed on `CloudLlmProviderId`: `PROVIDER_NAMES` (UI), `KeyDialog`'s prop, `TranslateDialog`, `TranslateButton`,
+    `translation.ts`, `settings.translationProvider`, `pipeline.ts`'s `keyMissing`, `isKnownModel` and `verifyLlmKey`.
+  - Where the project provider can now be `'local'`, only the key is skipped: `pipeline.ts` (`needsKey`, the run's
+    key check), `chat.ts` (`needsKey`, `keyOf`), `AddToProjectDialog`, `SummariseDialog` and `ChatPane` (no key field,
+    no data notice, no KeyDialog). The run's unreachable "no provider" branch now throws `unknown`, not a Claude key
+    message. Everything else in decisions 11–13 is still Task 7's.
+- **For Task 7: the factories take a fourth argument,** `local?: { device?, onActivity? }`. `device` is the saved
+  `llmDevice`. `onActivity` hears `waiting`, `loading`, `reading { done, total }` and `writing`, for "Waiting for
+  Gemma…" and "Loading Gemma…", so `AgentEvent` and the features don't change. `getLocalLlmBridge()` has `status`,
+  `download`, `removeModel` and `lastTimings()` (Settings' Timings). `src/testing/localLlmBridge.ts` is a scriptable
+  fake bridge.
+- **Errors:** decision 13's table as drafted, plus `engine` (a grammar that doesn't parse, an unreadable message) as
+  `unknown`: "Gemma had a problem on this computer. Try again." (a new draft). `gpu` names the card from the saved
+  `device`, else the last request's card, else none. `ProviderError.opts.local` has the reason, `engine` included.
+- **The goldens:** `scripts/make-gemma-fixtures.mjs` renders the pinned template with `@huggingface/jinja` (a dev
+  dependency) into `fixtures/local-llm/golden/` (10 cases, ignored by Prettier as generated). All ten matched
+  `format.ts` on the first run.
+  - The renderer's `dictsort` ignores case, as Jinja's does, and `format.ts` sorts the same way.
+  - **An error result goes in the template's `tool_responses` form,** as the mapping `{ error }`. `role: 'tool'` takes
+    text only: a mapping there breaks the template in Jinja too.
+  - **`strip_thinking` isn't copied:** our model text never holds thoughts. Copying it would cut transcript text that
+    quotes a marker.
+- **The grammars:**
+  - Markers are GBNF token terminals (`<|"|>`, `<|tool_call>`, `<tool_call|>`), which b12840 supports
+    (`llama-grammar.cpp`, `parse_token`).
+  - **A call's string can't contain `<`,** so no special token can stand inside it. A search for `<` can't be written.
+  - zod's `.int()` writes the safe integers' bounds, which are accepted. Any other bound, a pattern, a length, a union,
+    a record, a tuple, a literal, an open object or a `$ref` throws.
+  - `src/testing/gbnf.ts` is a small GBNF matcher, so the specs check what each grammar accepts and refuses, on the app's
+    real schemas and tools.
+  - `fixtures/local-llm/grammars/*.gbnf` are what `grammar.ts` writes (`UPDATE_GEMMA_GRAMMARS=1` rewrites them).
+  - **Checked on the real file:** the new opt-in `cargo test -- --ignored the_pages_grammars` loads only the vocabulary
+    and parses all three with llama.cpp, the lazy one with its trigger token. It passed on the maintainer's PC
+    (2026-11-29). It added `Model::parses_grammar` (test-only) to `llama.rs`.
+- **The room guard:** before a call, at least `LARGEST_RESULT_TOKENS` (6,000) must be left after the last request,
+  its reply cap and the results since. After a call, the result's estimated tokens must fit, counted high (a token per
+  3 characters, a token per CJK character). Otherwise the call throws `NO_ROOM`, which the loop returns to the model.
+- **After tool results with thinking on,** the prompt opens the thought, so the reply starts inside it
+  (`startsInThought`). A reply that never closes the thought gives an empty answer.
+- **The web build has none of it.** `llm_generate`, `<|tool_call>`, `<|"|>`, `Gemma 4 (this computer)` and the
+  provider's messages aren't in `dist/describe.html`. Each `local` case in `index.ts` sits behind `__DESKTOP__`. The
+  modules do no work at import: the agent's conversation registry is made when first used, and nothing makes a `Set`
+  or a `Symbol` at the top level. Task 8's markers can rely on this. "Gemma 4 on this computer" (the export's name)
+  and "Gemma 4" (`projectModelLabel`) are in both builds, as decision 10 says.
+- typecheck, lint, `npm test` (2,371), build, `verify:single-file`, `npm run test:e2e` (167) and `npm run
+  desktop:test` (220 + 6) pass. One full e2e run had two specs fail under load
+  (`a11y.e2e.ts:233`, `project-add.e2e.ts:490`). Both pass alone, and the next full run passed.
+
+**Task 7 (2026-11-29):** the stores and the UI. Gemma can now be downloaded, removed and placed in Settings, chosen
+in the project model list and as **This computer** in the Translate dialog, and used by translation, summaries and the
+chat. Nothing ran against the real model; the desktop rows ran over CDP with the fake worker (below). What changed
+from this file, and what later tasks need:
+- **New:** `stores/localModel.ts` (the shape of `speechPack.ts`, with `ready` and `lastRun`), `LocalModelSection.vue`
+  (the band, after *Transcribe on this computer*), `GemmaCredit.vue` (About), `OpenSettingsButton.vue`, and
+  `providers/llm/local/credit.ts` (the credit, from `llm-pack/pack.json`). `main.ts` reads Gemma's status at launch,
+  beside the speech pack's, so the model lists know whether it is ready.
+- **The bridge keeps the last request's usage too** (`lastRun()` beside `lastTimings()`), so Settings' Timings show
+  the tokens read, reused and written.
+- **`downloadErrors.ts` takes the pack's wording** (`PackWording`): the speech texts are unchanged; Gemma's say
+  "Gemma needs 14.4 GB", "Wait for Gemma to finish, then try again.", and so on.
+- **Settings:** `translationProvider` accepts `'local'` (read as Claude in the web build); `llmDevice` (optional),
+  `llmDeviceOptions` (cards only) and `checkedLlmDevice` (the saved card if listed, else the first dedicated card,
+  else the first); `agentLimitsFor(model)` and `readingLevelsFor(model)`. `agentBudgetLimits` and `readingHours` in
+  `features/agent/limits.ts` take the levels as an optional third argument; no prompt changed. **`readingHours`
+  shows tenths below 5 hours** (Gemma's levels read 0.7, 1.5 and 2.2 h; whole hours would read 1, 1 and 2).
+- **The stores:** translation, the pipeline and the chat pass `{ device: llmDevice, onActivity }` for `local`, and
+  expose `gemma` (`'waiting' | 'loading' | null`). The pipeline's `stopsQueue` also stops on `opts.local` of
+  `not-ready`, `no-card`, `memory` and `gpu`. The chat's `isLong` and limits follow its frozen model. Nothing falls
+  back to a cloud model: Rust's `not-ready` comes back as the provider's error.
+- **The texts as shipped** (drafts trimmed or added, D13):
+  - The band's heading is **Gemma on this computer**. Missing: "Translates, summarises and answers questions
+    without sending anything, using Google's Gemma 4." with **Download Gemma** ("14.4 GB from huggingface.co"). Ready:
+    "Gemma is installed." with **Remove Gemma** ("Remove Gemma?" / "To use it again, you'll need to download it again
+    (14.4 GB)."). Outdated, damaged and `cpu` have one line each, as the speech band's.
+  - The model list: **Gemma 4 (download in Settings)** while not ready. The chat settings' hint with Gemma: "Per
+    question. Higher takes longer." (nothing costs money).
+  - The Translate dialog's note: "Download Gemma in Settings", visible only while the radio is disabled.
+  - "Loading Gemma…" and "Waiting for Gemma…": in the Translate button's line, the pipeline's line (lower case after
+    "Adding to project ·" or "Summarising 1 of 2 ·"), the chat's live status, and beside the chat's spinner.
+  - **Open Settings** beside every failure with `fixIn: 'settings'`: the chat's answer and compaction, the summary
+    pane, the pipeline's failure, the stopped queue's foot, and the translation's error. `JobStatus.vue` keeps its own.
+  - About: translation and Analyse each gain one desktop-only sentence; Hugging Face is listed as "(speech models and
+    Gemma)".
+- **Changed from this file:** the model's credit is in About beside the speech models' (as `SpeechModelsCredit`), not
+  in the band (decision 12 said the band; D13: one place for credits).
+- **The web build has none of it.** Every new desktop text is a `__DESKTOP__ ? … : ''` constant or behind a
+  desktop-only component; `dist/describe.html` has no "Download Gemma", "download in Settings", "Loading Gemma",
+  "takes longer" or the About sentences. Task 8's markers can rely on this. The new `tests/e2e/gemma-web.e2e.ts`
+  checks the web build offers Gemma nowhere.
+- **Over CDP** (debug exe, a scratch WebView2 profile, `DESCRIBE_STT_FAKE_DEVICES` for one card, the stand-in server's
+  8 MB test pack, `DESCRIBE_LLM_IDLE_SECS=6`; the script is gitignored scratch, as Phase 37's):
+  - **LM2:** greyed out before the download; chosen after it; greyed again after **Remove**, still the saved choice; a
+    chat question and **Summarise all** each say Gemma isn't downloaded, with **Open Settings**, and the queue stops at
+    the first session. *Translate wasn't driven* (it needs a transcript on Output): its dialog can't choose Gemma
+    while it isn't ready, which `TranslateDialog.spec.ts` covers.
+  - **LM5:** **Stop** during an answer showed "Stopped" in about 20 ms; the next question answered.
+  - **LM10:** the first question said "Loading Gemma…"; after the idle time the next did again. F5 while the model
+    loaded cancelled the page's requests and the load carried on (decision 3), and a new question answered. *The close
+    prompt wasn't run:* it is a native task dialog.
+  - **LM11:** each message as in decision 13's table; **Summarise all** stopped at the first session on not ready,
+    `no-card`, `memory` and `gpu`, and went on past `too-long` and `bad_output`; the chat's `too-long` names /compact;
+    "Waiting for Gemma…" while a chat question waited behind a summary. Screen readers: the live regions carry the
+    same lines (unit specs); not checked with Narrator.
+- **For Task 8 or later:** the `gpu` message names no card when none is saved and no request has finished in this
+  run (the fake run showed "The graphics card stopped while Gemma was working."). It could name
+  `checkedLlmDevice`, but that needs the card list, which nothing asks for at launch.
+- typecheck, lint, `npm test` (2,426), build, `verify:single-file`, `npm run test:e2e` (170) and `npm run
+  desktop:test` (220 + 6) pass. One full e2e run failed `a11y.e2e.ts:233` under load again; it passes alone.
+
+**Task 8 (2026-11-29):** the MSIX carries Gemma's engine in `llm\`, the desktop notices list it, and the web build's
+check knows Gemma's markers. Nothing under `src/` or `src-tauri/` changed. What changed, and what Task 9 needs:
+- **`pack-desktop.mjs`:** `checkEngine()` takes its runtime (`base`, the definition and its file name), so the same
+  check covers the speech engines and `src-tauri/llm-runtime/`: `built.json` there, `llm-runtime.json`'s version,
+  backend `vulkan`, its Vulkan SDK, and every file with its size and SHA-256. It stages them in `llm\`
+  (`llm-runtime.json`'s `folder`, which must match `ENGINE_FOLDER` in `src-tauri/src/llm/commands.rs`). There's no
+  switch to leave it out.
+  - Checked by hand, each stopping before the build: no folder, no `built.json`, another SDK, the wrong backend,
+    another version, a changed `ggml-vulkan.dll` and a missing `vcomp140.dll`. Each was run on a copy of the folder,
+    and the original was put back unchanged.
+- **The notices:** a `NATIVE_LLM` table beside `NATIVE_DESKTOP`, checked against `llm-runtime.json` (`b12840`, SDK
+  `1.4.363.0`). Either one changing stops `make-notices.mjs` until the list is checked again. Both tables go through
+  one `nativeEntries()`.
+  - Entries, noted "in the language model engine": **llama.cpp** b12840 (its `LICENSE` is ggml's text, byte for byte,
+    so it sits under ggml's licence), **Vulkan-Headers** and **SPIRV-Headers** of the same SDK (`ggml-vulkan`
+    includes `vulkan.hpp`, `vulkan_core.h` and `spirv.hpp`, as the speech engine's does), and the MSVC and OpenMP
+    runtimes. No new licence files.
+  - **Not listed, on purpose:** llama.cpp's `vendor/` code (nlohmann/json, whose licence is in `licenses/`,
+    cpp-httplib, miniaudio, stb, the hashes). Only `common/` and `tools/` use it, and the build turns both off.
+    Nothing in `src/`, `include/` or `ggml/src/` includes it, and the five DLLs hold none of their names or copyright
+    lines. Gemma's model part was Task 3's. `THIRD-PARTY-NOTICES.txt` is unchanged.
+- **`verify-single-file.mjs`:** `TAURI_MARKERS` gains `llm_generate`, `llm_download`, `gemma-4-26B_q4_0-it.gguf` and
+  `Download Gemma`, as planned. Each is in `dist-desktop/` and not in `dist/describe.html`. A copy of the HTML file
+  with two of them planted fails the check. "Gemma 4" and "Gemma 4 on this computer" aren't markers (decision 10).
+- **LM12, the agent's half** (in desktop.md's *Size* and log):
+  - The MSIX is **37.7 MB** (39,479,851 bytes), against 21.3 MB (22,327,449) from the same tree without `llm\`.
+    Installed, it's 115.8 MB against 66.1 MB.
+  - All 28 engine files are inside with their `built.json` hashes: 9 beside the exe, 10 in `vulkan\`, 9 in `llm\`.
+    No `ggml*.dll` in `llm\` is byte-identical to a speech engine's.
+  - The staged release exe, with no `--engine`, loads `llm\` from beside it. `--llm-worker --template` printed the
+    fixture's template byte for byte. `--probe` ran Gemma on the RTX 2070 SUPER (experts on the processor, 2.1 s load
+    from a warm file cache, 169 prompt and 20 output tokens/s, cached prefix on the warm run).
+  - **Still the maintainer's:** the Windows App Certification Kit on this MSIX, and installing it. `npm run
+    desktop:pack` makes it again. The agent restored the earlier `release/DeScribe-v1.4.0-x64.msix` (2026-11-22)
+    after measuring, so the new one isn't in `release/`.
+- **For Task 9:** desktop.md's `desktop:pack` row and *What `pack-desktop.mjs` stages* now name `llm\`. Its Phase 37
+  line "In the MSIX: …" (under *On the graphics card*) and AGENTS.md's `desktop:pack` row still name only the speech
+  engines. The MSIX manifest and the CSP didn't change.
+- typecheck, lint, `npm test` (2,426), `notices --check` (both forms), build, `verify:single-file`, `npm run
+  desktop:test` (220 + 6) pass. `npm run test:e2e`: 169 passed, and `a11y.e2e.ts:233` failed under load again. It
+  passes alone.
+
+**Task 9 (2026-11-29):** the docs. Only Markdown changed. Nothing ran on a card: the maintainer chose docs only, so LM
+rows nobody has run are recorded as *not run*, with the reason. What was written, and what the next agent or the
+maintainer needs:
+- **AGENTS.md:** the Desktop row (`llm\`, the worker), `desktop:llm-runtime`, `desktop:fetch-models -- --llm`,
+  `desktop:pack` with `llm\`, and hard rule 2 (both `pack.json` lists; Gemma has no host). Rule 4 is unchanged: the
+  layering didn't change.
+- **DECISIONS.md D64:** what the build found and changed from this file, from Tasks 2–8's Handoffs.
+- **reference/local-llm.md:** as built. The stale *Task 4 decides* lines now say what the worker does (`crate::dll`,
+  not `libloading`; `lazy_mode` `OFF`; `no_host`; `no_alloc` and `moe_cache_*` unused; timings from `generate.rs`).
+  New: *The page's UI and stores (Task 7)* and *The measurements (LM3–LM8, LM13)*.
+- **reference/desktop.md:** a *Gemma on this computer (Phase 40)* section with the commands, the switches and the
+  **LM1–LM13 table**; the command count (fifteen; it had read "eight" since Phase 37 added `stt_devices`); `llm\` in Phase 37's MSIX
+  line; and the Store's Phase 40 rows, with drafts for the description and the certification note under *Input for
+  Phase 25*.
+- **reference/llm-providers.md:** the Gemma section (caps, room guard, usage, the `engine` message), the desktop
+  app's three extra clauses in the data-flow statement (quoted from `SettingsView.vue`), and a verification row M1.
+- **PRIVACY.md** (dated 29 November 2026), **USER_GUIDE.md** (a *Gemma on this computer (Windows app)* subsection
+  under §6, the Model paragraph, §9, and a troubleshooting row for each of `errors.ts`'s messages), **RELEASING.md**
+  (*The desktop app's model packs*: a new Gemma file, its template, a new llama.cpp tag), **TESTING.md** (Gemma's opt-in
+  tests and LM1–LM13), **ROADMAP.md** (§2, §5's layout, the status row).
+- **Also, beyond this task's list:** a CHANGELOG *Unreleased → Added* entry for Gemma, since a release needs one.
+- **The User Guide's speed line** gives the plan's estimate for a laptop's built-in graphics (5–12 minutes for a
+  summary of an hour), marked as an estimate (D55's rule), until LM13 has the laptop's numbers.
+- **A correction to *Required tests*:** the opt-in cargo tests read the file from `.llm-pack/` (`run.rs`'s `real()`),
+  not from `DESCRIBE_LLM_PACK_DIR`. TESTING.md says so.
+- **Still open, for the maintainer:**
+  - LM3, LM4, LM5's real questions, LM6 near the full context, LM7 in the app, LM8's memory, LM9, LM10's close
+    prompt and LM11 with Narrator;
+  - the certification kit for LM12, and LM13 on the work laptop;
+  - submitting desktop.md's Store wording.
+  - The acceptance criteria for real use, the download's Cancel and resume with the real file, the screen reader and
+    the Definition of Done's commit stay unticked until then.
+- `npm run lint` passes (Prettier included) after these edits.
+
+### Fix: the download seemed to stop at "14.4 GB of 14.4 GB" (2026-11-29)
+
+- **Cause:** once the file is in, `packs::download` hashes all 14.4 GB before naming it. The page wasn't told, and
+  Cancel did nothing until the hash was done. In a debug build `sha2` ran unoptimised (about 85 MB/s, so about three
+  minutes); release runs at about 2.5 GB/s, but a slow disk still makes the check take a minute or more.
+- **Fixed:** `src-tauri/Cargo.toml` builds `sha2` with `opt-level = 3` in the dev profile. `files::sha256_with` reports
+  each megabyte hashed and stops when asked. `download::Report` carries `checked` while a file is hashed, and the page
+  gets it as `checkedBytes` (left out otherwise). Cancel ends the check and keeps the whole `.part`, so the next attempt
+  only checks it. Gemma's band shows *Checking the download…* with the check on the bar, and announces it once.
+- **Speech pack:** its bridge ignores `checkedBytes`, so its band is unchanged. Its files are small enough that the
+  check is quick.
+- **Not checked yet:** a real 14.4 GB check in the app (Cancel during it, then Download again).

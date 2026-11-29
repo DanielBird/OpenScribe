@@ -1,9 +1,16 @@
 // Which provider the app uses for each job. One place to change, and one place for tests to swap.
-import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
+import type {
+  CloudLlmProviderId,
+  LlmProviderId,
+  TranscriptionProviderId,
+} from '../domain/transcript';
 import { createClaudeProvider, verifyClaudeKey } from './llm/claude';
 import { createClaudeAgent } from './llm/claudeAgent';
 import { createGeminiProvider, verifyGeminiKey } from './llm/gemini';
 import { createGeminiAgent } from './llm/geminiAgent';
+import { createLocalAgent } from './llm/local/agent';
+import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
+import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
@@ -55,18 +62,66 @@ export function setTranscriptionProviderForTests(
   else delete transcriptionOverrides[id];
 }
 
-export type LlmProviderFactory = (id: LlmProviderId, apiKey: string, model: string) => LlmProvider;
+let localLlmBridge: LocalLlmBridge | null = null;
+let localLlmBridgeOverride: LocalLlmBridge | null = null;
 
-const createLlmProvider: LlmProviderFactory = (id, apiKey, model) =>
-  id === 'claude'
-    ? createClaudeProvider({ apiKey, model })
-    : createGeminiProvider({ apiKey, model });
+/**
+ * The desktop app's Gemma commands: the local provider's requests, and Gemma's status, download and removal
+ * (Settings). Only the desktop build calls it: `null` in the web build.
+ */
+export function getLocalLlmBridge(): LocalLlmBridge | null {
+  if (localLlmBridgeOverride) return localLlmBridgeOverride;
+  if (!__DESKTOP__) return null;
+  return (localLlmBridge ??= createTauriLlmBridge());
+}
+
+/** Replaces Gemma's bridge in tests; `null` restores the real one. */
+export function setLocalLlmBridgeForTests(bridge: LocalLlmBridge | null): void {
+  localLlmBridgeOverride = bridge;
+}
+
+/**
+ * Asking for Gemma in the web build is a programming error: nothing there offers it. Each `local` case below sits
+ * behind `__DESKTOP__`, as the local transcription provider's does, so the web build leaves Gemma's code out.
+ */
+const GEMMA_IS_DESKTOP_ONLY = 'Gemma on this computer is only in the desktop app';
+
+/**
+ * `local` is for Gemma on this computer (Phase 40): the card to run on and what the request is doing. The cloud
+ * providers ignore it.
+ */
+export type LlmProviderFactory = (
+  id: LlmProviderId,
+  apiKey: string,
+  model: string,
+  local?: LocalLlmOptions,
+) => LlmProvider;
+
+const createLlmProvider: LlmProviderFactory = (id, apiKey, model, local = {}) => {
+  switch (id) {
+    case 'claude':
+      return createClaudeProvider({ apiKey, model });
+    case 'gemini':
+      return createGeminiProvider({ apiKey, model });
+    case 'local':
+      if (__DESKTOP__) {
+        const bridge = getLocalLlmBridge();
+        if (bridge) return createLocalLlmProvider({ ...local, bridge, model });
+      }
+      throw new Error(GEMMA_IS_DESKTOP_ONLY);
+  }
+};
 
 let llmFactoryOverride: LlmProviderFactory | null = null;
 
-/** Claude or Gemini (DECISIONS.md D7, D11), with the user's key. */
-export function getLlmProvider(id: LlmProviderId, apiKey: string, model: string): LlmProvider {
-  return (llmFactoryOverride ?? createLlmProvider)(id, apiKey, model);
+/** Claude or Gemini (DECISIONS.md D7, D11), with the user's key, or Gemma on this computer (D63), with none. */
+export function getLlmProvider(
+  id: LlmProviderId,
+  apiKey: string,
+  model: string,
+  local?: LocalLlmOptions,
+): LlmProvider {
+  return (llmFactoryOverride ?? createLlmProvider)(id, apiKey, model, local);
 }
 
 /** Replaces the provider factory in tests; `null` restores the real one. */
@@ -78,14 +133,27 @@ export type AgentProviderFactory = (
   id: LlmProviderId,
   apiKey: string,
   model: string,
+  local?: LocalLlmOptions,
 ) => AgentProvider;
 
-const createAgentProvider: AgentProviderFactory = (id, apiKey, model) =>
-  id === 'claude' ? createClaudeAgent({ apiKey, model }) : createGeminiAgent({ apiKey, model });
+const createAgentProvider: AgentProviderFactory = (id, apiKey, model, local = {}) => {
+  switch (id) {
+    case 'claude':
+      return createClaudeAgent({ apiKey, model });
+    case 'gemini':
+      return createGeminiAgent({ apiKey, model });
+    case 'local':
+      if (__DESKTOP__) {
+        const bridge = getLocalLlmBridge();
+        if (bridge) return createLocalAgent({ ...local, bridge, model });
+      }
+      throw new Error(GEMMA_IS_DESKTOP_ONLY);
+  }
+};
 
 /** Checks a Claude or Gemini key without sending any text. Rejects only when `signal` aborts. */
 export function verifyLlmKey(
-  id: LlmProviderId,
+  id: CloudLlmProviderId,
   apiKey: string,
   signal: AbortSignal,
 ): Promise<KeyCheckResult> {
@@ -94,9 +162,17 @@ export function verifyLlmKey(
 
 let agentFactoryOverride: AgentProviderFactory | null = null;
 
-/** The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key. */
-export function getAgentProvider(id: LlmProviderId, apiKey: string, model: string): AgentProvider {
-  return (agentFactoryOverride ?? createAgentProvider)(id, apiKey, model);
+/**
+ * The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key, or Gemma on this
+ * computer (D63), with none.
+ */
+export function getAgentProvider(
+  id: LlmProviderId,
+  apiKey: string,
+  model: string,
+  local?: LocalLlmOptions,
+): AgentProvider {
+  return (agentFactoryOverride ?? createAgentProvider)(id, apiKey, model, local);
 }
 
 /** Replaces the agent factory in tests; `null` restores the real one. */

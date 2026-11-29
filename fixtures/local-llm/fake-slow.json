@@ -1,0 +1,205 @@
+{
+  "load": {
+    "delayMs": 2000
+  },
+  "replies": [
+    {
+      "promptTokens": 5000,
+      "promptMs": 3000,
+      "tokenMs": 200,
+      "tokens": [
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        },
+        {
+          "text": " word"
+        }
+      ]
+    },
+    {
+      "promptTokens": 200,
+      "tokens": [
+        {
+          "text": "Quick"
+        },
+        {
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

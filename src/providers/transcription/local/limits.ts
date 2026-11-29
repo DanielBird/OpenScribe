@@ -47,8 +47,9 @@ export function localLimits() {
   };
 }
 
-/** A licence the speech models are under, by its SPDX id: how About names it and where its text is. */
+/** A licence a downloaded model is under, by its SPDX id: how About names it and where its text is. */
 export const MODEL_LICENCES: Readonly<Record<string, { name: string; url: string }>> = {
+  'Apache-2.0': { name: 'Apache 2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' },
   'CC-BY-4.0': {
     name: 'CC BY 4.0',
     url: 'https://creativecommons.org/licenses/by/4.0/legalcode.en',
@@ -67,9 +68,13 @@ export interface SpeechModelCredit {
 
 let credits: readonly SpeechModelCredit[] | null = null;
 
-/** The models' names, cards, licences and copyright. Throws for a licence `MODEL_LICENCES` doesn't know. */
+/** The speech models' names, cards, licences and copyright. Throws for a licence `MODEL_LICENCES` doesn't know. */
 export function speechModelCredits(): readonly SpeechModelCredit[] {
-  if (credits) return credits;
+  return (credits ??= modelCredits(pack.models));
+}
+
+/** A pack.json's `models` as About's credits (both packs, D54). Throws for a licence `MODEL_LICENCES` doesn't know. */
+export function modelCredits(listed: unknown): readonly SpeechModelCredit[] {
   const models = z
     .array(
       z.object({
@@ -79,10 +84,10 @@ export function speechModelCredits(): readonly SpeechModelCredit[] {
         copyright: z.string().min(1),
       }),
     )
-    .parse(pack.models);
-  credits = models.map((m) => {
+    .parse(listed);
+  return models.map((m) => {
     const licence = MODEL_LICENCES[m.licence];
-    if (!licence) throw new Error(`No link for the speech model licence ${m.licence}`);
+    if (!licence) throw new Error(`No link for the model licence ${m.licence}`);
     return {
       name: m.name,
       card: m.card,
@@ -90,5 +95,4 @@ export function speechModelCredits(): readonly SpeechModelCredit[] {
       copyright: m.copyright,
     };
   });
-  return credits;
 }

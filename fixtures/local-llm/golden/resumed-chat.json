@@ -1,0 +1,74 @@
+{
+  "input": {
+    "system": "You answer questions about a research project.\n\nSessions: s1, s2.",
+    "tools": [
+      {
+        "name": "search_transcripts",
+        "description": "Find turns that match a keyword query.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "The keyword query."
+            },
+            "sessions": {
+              "description": "Only these session keys.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": {
+              "description": "Which text to search.",
+              "type": "string",
+              "enum": [
+                "english",
+                "original",
+                "both"
+              ]
+            },
+            "page": {
+              "description": "Page of sessions, from 1.",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "thinking": false,
+    "turns": [
+      {
+        "role": "user",
+        "text": "What came up?"
+      },
+      {
+        "role": "model",
+        "thought": null,
+        "text": "Mostly the budget.",
+        "calls": []
+      },
+      {
+        "role": "user",
+        "text": "Who said so?"
+      },
+      {
+        "role": "model",
+        "thought": null,
+        "text": "Anna, in s1.",
+        "calls": []
+      },
+      {
+        "role": "user",
+        "text": "Anything else?"
+      }
+    ]
+  },
+  "prompt": "<bos><|turn>system\nYou answer questions about a research project.\n\nSessions: s1, s2.<|tool>declaration:search_transcripts{description:<|\"|>Find turns that match a keyword query.<|\"|>,parameters:{properties:{in:{description:<|\"|>Which text to search.<|\"|>,enum:[<|\"|>english<|\"|>,<|\"|>original<|\"|>,<|\"|>both<|\"|>],type:<|\"|>STRING<|\"|>},page:{description:<|\"|>Page of sessions, from 1.<|\"|>,type:<|\"|>INTEGER<|\"|>},query:{description:<|\"|>The keyword query.<|\"|>,type:<|\"|>STRING<|\"|>},sessions:{description:<|\"|>Only these session keys.<|\"|>,items:{type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>}},required:[<|\"|>query<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nWhat came up?<turn|>\n<|turn>model\nMostly the budget.<turn|>\n<|turn>user\nWho said so?<turn|>\n<|turn>model\nAnna, in s1.<turn|>\n<|turn>user\nAnything else?<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+}

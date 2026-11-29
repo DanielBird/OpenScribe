@@ -6,7 +6,15 @@ export const TRANSCRIPT_SCHEMA_VERSION = 1 as const;
 /** `'auto'`, or the language chosen on Setup as `normalizeLanguage()` returns it, e.g. `'de'`. */
 export type LanguageHint = string;
 export type TranscriptVersion = 'original' | 'en';
-export type LlmProviderId = 'claude' | 'gemini';
+/** The language models in the cloud, each used with the user's key. */
+export type CloudLlmProviderId = 'claude' | 'gemini';
+/** A cloud model, or Gemma on this computer in the desktop app (DECISIONS.md D63). */
+export type LlmProviderId = CloudLlmProviderId | 'local';
+
+/** A provider that needs the user's key and sends text to a company: Claude or Gemini, not Gemma. */
+export function isCloudLlmProvider(p: LlmProviderId): p is CloudLlmProviderId {
+  return p !== 'local';
+}
 /** The transcription engines this build knows: ElevenLabs, or the speech models on this computer (D50). */
 export type TranscriptionProviderId = 'elevenlabs' | 'local';
 

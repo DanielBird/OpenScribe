@@ -16,7 +16,8 @@ The same Vue app as the HTML file, in a Tauri 2 window, which draws with WebView
 --mode desktop` writes a normal multi-file build to `dist-desktop/`, and Tauri embeds it in `describe.exe`.
 `__DESKTOP__` is the only switch in `src/`. The Rust side is configuration, the launch splash, the close guard and
 transcription on the computer ([below](#transcribing-on-this-computer-phase-34)) with its speech models' download
-([below](#the-speech-models-download-phase-35)): eight commands of its own, no plugins, and a capability that grants
+([below](#the-speech-models-download-phase-35)), and Gemma on the computer
+([below](#gemma-on-this-computer-phase-40)): fifteen commands of its own, no plugins, and a capability that grants
 only those. The app is packed as MSIX with Microsoft's `winapp` CLI,
 not Tauri's bundler, and the Store signs, hosts and updates it.
 
@@ -44,7 +45,7 @@ set it yourself for any `winapp` command run by hand.
 |---|---|
 | `npm run desktop:dev` | `tauri dev`: the window on the Vite dev server in desktop mode, with hot reload. Rust changes rebuild and restart the window. |
 | `npm run desktop:build` | `tauri build --no-bundle`: runs `build:desktop`, then makes `src-tauri/target/release/describe.exe`. |
-| `npm run desktop:pack` | `scripts/pack-desktop.mjs`: checks both speech engines against their `built.json` and the third-party notices are up to date (D36), runs `desktop:build`, then makes an unsigned x64 MSIX, `release/DeScribe-v<version>-x64.msix`, for the Store, with the processor engine beside the exe and the Vulkan one in `vulkan\`. |
+| `npm run desktop:pack` | `scripts/pack-desktop.mjs`: checks the three engines against their `built.json` (the speech engines from `desktop:stt-runtime`, Gemma's from `desktop:llm-runtime`) and that the third-party notices are up to date (D36). Then it runs `desktop:build` and makes an unsigned x64 MSIX for the Store, `release/DeScribe-v<version>-x64.msix`. The speech processor engine goes beside the exe, the speech Vulkan engine in `vulkan\`, and llama.cpp in `llm\` (D63). |
 | `npm run desktop:pack -- --sign` | The same, signed with a development certificate, `devcert.pfx`, so it installs on this PC. |
 
 **Sizes (2026-10-31, version 1.0.0):**
@@ -56,8 +57,9 @@ set it yourself for any `winapp` command run by hand.
 0, and each of the others is 0–65535, the first above 0 (*App package requirements*, "Version numbering for Windows
 10 and 11 packages"). The script stops for any other version. An update needs a higher version.
 
-**What `pack-desktop.mjs` stages** in `src-tauri/target/msix/` (gitignored): `describe.exe` and
-`src-tauri/msix/Assets/`. The manifest, with the version written in, goes beside the stage in
+**What `pack-desktop.mjs` stages** in `src-tauri/target/msix/` (gitignored): `describe.exe`, the speech processor
+engine beside it, the speech Vulkan engine in `vulkan\`, Gemma's llama.cpp in `llm\`, and `src-tauri/msix/Assets/`.
+The manifest, with the version written in, goes beside the stage in
 `src-tauri/target/msix-manifest/`. The committed manifest never changes, and its `Version` is a placeholder.
 
 **Signing for this PC:** `winapp cert generate` makes `devcert.pfx` with the manifest's Publisher and the public
@@ -108,7 +110,7 @@ Made by `winapp manifest generate`, then edited:
   - **Why it's set:** WebView2's `msedgewebview2.exe` runs outside the package, so Windows doesn't redirect its
     writes. Installed 1.0.0, without `data_directory`, kept its profile in the unpackaged folder, shared with
     `tauri dev`, where an uninstall would have left it (keys included).
-- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's eight commands and nothing else
+- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's fifteen commands and nothing else
   (`build.rs` lists them with `AppManifest::commands`, so each needs its `allow-…` permission). Any other call is
   denied: `plugin:opener|open_url` ("opener.open_url not allowed"), `plugin:window|close`, an unknown command.
 - **DevTools:** debug builds have them. Release builds don't, because the `devtools` feature isn't enabled
@@ -170,6 +172,8 @@ Partner Center's exact wording with the next submission.
 | Direct link | *The listing's URL, for the work laptop.* |
 | Description (from Phase 36) | After Phase 35's sentence, among the features: "Transcribe on your computer: with NVIDIA's speech models, the recording stays on your computer and no ElevenLabs key is needed. It's slower than ElevenLabs and works in 25 European languages." *Record the submitted wording.* |
 | What's new in 1.3.0 | "Transcribe on your computer, without ElevenLabs: download the speech models in Settings, then choose This computer on Setup." |
+| Description (from Phase 40) | Phase 40's draft below, after Phase 35's sentence at the start (Policies 10.1.1 and 10.2.4), and a line among the features. *Record the submitted wording.* |
+| Certification notes (from Phase 40) | Phase 40's note below, after Phase 35's. |
 | Phase 36's checkpoint | `release/DeScribe-v1.3.0-x64.msix` (2026-11-16): unsigned, 5.4 MB, version 1.3.0.0. It has Phases 34–35 and Phase 36's checkpoint: the choice on Setup, progress, the last run in Settings, and About's Hugging Face text. *Submit it with Phase 35's description and certification note, after publishing PRIVACY.md.* |
 
 ### The certification kit
@@ -269,6 +273,7 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
   | `DESCRIBE_STT_FAKE` | A script from `fixtures/local-stt/` instead of the engine: progress, then a result, a failure or a crash |
   | `DESCRIBE_STT_PICK` | The file the Open dialog returns without showing, for CDP |
   | `DESCRIBE_STT_PRETEND_NO_AVX2` | `1`: as if the processor lacked AVX2 |
+  | `DESCRIBE_LLM_FAKE`, `DESCRIBE_LLM_RUNTIME_DIR`, `DESCRIBE_LLM_IDLE_SECS` | Gemma's (Phase 40): [local-llm.md](local-llm.md#the-commands-task-5) |
 
 - **The engine pref:** until Phase 36 there is no UI. In DevTools, set `localStorage['describe.v1.prefs']` to include
   `"transcriptionEngine": "local"` and reload. `"localTextCleanUp": false` keeps the text verbatim.
@@ -280,6 +285,10 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
     against 5.5 MB (5,743,233 bytes) from the same tree with the processor engine only. Installed, it's 65.5 MB against
     16.6 MB. `vulkan\` adds 48.9 MB uncompressed, 44.3 MB of it `ggml-vulkan.dll`, and about 15.6 MB to the MSIX.
     D58 lifts D50's 40 MB for this.
+  - **With Gemma's engine** (Phase 40, version 1.4.0, 2026-11-29, unsigned): the MSIX is **37.7 MB** (39,479,851
+    bytes), against 21.3 MB (22,327,449 bytes) from the same tree without `llm\`. Installed, it's 115.8 MB against
+    66.1 MB. `llm\` adds 49.7 MB uncompressed (43.7 MB of it `ggml-vulkan.dll`) and about 16.4 MB to the MSIX. The
+    model itself (14.4 GB) is a download, never in the package.
 
 | ID | Check | Maintainer's PC | Work laptop |
 |---|---|---|---|
@@ -385,8 +394,9 @@ DECISIONS.md D58; the engines and the numbers in [local-stt.md](local-stt.md#as-
   and the app's own (finding the app, starting the worker) keep their kind, since the processor would fail the same
   way (audit GPU-1). A panic in the decoder thread still reads as the card's: the worker dies, and a crash can't say
   where it came from.
-- **In the MSIX:** the processor engine beside `describe.exe` and the Vulkan engine in `vulkan\`
-  ([Size](#transcribing-on-this-computer-phase-34)). `vulkan-1.dll` is the graphics driver's and isn't in the package.
+- **In the MSIX:** the processor engine beside `describe.exe` and the Vulkan engine in `vulkan\`, and since Phase 40
+  Gemma's llama.cpp in `llm\` ([Size](#transcribing-on-this-computer-phase-34)). `vulkan-1.dll` is the graphics
+  driver's and isn't in the package.
 - **The agent's rows** ran on the debug exe over CDP, as in Phase 36, with `DESCRIBE_STT_PICK=tone-5s.wav`, and with
   the fakes where a row says so. The script isn't in the repo.
 
@@ -402,6 +412,61 @@ DECISIONS.md D58; the engines and the numbers in [local-stt.md](local-stt.md#as-
 | G8 | A 1-hour recording on the RTX 2070 SUPER and on the UHD 770: times, peak memory, the cards' memory. | **Pass (the agent, the app's worker):** 25.8 s and 335.2 s, against 201.9 s on the processor. Peak commit 9.4 and 8.7 GB; the RTX 1.6 GB of its own memory, the UHD 770 1.1 GB shared. No empty 30 s window. In [local-stt.md](local-stt.md#as-built-phase-37). | |
 | G9 | The work laptop: Phase 36's L9 recordings on the Radeon 740M, plugged in and on battery, and the 1-hour one during a Teams call. Measured, not a gate (D58). | | *The maintainer: [local-stt.md](local-stt.md#the-work-laptop-on-its-graphics-card-phase-37-g9).* |
 | G10 | The MSIX: its size before and after, both engines inside, the Windows App Certification Kit passes. | **Pass.** The agent (2026-11-20): 21.1 MB against 5.5 MB without the Vulkan engine; installed 65.5 MB against 16.6 MB; all 19 engine files inside with their built hashes. **The maintainer** (2026-11-20): the certification kit passed on the latest build, `release/DeScribe-v1.3.0-x64.msix` with both engines. | |
+
+## Gemma on this computer (Phase 40)
+
+DECISIONS.md D63, D64; the file, the engine, the worker, placement and the numbers in [local-llm.md](local-llm.md).
+
+- **The commands** (`src-tauri/src/llm/commands.rs`), beside the speech commands. Their arguments and answers are in
+  [local-llm.md](local-llm.md#the-commands-task-5):
+
+  | Command | What it does |
+  |---|---|
+  | `llm_status` | `missing`, `downloading`, `ready`, or `unusable` (`cpu`, `damaged`, `outdated`), with the pack's info |
+  | `llm_download { downloadId, onProgress }` | Downloads the file `llm-pack/pack.json` lists, as `stt_download` does (D54), with 1 GB to spare checked first |
+  | `llm_download_cancel { downloadId }` | Stops that download; the `.part` file is kept |
+  | `llm_remove_model` | Ends an idle worker, then deletes the file, its part and receipt; `in-use` while a request runs or waits |
+  | `llm_generate { requestId, device, request, onEvent }` | Queues one request; starts the worker on the first; events `waiting`, `loading`, `prompt`, `token` |
+  | `llm_cancel { requestId }` | Drops a waiting request, or cancels the running one (the worker is ended if it hasn't confirmed in 5 s) |
+
+- **The worker:** `describe.exe --llm-worker`, in a job object as the speech worker. It loads llama.cpp from `llm\`
+  beside the exe, or in a debug build from `DESCRIBE_LLM_RUNTIME_DIR` or `src-tauri/llm-runtime/`. It keeps the model
+  loaded for 10 minutes without a request, and makes way when a transcription starts on its card while it's idle.
+- **Where the file lives:** the package's `LocalCache\llm-pack\<pack id>\`, or
+  `%LOCALAPPDATA%\io.github.danielbird.describe\llm-pack\` unpackaged, beside `speech-pack\`. Each pack's clean-up and
+  **Remove** touch only folders whose receipt is of their kind. **Clear saved data** leaves it.
+- **Closing** during a request (running or waiting) or Gemma's download asks first. F5 cancels the page's requests
+  and the download; the model stays loaded. A power request keeps Windows awake while a request runs.
+- **Debug-build switches** (none work in a release build):
+
+  | Variable | Effect |
+  |---|---|
+  | `DESCRIBE_LLM_FAKE` | A script from `fixtures/local-llm/fake-*.json` instead of the engine. Gemma stays *missing* until the (test) pack is downloaded |
+  | `DESCRIBE_LLM_RUNTIME_DIR` | Where llama.cpp's DLLs are, if not `src-tauri/llm-runtime/` |
+  | `DESCRIBE_LLM_IDLE_SECS` | The idle time in seconds instead of 10 minutes |
+  | `DESCRIBE_LLM_PACK_DIR` | The root the file goes to (and is checked in). `npm run desktop:fetch-models -- --llm` fills `.llm-pack/` |
+  | `DESCRIBE_LLM_PACK_TEST_LIST` | A list to use instead of the compiled `pack.json`. `scripts/speech-pack-test-server.mjs` writes `.speech-pack-test/test-llm-pack.json`, for an 8 MB made-up `gemma.gguf` |
+  | `DESCRIBE_STT_FAKE_DEVICES`, `DESCRIBE_STT_PRETEND_NO_GPU` | The card list Gemma's band reads is the speech engine's (`stt_devices`), so these switch it too |
+
+- **The agent's rows** ran on the debug exe over CDP, as in Phase 36, with a scratch WebView2 profile, one made-up
+  card (`DESCRIBE_STT_FAKE_DEVICES`), the stand-in server's test pack, the fake worker and `DESCRIBE_LLM_IDLE_SECS=6`.
+  The script isn't in the repo.
+
+| ID | Check | Maintainer's PC | Work laptop |
+|---|---|---|---|
+| LM1 | Settings with a card: **Download Gemma (14.4 GB)**, its progress, Cancel and a second Download (resumed where the network honours Range), *ready*, **Remove**. Without a card: the band's one line and no Download. On the work laptop, through the company network (as S1). | **In part (the agent):** the test pack downloaded to *ready* and **Remove Gemma** removed it, during LM2. The real file came down through `desktop:fetch-models -- --llm`, not the app (Task 4). The download code is the speech models' (S1–S10). Without a card, and **Run on** with two: `LocalModelSection.spec.ts`. *Cancel and resume with the real file in the app, and the band without a card: the maintainer.* | *not run* |
+| LM2 | Greyed out until the download, choosable after, greyed again after **Remove** but still the saved choice; **Summarise**, a chat question and **Translate** each say it isn't ready. | **Pass (the agent):** the project model list greyed out before the download, choosable after it, greyed again after Remove and still the saved choice; a chat question and **Summarise all** each said Gemma isn't downloaded, with **Open Settings**, and the queue stopped at the first session. *Translate wasn't driven* (it needs a transcript on Output): `TranslateDialog.spec.ts` covers the disabled radio and its note. | *not run* |
+| LM3 | **Translate to English** with Gemma: a 37-minute German and a French transcript, beside Claude's; the time and Timings. | *Not run: the maintainer's transcripts and Claude's runs.* | *LM13* |
+| LM4 | **Add to project** with Gemma: a German session translated and summarised; its quotes found or marked; the time. | *Not run: the maintainer.* | *LM13* |
+| LM5 | The chat: three questions, one a follow-up, then `/compact`; quotes checked; **Stop** within 2 s; Low and High effort. | **Stop (the agent, fake worker):** "Stopped" in about 20 ms, and the next question answered. *The real questions, `/compact` and the efforts: the maintainer.* | *LM13* |
+| LM6 | Placement and memory on the RTX 2070 SUPER and the UHD 770, at a short prompt and near the full context. | **In part (the agent, `--probe`):** at a 2,166-token prompt, the RTX put the experts on the processor and the UHD 770 everything on the card; both fit the 65,536 context ([local-llm.md](local-llm.md#placement-and-memory-task-4-part-of-lm6)). *Near the full context: not run.* | *LM13* |
+| LM7 | Prefix reuse: the second question reads far fewer tokens; after a translation batch, the next reads in full. | **In the worker (the agent):** a restored checkpoint read 28 of 3,202 tokens, with the same greedy answer. *In the app: not run.* | |
+| LM8 | A local transcription and a Gemma summary at once on one card; then a transcription within ten idle minutes ends Gemma's worker. | **The rule (the agent):** `llm_worker.rs` and `host.rs` end an idle worker for a transcription on its card, and not a busy one. *Real memory on one card: not run.* | |
+| LM9 | Network off: LM3–LM5 work; no connection from DeScribe. | *Not run: the maintainer, with LM3–LM5.* | |
+| LM10 | Closing during a request asks first; F5 cancels it; ten idle minutes end the worker, and the next request says "Loading Gemma…". | **Pass (the agent):** "Loading Gemma…" on the first question, and again after the idle time; F5 while the model loaded cancelled the page's requests and the load carried on, and a new question answered. *The close prompt: not run (a native task dialog).* | *not run* |
+| LM11 | The failures with the fake worker, each message, **Summarise all**'s stops, "Waiting for Gemma…", a screen reader. | **Pass (the agent):** each message as in the User Guide's troubleshooting; **Summarise all** stopped at the first session on not ready, `no-card`, `memory` and `gpu`, and went on past `too-long` and `bad_output`; the chat's `too-long` names /compact; "Waiting for Gemma…" behind a summary. *Narrator: not run* (the live regions are unit-tested). | |
+| LM12 | The MSIX: size before and after, all three engines inside, the certification kit passes. | **In part (the agent):** 37.7 MB against 21.3 MB without `llm\`; all 28 engine files inside with their hashes; the staged exe runs Gemma from `llm\` ([Size](#transcribing-on-this-computer-phase-34)). *The certification kit and installing it: the maintainer.* | |
+| LM13 | The Store build on the work laptop: LM6's measures on the Radeon 740M, then LM3, LM4 and one LM5 question, plugged in and on battery. Measured, not a gate. | | *The maintainer.* |
 
 ## Input for Phase 25
 
@@ -434,6 +499,17 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
     huggingface.co, only when the user clicks it. They are data, not code: the speech engine that reads them ships
     in the package, and the app checks each file's size and SHA-256 before using it. Nothing is downloaded at
     launch or in the background."
+- **Phase 40's wording, drafted** (the same policies). The maintainer submits it with the release that has Gemma:
+  - **At the start of the description, after Phase 35's sentence:** "Gemma is optional too: when you ask, DeScribe
+    downloads Google's Gemma 4 model, about 14.4 GB, from Hugging Face, to translate, summarise and answer questions
+    on your computer. It needs a graphics card and is slower than Claude or Gemini."
+  - **Among the features:** "Translate, summarise and ask about projects on your computer: with Google's Gemma 4,
+    transcripts, summaries and chats aren't sent anywhere, and no Claude or Gemini key is needed."
+  - **Certification notes:** "In Settings, Download Gemma fetches one Google model file (about 14.4 GB) from
+    huggingface.co, only when the user clicks it, and only on a computer with a graphics card. It is data, not code:
+    the engine that reads it (llama.cpp) ships in the package, and the app checks the file's size and SHA-256 before
+    using it. Nothing is downloaded at launch or in the background. The model runs in a process the app starts and
+    makes no network connections."
 - **Storage isn't persistent:** `navigator.storage.persist()` could ask for it, so Windows doesn't evict it under
   storage pressure.
 - **One instance, ARM64, moving data over from the HTML file:** still out of scope (the app starts with no saved
@@ -460,4 +536,6 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
 | 2026-11-20 | Maintainer's PC, debug exe over CDP (the agent) | Phase 37's G1, G5, G6, G7, and runs on each card with the real engine | As in the [G table](#on-the-graphics-card-phase-37). |
 | 2026-11-20 | Maintainer's PC (the agent) | `npm run desktop:pack`, before and after the Vulkan engine | 5.5 MB, then 21.1 MB; the engine files checked against `built.json` inside the MSIX. |
 | 2026-11-20 | Maintainer's PC (the maintainer) | Windows App Certification Kit on the 1.3.0 MSIX with both engines (G10) | **Passed.** |
+| 2026-11-29 | Maintainer's PC, debug exe over CDP, the fake Gemma worker and the stand-in server (the agent) | Phase 40's LM2, LM5's Stop, LM10 (idle end, F5) and LM11 (not ready, `no-card`, `memory`, `gpu`, `too-long` in a session and in the chat, `bad_output`, "Waiting for Gemma…") | All pass; details in the phase file's Handoff (Task 7). LM10's close prompt wasn't run: the task dialog is native. |
+| 2026-11-29 | Maintainer's PC (the agent) | `npm run desktop:pack`, before and after Gemma's engine (Phase 40's LM12, first half) | 21.3 MB, then 37.7 MB. All 28 engine files are in the MSIX with their `built.json` hashes, in three folders. The staged release exe's `--llm-worker --template` and `--probe` load `llm\` from beside it, and Gemma runs on the RTX 2070 SUPER. |
 | – | Work laptop | W1–W16 from the direct link | Not run |

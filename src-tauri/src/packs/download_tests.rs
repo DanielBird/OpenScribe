@@ -192,7 +192,7 @@ fn run_with(
 ) -> (Result<(), DownloadError>, Vec<(u64, u64)>) {
   let opts = Options { user_agent: "DeScribe/0.0.0-test".into(), allow_loopback_http: true, free_bytes: free };
   let mut reports = Vec::new();
-  let result = download(def, root, state, &opts, &mut |r, t| reports.push((r, t)));
+  let result = download(def, root, state, &opts, &mut |r| reports.push((r.received, r.total)));
   (result, reports)
 }
 
@@ -519,7 +519,7 @@ fn an_unpinned_url_is_never_requested() {
   let def = served(&server, "1.0.0");
   let state = Downloading::new(def.info().download_bytes);
   let opts = Options { user_agent: "x".into(), allow_loopback_http: false, free_bytes: &plenty };
-  let error = download(&def, &root.0, &state, &opts, &mut |_, _| {}).unwrap_err();
+  let error = download(&def, &root.0, &state, &opts, &mut |_| {}).unwrap_err();
   assert_eq!(error.kind, DownloadErrorKind::Gone);
   assert!(server.requests().is_empty());
 }
@@ -604,6 +604,85 @@ fn what_a_part_file_holds_counts_as_already_on_the_disk() {
   run_with(&def, &root.0, &state, &move |_| Some(just_enough)).0.unwrap();
   assert_eq!(server.requests()[0].range, Some(have as u64), "resumed, not refused for space it already has");
   assert!(matches!(pack::check(&root.0, &def), PackState::Ready(_)));
+}
+
+/// Every report of a download of Gemma's test pack, with `on_report` seeing each as it comes.
+fn gemma_reports(
+  def: &LlmPackDef,
+  root: &Path,
+  state: &Downloading,
+  on_report: &dyn Fn(&Report),
+) -> (Result<(), DownloadError>, Vec<Report>) {
+  let opts = Options { user_agent: "DeScribe/0.0.0-test".into(), allow_loopback_http: true, free_bytes: &plenty };
+  let mut reports = Vec::new();
+  let result = download(def, root, state, &opts, &mut |r| {
+    on_report(&r);
+    reports.push(r);
+  });
+  (result, reports)
+}
+
+#[test]
+fn the_page_is_told_while_a_file_that_has_arrived_is_checked() {
+  let server = gemma_server();
+  let root = TempDir::new("dl-llm-checking");
+  let def = served_llm(&server, "1.0.0");
+  let total = GEMMA.len() as u64;
+  let state = Downloading::new(def.download_bytes());
+  let (result, reports) = gemma_reports(&def, &root.0, &state, &|_| {});
+  result.unwrap();
+  let checks: Vec<&Report> = reports.iter().filter(|r| r.checked.is_some()).collect();
+  assert_eq!(checks.first().map(|r| (r.received, r.checked)), Some((total, Some(0))), "{reports:?}");
+  assert!(checks.iter().all(|r| r.received == total), "the file is in while it is checked: {reports:?}");
+  assert!(checks.windows(2).all(|w| w[0].checked <= w[1].checked), "the check only grows: {reports:?}");
+  let first_check = reports.iter().position(|r| r.checked.is_some()).unwrap();
+  assert!(reports[..first_check].iter().all(|r| r.checked.is_none()), "no check before the file is in");
+  assert_eq!(reports.last(), Some(&Report { received: total, total, checked: None }), "the end is the download's");
+}
+
+#[test]
+fn cancel_ends_the_check_and_keeps_the_whole_part() {
+  let server = gemma_server();
+  let root = TempDir::new("dl-llm-check-cancel");
+  let def = served_llm(&server, "1.0.0");
+  let dir = root.0.join(&def.id);
+  pack::claim(&dir, &def).unwrap();
+  // A whole `.part` from a download stopped during its check: nothing is fetched, the check runs at once.
+  std::fs::write(dir.join("gemma.gguf.part"), GEMMA).unwrap();
+  let state = Downloading::new(def.download_bytes());
+  let (result, reports) = gemma_reports(&def, &root.0, &state, &|r| {
+    if r.checked.is_some() {
+      state.cancel();
+    }
+  });
+  assert_eq!(kind(result), DownloadErrorKind::Cancelled);
+  assert!(server.requests().is_empty(), "{:?}", server.requests());
+  assert!(reports.iter().any(|r| r.checked.is_some()));
+  assert_eq!(std::fs::read(dir.join("gemma.gguf.part")).unwrap(), GEMMA, "the part is kept for the next attempt");
+  assert!(!dir.join("gemma.gguf").exists());
+
+  let state = Downloading::new(def.download_bytes());
+  gemma_reports(&def, &root.0, &state, &|_| {}).0.unwrap();
+  assert!(server.requests().is_empty(), "the next attempt only checks it");
+  assert!(matches!(pack::check(&root.0, &def), PackState::Ready(_)));
+}
+
+#[test]
+fn the_hash_stops_when_asked_and_counts_what_it_read() {
+  let root = TempDir::new("hash-stop");
+  let path = root.0.join("file.bin");
+  let bytes = vec![7u8; (1 << 20) + 5];
+  std::fs::write(&path, &bytes).unwrap();
+  let mut seen = Vec::new();
+  let whole = pack::sha256_with(&path, &mut |n| {
+    seen.push(n);
+    true
+  })
+  .unwrap();
+  assert_eq!(whole, hash(&bytes));
+  assert_eq!(seen.last(), Some(&(bytes.len() as u64)));
+  let stopped = pack::sha256_with(&path, &mut |_| false).unwrap_err();
+  assert_eq!(stopped.kind(), std::io::ErrorKind::Interrupted);
 }
 
 #[test]

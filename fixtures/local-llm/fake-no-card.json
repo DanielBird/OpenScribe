@@ -1,0 +1,9 @@
+{
+  "load": {
+    "failure": {
+      "kind": "no-card",
+      "detail": "the Vulkan engine found no graphics card"
+    }
+  },
+  "replies": []
+}

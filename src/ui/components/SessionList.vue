@@ -15,6 +15,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useProjectUi } from '../composables/useProjectUi';
 import { useRovingListbox } from '../composables/useRovingListbox';
 import ErrorDetails from './ErrorDetails.vue';
+import OpenSettingsButton from './OpenSettingsButton.vue';
 import PipelineStatus from './PipelineStatus.vue';
 import SummariseDialog from './SummariseDialog.vue';
 
@@ -181,6 +182,7 @@ watch(
     <div v-else-if="!busy && pending.length > 0" class="foot">
       <p v-if="pipeline.stopped" class="error" role="alert">{{ pipeline.stopped.userMessage }}</p>
       <ErrorDetails v-if="pipeline.stopped" :error="pipeline.stopped" />
+      <OpenSettingsButton :error="pipeline.stopped" />
       <button type="button" class="button" @click="confirming = true">
         Summarise all ({{ pending.length }})
       </button>

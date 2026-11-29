@@ -1,0 +1,14 @@
+{
+  "input": {
+    "system": "Translate each turn into English. Reply with JSON.",
+    "tools": [],
+    "thinking": false,
+    "turns": [
+      {
+        "role": "user",
+        "text": "{\"turns\":[{\"id\":\"t1\",\"text\":\"Guten Tag.\"}]}"
+      }
+    ]
+  },
+  "prompt": "<bos><|turn>system\nTranslate each turn into English. Reply with JSON.<turn|>\n<|turn>user\n{\"turns\":[{\"id\":\"t1\",\"text\":\"Guten Tag.\"}]}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+}

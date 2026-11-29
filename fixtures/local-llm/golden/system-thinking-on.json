@@ -1,0 +1,14 @@
+{
+  "input": {
+    "system": "You answer questions about a research project.\n\nSessions: s1, s2.",
+    "tools": [],
+    "thinking": true,
+    "turns": [
+      {
+        "role": "user",
+        "text": "What came up?"
+      }
+    ]
+  },
+  "prompt": "<bos><|turn>system\n<|think|>\nYou answer questions about a research project.\n\nSessions: s1, s2.<turn|>\n<|turn>user\nWhat came up?<turn|>\n<|turn>model\n"
+}

@@ -19,7 +19,8 @@ const TAURI_IPC_SOURCES = ['ipc:', 'http://ipc.localhost'];
 /** Strings that only Tauri's JavaScript contains: the web build must never include it. */
 // Tauri's own globals and IPC host, the desktop app's local transcription (DECISIONS.md D53), and the speech models'
 // download and its Settings band (D54). The pack's id isn't one: both builds name a local transcript's models from it
-// (Phase 36). The pack list itself is, by a model's file name.
+// (Phase 36). The pack list itself is, by a model's file name. Gemma's commands, its pack's file and its Settings band
+// (D63) too; its labels "Gemma 4" and "Gemma 4 on this computer" aren't markers, since both builds name it.
 const TAURI_MARKERS = [
   '__TAURI__',
   '__TAURI_INTERNALS__',
@@ -31,6 +32,10 @@ const TAURI_MARKERS = [
   'Try on the processor',
   'parakeet-tdt-0.6b-v3.q8_0.gguf',
   'Download speech models',
+  'llm_generate',
+  'llm_download',
+  'gemma-4-26B_q4_0-it.gguf',
+  'Download Gemma',
 ];
 const EXPECTED_FILE = 'describe.html';
 const WARN_BYTES = 3 * 1024 * 1024;

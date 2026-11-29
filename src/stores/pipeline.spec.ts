@@ -9,6 +9,7 @@ import type { TranscriptDoc } from '../domain/transcript';
 import { staleTurnIds } from '../domain/translation';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
+import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { clearCorpusCache } from '../storage/corpusCache';
 import { clearLastTranscript, saveTranscriptLink } from '../storage/idb';
@@ -57,31 +58,37 @@ type Respond = (req: StructuredRequest<unknown>, n: number) => unknown;
 function fakeClaude(folder: MemoryFolder | null = null) {
   const requests: Request[] = [];
   const writesAt: number[] = [];
-  const state: { respond: Respond | null } = { respond: null };
-  setLlmProviderFactoryForTests((id, apiKey, model): LlmProvider => ({
-    id,
-    model,
-    async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
-      const n =
-        requests.push({
-          schemaName: req.schemaName,
-          input: req.input,
-          provider: id,
-          model,
-          apiKey,
-        }) - 1;
-      writesAt.push(folder?.writes.length ?? 0);
-      const custom = state.respond
-        ? await state.respond(req as StructuredRequest<unknown>, n)
-        : undefined;
-      if (custom !== undefined) return custom as T;
-      if (req.schemaName === 'translation_batch') {
-        const { segments } = JSON.parse(req.input) as { segments: { id: string }[] };
-        return { translations: segments.map((s) => ({ id: s.id, text: `EN ${s.id}` })) } as T;
-      }
-      return summaryReplyForInput(req.input) as T;
-    },
-  }));
+  const state: { respond: Respond | null; local: LocalLlmOptions | undefined } = {
+    respond: null,
+    local: undefined,
+  };
+  setLlmProviderFactoryForTests((id, apiKey, model, local): LlmProvider => {
+    state.local = local;
+    return {
+      id,
+      model,
+      async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
+        const n =
+          requests.push({
+            schemaName: req.schemaName,
+            input: req.input,
+            provider: id,
+            model,
+            apiKey,
+          }) - 1;
+        writesAt.push(folder?.writes.length ?? 0);
+        const custom = state.respond
+          ? await state.respond(req as StructuredRequest<unknown>, n)
+          : undefined;
+        if (custom !== undefined) return custom as T;
+        if (req.schemaName === 'translation_batch') {
+          const { segments } = JSON.parse(req.input) as { segments: { id: string }[] };
+          return { translations: segments.map((s) => ({ id: s.id, text: `EN ${s.id}` })) } as T;
+        }
+        return summaryReplyForInput(req.input) as T;
+      },
+    };
+  });
   return { requests, writesAt, state };
 }
 
@@ -723,6 +730,78 @@ describe('Summarise in Project mode', () => {
     expect(pipeline.stopped).toMatchObject({ kind });
     expect(pipeline.isBusy).toBe(false);
     if (kind === 'auth') expect(pipeline.needsKey).toBe(true);
+  });
+
+  describe('with Gemma on this computer (Phase 40)', () => {
+    /** The project model's provider is Gemma: the model list offers it only in the desktop app. */
+    function useGemma() {
+      const settings = useSettingsStore();
+      settings.claudeKey = '';
+      vi.spyOn(settings, 'projectProvider', 'get').mockReturnValue('local');
+      return settings;
+    }
+
+    it('needs no key, runs on the saved card, and says while Gemma loads or waits', async () => {
+      const doc = withTranslation(german('s1'));
+      const folder = memoryFolder('P', projectFiles([doc]));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      const settings = useGemma();
+      settings.setLlmDevice({ name: 'NVIDIA GeForce RTX 2070 SUPER', nth: 0 });
+      const pipeline = usePipelineStore();
+      expect(pipeline.needsKey).toBe(false);
+      const seen: unknown[] = [];
+      llm.state.respond = () => {
+        llm.state.local?.onActivity?.({ state: 'waiting' });
+        seen.push(pipeline.current?.gemma);
+        llm.state.local?.onActivity?.({ state: 'loading' });
+        seen.push(pipeline.current?.gemma);
+        llm.state.local?.onActivity?.({ state: 'reading', done: 1, total: 4 });
+        seen.push(pipeline.current?.gemma);
+        return undefined;
+      };
+
+      await pipeline.summarise([doc.id]);
+      expect(llm.requests[0]).toMatchObject({ provider: 'local', apiKey: '' });
+      expect(llm.state.local?.device).toEqual({ name: 'NVIDIA GeForce RTX 2070 SUPER', nth: 0 });
+      expect(seen).toEqual(['waiting', 'loading', null]);
+      expect(pipeline.statusOf(doc.id)).toBe('ok');
+    });
+
+    it.each(['not-ready', 'no-card', 'memory', 'gpu'] as const)(
+      'stops the queue on %s, which every session would meet',
+      async (reason) => {
+        const docs = [1, 2, 3].map((n) => withTranslation(german(`s${n}`, n)));
+        const folder = memoryFolder('P', projectFiles(docs));
+        const llm = fakeClaude(folder);
+        await readyProject(folder);
+        useGemma();
+        llm.state.respond = () => {
+          throw new ProviderError('validation', 'Gemma failed.', { local: reason });
+        };
+        const pipeline = usePipelineStore();
+        await pipeline.summarise(docs.map((d) => d.id));
+        expect(llm.requests).toHaveLength(1);
+        expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'none', 'none']);
+        expect(pipeline.stopped).toMatchObject({ opts: { local: reason } });
+      },
+    );
+
+    it('moves on past a session too long for Gemma', async () => {
+      const docs = [1, 2].map((n) => withTranslation(german(`s${n}`, n)));
+      const folder = memoryFolder('P', projectFiles(docs));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      useGemma();
+      llm.state.respond = (_req, n) => {
+        if (n === 0) throw new ProviderError('validation', 'Too long.', { local: 'too-long' });
+        return undefined;
+      };
+      const pipeline = usePipelineStore();
+      await pipeline.summarise(docs.map((d) => d.id));
+      expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'ok']);
+      expect(pipeline.stopped).toBeNull();
+    });
   });
 
   it('stops the queue on a Gemini rate limit, but not on a Claude one', async () => {

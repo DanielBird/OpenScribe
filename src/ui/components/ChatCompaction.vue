@@ -4,10 +4,12 @@ import type { ChatCompactionMessage } from '../../stores/chat';
 import AnswerBlocks from './AnswerBlocks.vue';
 import ChatActivity from './ChatActivity.vue';
 import ErrorDetails from './ErrorDetails.vue';
+import OpenSettingsButton from './OpenSettingsButton.vue';
 
 // A `/compact` in the project chat (Phase 22, D33): a divider, since the agent now remembers only its summary of the
 // messages above it. The summary and its cost open under it; opening moves nothing already shown.
-defineProps<{ message: ChatCompactionMessage; corpus: CorpusReader | null }>();
+// `note`: what the running compaction waits for ("Loading Gemma…", Phase 40), in place of "Compacting…".
+defineProps<{ message: ChatCompactionMessage; corpus: CorpusReader | null; note?: string }>();
 const emit = defineEmits<{ retry: [] }>();
 </script>
 
@@ -22,11 +24,12 @@ const emit = defineEmits<{ retry: [] }>();
     </details>
     <p v-else-if="message.status === 'running'" class="running">
       <span class="spinner" role="presentation" aria-hidden="true" />
-      Compacting…
+      {{ note || 'Compacting…' }}
     </p>
     <div v-else-if="message.error" class="error">
       <p>{{ message.error.userMessage }}</p>
       <button type="button" class="button" @click="emit('retry')">Try again</button>
+      <OpenSettingsButton :error="message.error" />
       <ErrorDetails :error="message.error" />
     </div>
   </div>

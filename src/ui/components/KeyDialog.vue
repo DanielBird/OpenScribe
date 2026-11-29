@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { LlmProviderId } from '../../domain/transcript';
+import type { CloudLlmProviderId } from '../../domain/transcript';
 import { useSettingsStore } from '../../stores/settings';
 import { PROVIDER_NAMES } from '../providerNames';
 import ApiKeyField from './ApiKeyField.vue';
@@ -12,7 +12,7 @@ const props = defineProps<{
   open: boolean;
   title: string;
   confirmLabel: string;
-  provider: LlmProviderId;
+  provider: CloudLlmProviderId;
 }>();
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 defineSlots<{ default?: () => unknown }>();

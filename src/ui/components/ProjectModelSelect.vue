@@ -1,61 +1,82 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { computed, useId } from 'vue';
 import { BUDGET_LEVELS, readingHours, TOOL_CALL_LEVELS } from '../../features/agent/limits';
-import { AGENT_EFFORTS, PROJECT_MODELS } from '../../providers/llm/models';
+import { AGENT_EFFORTS, PROJECT_MODELS, projectProviderOf } from '../../providers/llm/models';
 import type { AgentEffort } from '../../providers/llm/types';
-import { useSettingsStore } from '../../stores/settings';
+import { useLocalModelStore } from '../../stores/localModel';
+import { readingLevelsFor, useSettingsStore } from '../../stores/settings';
 import { PROVIDER_LIST } from '../providerNames';
 
 // The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, each provider's models together.
 // Used by the Analyse header and the Add to project dialog; the parent supplies the label (via `id`) and the styling
 // (via `class`), which go on the select. `chatSettings` adds the chat's effort and budgets per question (D48), for the
-// header, where the chat is.
+// header, where the chat is. In the desktop app Gemma comes last, disabled until it's downloaded (Phase 40, decision
+// 11). A saved Gemma stays chosen while it isn't ready, and is never swapped for a cloud model: what needs it says so.
+/** Desktop only, so the web build has none of its words. */
+const NOT_READY_LABEL = __DESKTOP__ ? 'Gemma 4 (download in Settings)' : '';
+/** Gemma costs nothing, so its budgets cost time instead. */
+const LOCAL_HINT = __DESKTOP__ ? 'Per question. Higher takes longer.' : '';
 defineOptions({ inheritAttrs: false });
 defineProps<{ chatSettings?: boolean }>();
 
 const settings = useSettingsStore();
+const localModel = useLocalModelStore();
 const id = useId();
 
-const models = PROVIDER_LIST.flatMap((p) =>
-  PROJECT_MODELS.options.filter((m) => m.provider === p.id),
+const models = [
+  ...PROVIDER_LIST.flatMap((p) => PROJECT_MODELS.options.filter((m) => m.provider === p.id)),
+  ...PROJECT_MODELS.options.filter((m) => m.provider === 'local'),
+];
+const options = computed(() =>
+  models.map((m) => {
+    const waits = m.provider === 'local' && !localModel.ready;
+    return { id: m.id, label: waits ? NOT_READY_LABEL : m.label, disabled: waits };
+  }),
 );
+/** Gemma's reading levels are its own, and it costs nothing. */
+const local = computed(() => projectProviderOf(settings.projectModel) === 'local');
 
 const EFFORT_LABELS: Record<AgentEffort, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
-const groups = [
-  {
-    key: 'agentEffort',
-    legend: 'Effort',
-    tip: 'How hard the model thinks at each step.',
-    options: AGENT_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value], hidden: '' })),
-  },
-  {
-    key: 'agentToolBudget',
-    legend: 'Tool calls',
-    tip: 'How many searches and reads the model can make.',
-    options: BUDGET_LEVELS.map((value) => ({
-      value,
-      label: String(TOOL_CALL_LEVELS[value]),
-      hidden: '',
-    })),
-  },
-  {
-    key: 'agentReadingBudget',
-    legend: 'Reading',
-    tip: 'How many hours of transcript the model can read.',
-    options: BUDGET_LEVELS.map((value) => ({
-      value,
-      label: `${readingHours(value)} h`,
-      hidden: ' of transcript',
-    })),
-  },
-] as const;
+const groups = computed(
+  () =>
+    [
+      {
+        key: 'agentEffort',
+        legend: 'Effort',
+        tip: 'How hard the model thinks at each step.',
+        options: AGENT_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value], hidden: '' })),
+      },
+      {
+        key: 'agentToolBudget',
+        legend: 'Tool calls',
+        tip: 'How many searches and reads the model can make.',
+        options: BUDGET_LEVELS.map((value) => ({
+          value,
+          label: String(TOOL_CALL_LEVELS[value]),
+          hidden: '',
+        })),
+      },
+      {
+        key: 'agentReadingBudget',
+        legend: 'Reading',
+        tip: 'How many hours of transcript the model can read.',
+        options: BUDGET_LEVELS.map((value) => ({
+          value,
+          label: `${readingHours(value, readingLevelsFor(settings.projectModel))} h`,
+          hidden: ' of transcript',
+        })),
+      },
+    ] as const,
+);
 </script>
 
 <template>
   <span class="project-model">
     <select v-bind="$attrs" v-model="settings.projectModel" class="list-select">
-      <option v-for="m in models" :key="m.id" :value="m.id">{{ m.label }}</option>
+      <option v-for="m in options" :key="m.id" :value="m.id" :disabled="m.disabled">
+        {{ m.label }}
+      </option>
     </select>
     <template v-if="chatSettings">
       <button
@@ -110,7 +131,7 @@ const groups = [
             </label>
           </div>
         </fieldset>
-        <p class="hint">Per question. Higher costs more.</p>
+        <p class="hint">{{ local ? LOCAL_HINT : 'Per question. Higher costs more.' }}</p>
       </div>
     </template>
   </span>

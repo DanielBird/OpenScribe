@@ -8,14 +8,22 @@ import {
 } from '../domain/corpus/sessionText';
 import { briefHash } from '../domain/project';
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
-import { normalizeLanguage, type LlmProviderId, type TranscriptDoc } from '../domain/transcript';
+import {
+  isCloudLlmProvider,
+  normalizeLanguage,
+  type CloudLlmProviderId,
+  type LlmProviderId,
+  type TranscriptDoc,
+} from '../domain/transcript';
 import { staleTurnIds, type TranslationTexts } from '../domain/translation';
 import { summariseSession } from '../features/summary/summarise';
 import { TranslationError, translateTranscript } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
+import type { LocalLlmActivity } from '../providers/llm/local/provider';
 import type { LlmProvider } from '../providers/llm/types';
 import { FOLDER_MESSAGES, FolderError } from '../storage/folder';
+import { gemmaWaitOf, type GemmaWait } from './localModel';
 import { useProjectStore, type FileSummaryStatus } from './project';
 import { useSettingsStore } from './settings';
 import { useSummaryEditStore } from './summaryEdit';
@@ -36,6 +44,8 @@ export interface PipelineJob {
   current: PipelineStep | null;
   /** During `translate`. */
   progress: { batch: number; totalBatches: number } | null;
+  /** While a Gemma request waits for the model to load or for another request (Phase 40, decision 13). */
+  gemma: GemmaWait;
   status: 'queued' | 'running';
 }
 
@@ -60,12 +70,12 @@ export const PIPELINE_MESSAGES = {
   keyMissing: {
     claude: 'Enter your Claude API key first.',
     gemini: 'Enter your Gemini API key first.',
-  } satisfies Record<LlmProviderId, string>,
+  } satisfies Record<CloudLlmProviderId, string>,
   notOpen: "This transcript isn't open any more. Open it again, then try again.",
   unexpected: 'Something went wrong. Try again.',
 } as const;
 
-interface JobRecord extends Omit<PipelineJob, 'progress'> {
+interface JobRecord extends Omit<PipelineJob, 'progress' | 'gemma'> {
   partial: TranslationTexts | null;
 }
 
@@ -90,16 +100,22 @@ export function usesModel(
   return steps.slice(Math.max(first, 0)).some((step) => step !== 'save');
 }
 
+/** Gemma's failures that every later session would meet too, each perhaps after a minute's load (decision 13). */
+const GEMMA_STOPS = ['not-ready', 'no-card', 'memory', 'gpu'] as const;
+
 /**
  * Errors that would fail every session after this one too: stop the queue. Google doesn't document how to tell a spent
  * daily quota from a rate limit, so a Gemini rate limit stops it too (DECISIONS.md T15); the SDK has already retried.
+ * Gemma's `too-long` fails only its session.
  */
 function stopsQueue(error: PipelineError, provider: LlmProviderId): boolean {
   if (!(error instanceof ProviderError)) return error.kind === 'permission';
+  const local = error.opts.local;
   return (
     error.kind === 'auth' ||
     error.kind === 'quota' ||
-    (provider === 'gemini' && error.kind === 'rate_limit')
+    (provider === 'gemini' && error.kind === 'rate_limit') ||
+    (local !== undefined && (GEMMA_STOPS as readonly string[]).includes(local))
   );
 }
 
@@ -126,6 +142,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   const jobs = shallowRef<JobRecord[]>([]);
   const progress = ref<{ batch: number; totalBatches: number } | null>(null);
+  const gemma = ref<GemmaWait>(null);
   const failures = shallowRef<ReadonlyMap<string, PipelineFailure>>(new Map());
   /** The session that failed last, for **Resume**. */
   const lastFailed = ref<string | null>(null);
@@ -136,21 +153,24 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   const current = computed<PipelineJob | null>(() => {
     const job = jobs.value.find((j) => j.status === 'running');
-    return job ? view(job, progress.value) : null;
+    return job ? view(job, true) : null;
   });
   const queued = computed<readonly PipelineJob[]>(() =>
-    jobs.value.filter((j) => j.status === 'queued').map((j) => view(j, null)),
+    jobs.value.filter((j) => j.status === 'queued').map((j) => view(j, false)),
   );
   const isBusy = computed(() => jobs.value.length > 0);
 
-  /** The project provider's key is missing, or the last attempt said it doesn't work. */
-  const needsKey = computed(
-    () =>
-      settings.keyFor(settings.projectProvider).trim() === '' ||
+  /** The project provider's key is missing, or the last attempt said it doesn't work. Gemma has no key. */
+  const needsKey = computed(() => {
+    const provider = settings.projectProvider;
+    if (!isCloudLlmProvider(provider)) return false;
+    return (
+      settings.keyFor(provider).trim() === '' ||
       [...failures.value.values()].some(
         (f) => f.error instanceof ProviderError && f.error.kind === 'auth',
-      ),
-  );
+      )
+    );
+  });
 
   /**
    * Sessions that **Summarise all** would summarise: no summary, out of date, or failed. Not one whose summary is
@@ -172,9 +192,14 @@ export const usePipelineStore = defineStore('pipeline', () => {
     return useSummaryEditStore().isEditing(sessionId);
   }
 
-  function view(job: JobRecord, p: PipelineJob['progress']): PipelineJob {
+  /** A job as the UI sees it: only the running one has progress and Gemma's wait. */
+  function view(job: JobRecord, running: boolean): PipelineJob {
     const { partial: _partial, ...rest } = job;
-    return { ...rest, progress: p };
+    return {
+      ...rest,
+      progress: running ? progress.value : null,
+      gemma: running ? gemma.value : null,
+    };
   }
 
   function statusOf(sessionId: string): SummaryStatus {
@@ -187,7 +212,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
   function jobFor(sessionId: string): PipelineJob | null {
     const job = jobs.value.find((j) => j.sessionId === sessionId);
     if (!job) return null;
-    return view(job, job.status === 'running' ? progress.value : null);
+    return view(job, job.status === 'running');
   }
 
   function failureFor(sessionId: string): PipelineFailure | null {
@@ -258,32 +283,45 @@ export const usePipelineStore = defineStore('pipeline', () => {
     controller = ctrl;
     let job = replace(start, { status: 'running' });
     progress.value = null;
+    gemma.value = null;
     // Read the provider and its key now, not when queued: Resume after an auth error uses the corrected key.
     const providerId = settings.projectProvider;
     // Cancel or another project makes this run stale: its results are ignored.
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      // Only a job that translates or summarises needs the key (D62).
-      const apiKey = usesModel(job.steps, job.current) ? settings.keyFor(providerId).trim() : null;
-      if (apiKey === '') {
-        throw new ProviderError('auth', PIPELINE_MESSAGES.keyMissing[providerId]);
+      // Only a job that translates or summarises needs the model and the key (D62). Gemma has no key.
+      const needsModel = usesModel(job.steps, job.current);
+      const cloud = isCloudLlmProvider(providerId) ? providerId : null;
+      const apiKey = needsModel && cloud ? settings.keyFor(cloud).trim() : '';
+      if (needsModel && cloud && apiKey === '') {
+        throw new ProviderError('auth', PIPELINE_MESSAGES.keyMissing[cloud]);
       }
       if (project.status !== 'ready' || !project.project) {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
       }
       const model = settings.projectModel;
-      const provider = apiKey ? getLlmProvider(providerId, apiKey, model) : null;
+      // Gemma runs on the saved card, and says when it waits to load or for another request (decision 13).
+      const local = cloud
+        ? undefined
+        : {
+            device: settings.llmDevice ?? null,
+            onActivity: (activity: LocalLlmActivity) => {
+              if (isCurrent()) gemma.value = gemmaWaitOf(activity);
+            },
+          };
+      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, local) : null;
       const first = job.current ? job.steps.indexOf(job.current) : 0;
 
       for (const step of job.steps.slice(Math.max(first, 0))) {
         job = replace(job, { current: step });
         progress.value = null;
+        gemma.value = null;
         if (step === 'save') {
           await saveStep(job);
         } else if (!provider) {
           // Not reached: usesModel said no step needs the model.
-          throw new ProviderError('auth', PIPELINE_MESSAGES.keyMissing[providerId]);
+          throw new ProviderError('unknown', PIPELINE_MESSAGES.unexpected);
         } else if (step === 'translate') {
           await translateStep(job, provider, model, ctrl.signal, isCurrent, (partial) => {
             if (isCurrent()) job = replace(job, { partial });
@@ -323,6 +361,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       if (controller === ctrl) {
         controller = null;
         progress.value = null;
+        gemma.value = null;
         pump();
       }
     }
@@ -553,6 +592,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     controller = null;
     jobs.value = [];
     progress.value = null;
+    gemma.value = null;
     settleIdle();
   }
 

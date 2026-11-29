@@ -1,5 +1,9 @@
 mod close_guard;
+// First, so its `sym!` macro is in scope in the engines' modules below.
+#[macro_use]
+mod dll;
 mod splash;
+pub mod llm;
 pub mod packs;
 pub mod stt;
 
@@ -55,8 +59,11 @@ pub fn run() {
   let launch = Arc::new(Launch { splash: Splash::show(), shown: AtomicBool::new(false) });
   let stt = Arc::new(stt::Stt::default());
   let dropped = Arc::clone(&stt);
+  let llm = Arc::new(llm::commands::Llm::default());
+  let gemma = Arc::clone(&llm);
   tauri::Builder::default()
     .manage(stt)
+    .manage(llm)
     .invoke_handler(tauri::generate_handler![
       stt::commands::stt_choose_recording,
       stt::commands::stt_status,
@@ -67,16 +74,22 @@ pub fn run() {
       stt::commands::stt_download,
       stt::commands::stt_download_cancel,
       stt::commands::stt_remove_models,
+      llm::commands::llm_status,
+      llm::commands::llm_download,
+      llm::commands::llm_download_cancel,
+      llm::commands::llm_remove_model,
+      llm::commands::llm_generate,
+      llm::commands::llm_cancel,
     ])
     .on_window_event(move |window, event| {
       let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
       match event {
         WindowEvent::DragDrop(drop) => stt::commands::on_drag_drop(&webview, &dropped, drop),
-        // Closing while DeScribe works asks first (close_guard.rs): a run, a download, or work the page reports. The
-        // worker dies with the app either way (its job object, or its pipe to the app closing: stt/worker.rs), and a
-        // download's .part file is kept for the next attempt.
+        // Closing while DeScribe works asks first (close_guard.rs): a run, a download, a Gemma request running or
+        // waiting (Phase 40, decision 14), or work the page reports. The workers die with the app either way (their job
+        // objects, or their pipes to the app closing), and a download's .part file is kept for the next attempt.
         WindowEvent::CloseRequested { api, .. } => {
-          if close_guard::CLOSE_GUARD.should_hold(&webview, dropped.is_busy()) {
+          if close_guard::CLOSE_GUARD.should_hold(&webview, dropped.is_busy() || gemma.is_busy()) {
             api.prevent_close();
           }
         }
@@ -102,6 +115,7 @@ pub fn run() {
       // Started before build(), which waits for WebView2: a hang there mustn't leave the splash up for good.
       let (handle, label, overdue) = (app.handle().clone(), config.label.clone(), Arc::clone(&launch));
       let reloaded = Arc::clone(app.state::<Arc<stt::Stt>>().inner());
+      let reloaded_llm = Arc::clone(app.state::<Arc<llm::commands::Llm>>().inner());
       std::thread::spawn(move || {
         std::thread::sleep(REVEAL_TIMEOUT);
         match handle.get_webview_window(&label) {
@@ -112,11 +126,13 @@ pub fn run() {
       let window = window
         .on_page_load(move |window, payload| match payload.event() {
           PageLoadEvent::Finished => launch.reveal(&window),
-          // F5 or a navigation: the page that held the close guard, and owned any local run or download, is gone.
+          // F5 or a navigation: the page that held the close guard, and owned any local run, download or Gemma
+          // request, is gone. Gemma's model stays loaded.
           PageLoadEvent::Started => {
             close_guard::CLOSE_GUARD.set(false);
             reloaded.cancel_any_run();
             reloaded.cancel_any_download();
+            reloaded_llm.page_gone();
           }
         })
         // The user chose the folder in Windows' own picker, so the app grants access to it itself: WebView2's prompts

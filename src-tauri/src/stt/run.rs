@@ -42,11 +42,22 @@ enum Msg {
   Failed(SttErrorKind, String),
 }
 
+/// An event as one line of JSON: the speech worker's and Gemma's (`llm/protocol.rs`).
+pub trait Line {
+  fn to_line(&self) -> String;
+}
+
+impl Line for Event {
+  fn to_line(&self) -> String {
+    Event::to_line(self)
+  }
+}
+
 /// Writes events to stdout, one per line, flushed at once.
 pub struct Emitter<W: Write>(pub W);
 
 impl<W: Write> Emitter<W> {
-  pub fn emit(&mut self, event: &Event) {
+  pub fn emit(&mut self, event: &impl Line) {
     let _ = writeln!(self.0, "{}", event.to_line());
     let _ = self.0.flush();
   }
@@ -69,6 +80,16 @@ pub struct ToApp<W: Write> {
 }
 
 impl<W: Write> ToApp<W> {
+  /// `out`, calling `gone` when a write fails. Gemma's worker uses it too (`llm/run.rs`).
+  pub fn new(out: W, gone: fn()) -> Self {
+    Self { out, gone }
+  }
+
+  /// What was written (tests read a `Vec<u8>`).
+  pub fn get_ref(&self) -> &W {
+    &self.out
+  }
+
   fn checked<T>(&self, result: std::io::Result<T>) -> std::io::Result<T> {
     if result.is_err() {
       (self.gone)();

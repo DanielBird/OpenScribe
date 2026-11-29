@@ -12,6 +12,7 @@ import {
   type ChatFileQuestion,
 } from '../domain/chat';
 import { EMPTY_BRIEF } from '../domain/project';
+import { isCloudLlmProvider, type LlmProviderId } from '../domain/transcript';
 import type { SessionSummary, SessionSummaryFile } from '../domain/summary';
 import { parseAnswer, type AnswerBlock } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
@@ -21,16 +22,19 @@ import { createCorpusReader, type CorpusReader } from '../features/agent/corpus'
 import { AGENT_LIMITS } from '../features/agent/limits';
 import { ProviderError } from '../providers/errors';
 import { getAgentProvider } from '../providers/index';
-import { estimateCostUsd, projectProviderOf } from '../providers/llm/models';
+import type { LocalLlmActivity } from '../providers/llm/local/provider';
+import { estimateCostUsd, LOCAL_MODEL, projectProviderOf } from '../providers/llm/models';
 import {
   addUsage,
   NO_USAGE,
   type AgentConversation,
+  type AgentProvider,
   type AgentEvent,
   type AgentUsage,
 } from '../providers/llm/types';
 import { FolderError, type FileStat } from '../storage/folder';
 import { sameStat } from '../storage/projectFiles';
+import { gemmaWaitOf, type GemmaWait } from './localModel';
 import { useProjectStore, type ProjectChat } from './project';
 import { useSettingsStore } from './settings';
 
@@ -212,6 +216,8 @@ export const useChatStore = defineStore('chat', () => {
   const saveError = ref<string | null>(null);
   /** Why the last command did nothing; cleared by the next one, or a question. */
   const commandNote = ref<string | null>(null);
+  /** While a Gemma request waits for the model to load or for another request (Phase 40, decision 13). */
+  const gemma = ref<GemmaWait>(null);
 
   /** The latest question's conversation, its tool results included, for `/compact` to summarise. */
   let conversation: AgentConversation | null = null;
@@ -260,21 +266,45 @@ export const useChatStore = defineStore('chat', () => {
   const modelChanged = computed(
     () => model.value !== null && settings.projectModel !== model.value,
   );
-  const isLong = computed(() => lastRequestTokens.value > AGENT_LIMITS.longChatTokens);
   /** The provider of the chat's model, or of the project model for a new chat (DECISIONS.md D26). */
   const provider = computed(() => projectProviderOf(model.value ?? settings.projectModel));
+  /** The chat is long for its model: Gemma's context is far smaller (Phase 40, decision 6). */
+  const isLong = computed(
+    () =>
+      lastRequestTokens.value >
+      (provider.value === 'local' ? LOCAL_MODEL.longChatTokens : AGENT_LIMITS.longChatTokens),
+  );
   /** The colleague whose chat is open, or `null` for your own or a new one. Asking saves a copy as yours. */
   const ownerName = computed(() => {
     const o = owner.value;
     return o && o.id !== settings.chatAuthor.id ? o.name : null;
   });
 
-  /** The provider's key is missing, or the last answer or compaction said it doesn't work. */
+  /** The provider's key, or '' for Gemma on this computer, which has none. */
+  const keyOf = (id: LlmProviderId) => (isCloudLlmProvider(id) ? settings.keyFor(id).trim() : '');
+
+  /** The provider's key is missing, or the last answer or compaction said it doesn't work. Gemma has no key. */
   const needsKey = computed(() => {
-    if (settings.keyFor(provider.value).trim() === '') return true;
+    const p = provider.value;
+    if (!isCloudLlmProvider(p)) return false;
+    if (settings.keyFor(p).trim() === '') return true;
     const m = last.value;
     return m !== null && m.role !== 'user' && m.status === 'error' && m.error?.kind === 'auth';
   });
+
+  /** The agent for the chat's model. Gemma runs on the saved card and says when it waits (decision 13). */
+  function agentFor(frozenModel: string, isCurrent: () => boolean): AgentProvider {
+    const id = projectProviderOf(frozenModel);
+    const local = isCloudLlmProvider(id)
+      ? undefined
+      : {
+          device: settings.llmDevice ?? null,
+          onActivity: (activity: LocalLlmActivity) => {
+            if (isCurrent()) gemma.value = gemmaWaitOf(activity);
+          },
+        };
+    return getAgentProvider(id, keyOf(id), frozenModel, local);
+  }
 
   /** `fixedKeys`: an opened chat's session keys, which its answers' quote refs use. */
   function takeSnapshot(fixedKeys: Readonly<Record<string, string>> = {}): Snapshot {
@@ -498,8 +528,7 @@ export const useChatStore = defineStore('chat', () => {
     };
 
     try {
-      const id = projectProviderOf(frozenModel);
-      const agent = getAgentProvider(id, settings.keyFor(id).trim(), frozenModel);
+      const agent = agentFor(frozenModel, isCurrent);
       // Every question goes on from the earlier questions and answers as text, as an opened chat does (D29, D47).
       const result = await askProject({
         provider: agent,
@@ -508,7 +537,7 @@ export const useChatStore = defineStore('chat', () => {
         conversation: past.length > 0 ? agent.resume(past) : null,
         question: text,
         effort: settings.agentEffort,
-        limits: settings.agentLimits,
+        limits: settings.agentLimitsFor(frozenModel),
         signal: ctrl.signal,
         onEvent,
       });
@@ -544,6 +573,7 @@ export const useChatStore = defineStore('chat', () => {
       if (controller === ctrl) {
         controller = null;
         stopDraft = null;
+        gemma.value = null;
       }
     }
   }
@@ -599,8 +629,7 @@ export const useChatStore = defineStore('chat', () => {
     };
 
     try {
-      const id = projectProviderOf(frozenModel);
-      const agent = getAgentProvider(id, settings.keyFor(id).trim(), frozenModel);
+      const agent = agentFor(frozenModel, isCurrent);
       // An opened chat goes on from its questions and answers (D29); `hasNewAnswers` means there are some.
       conversation ??= agent.resume(past);
       const result = await compactChat({
@@ -641,6 +670,7 @@ export const useChatStore = defineStore('chat', () => {
       if (controller === ctrl) {
         controller = null;
         stopDraft = null;
+        gemma.value = null;
       }
     }
   }
@@ -655,6 +685,7 @@ export const useChatStore = defineStore('chat', () => {
     controller.abort();
     controller = null;
     stopDraft = null;
+    gemma.value = null;
     finish?.();
   }
 
@@ -677,6 +708,7 @@ export const useChatStore = defineStore('chat', () => {
     controller?.abort();
     controller = null;
     stopDraft = null;
+    gemma.value = null;
     messages.value = [];
     model.value = null;
     snapshot.value = null;
@@ -784,6 +816,7 @@ export const useChatStore = defineStore('chat', () => {
     ownerName,
     saveError,
     commandNote,
+    gemma,
     submit,
     ask,
     compact,

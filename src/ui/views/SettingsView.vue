@@ -9,6 +9,8 @@ import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import ApiKeyField from '../components/ApiKeyField.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import GemmaCreditImpl from '../components/GemmaCredit.vue';
+import LocalModelSectionImpl from '../components/LocalModelSection.vue';
 import SpeechModelsCreditImpl from '../components/SpeechModelsCredit.vue';
 import SpeechPackSectionImpl from '../components/SpeechPackSection.vue';
 import StepFooter from '../components/StepFooter.vue';
@@ -37,6 +39,17 @@ const keysEl = useTemplateRef<HTMLElement>('keys');
 const SpeechPackSection = __DESKTOP__ ? SpeechPackSectionImpl : null;
 /** About's credit for the speech models (Phase 36), desktop only in the same way. */
 const SpeechModelsCredit = __DESKTOP__ ? SpeechModelsCreditImpl : null;
+/** Gemma's band and credit (Phase 40, decision 12), desktop only in the same way. */
+const LocalModelSection = __DESKTOP__ ? LocalModelSectionImpl : null;
+const GemmaCredit = __DESKTOP__ ? GemmaCreditImpl : null;
+/** About's words for Gemma, constants so the web build, which can't run it, has none of them. */
+const ABOUT_GEMMA = __DESKTOP__
+  ? {
+      translate: 'translated here by Gemma and not sent anywhere',
+      analyse:
+        "With Gemma (this computer) as the project's model, nothing is sent: it all happens here.",
+    }
+  : null;
 
 /**
  * DeScribe's licence, then the notices from scripts/make-notices.mjs. The Rust crates' are only in the desktop build:
@@ -50,9 +63,9 @@ const hasKeys = computed(() =>
   Object.values(settings.keyLocations).some((where) => where !== null),
 );
 
-/** Hugging Face hosts the speech models' download, so it is listed in the desktop app only (D54). */
+/** Hugging Face hosts the speech models' and Gemma's downloads, so it is listed in the desktop app only (D54). */
 const HUGGING_FACE = {
-  name: 'Hugging Face (speech models)',
+  name: 'Hugging Face (speech models and Gemma)',
   privacy: 'https://huggingface.co/privacy',
   terms: 'https://huggingface.co/terms-of-service',
 } as const;
@@ -144,6 +157,7 @@ async function clearSavedData(): Promise<void> {
       </section>
 
       <component :is="SpeechPackSection" v-if="SpeechPackSection" />
+      <component :is="LocalModelSection" v-if="LocalModelSection" />
 
       <section class="band" aria-labelledby="settings-chats">
         <h2 id="settings-chats">Chats</h2>
@@ -235,7 +249,9 @@ async function clearSavedData(): Promise<void> {
               If you choose
               <strong>Translate to English</strong>, the transcript text and glossary (not the
               audio) are sent to the provider you pick, Anthropic (Claude) or Google (Gemini), for
-              translation.
+              translation<template v-if="ABOUT_GEMMA"
+                >, or, with <strong>This computer</strong>, {{ ABOUT_GEMMA.translate }}</template
+              >.
             </p>
           </div>
           <SpeechModelsCredit v-if="SpeechModelsCredit" />
@@ -246,10 +262,12 @@ async function clearSavedData(): Promise<void> {
               chose. To translate and summarise a session, its text and the project brief are sent
               to the provider chosen for the project, Anthropic (Claude) or Google (Gemini). When
               you ask about a project, your question, the brief, the summaries and the transcript
-              passages the model reads are sent to the same provider. Chats are saved in the project
-              folder, where everyone who can open it can read them.
+              passages the model reads are sent to the same provider.
+              <template v-if="ABOUT_GEMMA">{{ ABOUT_GEMMA.analyse }}</template>
+              Chats are saved in the project folder, where everyone who can open it can read them.
             </p>
           </div>
+          <GemmaCredit v-if="GemmaCredit" />
           <div class="part">
             <h3>{{ desktop ? 'On this computer' : 'In this browser' }}</h3>
             <p>

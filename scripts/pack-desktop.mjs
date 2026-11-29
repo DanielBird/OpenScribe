@@ -1,7 +1,9 @@
 // Packs the desktop app as an x64 MSIX for the Microsoft Store (DECISIONS.md D35, docs/reference/desktop.md).
 // Builds the release exe, stages it with the speech engines' DLLs (src-tauri/stt-runtime/, from npm run
-// desktop:stt-runtime; DECISIONS.md D53, D58: the processor's beside the exe, the Vulkan one in vulkan\) and src-tauri/msix/ (the manifest, with package.json's version written in, and
-// its assets), then packs the stage with Microsoft's winapp CLI. Unsigned by default: the Store signs MSIX itself.
+// desktop:stt-runtime; DECISIONS.md D53, D58: the processor's beside the exe, the Vulkan one in vulkan\), the language
+// model engine's (src-tauri/llm-runtime/, from npm run desktop:llm-runtime; D63: in llm\) and src-tauri/msix/ (the
+// manifest, with package.json's version written in, and its assets), then packs the stage with Microsoft's winapp CLI.
+// Unsigned by default: the Store signs MSIX itself.
 // Usage: npm run desktop:pack [-- --sign]
 //   --sign  signs with a development certificate, devcert.pfx (made on first use, never committed), so the MSIX
 //           installs on this PC. Trust it once, as administrator: winapp cert install devcert.pfx
@@ -84,25 +86,39 @@ if (sign && existsSync(cert)) {
   }
 }
 
-// 2b. The speech engines' DLLs, exactly as npm run desktop:stt-runtime built and listed them (stt-runtime.json names
-// the files; each built.json their sizes and hashes). Both always ship (DECISIONS.md D58): the processor's beside the
-// exe, and the Vulkan one in its folder.
+// 2b. The engines' DLLs, exactly as npm run desktop:stt-runtime and desktop:llm-runtime built and listed them (each
+// runtime definition names the files; each built.json their sizes and hashes). All three always ship: the speech
+// engines (DECISIONS.md D58), the processor's beside the exe and the Vulkan one in its folder, and the language model
+// engine (D63) in its own folder, since its ggml*.dll are not the speech engines'.
 const runtimeDefinition = JSON.parse(readFileSync(path('src-tauri/stt-runtime.json'), 'utf8'));
 const { vulkan } = runtimeDefinition;
 const msvcFiles = runtimeDefinition.msvcRuntime.files;
+const llmDefinition = JSON.parse(readFileSync(path('src-tauri/llm-runtime.json'), 'utf8'));
 
-/** Stops unless `folder` (under src-tauri/stt-runtime/) holds the engine stt-runtime.json describes, unchanged. */
-function checkEngine({ folder, files, backend, vulkanSdk, rebuild }) {
-  const label = `src-tauri/stt-runtime/${folder ? `${folder}/` : ''}`;
+/**
+ * Stops unless `folder` under `base` holds the engine `definition` (the JSON file `definitionName`) describes,
+ * unchanged.
+ */
+function checkEngine({
+  base,
+  definition,
+  definitionName,
+  folder,
+  files,
+  backend,
+  vulkanSdk,
+  rebuild,
+}) {
+  const label = `${base}/${folder ? `${folder}/` : ''}`;
   const dir = path(label);
   if (!existsSync(`${dir}/built.json`)) {
     stop(`${label} has no engine. Run ${rebuild} first. Nothing was packed.`);
   }
   const built = JSON.parse(readFileSync(`${dir}/built.json`, 'utf8').replace(/^\uFEFF/, ''));
-  if (built.version !== runtimeDefinition.version) {
+  if (built.version !== definition.version) {
     stop(
-      `${label} holds ${built.name} ${built.version}, but stt-runtime.json names ` +
-        `${runtimeDefinition.version}. Run ${rebuild} again. Nothing was packed.`,
+      `${label} holds ${built.name} ${built.version}, but ${definitionName} names ` +
+        `${definition.version}. Run ${rebuild} again. Nothing was packed.`,
     );
   }
   // The processor engine's built.json from Phase 33 predates `backend`.
@@ -113,7 +129,7 @@ function checkEngine({ folder, files, backend, vulkanSdk, rebuild }) {
   }
   if (vulkanSdk && built.vulkanSdk !== vulkanSdk) {
     stop(
-      `${label} was built with Vulkan SDK ${built.vulkanSdk}, but stt-runtime.json names ${vulkanSdk}. ` +
+      `${label} was built with Vulkan SDK ${built.vulkanSdk}, but ${definitionName} names ${vulkanSdk}. ` +
         `Run ${rebuild} again. Nothing was packed.`,
     );
   }
@@ -129,11 +145,17 @@ function checkEngine({ folder, files, backend, vulkanSdk, rebuild }) {
   return { dir, files };
 }
 
+const speech = {
+  base: 'src-tauri/stt-runtime',
+  definition: runtimeDefinition,
+  definitionName: 'stt-runtime.json',
+};
 const engines = [
   {
     // Beside the exe, which loads it from its own folder (src-tauri/src/stt/nemo.rs).
     to: '',
     ...checkEngine({
+      ...speech,
       folder: '',
       files: [...runtimeDefinition.engineFiles, ...msvcFiles],
       backend: 'cpu',
@@ -144,11 +166,26 @@ const engines = [
     // The folder name is VULKAN_FOLDER in src-tauri/src/stt/commands.rs.
     to: `${vulkan.folder}/`,
     ...checkEngine({
+      ...speech,
       folder: vulkan.folder,
       files: [...vulkan.engineFiles, ...msvcFiles],
       backend: 'vulkan',
       vulkanSdk: vulkan.vulkanSdk,
       rebuild: 'npm run desktop:stt-runtime -- -Only vulkan',
+    }),
+  },
+  {
+    // The folder name is ENGINE_FOLDER in src-tauri/src/llm/commands.rs.
+    to: `${llmDefinition.folder}/`,
+    ...checkEngine({
+      base: 'src-tauri/llm-runtime',
+      definition: llmDefinition,
+      definitionName: 'llm-runtime.json',
+      folder: '',
+      files: [...llmDefinition.engineFiles, ...llmDefinition.msvcRuntime.files],
+      backend: 'vulkan',
+      vulkanSdk: llmDefinition.vulkanSdk,
+      rebuild: 'npm run desktop:llm-runtime',
     }),
   },
 ];

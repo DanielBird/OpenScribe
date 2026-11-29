@@ -38,8 +38,12 @@ export interface AgentBudgetLimits {
   maxIterations: number;
 }
 
-export function agentBudgetLimits(tools: BudgetLevel, reading: BudgetLevel): AgentBudgetLimits {
-  const total = READING_LEVELS[reading];
+export function agentBudgetLimits(
+  tools: BudgetLevel,
+  reading: BudgetLevel,
+  levels: Readonly<Record<BudgetLevel, number>> = READING_LEVELS,
+): AgentBudgetLimits {
+  const total = levels[reading];
   const summaryTokens = Math.round(total * SUMMARY_SHARE);
   return {
     toolCalls: TOOL_CALL_LEVELS[tools],
@@ -52,11 +56,17 @@ export function agentBudgetLimits(tools: BudgetLevel, reading: BudgetLevel): Age
 /** What a question may use when nothing has been chosen: 30 tool calls, about 20 hours and about 30 summaries. */
 export const DEFAULT_AGENT_LIMITS = agentBudgetLimits('medium', 'medium');
 
-/** About how many hours of transcript a reading level allows. */
-export function readingHours(level: BudgetLevel): number {
-  return Math.round(
-    agentBudgetLimits('medium', level).transcriptTokens / TRANSCRIPT_TOKENS_PER_HOUR,
-  );
+/**
+ * About how many hours of transcript a reading level allows: whole hours, or tenths below 5 hours, so Gemma's small
+ * levels (Phase 40) don't read as the same number.
+ */
+export function readingHours(
+  level: BudgetLevel,
+  levels: Readonly<Record<BudgetLevel, number>> = READING_LEVELS,
+): number {
+  const hours =
+    agentBudgetLimits('medium', level, levels).transcriptTokens / TRANSCRIPT_TOKENS_PER_HOUR;
+  return hours < 5 ? Math.round(hours * 10) / 10 : Math.round(hours);
 }
 
 export const AGENT_LIMITS = {

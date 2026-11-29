@@ -1,6 +1,6 @@
 fn main() {
   // Each of the app's commands needs a permission, which `capabilities/default.json` grants. Without this list Tauri
-  // would allow every app command. Keep it in step with `src/stt/commands.rs` COMMANDS.
+  // would allow every app command. Keep it in step with COMMANDS in `src/stt/commands.rs` and `src/llm/commands.rs`.
   let commands: &'static [&'static str] = &[
     "stt_choose_recording",
     "stt_status",
@@ -11,6 +11,12 @@ fn main() {
     "stt_download",
     "stt_download_cancel",
     "stt_remove_models",
+    "llm_status",
+    "llm_download",
+    "llm_download_cancel",
+    "llm_remove_model",
+    "llm_generate",
+    "llm_cancel",
   ];
   tauri_build::try_build(
     tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands)),

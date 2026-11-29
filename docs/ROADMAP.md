@@ -28,6 +28,8 @@ with WebView2, packed as MSIX. The HTML file stays.
 - Click a turn to play the audio from that point
 - In the desktop app: transcribing on the computer with NVIDIA's speech models, downloaded from Hugging Face when
   asked (D50, D55, D56; Phases 33–36), on the processor or a graphics card the user chooses (D58; Phase 37)
+- In the desktop app: translation, session summaries and the project chat with Google's Gemma 4 on the computer's
+  graphics card, downloaded from Hugging Face when asked (D63, D64; Phase 40)
 - Find and replace names in a transcript (Phase 38)
 - Correct a session summary by hand (Phase 39)
 
@@ -74,11 +76,20 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 commands only), src/ (the app, its launch splash, the close guard), icons/ (from
                                 source.svg), msix/ (Package.appxmanifest + Assets, for winapp)
   src/stt/                      transcribing on the computer (D50, D51, D53): the recording chosen and handed to the
-                                page, the commands, the speech pack's folder and check, and the worker (`describe.exe
+                                page, the commands, and the worker (`describe.exe
                                 --stt-worker`): Media Foundation decoding, NeMo-Speech.cpp's C API, the 30 s pieces,
-                                the graphics cards' probe (`--devices`, D58);
-                                download.rs: the speech models' download over WinHTTP (D54)
+                                the graphics cards' probe (`--devices`, D58)
+  src/packs/                    both model packs (D54, D64): the shared check, receipt and clean-up (files.rs), the
+                                download over WinHTTP (download.rs), each pack's list and folder (speech.rs, llm.rs)
+  src/llm/                      Gemma on the computer (D63, D64): the commands and the queue (commands.rs, host.rs,
+                                worker.rs), and the worker (`describe.exe --llm-worker`): llama.cpp's C API (llama.rs),
+                                the file's header (gguf.rs), placement, tokens, prefix reuse with checkpoints,
+                                generate.rs, the fake worker for debug builds (fake.rs)
+  src/dll.rs                    loading an engine's DLLs from its folder (both workers)
   speech-pack/pack.json         the model files this build works with: pinned URLs, sizes, SHA-256, licences
+  llm-pack/pack.json            Gemma's file, the same way, with its context and reply caps
+  llm-runtime.json              llama.cpp's tag, commit, build flags, Vulkan SDK and DLLs (built into llm-runtime/,
+                                shipped in `llm\`)
   stt-runtime.json              the two engines' version, commit, build flags, Vulkan SDK and DLLs (built into
                                 stt-runtime/ for the processor and stt-runtime/vulkan/ for the graphics card, D58)
 src/
@@ -97,6 +108,7 @@ src/
     export.ts                   builds the .docx (busy + error state) and starts the download
     savedData.ts                "Clear saved data" (About): glossary, prefs, last transcript, project folder + text cache
     speechPack.ts               the speech models (desktop): status, Download with progress, Cancel, Remove (D54)
+    localModel.ts               Gemma (desktop): status, Download, Cancel, Remove, the last request's timings (D63)
     project.ts                  project folder: connect / reconnect, the recent projects (D49), project file + brief,
                                 sessions (cached text) and their summaries, the saved chats, rescan on focus, keyword
                                 search, Copy text, the session-file and chat-file writes
@@ -135,12 +147,18 @@ src/
                                 errors.ts, provider.ts
     llm/types.ts                LlmProvider.generateStructured; the agent contract (AgentProvider, AgentTool, …)
     llm/models.ts               selectable models + defaults (one place to update), PROJECT_MODELS (Claude and
-                                Gemini, projectProviderOf, projectModelLabel), GEMINI_THINKING, MODEL_PRICES
+                                Gemini, and Gemma in the desktop build; projectProviderOf, projectModelLabel),
+                                GEMINI_THINKING, MODEL_PRICES, LOCAL_MODEL and LOCAL_THINKING_FOR (Gemma's caps,
+                                reading levels and thinking)
     llm/claude.ts, llm/gemini.ts  both stream generateStructured
     llm/agentLoop.ts            the project agent's loop, shared by both providers: conversation, streamed text,
                                 re-sends, tools
     llm/claudeAgent.ts          the project agent with Claude: its streamed request and the checks of its reply
     llm/geminiAgent.ts          the same with Gemini: a streamed function-calling request (Phase 20)
+    llm/local/                  Gemma, desktop only (D63, D64): bridge.ts (the llm_* commands, zod schemas),
+                                format.ts (the template's turns as segments), grammar.ts (JSON Schema → GBNF, the
+                                tool-call grammar), reply.ts, errors.ts, provider.ts, agent.ts (with the room guard),
+                                credit.ts
   features/
     translation/                batching.ts, prompt.ts, translate.ts
     export/                     docxModel.ts (pure), docxRender.ts, download.ts, fileName.ts
@@ -172,7 +190,8 @@ src/
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
-                                SpeechPackSection (Settings, desktop only);
+                                SpeechPackSection, LocalModelSection (Settings, desktop only), GemmaCredit (About),
+                                OpenSettingsButton, ProjectModelSelect;
                                 Analyse mode: ProjectHeader, BriefDialog, SessionList, SessionSummary, QuoteCard,
                                 SummariseDialog, KeyDialog; the chat: ChatPane (Chat | Search),
                                 ChatMessage, ChatCompaction, AnswerBlocks, ChatActivity, ChatInput, SessionSearch (its
@@ -200,17 +219,23 @@ src/
     projectSessions.ts          test only: small SessionTexts and ProjectSessions for component specs
     agent.ts                    test only: a scripted fake fetch for the agent (request n → reply n) + builders
     agentCorpus.ts              test only: a three-session corpus (English, German translated, French untranslated)
+    localLlmBridge.ts           test only: a scriptable fake of Gemma's bridge
+    gbnf.ts                     test only: a small GBNF matcher, to check what Gemma's grammars accept
 fixtures/
   elevenlabs/                   ElevenLabs responses and errors (from scripts/make-elevenlabs-fixtures.mjs)
   audio/                        short test recordings (from scripts/make-test-audio.mjs)
   large/                        3-hour response for test:perf (from scripts/make-large-fixture.mjs; gitignored)
+  local-llm/                    Gemma's chat template, the fake worker's scripts, golden/ (from
+                                scripts/make-gemma-fixtures.mjs) and grammars/ (what grammar.ts writes)
 tests/e2e/                      Playwright specs (file:// + route mocks): *.e2e.ts, *.perf.ts, helpers.ts,
                                 projectFolder.ts (the fake project folder)
 scripts/                        postbuild.mjs, verify-single-file.mjs, release.mjs, live-check-elevenlabs.mjs,
                                 make-elevenlabs-fixtures.mjs, make-test-audio.mjs, make-large-fixture.mjs,
                                 pack-desktop.mjs (the MSIX), speech-pack-test-server.mjs (a stand-in for Hugging
-                                Face, for debug builds); notices/ (licence texts; speechModels.mjs, the Speech models
-                                part)
+                                Face, for debug builds, serving both packs), build-stt-runtime.ps1 and
+                                build-llm-runtime.ps1 (the engines), fetch-speech-pack.mjs (desktop:fetch-models),
+                                make-gemma-fixtures.mjs; notices/ (licence texts; speechModels.mjs, the Speech models
+                                and Language model parts)
   spikes/                       fsa-probe.html, make-probe-files.mjs (Phase 10: the project folder on file://);
                                 local-stt/ (Phase 33: the local speech harness, probes and emulation scripts)
 ```
@@ -377,7 +402,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 37 | [Transcribing on the graphics card](phases/37-local-stt-gpu.md) | 34, 35, 36 | – | ◐ Built (2026-11-20); the maintainer's checks open (G1, G2, G4 and G9 on the work laptop from the Store; G2 and G4 in the app and G5's screen reader on the PC). G10 passes: the certification kit passed with both engines. An hour in 25.8 s on the RTX 2070 SUPER, 335.2 s on the UHD 770 and 201.9 s on the processor; the MSIX is 21.1 MB with both engines |
 | 38 | [Find and replace names](phases/38-replace-names.md) | 9 | – | ☑ Done (2026-11-21; manual row 23 open, and not yet committed on its own branch) |
 | 39 | [Edit a summary by hand](phases/39-edit-summaries.md) | 14, 15, 21 | – | ☑ Done (2026-11-22, D60; manual row 24 open, not yet committed) |
-| 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ☐ Not started (planned 2026-11-28) |
+| 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ◐ Built (2026-11-29, D63, D64); the maintainer's checks open (LM3, LM4, LM5's questions, LM6 near the full context, LM7 in the app, LM8, LM9, the certification kit for LM12, and LM13 on the work laptop from the Store). The MSIX is 37.7 MB with Gemma's engine |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

@@ -7,6 +7,8 @@ it as a Word file.
 DeScribe is one HTML file. It runs in your browser, with nothing to install. It uses your own API keys to send the
 recording to ElevenLabs, which does the transcription. DeScribe is also a Windows app from the Microsoft Store, which
 can transcribe on your computer instead: see [Transcribe on this computer](#transcribe-on-this-computer-windows-app).
+It can also translate, summarise and answer questions on your computer, with Google's Gemma: see
+[Gemma on this computer](#gemma-on-this-computer-windows-app).
 
 ## 1. Get the file
 
@@ -32,7 +34,8 @@ ElevenLabs bills per hour of audio. A glossary adds about 20% to the cost.
 
 ### Claude or Gemini (optional, for translation and projects)
 
-You need one of these only if you want English translations, or work with projects. Add the key on Settings, or
+You need one of these only if you want English translations, or work with projects, and don't use
+[Gemma](#gemma-on-this-computer-windows-app) in the Windows app. Add the key on Settings, or
 when you first translate. A project uses the key of the model chosen in Analyse mode, and asks
 for it when it's missing.
 
@@ -164,7 +167,8 @@ The glossary is saved in this browser. To share it, use **Copy list**, and your 
 Use **Translate to English** on the Output step when the recording isn't in English and you need an English version.
 The button doesn't appear for English recordings.
 
-1. Choose Claude or Gemini, and the model. The default is fine.
+1. Choose Claude or Gemini, and the model. The default is fine. In the Windows app, **This computer** uses Gemma
+   (below).
 2. Click **Translate**. You can keep reading and renaming speakers while it runs.
 3. When it's done, switch between **Original** and **English** above the transcript.
 
@@ -173,6 +177,38 @@ never sent.
 
 If something fails part-way, **Resume** continues where it stopped. A turn that can't be translated keeps its
 original text.
+
+### Gemma on this computer (Windows app)
+
+The Windows app can translate, summarise sessions and answer questions about a project with Google's Gemma 4, on your
+computer. Nothing is sent anywhere, no Claude or Gemini key is needed, and it costs nothing. It needs a graphics card:
+a laptop's built-in graphics will do.
+
+1. **Download it once:** on **Settings → Gemma on this computer**, click **Download Gemma** (14.4 GB from Hugging
+   Face). You can leave Settings while it downloads. If it's interrupted, click it again: it carries on where it
+   stopped, if your network allows it. Without a graphics card, Settings says Gemma needs one, and there's no
+   download.
+2. **Choose it:** in the **Translate to English** dialog, choose **This computer**. For a project, choose **Gemma 4
+   (this computer)** as the **Model** in Analyse mode or in the **Add to project** dialog. Translations, summaries and
+   the chat then use Gemma.
+
+Until Gemma is downloaded, **This computer** and **Gemma 4 (download in Settings)** are greyed out. If you remove
+Gemma after choosing it, the project keeps Gemma as its model: **Summarise** and the chat then say Gemma isn't
+downloaded, with **Open Settings**. DeScribe never sends the text to Claude or Gemini instead unless you choose them.
+
+What to expect:
+- **It's slower than Claude or Gemini,** especially on a laptop's built-in graphics. A summary of an hour's session
+  there may take 5 to 12 minutes, and translating that hour longer (an estimate: it hasn't been timed on a work laptop
+  yet). Keep DeScribe open; you can use other apps meanwhile.
+- **The first request takes longer.** Gemma loads first, and the status says **Loading Gemma…**. It stays loaded for
+  10 minutes after the last request. One request runs at a time: the next says **Waiting for Gemma…** until it's its
+  turn.
+- **The chat reads less per question** than with Claude or Gemini, since Gemma holds less text at once: at most about
+  2 hours of transcript at High. A chat gets long sooner, so use `/compact` (see [Ask about a project](#ask-about-a-project)).
+- **Graphics card:** if your computer has two, Settings shows **Run on**, to choose one. **Timings**, under it, shows
+  which card the last request used and how fast it was.
+
+To free the space, click **Remove Gemma** on Settings. Uninstalling DeScribe removes it too.
 
 ## 7. Listen along
 
@@ -204,8 +240,10 @@ click **Reconnect "…"** once and allow access when the browser asks.
 use it. If a colleague changed the brief while you were editing it, DeScribe says so: **Reload** shows their version.
 
 **Model** (at the top): the model for project work. Claude: **Sonnet 5.5** or **Opus 5.5**, which costs about twice
-as much. Gemini: **Gemini 3.8 Flash** or **Gemini 4 Argon**, which costs about 2.7 times as much. Translations and
-summaries for the project, and the chat, go to that model's provider, with its key. The choice is saved on this
+as much. Gemini: **Gemini 3.8 Flash** or **Gemini 4 Argon**, which costs about 2.7 times as much. In the Windows app,
+**Gemma 4 (this computer)** runs on your computer, with no key and nothing sent
+([Gemma on this computer](#gemma-on-this-computer-windows-app)). Translations and summaries for the project, and the
+chat, go to that model's provider, with its key. The choice is saved on this
 computer, and the **Add to project** dialog shows and changes the same one.
 
 **Sessions** are listed newest recording first, with their language, length, date and summary: ✓ summarised,
@@ -354,7 +392,8 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   copy of the transcripts' text (so the project opens quickly), and which project file the last transcript belongs
   to. **Clear saved data** removes them, never the files in the folder.
 - See [Remember keys on this computer](#remember-keys-on-this-computer) before you save a key on a shared computer.
-- **On this computer** (Windows app): the recording isn't sent anywhere. Downloading the speech models connects to
+- **On this computer** (Windows app): the recording isn't sent anywhere. With Gemma, the transcript, glossary, brief,
+  summaries, questions and chats aren't sent anywhere either. Downloading the speech models or Gemma connects to
   Hugging Face, which receives the request and your computer's address, as any website does, and none of your data.
 
 ## 10. Troubleshooting
@@ -376,6 +415,13 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "The speech models aren't on this computer any more" | Click **Open Settings** and download them again, or choose **ElevenLabs** on Setup. |
 | "This computer ran out of memory while transcribing" | Close other apps and click **Try again**, or transcribe with ElevenLabs. |
 | "The graphics card (…) stopped while transcribing" | Click **Try on the processor** to run this recording on the processor. If it keeps happening, choose **Processor** under **Run on** in Settings, or update the card's driver. |
+| Gemma doesn't download: "Your network didn't allow the download from huggingface.co" | As for the speech models: try another network, or ask IT to allow `huggingface.co` and `us.aws.cdn.hf.co`. On a network that doesn't let a download carry on, an interruption starts the 14.4 GB again. |
+| "Gemma isn't downloaded on this computer" | Click **Open Settings** and **Download Gemma**, or choose Claude or Gemini. |
+| "Gemma needs a graphics card, and DeScribe didn't find one" | Choose Claude or Gemini for this. If the computer has a card, update its driver. |
+| "Gemma doesn't fit in this computer's memory now" | Close other programs, or wait for a transcription to finish, then try again. |
+| "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, start a **New chat**, or choose Claude or Gemini. |
+| "The graphics card (…) stopped while Gemma was working" | Try again (**Try again** in the chat, **Resume** or **Regenerate** for a summary). If it keeps happening, update the card's driver, or choose another card under **Run on**. |
+| "Gemma sent a reply that DeScribe couldn't read" or "Gemma had a problem on this computer" | Try again, as above. |
 | "This browser can't open project folders" | Open DeScribe in Edge or Chrome. |
 | "This folder isn't a DeScribe project" | Choose the folder that has `describe-project.json` in it, or use **New project…**. |
 | "This file is only in OneDrive and the computer is offline" | Connect to the internet, or set the project folder to **Always keep on this device**. |

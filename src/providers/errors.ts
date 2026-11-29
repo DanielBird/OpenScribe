@@ -10,6 +10,9 @@ export type ProviderErrorKind =
   | 'bad_output'
   | 'unknown';
 
+/** Gemma's failures that aren't a `ProviderErrorKind` of their own (Phase 40, decision 13). */
+export type LocalLlmReason = 'not-ready' | 'no-card' | 'memory' | 'too-long' | 'gpu' | 'engine';
+
 /** An error from any AI provider, with a message that is safe to show (it never contains secrets). */
 export class ProviderError extends Error {
   constructor(
@@ -23,6 +26,8 @@ export class ProviderError extends Error {
       fixIn?: 'settings';
       /** A run on a graphics card that failed can run again on the processor (Phase 37, decision 6). */
       retryOn?: 'processor';
+      /** Why Gemma on this computer failed (Phase 40, decision 13), so the stores can tell the reasons apart. */
+      local?: LocalLlmReason;
     } = {},
   ) {
     super(userMessage);

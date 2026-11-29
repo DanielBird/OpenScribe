@@ -1,8 +1,11 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocalLlmBridgeForTests } from '../../providers';
 import { ProviderError } from '../../providers/errors';
+import { useLocalModelStore } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
+import { fakeLlmBridge, TEST_LLM_PACK, type FakeLlmBridge } from '../../testing/localLlmBridge';
 import { useTranslationStore } from '../../stores/translation';
 import ApiKeyField from './ApiKeyField.vue';
 import TranslateDialog from './TranslateDialog.vue';
@@ -153,6 +156,120 @@ describe('TranslateDialog', () => {
     expect(confirm().text()).toBe('Update');
     await wrapper!.setProps({ changed: 1 });
     expect(dialog().text()).toContain('Translates only the turn that changed.');
+  });
+
+  it('offers only Claude and Gemini in the web build', async () => {
+    useSettingsStore().claudeKey = 'test-key';
+    await open();
+    expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(2);
+    expect(dialog().text()).not.toContain('This computer');
+  });
+
+  describe('in the desktop app: This computer (Phase 40)', () => {
+    let bridge: FakeLlmBridge;
+
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      bridge = fakeLlmBridge();
+      bridge.next = { state: 'missing', pack: TEST_LLM_PACK };
+      setLocalLlmBridgeForTests(bridge);
+      useSettingsStore().claudeKey = 'test-key';
+    });
+
+    afterEach(() => {
+      setLocalLlmBridgeForTests(null);
+      vi.unstubAllGlobals();
+    });
+
+    async function openWith(state: 'missing' | 'ready') {
+      bridge.next = { state, pack: TEST_LLM_PACK };
+      await useLocalModelStore().refresh();
+      return open();
+    }
+
+    it('is a third radio, disabled with a visible note until Gemma is downloaded', async () => {
+      await openWith('missing');
+      const local = radio('This computer');
+      expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(3);
+      expect(local.element.disabled).toBe(true);
+      const note = wrapper!.get(`#${local.attributes('aria-describedby')}`);
+      expect(note.text()).toBe('Download Gemma in Settings');
+      expect(note.isVisible()).toBe(true);
+    });
+
+    it('once ready, has Gemma alone, no key field and no data notice', async () => {
+      useSettingsStore().claudeKey = '';
+      await openWith('ready');
+      const local = radio('This computer');
+      expect(local.element.disabled).toBe(false);
+      expect(local.attributes('aria-describedby')).toBeUndefined();
+      expect(dialog().text()).not.toContain('Download Gemma in Settings');
+      await local.setValue(true);
+      expect(
+        modelSelect()
+          .findAll('option')
+          .map((o) => o.text()),
+      ).toEqual(['Gemma 4']);
+      expect(keyField().exists()).toBe(false);
+      expect(dialog().text()).not.toContain('Only the transcript text');
+      expect(confirm().attributes('disabled')).toBeUndefined();
+      await confirm().trigger('click');
+      expect(wrapper!.emitted('translate')).toEqual([['local', 'gemma-4-26b-a4b']]);
+    });
+
+    it('opens on a saved This computer when Gemma is ready', async () => {
+      const settings = useSettingsStore();
+      settings.translationProvider = 'local';
+      settings.translationModel = 'gemma-4-26b-a4b';
+      await openWith('ready');
+      expect(radio('This computer').element.checked).toBe(true);
+      expect(modelSelect().element.value).toBe('gemma-4-26b-a4b');
+    });
+
+    it('opens a saved This computer that isn’t ready on Claude, with its notice', async () => {
+      const settings = useSettingsStore();
+      settings.translationProvider = 'local';
+      settings.translationModel = 'gemma-4-26b-a4b';
+      await openWith('missing');
+      expect(radio('Claude').element.checked).toBe(true);
+      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(dialog().text()).toContain('Only the transcript text goes to Anthropic (Claude)');
+    });
+
+    it('goes back to a saved This computer when Gemma’s status arrives after it opened', async () => {
+      const settings = useSettingsStore();
+      settings.translationProvider = 'local';
+      await open();
+      expect(radio('Claude').element.checked).toBe(true);
+      bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
+      await useLocalModelStore().refresh();
+      await flushPromises();
+      expect(radio('This computer').element.checked).toBe(true);
+      expect(modelSelect().element.value).toBe('gemma-4-26b-a4b');
+      expect(dialog().text()).not.toContain('Only the transcript text');
+    });
+
+    it('keeps a provider chosen before Gemma’s status arrives, and Claude if Gemma isn’t ready', async () => {
+      const settings = useSettingsStore();
+      settings.translationProvider = 'local';
+      settings.geminiKey = 'test-key';
+      await open();
+      await radio('Gemini').setValue(true);
+      bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
+      await useLocalModelStore().refresh();
+      await flushPromises();
+      expect(radio('Gemini').element.checked).toBe(true);
+
+      setActivePinia(createPinia());
+      useSettingsStore().translationProvider = 'local';
+      useSettingsStore().claudeKey = 'test-key';
+      wrapper!.unmount();
+      await open();
+      bridge.next = { state: 'missing', pack: TEST_LLM_PACK };
+      await useLocalModelStore().refresh();
+      await flushPromises();
+      expect(radio('Claude').element.checked).toBe(true);
+    });
   });
 
   it('emits cancel', async () => {

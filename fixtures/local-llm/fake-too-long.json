@@ -1,0 +1,26 @@
+{
+  "replies": [
+    {
+      "failure": {
+        "kind": "too-long",
+        "detail": "70000 prompt tokens and a reply of up to 16384 for a context of 65536"
+      }
+    },
+    {
+      "tokens": [
+        {
+          "text": "Short"
+        },
+        {
+          "text": " is"
+        },
+        {
+          "text": " fine"
+        },
+        {
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

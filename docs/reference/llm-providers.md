@@ -444,6 +444,36 @@ SDK shapes (AGENTS.md rule 5), and Claude's thinking blocks are only valid in th
   beta header on every later request and can't be combined with `context_management`.
 - Live check C1 below.
 
+## Gemma on this computer (Phase 40)
+
+The desktop app's third provider, `local`: Google's Gemma 4 26B A4B, run by llama.cpp in a worker process on the
+graphics card. It is not an API: no key, no host, no cost (`MODEL_PRICES` has no entry). Its reference, from the file
+and the engine to the page's provider, is [local-llm.md](local-llm.md).
+
+- **The contract:** the same `LlmProvider` and `AgentProvider` as Claude and Gemini (`src/providers/llm/local/`). The
+  features' prompts and checks are unchanged. The provider adds only the room guard's sentence (decision 6).
+- **Ids:** `LlmProviderId` is `CloudLlmProviderId | 'local'`. Keys, provider names, `LLM_MODELS` and `verifyLlmKey`
+  stay cloud-only. The model id `gemma-4-26b-a4b` (`LOCAL_MODEL`) is stable across new files of the model.
+- **The factories** take a fourth argument for `local` only, `{ device, onActivity }`: the saved card, and a callback
+  that hears `waiting`, `loading`, `reading` and `writing` ("Loading Gemma…", "Waiting for Gemma…"). `AgentEvent` and
+  the features don't change.
+- **Structured output:** a GBNF grammar from the zod schema (`grammar.ts`, which throws for any keyword it doesn't
+  cover), thinking off, then the usual zod check. The reply is capped at 16,384 tokens (`replyTokens.structured`)
+  whatever the feature asks for.
+- **The chat:** the template's own tool syntax (not JSON), with a lazy grammar per call, triggered by `<|tool_call>`.
+  Thinking is off at low effort and on at medium and high (`LOCAL_THINKING_FOR`). A malformed call is sent again
+  once. Each request is capped at 8,192 tokens. Reading levels of 12,000, 24,000 and 36,000 tokens, and
+  `longChatTokens` 24,000, fit the 65,536-token context.
+- **The room guard:** before a call, at least `LARGEST_RESULT_TOKENS` (6,000) must be left after the last request's
+  prompt, its reply cap and the results since. After a call, its estimated size must fit too. Otherwise the tool
+  throws `NO_ROOM` ("No room is left for this question. Answer with what you have."), which the loop hands back to
+  the model, so it answers.
+- **Usage:** `cacheReadTokens` is the prefix the worker reused (decision 9). There is no cost: `estimateCostUsd` gives
+  `null`.
+- **Failures:** decision 13's kinds, as `ProviderError`s with `opts.local` (`not-ready`, `no-card`, `memory`,
+  `too-long`, `gpu`, `engine`). `engine` is new: "Gemma had a problem on this computer. Try again." The messages
+  are in [local-llm.md](local-llm.md#the-pages-provider-task-6) and the User Guide's troubleshooting.
+
 ## Data-flow statement (shown to users)
 
 > DeScribe runs in your browser. Nothing is sent anywhere except as described below.
@@ -460,6 +490,17 @@ SDK shapes (AGENTS.md rule 5), and Claude's thinking blocks are only valid in th
 >
 > **In this browser.** Your API keys, glossary, settings and last transcript, links to your recent project folders,
 > and a copy of the projects' transcript text so they open quickly.
+
+**The desktop app** shows three more clauses, and calls the last part **On this computer**. Each clause is a
+`__DESKTOP__` constant in `SettingsView.vue`:
+- in Transcribe: "or, if you choose **This computer** on Setup, the recording is transcribed here and isn't sent
+  anywhere" (Phase 36);
+- after the provider for translation: "or, with **This computer**, translated here by Gemma and not sent anywhere"
+  (Phase 40);
+- in Analyse, before the sentence on chats: "With Gemma (this computer) as the project's model, nothing is sent: it
+  all happens here." (Phase 40).
+
+Its links list Hugging Face as "Hugging Face (speech models and Gemma)".
 
 The chat's sentence (PROJECTS.md §5.8) came with the chat, in Phase 17. The project sentence names either provider
 from Phase 19 (D26), and the chat's sentence refers to it from Phase 20, when the chat works with either. On
@@ -490,3 +531,4 @@ browser. Phase 21 (D29) changed "Chats aren't kept" to say where chats are saved
 | C1 | `/compact` on a long chat with Sonnet 5.5, Opus 5.5, Gemini 3.8 Flash and Gemini 4 Argon: the summary request reads its prefix from the cache (`cache_read_input_tokens`), the summary keeps what follow-up questions need, and a question after it is accepted | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since the new conversation is text only, as in H1 and H2. | – |
 | K1 | Claude key check: `GET /v1/models?limit=1` from `file://` (`Origin: null`) passes the CORS preflight with the SDK's headers, a valid key gets 200, a wrong one 401 `authentication_error` | *Pending* (no real API calls until the maintainer asks). Assumption: as for messages (L3), since the SDK sends the same headers. | – |
 | K2 | Gemini key check: `GET /v1beta/models?pageSize=1` from `file://` passes CORS, a valid key gets 200, a wrong one 400 with `API_KEY_INVALID` | *Pending*. Assumption: the 400 body already mapped for `generateContent`. | – |
+| M1 | Gemma on this computer (Phase 40): translation, summary and chat quality against Claude's on the same sessions (LM3–LM5), the dropped-quote rate, and the time each takes on the PC's cards and the work laptop (LM13) | *Pending* (the maintainer's runs; no API is involved). Assumption: the features' prompts and checks as for Claude and Gemini, with the grammars of [local-llm.md](local-llm.md#the-pages-provider-task-6). The rows' status is in [local-llm.md](local-llm.md#the-measurements-lm3lm8-lm13). | – |

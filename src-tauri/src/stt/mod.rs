@@ -34,7 +34,8 @@ pub fn is_usable_id(id: &str) -> bool {
   !id.is_empty() && id.len() <= 64
 }
 
-/// What is going now, if anything, and the cancels that came before what they named.
+/// What is going now, if anything, and the cancels that came before what they named. Gemma's download uses one too
+/// (`llm/commands.rs`).
 pub struct Slot<T> {
   /// The id the page gave it (none for a removal, which can't be cancelled), and the work itself.
   current: Option<(Option<String>, Arc<T>)>,
@@ -48,12 +49,12 @@ impl<T> Default for Slot<T> {
 }
 
 impl<T> Slot<T> {
-  fn current(&self) -> Option<&Arc<T>> {
+  pub(crate) fn current(&self) -> Option<&Arc<T>> {
     self.current.as_ref().map(|(_, work)| work)
   }
 
   /// The work going now, if the page gave it this id. Otherwise remembers the id for when its work begins.
-  fn named_or_remember(&mut self, id: &str) -> Option<&Arc<T>> {
+  pub(crate) fn named_or_remember(&mut self, id: &str) -> Option<&Arc<T>> {
     if !is_usable_id(id) {
       return None;
     }
@@ -68,15 +69,20 @@ impl<T> Slot<T> {
   }
 
   /// Whether a cancel came for `id` before it began. It counts once.
-  fn take_early_cancel(&mut self, id: &str) -> bool {
+  pub(crate) fn take_early_cancel(&mut self, id: &str) -> bool {
     let at = self.early_cancels.iter().position(|cancelled| cancelled == id);
     at.and_then(|at| self.early_cancels.remove(at)).is_some()
   }
 
-  fn hold(&mut self, id: Option<&str>, work: T) -> Arc<T> {
+  pub(crate) fn hold(&mut self, id: Option<&str>, work: T) -> Arc<T> {
     let work = Arc::new(work);
     self.current = Some((id.map(str::to_owned), Arc::clone(&work)));
     work
+  }
+
+  /// Frees the place, however the work ended.
+  pub(crate) fn release(&mut self) {
+    self.current = None;
   }
 }
 

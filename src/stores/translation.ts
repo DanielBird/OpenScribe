@@ -1,6 +1,10 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
-import type { LlmProviderId } from '../domain/transcript';
+import {
+  isCloudLlmProvider,
+  type CloudLlmProviderId,
+  type LlmProviderId,
+} from '../domain/transcript';
 import { staleTurnIds, type TranslationTexts } from '../domain/translation';
 import {
   TranslationError,
@@ -9,6 +13,7 @@ import {
 } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
+import { gemmaWaitOf, type GemmaWait } from './localModel';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
 import { createUnloadGuard } from './unloadGuard';
@@ -22,7 +27,7 @@ interface RunTarget {
   model: string;
 }
 
-const KEY_MISSING: Record<LlmProviderId, string> = {
+const KEY_MISSING: Record<CloudLlmProviderId, string> = {
   claude: 'Enter your Claude API key first.',
   gemini: 'Enter your Gemini API key first.',
 };
@@ -41,6 +46,8 @@ export const useTranslationStore = defineStore('translation', () => {
 
   const status = ref<TranslationStatus>('idle');
   const progress = ref<{ batch: number; totalBatches: number } | null>(null);
+  /** While a Gemma batch waits for the model to load or for another request (Phase 40, decision 13). */
+  const gemma = ref<GemmaWait>(null);
   const error = shallowRef<ProviderError | null>(null);
   /** Turns translated before an error, and what they were made from, for Resume. Never saved. */
   const partial = shallowRef<TranslationTexts | null>(null);
@@ -62,11 +69,13 @@ export const useTranslationStore = defineStore('translation', () => {
     target.value = next;
     error.value = null;
     progress.value = null;
+    gemma.value = null;
 
-    // Read the key now, not at start: Resume after an auth error uses the corrected key.
-    const apiKey = settings.keyFor(next.providerId).trim();
-    if (apiKey === '') {
-      error.value = new ProviderError('validation', KEY_MISSING[next.providerId]);
+    // Read the key now, not at start: Resume after an auth error uses the corrected key. Gemma has none.
+    const cloud = isCloudLlmProvider(next.providerId) ? next.providerId : null;
+    const apiKey = cloud ? settings.keyFor(cloud).trim() : '';
+    if (cloud && apiKey === '') {
+      error.value = new ProviderError('validation', KEY_MISSING[cloud]);
       status.value = 'error';
       return;
     }
@@ -79,7 +88,19 @@ export const useTranslationStore = defineStore('translation', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const provider = getLlmProvider(next.providerId, apiKey, next.model);
+      const provider = getLlmProvider(
+        next.providerId,
+        apiKey,
+        next.model,
+        cloud
+          ? undefined
+          : {
+              device: settings.llmDevice ?? null,
+              onActivity: (activity) => {
+                if (isCurrent()) gemma.value = gemmaWaitOf(activity);
+              },
+            },
+      );
       const result = await translateTranscript(toRaw(doc), provider, {
         signal: ctrl.signal,
         resumeFrom,
@@ -89,6 +110,7 @@ export const useTranslationStore = defineStore('translation', () => {
       });
       if (!isCurrent()) return;
       endRun();
+      gemma.value = null;
       const saved = transcript.setTranslation(next.docId, {
         provider: next.providerId,
         model: next.model,
@@ -102,6 +124,7 @@ export const useTranslationStore = defineStore('translation', () => {
     } catch (err) {
       if (!isCurrent()) return;
       endRun();
+      gemma.value = null;
       if (err instanceof TranslationError) {
         error.value = err.cause;
         partial.value = err.completed;
@@ -146,6 +169,7 @@ export const useTranslationStore = defineStore('translation', () => {
     endRun();
     status.value = 'cancelled';
     progress.value = null;
+    gemma.value = null;
     partial.value = null;
   }
 
@@ -166,6 +190,7 @@ export const useTranslationStore = defineStore('translation', () => {
       endRun();
       status.value = 'idle';
       progress.value = null;
+      gemma.value = null;
       error.value = null;
       partial.value = null;
       target.value = null;
@@ -180,6 +205,7 @@ export const useTranslationStore = defineStore('translation', () => {
   return {
     status,
     progress,
+    gemma,
     error,
     partial,
     target,

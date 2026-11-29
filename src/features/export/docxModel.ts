@@ -25,7 +25,11 @@ export interface DocModelOptions {
   timeZone?: string;
 }
 
-const PROVIDER_NAMES: Record<LlmProviderId, string> = { claude: 'Claude', gemini: 'Gemini' };
+const PROVIDER_NAMES: Record<LlmProviderId, string> = {
+  claude: 'Claude',
+  gemini: 'Gemini',
+  local: 'Gemma 4 on this computer',
+};
 
 /** A known provider's name; one this build doesn't know is shown as it was saved (DECISIONS.md D63). */
 function providerName(provider: string): string {

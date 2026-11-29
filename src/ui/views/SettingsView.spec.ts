@@ -2,13 +2,14 @@ import 'fake-indexeddb/auto';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLocalSttBridgeForTests } from '../../providers';
+import { setLocalLlmBridgeForTests, setLocalSttBridgeForTests } from '../../providers';
 import * as idb from '../../storage/idb';
 import { useGlossaryStore } from '../../stores/glossary';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { fakeLocalBridge } from '../../testing/localBridge';
+import { fakeLlmBridge, TEST_LLM_PACK } from '../../testing/localLlmBridge';
 import { makeDoc } from '../../testing/transcriptDoc';
 import SettingsView from './SettingsView.vue';
 
@@ -304,6 +305,8 @@ describe('SettingsView', () => {
     expect(text).toContain('ElevenLabs, for cloud transcription:');
     expect(text).not.toContain('Speech models');
     expect(text).not.toContain('Hugging Face');
+    // Nor of Gemma (Phase 40): no band, no credit, nothing in About's data flow.
+    expect(text).not.toContain('Gemma');
   });
 
   // Vitest exposes Vite's defines as globals, so the desktop build's texts can be checked here (D35).
@@ -311,17 +314,22 @@ describe('SettingsView', () => {
     beforeEach(() => {
       vi.stubGlobal('__DESKTOP__', true);
       setLocalSttBridgeForTests(fakeLocalBridge());
+      const llm = fakeLlmBridge();
+      llm.next = { state: 'missing', pack: TEST_LLM_PACK };
+      setLocalLlmBridgeForTests(llm);
     });
     afterEach(() => {
       vi.unstubAllGlobals();
       setLocalSttBridgeForTests(null);
+      setLocalLlmBridgeForTests(null);
     });
 
-    it('adds the speech models after the keys', () => {
+    it('adds the speech models and Gemma after the keys', () => {
       mountView();
       expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
         'API keys',
         'Transcribe on this computer',
+        'Gemma on this computer',
         'Chats',
         'Saved data',
         'About',
@@ -363,7 +371,21 @@ describe('SettingsView', () => {
         'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3',
       );
       expect(href('OpenMDW 1.1')).toBe('https://openmdw.ai/license/1-1/');
-      expect(text).toContain('Hugging Face (speech models): privacy · terms');
+      expect(text).toContain('Hugging Face (speech models and Gemma): privacy · terms');
+    });
+
+    it('says the text stays here with Gemma, and credits it (Phase 40)', () => {
+      mountView();
+      const text = wrapper!.text().replace(/\s+/g, ' ');
+      expect(text).toContain(
+        'Anthropic (Claude) or Google (Gemini), for translation, or, with This computer, translated here by Gemma and not sent anywhere.',
+      );
+      expect(text).toContain(
+        "With Gemma (this computer) as the project's model, nothing is sent: it all happens here.",
+      );
+      expect(text).toContain(
+        'Translating, summarising and the chat on this computer use Google Gemma 4 26B A4B (instruction-tuned, QAT Q4_0) (Apache 2.0), © Google LLC. DeScribe downloads it from Hugging Face when you click Download Gemma, and sends nothing about you or your recordings. DeScribe is not affiliated with or endorsed by Google.',
+      );
     });
 
     it('drops the warning about web pages opened from files, which only applies to the HTML file', () => {

@@ -2,6 +2,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../../providers/errors';
+import { LOCAL_LLM_MESSAGES } from '../../providers/llm/local/errors';
+import { useNavStore } from '../../stores/nav';
 import { FOLDER_MESSAGES, FolderError } from '../../storage/folder';
 import { usePipelineStore, type PipelineFailure, type PipelineJob } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
@@ -15,6 +17,7 @@ const job = (patch: Partial<PipelineJob> = {}): PipelineJob => ({
   steps: ['save', 'translate', 'summarise'],
   current: 'translate',
   progress: { batch: 3, totalBatches: 12 },
+  gemma: null,
   status: 'running',
   ...patch,
 });
@@ -84,6 +87,41 @@ describe('PipelineStatus', () => {
     wrapper = mountFor();
     expect(wrapper.get('.status-line').text()).toBe(text);
     expect(wrapper.find('progress').exists()).toBe(false);
+  });
+
+  it('says while Gemma loads or waits for another request (Phase 40)', () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    withState(job({ current: 'summarise', progress: null, gemma: 'loading' }));
+    wrapper = mountFor();
+    expect(wrapper.get('.status-line').text()).toBe('Adding to project · loading Gemma…');
+    wrapper.unmount();
+    withState(job({ kind: 'summarise', current: 'summarise', progress: null, gemma: 'waiting' }));
+    wrapper = mountFor();
+    expect(wrapper.get('.status-line').text()).toBe('Waiting for Gemma…');
+    vi.unstubAllGlobals();
+  });
+
+  it('offers Settings beside Resume when Gemma isn’t downloaded', async () => {
+    withState(
+      null,
+      failure({
+        error: new ProviderError('validation', LOCAL_LLM_MESSAGES.notReady, {
+          local: 'not-ready',
+          fixIn: 'settings',
+        }),
+      }),
+    );
+    wrapper = mountFor();
+    expect(wrapper.get('[role="alert"]').text()).toBe(LOCAL_LLM_MESSAGES.notReady);
+    const settings = wrapper.findAll('button').find((b) => b.text() === 'Open Settings')!;
+    await settings.trigger('click');
+    expect(useNavStore().mode).toBe('settings');
+  });
+
+  it('offers no Settings for other failures', () => {
+    withState(null, failure());
+    wrapper = mountFor();
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Open Settings');
   });
 
   it('shows a failure with Resume', async () => {

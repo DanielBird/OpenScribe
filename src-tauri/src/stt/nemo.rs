@@ -14,37 +14,10 @@
 //! - threads can't be set: words use min(8, hardware threads), the diarizer 4 (`ggml_runtime::Params`).
 
 use super::protocol::{Device, GpuDevice, GpuKind};
+#[cfg(windows)]
+use crate::dll::open;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
-
-/// Loads `dll` from `dir`, which also holds its dependencies: they are found there, then in System32, and nowhere
-/// else. The module is never freed (the worker exits instead).
-#[cfg(windows)]
-fn open(dir: &Path, dll: &str) -> Result<windows::Win32::Foundation::HMODULE, String> {
-  use windows::Win32::System::LibraryLoader::{
-    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
-  };
-  let path = windows::core::HSTRING::from(dir.join(dll).as_os_str());
-  // SAFETY: loading a library; its exports are read with `sym!`.
-  unsafe { LoadLibraryExW(&path, None, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32) }
-    .map_err(|e| format!("loading the engine ({dll}): {e}"))
-}
-
-/// The export `$name` of `$module`, as the type of the field it is assigned to. Returns early with an error if absent.
-#[cfg(windows)]
-macro_rules! sym {
-  ($module:expr, $name:literal) => {{
-    // SAFETY: the export's type is the one its header declares for it (asr.h, diar.h, ggml-backend.h).
-    let p = unsafe {
-      windows::Win32::System::LibraryLoader::GetProcAddress($module, windows::core::PCSTR(concat!($name, "\0").as_ptr()))
-    }
-    .ok_or(concat!("the engine has no ", $name))?;
-    // The target type is the field's, written once in the struct.
-    #[allow(clippy::missing_transmute_annotations)]
-    let f = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(p) };
-    f
-  }};
-}
 
 /// 0 is OK. 2 is out of memory.
 pub type Status = i32;

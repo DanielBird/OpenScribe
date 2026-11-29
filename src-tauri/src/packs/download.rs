@@ -127,19 +127,37 @@ pub struct Options<'a> {
   pub free_bytes: &'a dyn Fn(&Path) -> Option<u64>,
 }
 
+/// What the page is told: bytes of the whole download so far and its total, and, while a file that has arrived is
+/// hashed, bytes of the whole download checked (files verified earlier count as checked).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Report {
+  pub received: u64,
+  pub total: u64,
+  pub checked: Option<u64>,
+}
+
 /// Progress as bytes of the whole download, at most every `PROGRESS_EVERY`.
 struct Progress<'a> {
   state: &'a Downloading,
   last: Option<Instant>,
-  on_progress: &'a mut dyn FnMut(u64, u64),
+  on_progress: &'a mut dyn FnMut(Report),
 }
 
 impl Progress<'_> {
   fn report(&mut self, received: u64, force: bool) {
+    self.send(received, None, force);
+  }
+
+  /// A file is in (`received` counts it) and `checked` bytes of the download are hashed.
+  fn checking(&mut self, received: u64, checked: u64, force: bool) {
+    self.send(received, Some(checked), force);
+  }
+
+  fn send(&mut self, received: u64, checked: Option<u64>, force: bool) {
     self.state.received.store(received, Ordering::SeqCst);
     if force || self.last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
       self.last = Some(Instant::now());
-      (self.on_progress)(received, self.state.total);
+      (self.on_progress)(Report { received, total: self.state.total, checked });
     }
   }
 }
@@ -151,7 +169,7 @@ pub fn download(
   root: &Path,
   state: &Downloading,
   opts: &Options<'_>,
-  on_progress: &mut dyn FnMut(u64, u64),
+  on_progress: &mut dyn FnMut(Report),
 ) -> Result<(), DownloadError> {
   let place = def.place();
   let dir = root.join(def.id());
@@ -255,7 +273,15 @@ fn fetch(
     let _ = pack::delete(&part);
     return Err(DownloadError::new(Kind::Blocked, format!("{}: {size} bytes, expected {}", model.file, model.bytes)));
   }
-  let sha256 = pack::sha256_of(&part).map_err(|e| io("reading the download", e))?;
+  // The whole file is read again: about 6 s for Gemma's on a fast disk, a minute or more on a slow one. The page shows
+  // the check's progress, and a cancel ends it (the `.part` is kept, complete, for the next attempt).
+  let arrived = before + model.bytes;
+  progress.checking(arrived, before, true);
+  let sha256 = pack::sha256_with(&part, &mut |hashed| {
+    progress.checking(arrived, before + hashed, false);
+    !state.is_cancelled()
+  })
+  .map_err(|e| if state.is_cancelled() { cancelled() } else { io("reading the download", e) })?;
   if !sha256.eq_ignore_ascii_case(&model.sha256) {
     let _ = pack::delete(&part);
     return Err(DownloadError::new(Kind::Mismatch, format!("{}: SHA-256 {sha256}", model.file)));

@@ -1,0 +1,114 @@
+{
+  "input": {
+    "system": "You answer questions about a research project.\n\nSessions: s1, s2.",
+    "tools": [
+      {
+        "name": "search_transcripts",
+        "description": "Find turns that match a keyword query.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "The keyword query."
+            },
+            "sessions": {
+              "description": "Only these session keys.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": {
+              "description": "Which text to search.",
+              "type": "string",
+              "enum": [
+                "english",
+                "original",
+                "both"
+              ]
+            },
+            "page": {
+              "description": "Page of sessions, from 1.",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_transcript",
+        "description": "Read turns of one session.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string",
+              "description": "The session key."
+            },
+            "before": {
+              "description": "Turns before.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "original": {
+              "description": "Read the original language.",
+              "type": "boolean"
+            },
+            "speakerId": {
+              "description": "Mixed case, and nullable.",
+              "type": "string",
+              "nullable": true
+            },
+            "ranges": {
+              "description": "Arrays of objects.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "session"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "list_themes",
+        "description": "The project's themes.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ],
+    "thinking": false,
+    "turns": [
+      {
+        "role": "user",
+        "text": "  What came up about the budget?  "
+      }
+    ]
+  },
+  "prompt": "<bos><|turn>system\nYou answer questions about a research project.\n\nSessions: s1, s2.<|tool>declaration:search_transcripts{description:<|\"|>Find turns that match a keyword query.<|\"|>,parameters:{properties:{in:{description:<|\"|>Which text to search.<|\"|>,enum:[<|\"|>english<|\"|>,<|\"|>original<|\"|>,<|\"|>both<|\"|>],type:<|\"|>STRING<|\"|>},page:{description:<|\"|>Page of sessions, from 1.<|\"|>,type:<|\"|>INTEGER<|\"|>},query:{description:<|\"|>The keyword query.<|\"|>,type:<|\"|>STRING<|\"|>},sessions:{description:<|\"|>Only these session keys.<|\"|>,items:{type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>}},required:[<|\"|>query<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_transcript{description:<|\"|>Read turns of one session.<|\"|>,parameters:{properties:{before:{description:<|\"|>Turns before.<|\"|>,type:<|\"|>INTEGER<|\"|>},original:{description:<|\"|>Read the original language.<|\"|>,type:<|\"|>BOOLEAN<|\"|>},ranges:{description:<|\"|>Arrays of objects.<|\"|>,items:{additionalProperties:false,properties:{from:{type:<|\"|>STRING<|\"|>},to:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>from<|\"|>],type:<|\"|>OBJECT<|\"|>},type:<|\"|>ARRAY<|\"|>},session:{description:<|\"|>The session key.<|\"|>,type:<|\"|>STRING<|\"|>},speakerId:{description:<|\"|>Mixed case, and nullable.<|\"|>,nullable:true,type:<|\"|>STRING<|\"|>}},required:[<|\"|>session<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:list_themes{description:<|\"|>The project's themes.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\nWhat came up about the budget?<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+}

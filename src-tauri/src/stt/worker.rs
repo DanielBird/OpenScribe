@@ -79,21 +79,21 @@ impl Running {
 
 /// How a cancel ends the worker: its job object, or, where that couldn't be made, its process.
 #[cfg(windows)]
-enum Stopper {
+pub(crate) enum Stopper {
   Job(native::JobObject),
   Process(std::os::windows::io::OwnedHandle),
 }
 
 #[cfg(windows)]
 impl Stopper {
-  fn for_child(child: &std::process::Child) -> Option<Self> {
+  pub(crate) fn for_child(child: &std::process::Child) -> Option<Self> {
     use std::os::windows::io::AsHandle;
     native::JobObject::for_child(child)
       .map(Self::Job)
       .or_else(|| child.as_handle().try_clone_to_owned().ok().map(Self::Process))
   }
 
-  fn stop(&self) {
+  pub(crate) fn stop(&self) {
     match self {
       Self::Job(job) => job.terminate(),
       Self::Process(process) => native::terminate_process(process),
@@ -103,15 +103,15 @@ impl Stopper {
 
 /// Elsewhere there's nothing to end the worker with (the app is Windows-only).
 #[cfg(not(windows))]
-struct Stopper;
+pub(crate) struct Stopper;
 
 #[cfg(not(windows))]
 impl Stopper {
-  fn for_child(_child: &std::process::Child) -> Option<Self> {
+  pub(crate) fn for_child(_child: &std::process::Child) -> Option<Self> {
     None
   }
 
-  fn stop(&self) {}
+  pub(crate) fn stop(&self) {}
 }
 
 /// What a finished worker gave.
@@ -144,15 +144,21 @@ enum Ending {
 /// This exe as a worker, with no window: `--stt-worker` and `args`.
 fn worker_command(args: &[&std::ffi::OsStr]) -> Result<Command, SttError> {
   let exe = std::env::current_exe().map_err(|e| SttError::new(SttErrorKind::Engine, format!("finding the app: {e}")))?;
-  let mut command = Command::new(exe);
+  let mut command = hidden_command(&exe);
   command.arg(WORKER_FLAG).args(args);
+  Ok(command)
+}
+
+/// `exe` started with no console window: either worker (Gemma's too, `llm/worker.rs`).
+pub(crate) fn hidden_command(exe: &Path) -> Command {
+  let mut command = Command::new(exe);
   #[cfg(windows)]
   {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
   }
-  Ok(command)
+  command
 }
 
 /// The graphics cards the engine in `runtime_dir` finds (Phase 37, decision 2), listed by a worker so that a driver

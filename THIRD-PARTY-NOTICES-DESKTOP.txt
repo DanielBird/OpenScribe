@@ -2260,6 +2260,9 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 ggml (ggml.dll, ggml-base.dll, ggml-cpu.dll, ggml-vulkan.dll), from llama.cpp bd4f514d (MIT), in the speech engine
 https://github.com/ggml-org/llama.cpp
+
+llama.cpp (llama.dll, ggml.dll, ggml-base.dll, ggml-cpu.dll, ggml-vulkan.dll) b12840 (MIT), in the language model engine
+https://github.com/ggml-org/llama.cpp
 --------------------------------------------------------------------------------
 
 MIT License
@@ -2851,6 +2854,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 Microsoft Visual C++ and OpenMP runtimes (msvcp140, vcruntime140, vcruntime140_1, vcomp140) 14.44 (Microsoft Software License Terms, Distributable Code), in the speech engine
+https://visualstudio.microsoft.com/license-terms/
+
+Microsoft Visual C++ and OpenMP runtimes (msvcp140, vcruntime140, vcruntime140_1, vcomp140) 14.44 (Microsoft Software License Terms, Distributable Code), in the language model engine
 https://visualstudio.microsoft.com/license-terms/
 --------------------------------------------------------------------------------
 
@@ -4686,6 +4692,9 @@ SOFTWARE.
 ================================================================================
 SPIRV-Headers (spirv.hpp, in ggml-vulkan.dll) vulkan-sdk-1.4.363.0 (MIT), in the speech engine
 https://github.com/KhronosGroup/SPIRV-Headers
+
+SPIRV-Headers (spirv.hpp, in ggml-vulkan.dll) vulkan-sdk-1.4.363.0 (MIT), in the language model engine
+https://github.com/KhronosGroup/SPIRV-Headers
 --------------------------------------------------------------------------------
 
 Copyright (c) 2015-2024 The Khronos Group Inc.
@@ -5524,6 +5533,9 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 Vulkan-Headers (vulkan.h, and vulkan.hpp from Vulkan-Hpp, in ggml-vulkan.dll) 1.4.363 (MIT), in the speech engine
+https://github.com/KhronosGroup/Vulkan-Headers
+
+Vulkan-Headers (vulkan.h, and vulkan.hpp from Vulkan-Hpp, in ggml-vulkan.dll) 1.4.363 (MIT), in the language model engine
 https://github.com/KhronosGroup/Vulkan-Headers
 --------------------------------------------------------------------------------
 
