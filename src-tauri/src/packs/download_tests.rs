@@ -2,8 +2,11 @@
 //! address is allowed here only through `Options::allow_loopback_http`, as a debug build's test list allows it.
 
 use super::download::*;
-use super::pack::tests::{SPEAKERS, TempDir, WORDS, hash, install, model, test_def};
-use super::pack::{self, PackDef, PackState, Role, Unusable};
+use super::files::{self as pack, PackState, Unusable};
+use super::llm::{LLM, LlmPackDef};
+use super::speech::{PackDef, Role, SPEECH};
+use super::testing::{GEMMA, SPEAKERS, TempDir, WORDS, hash, install, model, test_def, test_llm_def};
+use super::Listed;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -176,13 +179,13 @@ fn plenty(_: &Path) -> Option<u64> {
   Some(u64::MAX)
 }
 
-fn run(def: &PackDef, root: &Path) -> (Result<(), DownloadError>, Vec<(u64, u64)>) {
-  let state = Downloading::new(def.info().download_bytes);
+fn run(def: &dyn Listed, root: &Path) -> (Result<(), DownloadError>, Vec<(u64, u64)>) {
+  let state = Downloading::new(def.download_bytes());
   run_with(def, root, &state, &plenty)
 }
 
 fn run_with(
-  def: &PackDef,
+  def: &dyn Listed,
   root: &Path,
   state: &Downloading,
   free: &dyn Fn(&Path) -> Option<u64>,
@@ -443,7 +446,7 @@ fn a_file_that_cannot_be_written_is_not_a_full_disk() {
 #[test]
 fn only_a_full_disk_is_disk() {
   let root = Path::new("C:\\nowhere");
-  let kind_of = |code: i32| io_error(root, "writing", &std::io::Error::from_raw_os_error(code)).kind;
+  let kind_of = |code: i32| io_error(&SPEECH, root, "writing", &std::io::Error::from_raw_os_error(code)).kind;
   assert_eq!(kind_of(112), DownloadErrorKind::Disk); // ERROR_DISK_FULL
   assert_eq!(kind_of(39), DownloadErrorKind::Disk); // ERROR_HANDLE_DISK_FULL
   assert_eq!(kind_of(5), DownloadErrorKind::Write); // ERROR_ACCESS_DENIED
@@ -539,4 +542,87 @@ fn progress_moves_as_bytes_arrive_not_a_buffer_at_a_time() {
   let words = WORDS.len() as u64;
   let between: Vec<u64> = reports.iter().map(|(r, _)| *r).filter(|r| *r > 0 && *r < words).collect();
   assert!(between.len() >= 2, "progress inside the first file: {reports:?}");
+}
+
+/// Gemma's test pack, its file served by `server` at /gemma.gguf.
+fn served_llm(server: &Server, version: &str) -> LlmPackDef {
+  let mut def = test_llm_def(version);
+  def.models[0].url = server.url("/gemma.gguf");
+  def
+}
+
+fn gemma_server() -> Server {
+  Server::start(|seen| match seen.path.as_str() {
+    "/gemma.gguf" => Reply::ranged(GEMMA, seen),
+    _ => Reply::status(404),
+  })
+}
+
+#[test]
+fn gemmas_pack_downloads_into_its_own_folder_with_its_kind() {
+  let server = gemma_server();
+  let root = TempDir::new("dl-llm");
+  let def = served_llm(&server, "1.0.0");
+  let (result, reports) = run(&def, &root.0);
+  result.unwrap();
+  assert!(matches!(pack::check(&root.0, &def), PackState::Ready(_)));
+  assert_eq!(reports.last(), Some(&(GEMMA.len() as u64, GEMMA.len() as u64)));
+  let receipt = pack::read_receipt(&root.0.join(&def.id)).map(|r| serde_json::to_value(r).unwrap());
+  assert_eq!(receipt.as_ref().map(|r| r["kind"].clone()), Some(serde_json::json!("llm")));
+}
+
+#[test]
+fn gemmas_download_needs_a_gigabyte_beyond_the_file_before_any_request() {
+  let server = gemma_server();
+  let root = TempDir::new("dl-llm-disk");
+  let def = served_llm(&server, "1.0.0");
+  let size = GEMMA.len() as u64;
+  let state = Downloading::new(def.download_bytes());
+  let short = size + LLM.margin - 1;
+  let error = run_with(&def, &root.0, &state, &move |_| Some(short)).0.unwrap_err();
+  assert_eq!(error.kind, DownloadErrorKind::Disk);
+  assert!(error.detail.contains(&format!("{} bytes needed", size + 1_000_000_000)), "{}", error.detail);
+  assert!(server.requests().is_empty(), "nothing is asked of the network first");
+
+  let enough = size + LLM.margin;
+  let state = Downloading::new(def.download_bytes());
+  run_with(&def, &root.0, &state, &move |_| Some(enough)).0.unwrap();
+  assert!(matches!(pack::check(&root.0, &def), PackState::Ready(_)));
+}
+
+#[test]
+fn what_a_part_file_holds_counts_as_already_on_the_disk() {
+  let server = gemma_server();
+  let root = TempDir::new("dl-llm-part-space");
+  let def = served_llm(&server, "1.0.0");
+  let dir = root.0.join(&def.id);
+  pack::claim(&dir, &def).unwrap();
+  let have = 10;
+  std::fs::write(dir.join("gemma.gguf.part"), &GEMMA[..have]).unwrap();
+  let just_enough = (GEMMA.len() - have) as u64 + LLM.margin;
+  let state = Downloading::new(def.download_bytes());
+  run_with(&def, &root.0, &state, &move |_| Some(just_enough)).0.unwrap();
+  assert_eq!(server.requests()[0].range, Some(have as u64), "resumed, not refused for space it already has");
+  assert!(matches!(pack::check(&root.0, &def), PackState::Ready(_)));
+}
+
+#[test]
+fn a_speech_download_still_wants_its_hundred_megabytes() {
+  let server = good_server();
+  let root = TempDir::new("dl-speech-margin");
+  let def = served(&server, "1.0.0");
+  let short = def.download_bytes() + SPEECH.margin - 1;
+  let state = Downloading::new(def.download_bytes());
+  assert_eq!(kind(run_with(&def, &root.0, &state, &move |_| Some(short)).0), DownloadErrorKind::Disk);
+  assert_eq!(SPEECH.margin, 100_000_000);
+}
+
+#[test]
+fn a_detail_names_each_root_by_its_own_folder() {
+  let root = Path::new(r"C:\Users\Someone\AppData\Local\pack-root");
+  let error = std::io::Error::other(format!(r"{}\gemma.gguf.part is held", root.display()));
+  let detail = |place: &super::Place| io_error(place, root, "writing", &error).detail;
+  assert!(detail(&LLM).contains(r"<llm-pack>\gemma.gguf.part"), "{}", detail(&LLM));
+  assert!(detail(&SPEECH).contains(r"<speech-pack>\gemma.gguf.part"), "{}", detail(&SPEECH));
+  assert!(!detail(&LLM).contains("Someone"));
 }

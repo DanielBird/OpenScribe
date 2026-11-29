@@ -619,7 +619,7 @@ mod tests {
 
   /// Transcribes `tone-5s.wav` from a folder whose path has non-ASCII letters, with the engine in `runtime_dir`.
   fn run_in_a_non_ascii_folder(runtime_dir: std::path::PathBuf, device: Option<Device>) -> WorkerResult {
-    use super::super::pack::{self, Role};
+    use crate::packs::speech::{self as pack, Role};
     let here = here();
     let def = pack::compiled();
     let pack_dir = here.join("..").join(".speech-pack").join(&def.id);

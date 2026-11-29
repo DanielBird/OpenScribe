@@ -1,15 +1,17 @@
 // A stand-in for Hugging Face on 127.0.0.1, for trying the speech models' download in a debug build (Phase 35's
 // checks over CDP). Nothing leaves the computer, and no real model is fetched.
 //
-// It serves two small made-up model files and writes a list for them, which a debug build reads in place of the
-// compiled pack.json:
+// It serves two small made-up speech model files and a made-up Gemma file (Phase 40), and writes a list for each,
+// which a debug build reads in place of the compiled pack.json files:
 //   node scripts/speech-pack-test-server.mjs [--port 8765] [--scenario ok] [--rate-kbps 400]
 //   set DESCRIBE_SPEECH_PACK_TEST_LIST=<repo>/.speech-pack-test/test-pack.json
 //   set DESCRIBE_SPEECH_PACK_DIR=<a scratch folder>
+//   set DESCRIBE_LLM_PACK_TEST_LIST=<repo>/.speech-pack-test/test-llm-pack.json
+//   set DESCRIBE_LLM_PACK_DIR=<another scratch folder>
 // A release build never reads the list. Plain HTTP to 127.0.0.1 is allowed only while a test list is in use.
 //
 // Scenarios, chosen with --scenario or at any time with GET /scenario/<name>:
-//   ok        both files, with Range support (206), at --rate-kbps (default 400 kB/s, slow enough to Cancel)
+//   ok        every file, with Range support (206), at --rate-kbps (default 400 kB/s, slow enough to Cancel)
 //   fast      the same, unthrottled
 //   no-range  a Range request gets 200 and the whole file, as on the work laptop's network
 //   redirect  302 to /cdn/<file>?signature=…, as huggingface.co hands files to its delivery host
@@ -43,10 +45,25 @@ function bytes(seed, length) {
   return out;
 }
 
-const FILES = {
+const SPEECH_FILES = {
   'words.gguf': bytes(1, 6_000_000),
   'speakers.gguf': bytes(2, 2_000_000),
 };
+const LLM_FILE = 'gemma.gguf';
+const FILES = { ...SPEECH_FILES, [LLM_FILE]: bytes(3, 8_000_000) };
+
+/** A list entry for one served file, as pack.json has them. */
+const entry = (file, body, licence) => ({
+  file,
+  bytes: body.length,
+  sha256: createHash('sha256').update(body).digest('hex'),
+  url: `http://127.0.0.1:${port}/${file}`,
+  name: `Test ${file}`,
+  card: 'https://huggingface.co/',
+  licence,
+  copyright: '© nobody',
+  changes: null,
+});
 
 const outDir = fileURLToPath(new URL('../.speech-pack-test/', import.meta.url));
 mkdirSync(outDir, { recursive: true });
@@ -55,21 +72,22 @@ const list = {
   version: '1.0.0',
   languages: ['en', 'de', 'fr'],
   maxSpeakers: 8,
-  models: Object.entries(FILES).map(([file, body]) => ({
+  models: Object.entries(SPEECH_FILES).map(([file, body]) => ({
     role: file.startsWith('words') ? 'words' : 'speakers',
-    file,
-    bytes: body.length,
-    sha256: createHash('sha256').update(body).digest('hex'),
-    url: `http://127.0.0.1:${port}/${file}`,
-    name: `Test ${file}`,
-    card: 'https://huggingface.co/',
-    licence: 'CC-BY-4.0',
-    copyright: '© nobody',
-    changes: null,
+    ...entry(file, body, 'CC-BY-4.0'),
   })),
 };
 const listPath = `${outDir}test-pack.json`;
 writeFileSync(listPath, `${JSON.stringify(list, null, 2)}\n`);
+const llmList = {
+  id: 'test-llm-pack-1',
+  version: '1.0.0',
+  contextTokens: 4096,
+  replyTokens: { structured: 1024, chat: 512 },
+  models: [entry(LLM_FILE, FILES[LLM_FILE], 'Apache-2.0')],
+};
+const llmListPath = `${outDir}test-llm-pack.json`;
+writeFileSync(llmListPath, `${JSON.stringify(llmList, null, 2)}\n`);
 
 const blockPage =
   '<!doctype html><title>Blocked</title><p>This site is blocked by your organisation.</p>';
@@ -141,4 +159,5 @@ createServer((req, res) => {
 }).listen(port, '127.0.0.1', () => {
   console.log(`speech-pack-test-server on http://127.0.0.1:${port} (scenario ${scenario})`);
   console.log(`set DESCRIBE_SPEECH_PACK_TEST_LIST=${listPath}`);
+  console.log(`set DESCRIBE_LLM_PACK_TEST_LIST=${llmListPath}`);
 });

@@ -7,17 +7,18 @@
 // A package with no licence file, or one that covers more than DeScribe includes (Vite's lists Vite's own bundled
 // dependencies), gets one in scripts/notices/<npm|cargo>/<name>.txt, which is used instead of the package's files.
 // Packages that contain other software (PREBUNDLED_* below) list it.
-// The desktop file ends with a Speech models part (scripts/notices/speechModels.mjs): the models in
-// src-tauri/speech-pack/pack.json, each with its licence from scripts/notices/models/<licence>.txt.
+// The desktop file ends with the model parts (scripts/notices/speechModels.mjs): Speech models, the models in
+// src-tauri/speech-pack/pack.json, then Language model, Gemma in src-tauri/llm-pack/pack.json, each with its licence
+// from scripts/notices/models/<licence>.txt.
 // Usage: npm run notices [-- --check] [-- --web]
 //   --check  writes nothing, and fails if a file is out of date (release.mjs and pack-desktop.mjs run it)
 //   --web    only THIRD-PARTY-NOTICES.txt, which needs no Rust toolchain; with --check, also the desktop file's
-//            Speech models part
+//            model parts
 import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { speechModelsPart, speechModelsPartOf } from './notices/speechModels.mjs';
+import { modelsParts, speechModelsPartOf } from './notices/speechModels.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const path = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
@@ -192,11 +193,12 @@ const NATIVE_DESKTOP = {
   ],
 };
 
-/** The Speech models part, from pack.json and scripts/notices/models/. A missing licence stops the script. */
+/** The model parts, from both pack.json files and scripts/notices/models/. A missing licence stops the script. */
 function speechModels() {
-  const pack = JSON.parse(read(path('src-tauri/speech-pack/pack.json')));
+  const speech = JSON.parse(read(path('src-tauri/speech-pack/pack.json')));
+  const llm = JSON.parse(read(path('src-tauri/llm-pack/pack.json')));
   try {
-    return speechModelsPart(pack, path('scripts/notices/models'));
+    return modelsParts(speech, llm, path('scripts/notices/models'));
   } catch (error) {
     stop(error.message);
   }
@@ -556,17 +558,17 @@ ${file.after()}`
     console.log(`notices: wrote ${file.name} (${entries.length} packages, ${kb})`);
   }
 }
-// release.mjs checks with --web, which has no Rust toolchain: the Speech models part is checked on its own.
+// release.mjs checks with --web, which has no Rust toolchain: the model parts are checked on their own.
 if (check && webOnly) {
   const name = 'THIRD-PARTY-NOTICES-DESKTOP.txt';
   const part = speechModels();
   const target = path(name);
   const current = existsSync(target) ? speechModelsPartOf(read(target)) : null;
   if (current !== part) {
-    console.error(`notices: the Speech models part of ${name} is out of date.`);
+    console.error(`notices: the model parts of ${name} are out of date.`);
     stale = true;
   } else {
-    console.log(`notices: the Speech models part of ${name} is up to date`);
+    console.log(`notices: the model parts of ${name} are up to date`);
   }
 }
 if (stale) stop('run "npm run notices" and commit the result.');

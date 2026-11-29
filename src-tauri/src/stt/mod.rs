@@ -1,24 +1,21 @@
 //! Transcription on this computer (DECISIONS.md D50, D51, D53, D54): the recording Rust chooses and hands to the page,
-//! the speech pack and its download, and the worker process that runs the engine.
+//! the speech commands, and the worker process that runs the engine. The speech pack and its download are in
+//! `crate::packs` (shared with Gemma's since Phase 40).
 
 pub mod chunks;
 pub mod commands;
 pub mod cpu;
 pub mod decode;
-pub mod download;
-#[cfg(all(test, windows))]
-mod download_tests;
 pub mod error;
 pub mod fake;
 pub mod nemo;
-pub mod pack;
 pub mod power;
 pub mod protocol;
 pub mod recording;
 pub mod run;
 pub mod worker;
 
-use download::{DownloadError, DownloadErrorKind, Downloading};
+use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
 use error::{SttError, SttErrorKind};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};

@@ -71,6 +71,8 @@ export default defineConfig(({ mode }) => {
           '**/scripts/spikes/**',
           '**/.speech-pack/**',
           '**/.stt-runtime-build/**',
+          '**/.llm-pack/**',
+          '**/.llm-runtime-build/**',
           '**/test-results/**',
           '**/playwright-report/**',
           '**/release/**',

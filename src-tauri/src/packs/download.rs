@@ -1,6 +1,7 @@
-//! Downloading the speech models (DECISIONS.md D50, D51, D54), only when the user clicks **Download speech models**.
+//! Downloading a pack (DECISIONS.md D50, D51, D54): the speech models, or Gemma (Phase 40), only when the user clicks
+//! the pack's **Download** in Settings.
 //!
-//! - Only the URLs in the pack's list, each pinned to a commit on huggingface.co (`pack::is_pinned`). Hugging Face
+//! - Only the URLs in the pack's list, each pinned to a commit on huggingface.co (`packs::is_pinned`). Hugging Face
 //!   hands the file on to a delivery host whose name changes, so redirects are followed by hand, over HTTPS only, and
 //!   the file's size and SHA-256 decide whether it is accepted, not the host it came from.
 //! - WinHTTP (Phase 33's D6): Windows' proxy settings, PAC included (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`), and
@@ -9,20 +10,21 @@
 //!   hash is the guarantee.
 //! - Each file is written as `<file>.part`, checked, and only then given its name (decision 2). A `.part` is resumed
 //!   with a Range request; a server that answers `200` starts the file again (decision 3, D5).
+//! - Free space first: the bytes the files still need and the pack's margin (`Place::margin`), or `disk` before any
+//!   request.
 //! - One attempt: a failure ends it with a kind the page can word. No retries.
 //! - Nothing about the user is sent. The request carries `DeScribe/<version>` as its user agent, and a detail names
 //!   hosts and statuses, never a whole (signed) URL or a folder.
 
-use super::error::without_path;
-use super::pack::{self, FileState, ModelDef, PART, PackDef};
+use super::files::{self as pack, FileState, PART};
+use super::{Listed, ModelDef, Place};
+use crate::stt::error::without_path;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Free space wanted beyond the files themselves.
-const MARGIN: u64 = 100 * 1_000_000;
 /// More redirects than this is not a file server.
 const MAX_HOPS: usize = 10;
 /// Progress goes to the page at most this often.
@@ -142,22 +144,24 @@ impl Progress<'_> {
   }
 }
 
-/// Downloads every file of `def` that isn't already in `<root>/<id>/` and verified, then deletes other packs' folders.
+/// Downloads every file of `def` that isn't already in `<root>/<id>/` and verified, then deletes the folders other
+/// packs of its kind left.
 pub fn download(
-  def: &PackDef,
+  def: &dyn Listed,
   root: &Path,
   state: &Downloading,
   opts: &Options<'_>,
   on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), DownloadError> {
-  let dir = root.join(&def.id);
-  let io = |what: &str, e: std::io::Error| io_error(root, what, &e);
+  let place = def.place();
+  let dir = root.join(def.id());
+  let io = |what: &str, e: std::io::Error| io_error(place, root, what, &e);
   pack::claim(&dir, def).map_err(|e| io("making the folder", e))?;
 
   let receipt = pack::read_receipt(&dir);
   let mut todo = Vec::new();
   let mut done = 0u64;
-  for model in &def.models {
+  for model in def.models() {
     match pack::file_state(&dir, model, receipt.as_ref()) {
       FileState::Verified(entry) => {
         pack::record_verified(&dir, def, entry);
@@ -174,7 +178,8 @@ pub fn download(
   progress.report(done, true);
 
   if !todo.is_empty() {
-    let needed = todo.iter().map(|m| m.bytes).sum::<u64>() + MARGIN;
+    // What a `.part` already holds is on the disk: a resumed 14 GB file needs only the rest.
+    let needed = todo.iter().map(|m| m.bytes - len_of(&part_of(&dir, m)).min(m.bytes)).sum::<u64>() + place.margin;
     if let Some(free) = (opts.free_bytes)(&dir)
       && free < needed
     {
@@ -199,13 +204,14 @@ fn cancelled() -> DownloadError {
   DownloadError::new(Kind::Cancelled, "cancelled")
 }
 
-/// A failed file operation under `root`: `disk` only when the disk (or the user's quota) is full, `write` otherwise.
-pub(crate) fn io_error(root: &Path, what: &str, e: &std::io::Error) -> DownloadError {
+/// A failed file operation under `root`, a pack's root: `disk` only when the disk (or the user's quota) is full,
+/// `write` otherwise. The detail names the root as `<folder>`.
+pub fn io_error(place: &Place, root: &Path, what: &str, e: &std::io::Error) -> DownloadError {
   use std::io::ErrorKind;
   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL.
   let full = matches!(e.raw_os_error(), Some(112 | 39)) || matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded);
   let (kind, text) = if full { (Kind::Disk, format!("{what}: the disk is full")) } else { (Kind::Write, format!("{what}: {e}")) };
-  DownloadError::new(kind, without_path(&text, root, "<speech-pack>"))
+  DownloadError::new(kind, without_path(&text, root, &place.stand_in()))
 }
 
 fn part_of(dir: &Path, model: &ModelDef) -> PathBuf {
@@ -220,7 +226,7 @@ fn len_of(path: &Path) -> u64 {
 #[allow(clippy::too_many_arguments)]
 fn fetch(
   session: &http::Session,
-  def: &PackDef,
+  def: &dyn Listed,
   model: &ModelDef,
   dir: &Path,
   root: &Path,
@@ -230,14 +236,14 @@ fn fetch(
   progress: &mut Progress<'_>,
 ) -> Result<(), DownloadError> {
   let part = part_of(dir, model);
-  let io = |what: &str, e: std::io::Error| io_error(root, what, &e);
+  let io = |what: &str, e: std::io::Error| io_error(def.place(), root, what, &e);
   let mut have = len_of(&part);
   if have > model.bytes {
     pack::delete(&part).map_err(|e| io("deleting a partial file", e))?;
     have = 0;
   }
   if have < model.bytes {
-    receive(session, model, &part, have, root, state, opts, before, progress)?;
+    receive(session, model, &part, have, def.place(), root, state, opts, before, progress)?;
   }
 
   let size = len_of(&part);
@@ -270,9 +276,9 @@ fn host_of(url: &tauri::Url) -> String {
 
 /// Whether the app may request `url`: the listed URL first, and then any HTTPS URL a redirect names.
 fn allowed(url: &tauri::Url, model: &ModelDef, opts: &Options<'_>, first: bool) -> Result<(), DownloadError> {
-  let loopback = opts.allow_loopback_http && pack::is_loopback_http(url.as_str());
+  let loopback = opts.allow_loopback_http && super::is_loopback_http(url.as_str());
   if first {
-    if pack::is_pinned(url.as_str(), &model.file) || loopback {
+    if super::is_pinned(url.as_str(), &model.file) || loopback {
       return Ok(());
     }
     return Err(DownloadError::new(Kind::Gone, format!("{}: the list's URL isn't pinned", model.file)));
@@ -290,6 +296,7 @@ fn receive(
   model: &ModelDef,
   part: &Path,
   have: u64,
+  place: &Place,
   root: &Path,
   state: &Downloading,
   opts: &Options<'_>,
@@ -355,7 +362,7 @@ fn receive(
     return Err(fail(Kind::Blocked, format!("{} bytes on offer, expected {}", start + length, model.bytes)));
   }
 
-  let io = |what: &str, e: std::io::Error| io_error(root, what, &e);
+  let io = |what: &str, e: std::io::Error| io_error(place, root, what, &e);
   let mut file = if resumed {
     std::fs::OpenOptions::new().append(true).open(part)
   } else {

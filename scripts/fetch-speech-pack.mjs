@@ -1,6 +1,7 @@
 // For developers: puts the speech pack that src-tauri/speech-pack/pack.json lists into .speech-pack/<pack id>/
-// (gitignored), so a debug desktop build has something to point DESCRIBE_SPEECH_PACK_DIR at. Model files are never
-// committed. The app itself downloads them in Phase 35.
+// (gitignored), so a debug desktop build has something to point DESCRIBE_SPEECH_PACK_DIR at. With --llm, Gemma's pack
+// (src-tauri/llm-pack/pack.json, 14.4 GB) into .llm-pack/<pack id>/ instead, for DESCRIBE_LLM_PACK_DIR (Phase 40).
+// Model files are never committed. The app itself downloads them (Phase 35; Phase 40, Task 5).
 //
 // Each file is checked for its size and SHA-256 before it counts. A file already there is hashed again rather than
 // trusted. An interrupted download resumes from its .part file where the server honours a range.
@@ -8,7 +9,8 @@
 // Usage: npm run desktop:fetch-models                      (downloads from the URLs in pack.json)
 //        npm run desktop:fetch-models -- --from <folder>   (copies verified files from a folder instead, with no
 //                                                           network: e.g. scripts/spikes/local-stt/models)
-// Then: set DESCRIBE_SPEECH_PACK_DIR to the .speech-pack folder it prints.
+//        npm run desktop:fetch-models -- --llm [--from <folder>]   (Gemma's pack)
+// Then: set DESCRIBE_SPEECH_PACK_DIR (or DESCRIBE_LLM_PACK_DIR) to the folder it prints.
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -24,14 +26,19 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
+const args = process.argv.slice(2);
+const llm = args.includes('--llm');
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const pack = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'speech-pack', 'pack.json'), 'utf8'));
-const PACKS = join(ROOT, '.speech-pack');
+const pack = JSON.parse(
+  readFileSync(join(ROOT, 'src-tauri', llm ? 'llm-pack' : 'speech-pack', 'pack.json'), 'utf8'),
+);
+const PACKS = join(ROOT, llm ? '.llm-pack' : '.speech-pack');
+const DIR_ENV = llm ? 'DESCRIBE_LLM_PACK_DIR' : 'DESCRIBE_SPEECH_PACK_DIR';
 const DIR = join(PACKS, pack.id);
 // A generic client name: nothing about the user goes to Hugging Face.
 const USER_AGENT = 'DeScribe-developer-fetch';
 
-const args = process.argv.slice(2);
 const fromIndex = args.indexOf('--from');
 const from = fromIndex >= 0 ? resolve(args[fromIndex + 1] ?? '') : null;
 
@@ -71,7 +78,7 @@ mkdirSync(DIR, { recursive: true });
 let failed = false;
 for (const model of pack.models) {
   const path = join(DIR, model.file);
-  console.log(`${model.role}: ${model.file} (${mb(model.bytes)} MB)`);
+  console.log(`${model.role ?? 'model'}: ${model.file} (${mb(model.bytes)} MB)`);
   try {
     if (await matches(path, model)) {
       console.log('  already there, size and SHA-256 match');
@@ -94,5 +101,5 @@ for (const model of pack.models) {
     if (existsSync(path)) await rm(path);
   }
 }
-if (!failed) console.log(`\nDone. For a debug build: set DESCRIBE_SPEECH_PACK_DIR=${PACKS}`);
+if (!failed) console.log(`\nDone. For a debug build: set ${DIR_ENV}=${PACKS}`);
 process.exit(failed ? 1 : 0);

@@ -1,9 +1,9 @@
 //! The commands the page may call, each granted in `capabilities/default.json` (`build.rs` lists them), and the
 //! native drop on the window. Errors are a kind and a detail (`error.rs`), never a path outside the pack.
 
-use super::download::{self, DownloadError, DownloadErrorKind, Downloading};
+use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use super::error::{SttError, SttErrorKind};
-use super::pack::{self, PackState, SpeechPackInfo, Unusable};
+use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
 use super::protocol::{Device, Event, GpuDevice, Job, Segment, Word};
 use super::worker::{self, Finished, ListingHung, Outcome, Running};
 use super::{CANCELLED_RUN_WAIT, Stt, cpu, fake, power, recording};
@@ -341,7 +341,7 @@ pub async fn stt_remove_models(stt: State<'_, Arc<Stt>>) -> Result<(), DownloadE
   tauri::async_runtime::spawn_blocking(move || {
     let _held = stt.begin_download(Downloading::removal(), None, CANCELLED_RUN_WAIT)?;
     match pack::root() {
-      Some(root) => pack::remove(&root, pack::definition()).map_err(|e| download::io_error(&root, "removing", &e)),
+      Some(root) => pack::remove(&root, pack::definition()).map_err(|e| download::io_error(&pack::SPEECH, &root, "removing", &e)),
       None => Ok(()),
     }
   })

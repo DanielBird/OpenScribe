@@ -676,3 +676,38 @@ and `reference/local-llm.md` (*The engine*, *The pinned API*). Built on the main
 - `ggml-base.dll` imports `vcomp140.dll` as well as `ggml-cpu.dll`.
 - `.gitignore`, `.prettierignore` and `eslint.config.js`'s ignores gain `src-tauri/llm-runtime/`, `.llm-runtime-build/`
   and `.llm-pack/` (the clone carries its own ESLint config, which broke `npm run lint` until it was ignored).
+
+**Task 3 (2026-11-29):** `src-tauri/llm-pack/pack.json`, the shared `src-tauri/src/packs/`, Gemma in the desktop
+notices, and `--llm` for `desktop:fetch-models`. The file, its commit and what was checked are in
+`reference/local-llm.md` (*The file*). What changed from this file, and what later tasks need:
+- **The gate passed, signed out:** the repository isn't gated, and the pinned resolve answers 302 to
+  `us.aws.cdn.hf.co` without a token. The card's licence link now redirects to `gemma.ai/resources/apache-2/`, which
+  is plain Apache 2.0. The Gemma Terms of Use exclude Gemma 4 and point to that page. There is no `NOTICE` file. The
+  commit is `d1c082be…`, the file 14,439,363,584 bytes.
+- **The layout:** `packs/mod.rs` has `ModelDef` (shared, with `role` optional: only the speech pack's files have
+  one), the `Listed` trait both lists implement, and `Place` (a pack's folder, kind, switches and margin).
+  `files.rs` has the check, receipt, remove and clean-up, from `stt/pack.rs`. `download.rs` and
+  `download_tests.rs` were moved from `stt/` with `git mv`. `speech.rs` has the speech list and `ReadyPack`;
+  `llm.rs` has `LlmPackDef` (`contextTokens`, `replyTokens { structured, chat }`), `LLM`, `check()` (`Ready` with
+  the model's file) and `root()`. `stt/commands.rs` imports `packs::speech as pack`, so the speech commands read as
+  before. `lib.rs` cleans both packs' stale parts at start.
+- **Kept apart by the receipt's `kind`:** each new receipt names it (`"speech"` or `"llm"`), and a receipt without
+  one counts as speech (Phase 35's). The clean-up, **Remove** and *outdated* only consider folders of their own kind,
+  so even both roots in one folder can't touch each other. Older builds ignore the field.
+- **Free space counts a `.part`:** `needed` is each file's bytes less its `.part`'s, plus the margin (1 GB for
+  Gemma, 100 MB for speech, as before). A resumed 14 GB download isn't refused for the room it already holds. The
+  speech pack gets this too, and it only ever asks for less than before.
+- **`io_error` takes the `Place`,** so a detail names the root `<llm-pack>` or `<speech-pack>`.
+- **Notices:** a **Language model** part follows **Speech models** (heading, disclaimer naming Google, "Google's own
+  file, unchanged."). The speech part's text is unchanged. `speechModelsPartOf` (the `--web` check) covers both parts.
+  The Apache text is `scripts/notices/models/Apache-2.0.txt`, from apache.org.
+- **The test server, not `--llm`:** `scripts/speech-pack-test-server.mjs` always serves a made-up `gemma.gguf` beside
+  the speech files and writes `test-llm-pack.json` too, so Task 7's LM1 over CDP needs no flag.
+- **For Task 5:** `llm_status` reads `packs::llm::check(&root, definition())`. `llm_download` calls
+  `packs::download::download(packs::llm::definition(), …)` with `allow_loopback_http: packs::llm::is_test_list()`.
+  `llm_remove_model` calls `packs::files::remove`. The speech `Stt` slot is the speech pack's, so Gemma's download
+  needs its own slot (D54's rule is per pack).
+- **For Task 6:** `LOCAL_MODEL`'s spec can read `src-tauri/llm-pack/pack.json`, as `limits.ts` reads the speech
+  pack's.
+- `vite.config.ts`'s watcher ignores `.llm-pack/` and `.llm-runtime-build/`. Nothing in the web build changed, and
+  `verify:single-file` passes.

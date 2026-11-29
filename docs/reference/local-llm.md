@@ -1,8 +1,59 @@
 # Gemma on this computer (llama.cpp, Vulkan): reference for DeScribe
 
-*Started 2026-11-28 in Phase 40, Task 2 ([the phase file](../phases/40-local-llm.md)). This file has the engine so far;
-later tasks add the model file (Task 3), the chat template, placement and the context's memory (Task 4), and the
-numbers from LM3–LM8 and LM13.*
+*Started 2026-11-28 in Phase 40, Task 2 ([the phase file](../phases/40-local-llm.md)). This file has the model file
+(Task 3) and the engine so far. Later tasks add the chat template, placement and the context's memory (Task 4), and
+the numbers from LM3–LM8 and LM13.*
+
+## The file
+
+Google's own quantisation-aware-trained Q4_0 file of the instruction-tuned model, text only (the phase's decision 1).
+`src-tauri/llm-pack/pack.json` lists it, and Rust compiles that list into the exe.
+
+| | |
+|---|---|
+| **Repository** | [`google/gemma-4-26B-A4B-it-qat-q4_0-gguf`](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) |
+| **Commit** | `d1c082be9cf3c8a514acf63b8761f4b41935842e` (`sha` from the model API, 2026-11-29) |
+| **File** | `gemma-4-26B_q4_0-it.gguf`: 14,439,363,584 bytes |
+| **SHA-256** | `3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d` (the file's `lfs.oid` in the tree at that commit, and the resolve's `X-Linked-ETag`) |
+| **Not listed** | `gemma-4-26B-it-mmproj.gguf` (1,194,828,160 bytes), the image projector: DeScribe sends no images |
+| **Pack id** | `google-gemma-4-26b-a4b-it-q4_0-1`, version `1.0.0`. A new file means a new id (RELEASING.md, Task 9); the model id the page saves (`gemma-4-26b-a4b`) stays |
+| **Context and caps** | `contextTokens` 65,536; `replyTokens` 16,384 structured, 8,192 a chat request (decision 6). `LOCAL_MODEL` repeats them (Task 6) |
+
+### Checked signed out (2026-11-29, Task 3)
+
+- **Not gated:** the model API answers `gated: false`, `private: false`, `disabled: false`.
+- **Downloads without a token:** `curl.exe -I` on the pinned resolve URL, with no token or cookie, answers `302 Found`
+  to `us.aws.cdn.hf.co`, with `X-Repo-Commit` the pinned commit, `X-Linked-Size` the file's bytes and
+  `Accept-Ranges: bytes`. `X-HF-Warning` only asks unauthenticated clients to set a token for higher rate limits.
+- **Licence:** the card's metadata says `license: apache-2.0`, and `license_link` is
+  `https://ai.google.dev/gemma/docs/gemma_4_license`. That link answers `301` to `https://gemma.ai/resources/apache-2/`,
+  which has the Apache License 2.0 text and nothing added. The Gemma Terms of Use (`gemma.ai/resources/terms/`, last
+  modified 2026-04-01) cover the Gemma models in its Appendix and send Gemma 4 to its own licence page; Gemma 4 isn't
+  listed. The Prohibited Use Policy (2024-02-21) reaches users only through those terms. So the file ships under plain
+  Apache 2.0 (D50's condition).
+- **No `NOTICE`:** the repository has `.gitattributes`, `README.md` and the two `.gguf` files. Apache 2.0 §4(d) asks
+  for nothing more than the licence's text, which the desktop notices carry
+  (`scripts/notices/models/Apache-2.0.txt`).
+
+### Where it's kept, and the switches
+
+- **The folder:** the package's `LocalCache\llm-pack\<pack id>\`, or `%LOCALAPPDATA%\io.github.danielbird.describe\llm-pack\<pack id>\`
+  unpackaged, beside `speech-pack\` and separate from it.
+- **The shared code:** `src-tauri/src/packs/`. Both packs share the check (`files.rs`), the download
+  (`download.rs`) and their tests. `speech.rs` and `llm.rs` hold each pack's list and `Place`: its folder, kind,
+  switches and margin.
+- **Kinds:** each receipt names its pack's kind (`"speech"` or `"llm"`), and a receipt without one is the speech pack's
+  (Phase 35 wrote none). A pack treats as its own leftovers only the folders whose receipt is of its kind, so the
+  speech pack's clean-up or **Remove** never touches Gemma's file, and Gemma's never touches the speech models, even
+  if both roots were one folder.
+- **Free space:** a download starts only when the drive has the bytes the files still need plus the pack's margin:
+  1 GB for Gemma, 100 MB for the speech models. A `.part`'s bytes count as already there, so a resumed download isn't
+  refused for room it already has. Otherwise `disk` before any request.
+- **Debug builds:** `DESCRIBE_LLM_PACK_DIR` replaces the root, and `DESCRIBE_LLM_PACK_TEST_LIST` the list (with plain
+  HTTP to 127.0.0.1 allowed while it's in use), as the speech pack's switches do. `scripts/speech-pack-test-server.mjs`
+  serves a made-up 8 MB `gemma.gguf` and writes `.speech-pack-test/test-llm-pack.json` for it.
+- **The real file for a debug build:** `npm run desktop:fetch-models -- --llm` downloads and checks it into
+  `.llm-pack/<pack id>/` (gitignored), and `--from <folder>` copies a verified one instead.
 
 ## The engine
 

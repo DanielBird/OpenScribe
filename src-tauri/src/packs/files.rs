@@ -1,187 +1,24 @@
-//! The speech pack (DECISIONS.md D50, D51): the model files this build works with, listed in
-//! `speech-pack/pack.json` and compiled into the exe, and the check of a folder that should hold them.
+//! The check of a pack's folder, and removing it (D50, D54), for either pack.
 //!
 //! A folder `<root>/<pack id>/` holds the files and `receipt.json`, which remembers each file's hash by its size and
-//! modified time, so a gigabyte is hashed once rather than at every start. The root is the app's own folder
-//! (DECISIONS.md D54): the package's LocalCache, or `%LOCALAPPDATA%\<identifier>` unpackaged. A debug build can point it
-//! elsewhere with `DESCRIBE_SPEECH_PACK_DIR`.
+//! modified time, so a gigabyte is hashed once rather than at every start, and names the pack's kind.
 //!
-//! Every folder under the root that the app made has a receipt, so removing and cleaning up only ever touch files a
-//! receipt or the list names.
+//! Every folder under a root that the app made has a receipt, so removing and cleaning up only ever touch files a
+//! receipt or the list names. A pack treats as its own leftovers only the folders whose receipt is of its kind: the
+//! speech pack never removes Gemma's 14 GB, nor Gemma's pack the speech models, wherever their roots are.
 
+use super::{Listed, ModelDef, Place, is_plain_name};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const PACK_JSON: &str = include_str!("../../speech-pack/pack.json");
 const RECEIPT: &str = "receipt.json";
-/// The root's own name, under the app's folder.
-const FOLDER: &str = "speech-pack";
-/// `identifier` in tauri.conf.json: the unpackaged app's folder under `%LOCALAPPDATA%`, as the web view's (T17).
-const IDENTIFIER: &str = "io.github.danielbird.describe";
 /// A file being downloaded is `<file>.part` until it matches.
 pub const PART: &str = ".part";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-  Words,
-  Speakers,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ModelDef {
-  pub role: Role,
-  pub file: String,
-  pub bytes: u64,
-  pub sha256: String,
-  pub url: String,
-  pub name: String,
-  pub card: String,
-  pub licence: String,
-  pub copyright: String,
-  /// `None` for the publisher's own file; otherwise what was done to it.
-  pub changes: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PackDef {
-  pub id: String,
-  pub version: String,
-  pub languages: Vec<String>,
-  pub max_speakers: u32,
-  pub models: Vec<ModelDef>,
-}
-
-impl PackDef {
-  pub fn model(&self, role: Role) -> Option<&ModelDef> {
-    self.models.iter().find(|m| m.role == role)
-  }
-
-  /// What the page is told about the pack (`SpeechPackInfo` in `bridge.ts`).
-  pub fn info(&self) -> SpeechPackInfo {
-    SpeechPackInfo {
-      id: self.id.clone(),
-      version: self.version.clone(),
-      languages: self.languages.clone(),
-      max_speakers: self.max_speakers,
-      download_bytes: self.models.iter().map(|m| m.bytes).sum(),
-    }
-  }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpeechPackInfo {
-  pub id: String,
-  pub version: String,
-  pub languages: Vec<String>,
-  pub max_speakers: u32,
-  pub download_bytes: u64,
-}
-
-/// The list compiled into this build.
-pub fn compiled() -> PackDef {
-  serde_json::from_str(PACK_JSON).expect("speech-pack/pack.json is checked by cargo test")
-}
-
-/// The pack this build was made for, or in a debug build the test list `DESCRIBE_SPEECH_PACK_TEST_LIST` names.
-pub fn definition() -> &'static PackDef {
-  static DEF: OnceLock<PackDef> = OnceLock::new();
-  DEF.get_or_init(|| test_list().unwrap_or_else(compiled))
-}
-
-/// A debug build's list for a stand-in server (`scripts/speech-pack-test-server.mjs`). A release never reads it.
-fn test_list() -> Option<PackDef> {
-  if !cfg!(debug_assertions) {
-    return None;
-  }
-  let path = std::env::var_os("DESCRIBE_SPEECH_PACK_TEST_LIST").filter(|v| !v.is_empty())?;
-  let text = std::fs::read_to_string(&path).ok()?;
-  match serde_json::from_str::<PackDef>(&text) {
-    Ok(def) if is_plain_name(&def.id) && def.models.iter().all(|m| is_plain_name(&m.file)) => Some(def),
-    Ok(_) => {
-      eprintln!("DESCRIBE_SPEECH_PACK_TEST_LIST has an id or file that isn't a plain name; using the compiled list");
-      None
-    }
-    Err(e) => {
-      eprintln!("DESCRIBE_SPEECH_PACK_TEST_LIST is unreadable ({e}); using the compiled list");
-      None
-    }
-  }
-}
-
-/// Whether the test list is in use, which lets the downloader use plain HTTP to 127.0.0.1 (debug builds only).
-pub fn is_test_list() -> bool {
-  cfg!(debug_assertions) && *definition() != compiled()
-}
-
-/// Whether `url` is plain HTTP to this computer's loopback address, which only tests and the test list may use.
-pub fn is_loopback_http(url: &str) -> bool {
-  tauri::Url::parse(url).is_ok_and(|u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1"))
-}
-
-/// Whether `url` names exactly `file` at a fixed commit on Hugging Face, so nothing unpinned can be downloaded.
-pub fn is_pinned(url: &str, file: &str) -> bool {
-  let Ok(url) = tauri::Url::parse(url) else { return false };
-  if url.scheme() != "https" || url.host_str() != Some("huggingface.co") || url.port().is_some() {
-    return false;
-  }
-  if url.query().is_some() || url.fragment().is_some() || !url.username().is_empty() {
-    return false;
-  }
-  let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
-  matches!(
-    segments.as_slice(),
-    [org, repo, "resolve", commit, name]
-      if !org.is_empty() && !repo.is_empty() && commit.len() == 40
-        && commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        && *name == file
-  )
-}
-
-/// Where the packs are kept: `DESCRIBE_SPEECH_PACK_DIR` in a debug build if it is set; otherwise the installed app's
-/// LocalCache (kept across updates, removed on uninstall: Phase 33's D7), or `%LOCALAPPDATA%\<identifier>` unpackaged.
-pub fn root() -> Option<PathBuf> {
-  if cfg!(debug_assertions)
-    && let Some(dir) = std::env::var_os("DESCRIBE_SPEECH_PACK_DIR").filter(|v| !v.is_empty())
-  {
-    return Some(PathBuf::from(dir));
-  }
-  static APP: OnceLock<Option<PathBuf>> = OnceLock::new();
-  APP
-    .get_or_init(|| {
-      package_cache_dir()
-        .or_else(|| std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER)))
-        .map(|dir| dir.join(FOLDER))
-    })
-    .clone()
-}
-
-/// The installed app's `LocalCache`, or `None` without package identity.
-#[cfg(windows)]
-fn package_cache_dir() -> Option<PathBuf> {
-  let folder = windows::Storage::ApplicationData::Current().ok()?.LocalCacheFolder().ok()?;
-  Some(PathBuf::from(folder.Path().ok()?.to_os_string()))
-}
-
-#[cfg(not(windows))]
-fn package_cache_dir() -> Option<PathBuf> {
-  None
-}
-
-/// The files of a pack that checked out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadyPack {
-  pub dir: PathBuf,
-  pub words: PathBuf,
-  pub speakers: PathBuf,
-}
+/// The kind of a receipt that names none: Phase 35's speech receipts.
+const KIND_BEFORE_PHASE_40: &str = "speech";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -192,9 +29,10 @@ pub enum Unusable {
   Outdated,
 }
 
+/// What a pack's folder holds: `Ready` with the folder (or, for the speech pack, its files).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PackState {
-  Ready(ReadyPack),
+pub enum PackState<R = PathBuf> {
+  Ready(R),
   Missing,
   Unusable(Unusable),
 }
@@ -202,14 +40,25 @@ pub enum PackState {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Receipt {
+  /// The pack's kind (`Place::kind`). Older builds ignore it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  kind: Option<String>,
   pack_id: String,
   version: String,
   files: Vec<ReceiptFile>,
 }
 
 impl Receipt {
-  fn is_for(&self, def: &PackDef) -> bool {
-    self.pack_id == def.id && self.version == def.version
+  fn is_for(&self, def: &dyn Listed) -> bool {
+    self.pack_id == def.id() && self.version == def.version()
+  }
+
+  fn is_kind(&self, place: &Place) -> bool {
+    self.kind.as_deref().unwrap_or(KIND_BEFORE_PHASE_40) == place.kind
+  }
+
+  fn new(def: &dyn Listed, files: Vec<ReceiptFile>) -> Self {
+    Receipt { kind: Some(def.place().kind.into()), pack_id: def.id().into(), version: def.version().into(), files }
   }
 }
 
@@ -255,20 +104,21 @@ pub fn sha256_of(path: &Path) -> std::io::Result<String> {
   Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Whether another pack's folder (a receipt naming another pack or version) sits under `root`.
-fn other_pack_under(root: &Path, def: &PackDef) -> bool {
+/// Whether another pack's folder of this kind (a receipt naming another pack or version) sits under `root`.
+fn other_pack_under(root: &Path, def: &dyn Listed) -> bool {
   other_pack_dirs(root, def).next().is_some()
 }
 
-/// The folders under `root`, other than this pack's, with a receipt for another pack or version: the app made them.
-fn other_pack_dirs<'a>(root: &Path, def: &'a PackDef) -> impl Iterator<Item = PathBuf> + 'a {
+/// The folders under `root`, other than this pack's, with a receipt of this pack's kind for another pack or version:
+/// the app made them for this pack. Another kind's folders are never among them.
+fn other_pack_dirs<'a>(root: &Path, def: &'a dyn Listed) -> impl Iterator<Item = PathBuf> + 'a {
   std::fs::read_dir(root)
     .into_iter()
     .flatten()
     .flatten()
     .map(|e| e.path())
-    .filter(move |p| p.is_dir() && p.file_name().is_some_and(|n| n != def.id.as_str()))
-    .filter(move |p| read_receipt(p).is_some_and(|r| !r.is_for(def)))
+    .filter(move |p| p.is_dir() && p.file_name().is_some_and(|n| n != def.id()))
+    .filter(move |p| read_receipt(p).is_some_and(|r| r.is_kind(def.place()) && !r.is_for(def)))
 }
 
 /// What one listed file is on disk.
@@ -313,21 +163,22 @@ pub(crate) fn entry_for(dir: &Path, model: &ModelDef, sha256: String) -> Option<
 }
 
 /// The receipt `dir` should have for this pack: its own if it names this pack and version, else one that keeps only
-/// the entries for files this list has, unchanged.
-fn start_receipt(dir: &Path, def: &PackDef) -> Receipt {
+/// the entries for files this list has, unchanged. Either way it names the pack's kind.
+fn start_receipt(dir: &Path, def: &dyn Listed) -> Receipt {
   let mut receipt = read_receipt(dir).unwrap_or_default();
   if !receipt.is_for(def) {
     receipt
       .files
-      .retain(|f| def.models.iter().any(|m| m.file == f.file && m.bytes == f.bytes && m.sha256 == f.sha256));
-    receipt.pack_id = def.id.clone();
-    receipt.version = def.version.clone();
+      .retain(|f| def.models().iter().any(|m| m.file == f.file && m.bytes == f.bytes && m.sha256 == f.sha256));
+    receipt.pack_id = def.id().into();
+    receipt.version = def.version().into();
   }
+  receipt.kind = Some(def.place().kind.into());
   receipt
 }
 
 /// Makes `dir` with a receipt for this pack, so every folder the app downloads into is one it can clean up.
-pub(crate) fn claim(dir: &Path, def: &PackDef) -> std::io::Result<()> {
+pub(crate) fn claim(dir: &Path, def: &dyn Listed) -> std::io::Result<()> {
   std::fs::create_dir_all(dir)?;
   let receipt = start_receipt(dir, def);
   if read_receipt(dir).as_ref() != Some(&receipt) {
@@ -337,25 +188,25 @@ pub(crate) fn claim(dir: &Path, def: &PackDef) -> std::io::Result<()> {
 }
 
 /// Records `file`, just found to match, in the receipt of `dir`, so the next check doesn't hash it again.
-pub(crate) fn record_verified(dir: &Path, def: &PackDef, file: ReceiptFile) {
+pub(crate) fn record_verified(dir: &Path, def: &dyn Listed, file: ReceiptFile) {
   let mut receipt = start_receipt(dir, def);
   receipt.files.retain(|f| f.file != file.file);
   receipt.files.push(file);
   write_receipt(dir, &receipt);
 }
 
-/// Checks `<root>/<def.id>/` against `def`. Hashes only files whose size or modified time differ from the receipt.
+/// Checks `<root>/<id>/` against `def`. Hashes only files whose size or modified time differ from the receipt.
 ///
 /// A file that is there but wrong makes the pack damaged (or outdated, under another version's receipt). Otherwise a
 /// file that isn't there makes it missing, so a download cancelled half-way is offered again rather than reported as
-/// damaged (D54); outdated instead if another version's files are about.
-pub fn check(root: &Path, def: &PackDef) -> PackState {
-  let dir = root.join(&def.id);
+/// damaged (D54); outdated instead if another version's files (of this kind) are about.
+pub fn check(root: &Path, def: &dyn Listed) -> PackState {
+  let dir = root.join(def.id());
   let receipt = read_receipt(&dir);
   let other_version = receipt.as_ref().is_some_and(|r| !r.is_for(def));
-  let mut checked = Vec::with_capacity(def.models.len());
+  let mut checked = Vec::with_capacity(def.models().len());
   let mut absent = false;
-  for model in &def.models {
+  for model in def.models() {
     match file_state(&dir, model, receipt.as_ref()) {
       FileState::Verified(entry) => checked.push(entry),
       FileState::Absent => absent = true,
@@ -367,7 +218,7 @@ pub fn check(root: &Path, def: &PackDef) -> PackState {
   if absent {
     // Remember what did match, so neither the next check nor the download hashes it again.
     if !other_version && !checked.is_empty() {
-      let partial = Receipt { pack_id: def.id.clone(), version: def.version.clone(), files: checked };
+      let partial = Receipt::new(def, checked);
       if receipt.as_ref() != Some(&partial) {
         write_receipt(&dir, &partial);
       }
@@ -379,15 +230,11 @@ pub fn check(root: &Path, def: &PackDef) -> PackState {
     };
   }
 
-  let fresh = Receipt { pack_id: def.id.clone(), version: def.version.clone(), files: checked };
+  let fresh = Receipt::new(def, checked);
   if receipt.as_ref() != Some(&fresh) {
     write_receipt(&dir, &fresh);
   }
-  let path_of = |role| def.model(role).map(|m| dir.join(&m.file));
-  match (path_of(Role::Words), path_of(Role::Speakers)) {
-    (Some(words), Some(speakers)) => PackState::Ready(ReadyPack { dir, words, speakers }),
-    _ => PackState::Unusable(Unusable::Damaged),
-  }
+  PackState::Ready(dir)
 }
 
 /// Deletes `path` if it is there. Only a failure other than "not found" counts.
@@ -396,13 +243,6 @@ pub(crate) fn delete(path: &Path) -> std::io::Result<()> {
     Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
     _ => Ok(()),
   }
-}
-
-/// Whether `name` is one plain file name, so joining it onto a folder stays in that folder: not empty, `.` or `..`,
-/// and with no drive, root or separator.
-fn is_plain_name(name: &str) -> bool {
-  let mut parts = Path::new(name).components();
-  matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
 }
 
 fn is_part(path: &Path) -> bool {
@@ -428,8 +268,8 @@ fn empty_pack_dir(dir: &Path, names: &[String]) -> std::io::Result<()> {
   Ok(())
 }
 
-/// Deletes the folders other packs or versions left under `root` (decision 5: once the new files are in).
-pub fn remove_other_packs(root: &Path, def: &PackDef) -> std::io::Result<()> {
+/// Deletes the folders other packs or versions of this kind left under `root` (once the new files are in).
+pub fn remove_other_packs(root: &Path, def: &dyn Listed) -> std::io::Result<()> {
   for dir in other_pack_dirs(root, def).collect::<Vec<_>>() {
     let names: Vec<String> =
       read_receipt(&dir).map(|r| r.files.into_iter().map(|f| f.file).collect()).unwrap_or_default();
@@ -438,12 +278,12 @@ pub fn remove_other_packs(root: &Path, def: &PackDef) -> std::io::Result<()> {
   Ok(())
 }
 
-/// **Remove** in Settings: this pack's files, its partial files and receipt, and other packs' folders. Nothing that
-/// neither the list nor a receipt names is touched, and the root goes too if it is then empty.
-pub fn remove(root: &Path, def: &PackDef) -> std::io::Result<()> {
-  let dir = root.join(&def.id);
+/// **Remove** in Settings: this pack's files, its partial files and receipt, and other packs' folders of its kind.
+/// Nothing that neither the list nor such a receipt names is touched, and the root goes too if it is then empty.
+pub fn remove(root: &Path, def: &dyn Listed) -> std::io::Result<()> {
+  let dir = root.join(def.id());
   if dir.is_dir() {
-    let mut names: Vec<String> = def.models.iter().map(|m| m.file.clone()).collect();
+    let mut names: Vec<String> = def.models().iter().map(|m| m.file.clone()).collect();
     if let Some(receipt) = read_receipt(&dir) {
       names.extend(receipt.files.into_iter().map(|f| f.file));
     }
@@ -455,15 +295,15 @@ pub fn remove(root: &Path, def: &PackDef) -> std::io::Result<()> {
 }
 
 /// At start: partial files this build won't finish. In this pack's folder, a `.part` of a file the list doesn't have,
-/// or longer than the list says; in other packs' folders, every `.part`.
-pub fn clean_stale_parts(root: &Path, def: &PackDef) {
-  for entry in std::fs::read_dir(root.join(&def.id)).into_iter().flatten().flatten() {
+/// or longer than the list says; in other packs' folders of this kind, every `.part`.
+pub fn clean_stale_parts(root: &Path, def: &dyn Listed) {
+  for entry in std::fs::read_dir(root.join(def.id())).into_iter().flatten().flatten() {
     let path = entry.path();
     if !is_part(&path) {
       continue;
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
-    let listed = def.models.iter().find(|m| format!("{}{PART}", m.file) == name);
+    let listed = def.models().iter().find(|m| format!("{}{PART}", m.file) == name);
     let keep = listed.is_some_and(|m| std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= m.bytes));
     if !keep {
       let _ = delete(&path);
@@ -479,113 +319,10 @@ pub fn clean_stale_parts(root: &Path, def: &PackDef) {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
+  use super::super::Role;
+  use super::super::testing::*;
   use super::*;
-  use std::sync::atomic::{AtomicU32, Ordering};
-
-  /// A fresh, empty folder under the system's temporary folder, deleted when dropped.
-  pub struct TempDir(pub PathBuf);
-  impl TempDir {
-    pub fn new(name: &str) -> Self {
-      static N: AtomicU32 = AtomicU32::new(0);
-      let dir = std::env::temp_dir()
-        .join(format!("describe-test-{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-      let _ = std::fs::remove_dir_all(&dir);
-      std::fs::create_dir_all(&dir).unwrap();
-      Self(dir)
-    }
-  }
-  impl Drop for TempDir {
-    fn drop(&mut self) {
-      let _ = std::fs::remove_dir_all(&self.0);
-    }
-  }
-
-  pub fn hash(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-  }
-
-  pub const WORDS: &[u8] = b"pretend words model";
-  pub const SPEAKERS: &[u8] = b"pretend speakers model, a little longer";
-
-  pub fn model(role: Role, file: &str, content: &[u8]) -> ModelDef {
-    ModelDef {
-      role,
-      file: file.into(),
-      bytes: content.len() as u64,
-      sha256: hash(content),
-      url: format!("https://huggingface.co/org/repo/resolve/{}/{file}", "a".repeat(40)),
-      name: file.into(),
-      card: "https://huggingface.co/org/repo".into(),
-      licence: "CC-BY-4.0".into(),
-      copyright: "© Someone".into(),
-      changes: None,
-    }
-  }
-
-  pub fn test_def(version: &str) -> PackDef {
-    PackDef {
-      id: "test-pack".into(),
-      version: version.into(),
-      languages: vec!["en".into()],
-      max_speakers: 8,
-      models: vec![model(Role::Words, "words.gguf", WORDS), model(Role::Speakers, "speakers.gguf", SPEAKERS)],
-    }
-  }
-
-  pub fn install(root: &Path, def: &PackDef) -> PathBuf {
-    let dir = root.join(&def.id);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("words.gguf"), WORDS).unwrap();
-    std::fs::write(dir.join("speakers.gguf"), SPEAKERS).unwrap();
-    dir
-  }
-
-  #[test]
-  fn the_builds_pack_is_valid_and_every_url_pinned() {
-    let def = &compiled();
-    assert!(is_plain_name(&def.id) && !def.version.is_empty());
-    assert!(def.model(Role::Words).is_some() && def.model(Role::Speakers).is_some());
-    assert_eq!(def.models.len(), 2);
-    for m in &def.models {
-      assert!(is_plain_name(&m.file), "not a plain file name: {}", m.file);
-      assert!(is_pinned(&m.url, &m.file), "not pinned: {}", m.url);
-      assert_eq!(m.sha256.len(), 64);
-      assert!(m.bytes > 0);
-      assert!(m.card.starts_with("https://huggingface.co/"));
-    }
-    assert!(def.languages.contains(&"en".to_string()));
-    assert_eq!(def.info().download_bytes, def.models.iter().map(|m| m.bytes).sum::<u64>());
-  }
-
-  #[test]
-  fn only_a_url_at_a_commit_counts_as_pinned() {
-    let commit = "541d1f99c6b0c3cd0b11a95167540bb8edefd82b";
-    let ok = format!("https://huggingface.co/nvidia/m/resolve/{commit}/f.gguf");
-    assert!(is_pinned(&ok, "f.gguf"));
-    assert!(!is_pinned(&ok, "other.gguf"));
-    assert!(!is_pinned("https://huggingface.co/nvidia/m/resolve/main/f.gguf", "f.gguf"));
-    assert!(!is_pinned(&ok.replace("https:", "http:"), "f.gguf"));
-    assert!(!is_pinned(&ok.replace("huggingface.co", "huggingface.co.evil.example"), "f.gguf"));
-    assert!(!is_pinned(&format!("{ok}?download=true"), "f.gguf"));
-    assert!(!is_pinned(&ok.replace("resolve", "blob"), "f.gguf"));
-    assert!(!is_pinned(&ok.replace(commit, &commit.to_uppercase()), "f.gguf"));
-  }
-
-  #[test]
-  fn a_valid_folder_is_ready_and_writes_its_receipt() {
-    let root = TempDir::new("pack-valid");
-    let def = test_def("1.0.0");
-    let dir = install(&root.0, &def);
-    let state = check(&root.0, &def);
-    assert_eq!(
-      state,
-      PackState::Ready(ReadyPack { dir: dir.clone(), words: dir.join("words.gguf"), speakers: dir.join("speakers.gguf") })
-    );
-    let receipt = read_receipt(&dir).unwrap();
-    assert_eq!(receipt.version, "1.0.0");
-    assert_eq!(receipt.files.len(), 2);
-  }
 
   #[test]
   fn nothing_there_is_missing() {
@@ -705,22 +442,9 @@ pub mod tests {
     assert!(!dir.join("words.gguf").exists() && !dir.join("speakers.gguf").exists());
     assert!(!dir.join("words.gguf.part").exists() && !dir.join("receipt.json").exists());
     assert!(dir.join("notes.txt").exists(), "a file nothing names is left");
-    assert!(!old.exists(), "another version's folder goes");
+    assert!(!old.exists(), "another version's folder goes (a receipt without a kind is the speech pack's)");
     assert!(stranger.join("b.gguf").exists(), "a folder without a receipt isn't touched");
     assert_eq!(check(&root.0, &def), PackState::Missing);
-  }
-
-  #[test]
-  fn only_one_plain_file_name_counts_as_plain() {
-    for ok in ["words.gguf", "a", "with space.gguf", "..gguf", "words.gguf.part"] {
-      assert!(is_plain_name(ok), "{ok:?} should be plain");
-    }
-    for bad in ["", ".", "..", "../x", "..\\x", "sub/x", "x/", "/x", "\\x", "C:x", "C:\\x", "./x"] {
-      if bad.contains('\\') && !cfg!(windows) {
-        continue; // A backslash is an ordinary character elsewhere.
-      }
-      assert!(!is_plain_name(bad), "{bad:?} shouldn't be plain");
-    }
   }
 
   #[test]
@@ -790,10 +514,107 @@ pub mod tests {
   }
 
   #[test]
-  fn loopback_http_is_recognised_and_nothing_else() {
-    assert!(is_loopback_http("http://127.0.0.1:8765/words.gguf"));
-    assert!(!is_loopback_http("https://127.0.0.1:8765/words.gguf"));
-    assert!(!is_loopback_http("http://localhost:8765/words.gguf"));
-    assert!(!is_loopback_http("http://127.0.0.1.example.com/words.gguf"));
+  fn every_receipt_names_its_kind() {
+    let root = TempDir::new("pack-kind");
+    let speech = test_def("1.0.0");
+    let llm = test_llm_def("1.0.0");
+    let speech_dir = install(&root.0, &speech);
+    let llm_dir = install_llm(&root.0, &llm);
+    assert!(matches!(check(&root.0, &speech), PackState::Ready(_)));
+    assert!(matches!(check(&root.0, &llm), PackState::Ready(_)));
+    assert_eq!(read_receipt(&speech_dir).unwrap().kind.as_deref(), Some("speech"));
+    assert_eq!(read_receipt(&llm_dir).unwrap().kind.as_deref(), Some("llm"));
+    // A receipt Phase 35 wrote, with no kind, is rewritten with one at the next check.
+    let mut old = read_receipt(&speech_dir).unwrap();
+    old.kind = None;
+    write_receipt(&speech_dir, &old);
+    assert!(!std::fs::read_to_string(speech_dir.join(RECEIPT)).unwrap().contains("kind"));
+    assert!(matches!(check(&root.0, &speech), PackState::Ready(_)));
+    assert_eq!(read_receipt(&speech_dir).unwrap().kind.as_deref(), Some("speech"));
+  }
+
+  /// Gemma's folder, with its file and a `.part`, under `root`: what another pack must leave alone.
+  fn llm_leftovers(root: &Path) -> PathBuf {
+    let other = test_llm_def("0.1.0");
+    let dir = install_llm(root, &other);
+    assert!(matches!(check(root, &other), PackState::Ready(_)));
+    std::fs::write(dir.join("next.gguf.part"), b"partial").unwrap();
+    dir
+  }
+
+  /// The speech pack's folder, with its files and a `.part`, under `root`.
+  fn speech_leftovers(root: &Path) -> PathBuf {
+    let other = test_def("0.1.0");
+    let mut renamed = other.clone();
+    renamed.id = "older-speech-pack".into();
+    let dir = install(root, &renamed);
+    assert!(matches!(check(root, &renamed), PackState::Ready(_)));
+    std::fs::write(dir.join("next.gguf.part"), b"partial").unwrap();
+    dir
+  }
+
+  fn untouched(dir: &Path, files: &[&str]) {
+    for file in files.iter().copied().chain(["next.gguf.part", RECEIPT]) {
+      assert!(dir.join(file).exists(), "{file} in {} was touched", dir.display());
+    }
+  }
+
+  #[test]
+  fn the_speech_pack_leaves_gemmas_folder_alone() {
+    let root = TempDir::new("pack-speech-vs-llm");
+    let gemma = llm_leftovers(&root.0);
+    let speech = test_def("1.0.0");
+    assert_eq!(check(&root.0, &speech), PackState::Missing, "Gemma's folder doesn't make the speech pack outdated");
+    clean_stale_parts(&root.0, &speech);
+    untouched(&gemma, &["gemma.gguf"]);
+    install(&root.0, &speech);
+    remove_other_packs(&root.0, &speech).unwrap();
+    untouched(&gemma, &["gemma.gguf"]);
+    remove(&root.0, &speech).unwrap();
+    untouched(&gemma, &["gemma.gguf"]);
+  }
+
+  #[test]
+  fn gemmas_pack_leaves_the_speech_folder_alone() {
+    let root = TempDir::new("pack-llm-vs-speech");
+    let speech = speech_leftovers(&root.0);
+    let gemma = test_llm_def("1.0.0");
+    assert_eq!(check(&root.0, &gemma), PackState::Missing, "the speech folder doesn't make Gemma outdated");
+    clean_stale_parts(&root.0, &gemma);
+    untouched(&speech, &["words.gguf", "speakers.gguf"]);
+    install_llm(&root.0, &gemma);
+    remove_other_packs(&root.0, &gemma).unwrap();
+    untouched(&speech, &["words.gguf", "speakers.gguf"]);
+    remove(&root.0, &gemma).unwrap();
+    untouched(&speech, &["words.gguf", "speakers.gguf"]);
+  }
+
+  #[test]
+  fn a_receipt_without_a_kind_is_never_gemmas() {
+    let root = TempDir::new("pack-no-kind");
+    let old = root.0.join("phase-35-pack");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("receipt.json"), r#"{"packId":"phase-35-pack","version":"1.0.0","files":[{"file":"a.gguf","bytes":1,"modifiedMs":0,"sha256":"x"}]}"#).unwrap();
+    std::fs::write(old.join("a.gguf"), b"a").unwrap();
+    remove(&root.0, &test_llm_def("1.0.0")).unwrap();
+    assert!(old.join("a.gguf").exists(), "Gemma's Remove leaves a speech folder");
+    remove(&root.0, &test_def("1.0.0")).unwrap();
+    assert!(!old.exists(), "the speech pack's Remove takes it");
+  }
+
+  #[test]
+  fn gemmas_own_older_version_is_outdated_and_goes() {
+    let root = TempDir::new("pack-llm-outdated");
+    let old = test_llm_def("0.9.0");
+    let mut renamed = old.clone();
+    renamed.id = "older-llm-pack".into();
+    install_llm(&root.0, &renamed);
+    assert!(matches!(check(&root.0, &renamed), PackState::Ready(_)));
+    let new = test_llm_def("1.0.0");
+    assert_eq!(check(&root.0, &new), PackState::Unusable(Unusable::Outdated));
+    install_llm(&root.0, &new);
+    remove_other_packs(&root.0, &new).unwrap();
+    assert!(!root.0.join("older-llm-pack").exists());
+    assert!(matches!(check(&root.0, &new), PackState::Ready(_)));
   }
 }

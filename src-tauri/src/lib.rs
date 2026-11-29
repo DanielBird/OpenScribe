@@ -1,5 +1,6 @@
 mod close_guard;
 mod splash;
+pub mod packs;
 pub mod stt;
 
 use splash::Splash;
@@ -83,12 +84,8 @@ pub fn run() {
       }
     })
     .setup(move |app| {
-      // Partial downloads this build won't finish (DECISIONS.md D54), off the main thread.
-      std::thread::spawn(|| {
-        if let Some(root) = stt::pack::root() {
-          stt::pack::clean_stale_parts(&root, stt::pack::definition());
-        }
-      });
+      // Partial downloads this build won't finish, of either pack (DECISIONS.md D54), off the main thread.
+      std::thread::spawn(packs::clean_stale_parts_at_start);
       // The window is made here from tauri.conf.json (where `create` is false) so it can handle new-window requests:
       // a link with target="_blank" opens in the default browser, where WebView2 would otherwise open nothing.
       let config = app
