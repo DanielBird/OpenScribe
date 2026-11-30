@@ -1388,7 +1388,9 @@ summarise them.
     **`no_host = true`**. llama.cpp's default put them in the card's pinned host memory, and read the prompt at 42
     tokens a second on the RTX 2070 SUPER, against 178 with plain mapped memory and whole batches.
   - **On a dedicated card, the last layers' experts go on it too,** as many as its free memory holds with 768 MiB
-    left beyond the estimates (`placement::CARD_EXPERTS_HEADROOM`). Only `ffn_gate_up_exps` moves (272 MiB a layer):
+    left beyond the estimates (`placement::CARD_EXPERTS_HEADROOM`). The free memory counts every program's use, read
+    from Windows' GPU performance counters (`card_use.rs`), since ggml-vulkan's figure leaves other programs out.
+    When it can't be read, no experts go on the card. Only `ffn_gate_up_exps` moves (272 MiB a layer):
     the Vulkan engine keeps `ffn_down_exps` on the processor, so the override names it. On the RTX that is 8 layers,
     and writing went from about 21 to 24 tokens a second. One layer more than the measured best fell back to the old
     speed, and two were slower than it, so placement keeps a layer clear of that. An integrated card reads the same

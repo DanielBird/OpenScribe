@@ -547,6 +547,11 @@ pub struct Context {
   grammar: Opaque,
   /// The candidates, one per token of the vocabulary, refilled for each token.
   candidates: Vec<TokenData>,
+  /// Tokens drawn and tokens the grammar refused (redrawn over the whole vocabulary), since the context was made.
+  pub drawn: u64,
+  pub refused: u64,
+  /// The first refusals, for the probe: the token drawn and the one drawn again.
+  pub refusals: Vec<(Token, Token)>,
   /// Read by llama.cpp's abort callback (on the processor's share) and between `llama_process` calls.
   pub cancel: Arc<AtomicBool>,
 }
@@ -574,7 +579,7 @@ impl Context {
       return Err("llama.cpp couldn't make a batch".into());
     }
     let null = std::ptr::null_mut();
-    Ok(Self { api, model, ptr, batch, sampler: null, grammar: null, candidates: Vec::new(), cancel })
+    Ok(Self { api, model, ptr, batch, sampler: null, grammar: null, candidates: Vec::new(), drawn: 0, refused: 0, refusals: Vec::new(), cancel })
   }
 
   fn memory(&self) -> Opaque {
@@ -763,7 +768,17 @@ impl Context {
     if self.grammar.is_null() {
       return drawn;
     }
-    let token = if self.allows(drawn) { drawn } else { self.draw_with_grammar().unwrap_or(drawn) };
+    self.drawn += 1;
+    let token = if self.allows(drawn) {
+      drawn
+    } else {
+      self.refused += 1;
+      let again = self.draw_with_grammar().unwrap_or(drawn);
+      if self.refusals.len() < 60 {
+        self.refusals.push((drawn, again));
+      }
+      again
+    };
     // SAFETY: samplers made by `start_sampler`. A token the grammar refused (only if it refused everything) isn't
     // given to it: llama.cpp's grammar can't accept one. The chain's samplers keep no state from what they accept.
     unsafe {

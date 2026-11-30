@@ -62,7 +62,12 @@ const timings = computed(() => {
   const rate = (perSec: number) => `${perSec.toFixed(1)} tokens/s`;
   return [
     { label: 'Ran on', value: cardLabel(t.card) },
-    { label: 'Placement', value: PLACEMENT[t.placement] },
+    {
+      label: 'Placement',
+      value: t.cardExpertLayers
+        ? `${PLACEMENT[t.placement]}, except the last ${t.cardExpertLayers} layers'`
+        : PLACEMENT[t.placement],
+    },
     { label: 'Loading', value: t.loadedNow ? `${t.loadSec.toFixed(1)} s` : 'Already loaded' },
     {
       label: 'Read',
@@ -72,6 +77,15 @@ const timings = computed(() => {
       label: 'Written',
       value: `${u.outputTokens.toLocaleString('en')} tokens, ${rate(t.outputPerSec)}`,
     },
+    // Only when it happened: each refusal draws the token again over the whole vocabulary.
+    ...(t.grammarRefusals
+      ? [
+          {
+            label: 'Redrawn',
+            value: `${t.grammarRefusals.toLocaleString('en')} tokens the format refused`,
+          },
+        ]
+      : []),
   ];
 });
 

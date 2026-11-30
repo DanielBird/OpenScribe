@@ -1035,3 +1035,19 @@ maintainer needs:
   7,430 MiB while `nvidia-smi` showed other programs' use go from 0.8 to 1.6 GB. With Chrome, Rider and Spotify open,
   8 layers wrote anywhere from 15.8 to 22.2 tokens/s, against about 19 with none. Placement needs the card's real use
   (Task Manager's figure, from the GPU performance counters) before it can be trusted, or the layers should stay off.
+
+### Speed: the card's real use decides the layers (2026-11-30)
+
+- **Done:** `src-tauri/src/llm/card_use.rs` reads the card's dedicated memory in use by every program: DXGI for the
+  adapter's LUID, matched to ggml's card by name, then PDH's `GPU Adapter Memory` counter. Placement's budget for a
+  dedicated card is now ggml's free memory capped by the total less that use. When it can't be read, no experts go
+  on the card. New `windows` features: `Win32_Graphics_Dxgi` and `Win32_System_Performance` (no new crate).
+- **Measured:** on the busy PC (about 1.35 GB in use), 6 layers and 21.1–21.6 tokens/s with a JSON grammar, steady,
+  where 8 fixed layers swung from 15.8 to 22.2. The counter matched `nvidia-smi` within a few MiB.
+- **Not checked yet:** a quiet run, the summary in the app, and the MSIX (the packaged worker reading the counters).
+- **Then (same day):** in the app the summary wrote 18.9 tokens/s (busy) and 16.4 (quiet, 8 layers), below the
+  probe. The probe now reads real text (`--prompt-file`) and reports the grammar's refusals; with real prose 8 layers
+  still wrote 21–22 against 19 with none. Settings → Timings now shows "Experts on the processor, except the last
+  8 layers'" and, when there were any, "Redrawn: N tokens the format refused" (`cardExpertLayers` and
+  `grammarRefusals` in the result's timings). The next in-app runs decide whether the gap is the grammar's refusals,
+  the card or the processor's other work.

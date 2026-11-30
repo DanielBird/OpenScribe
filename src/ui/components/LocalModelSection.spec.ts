@@ -234,6 +234,23 @@ describe('LocalModelSection (Phase 40)', () => {
     ]);
   });
 
+  it('names the layers whose experts went on the card, and the tokens the format refused', async () => {
+    llm.setLastRun({
+      usage: { promptTokens: 9_179, cachedTokens: 0, outputTokens: 2_269 },
+      timings: { ...TEST_TIMINGS, cardExpertLayers: 8, grammarRefusals: 132 },
+    });
+    await mountWith(ready);
+    const details = wrapper!.get('details');
+    const rows = details
+      .findAll('dt')
+      .map((dt, i) => [dt.text(), details.findAll('dd')[i]!.text()]);
+    expect(rows).toContainEqual([
+      'Placement',
+      "Experts on the processor, except the last 8 layers'",
+    ]);
+    expect(rows.at(-1)).toEqual(['Redrawn', '132 tokens the format refused']);
+  });
+
   it('shows no Timings before a request', async () => {
     await mountWith(ready);
     expect(wrapper!.find('details').exists()).toBe(false);

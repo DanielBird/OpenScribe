@@ -126,6 +126,9 @@ pub struct Timings {
   /// Prompt tokens read (not cached) a second.
   pub prompt_per_sec: f64,
   pub output_per_sec: f64,
+  /// Tokens the grammar refused and the worker drew again over the whole vocabulary (`llama.rs`, `sample`).
+  #[serde(default)]
+  pub grammar_refusals: u64,
 }
 
 /// What the card could give and what loading needed (decision 5), in bytes, for `Ready` and the probe.
@@ -146,6 +149,9 @@ pub struct Budget {
   /// With the experts on the processor, the last layers whose experts (all but `ffn_down_exps`) went on the card.
   #[serde(default)]
   pub card_expert_layers: u32,
+  /// Every program's use of a dedicated card when it was placed (`card_use.rs`); none when Windows couldn't say.
+  #[serde(default)]
+  pub card_in_use_bytes: Option<u64>,
 }
 
 /// What the worker says.
@@ -253,7 +259,13 @@ mod tests {
         id: "a".into(),
         stop: Stop::Length,
         usage: Usage { prompt_tokens: 1200, cached_tokens: 900, output_tokens: 16 },
-        timings: Timings { prompt_sec: 1.0, output_sec: 2.0, prompt_per_sec: 300.0, output_per_sec: 8.0 },
+        timings: Timings {
+          prompt_sec: 1.0,
+          output_sec: 2.0,
+          prompt_per_sec: 300.0,
+          output_per_sec: 8.0,
+          grammar_refusals: 0,
+        },
       },
       Event::error(Some("a"), LlmErrorKind::TooLong, "70000 tokens for a context of 65536"),
       Event::error(None, LlmErrorKind::NoCard, "the Vulkan engine found no graphics card"),

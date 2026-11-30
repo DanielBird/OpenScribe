@@ -424,6 +424,8 @@ mod tests {
         output_sec: 2.0,
         prompt_per_sec: 6.0,
         output_per_sec: 1.0,
+        card_expert_layers: 8,
+        grammar_refusals: 3,
       },
     };
     assert_eq!(
@@ -432,7 +434,8 @@ mod tests {
         "stop": "length",
         "usage": { "promptTokens": 10, "cachedTokens": 4, "outputTokens": 2 },
         "timings": { "card": { "name": "NVIDIA GeForce RTX 2070 SUPER", "nth": 0 }, "placement": "experts-on-processor",
-          "loadSec": 1.5, "loadedNow": true, "promptSec": 1.0, "outputSec": 2.0, "promptPerSec": 6.0, "outputPerSec": 1.0 }
+          "loadSec": 1.5, "loadedNow": true, "promptSec": 1.0, "outputSec": 2.0, "promptPerSec": 6.0, "outputPerSec": 1.0,
+          "cardExpertLayers": 8, "grammarRefusals": 3 }
       })
     );
   }

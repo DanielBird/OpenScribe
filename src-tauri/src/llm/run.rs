@@ -224,6 +224,9 @@ impl Engine for Loaded {
   fn end_sampler(&mut self) {
     self.ctx.end_sampler()
   }
+  fn grammar_refusals(&self) -> u64 {
+    self.ctx.refused
+  }
 }
 
 /// A failure with the paths of the files involved replaced (D41: a detail never shows where the user's files are).
@@ -297,7 +300,12 @@ pub fn place(api: &Api, model: &Path, saved: Option<&Device>, n_ctx: u32) -> Res
     n_layer: shape.n_layer,
   };
   let ram = ram();
-  let memory = CardMemory { kind: card.kind(), free: card.free_bytes, total: card.device.memory_bytes };
+  // Every program's use of a dedicated card, read before the model loads (ggml's free memory leaves them out).
+  let in_use = match card.kind() {
+    GpuKind::Gpu => super::card_use::dedicated_in_use(&device.name),
+    GpuKind::IntegratedGpu => None,
+  };
+  let memory = CardMemory { kind: card.kind(), free: card.free_bytes, total: card.device.memory_bytes, in_use };
   let card_bytes = placement::card_budget(memory, ram);
   let mut budget = Budget {
     card_bytes,
@@ -308,8 +316,9 @@ pub fn place(api: &Api, model: &Path, saved: Option<&Device>, n_ctx: u32) -> Res
     processor_needed_bytes: 0,
     kv_bytes: kv,
     card_expert_layers: 0,
+    card_in_use_bytes: in_use,
   };
-  match placement::place(needs, card.kind(), card_bytes, ram) {
+  match placement::place(needs, card.kind(), card_bytes, ram, in_use.is_some()) {
     Decision::Place { placement, card_needed, processor_needed, card_expert_layers } => {
       budget.card_needed_bytes = card_needed;
       budget.processor_needed_bytes = processor_needed;
@@ -623,10 +632,12 @@ const SHORT_QUESTION: &str = "In one sentence, what is this text about?";
 /// For `--reply-tokens` above 16: a reply long enough to time writing.
 const LONG_QUESTION: &str = "Write a long story, of many paragraphs, about the place this text describes.";
 
-fn probe_prompt(n: usize, long_reply: bool) -> Vec<super::protocol::Segment> {
+/// The probe's prompt: `own` text (`--prompt-file`), or a sentence repeated to about `n` tokens. Real text is slower to
+/// read and write: it spreads over more experts than one sentence does.
+fn probe_prompt(n: usize, long_reply: bool, own: Option<&str>) -> Vec<super::protocol::Segment> {
   use super::protocol::Segment;
   let filler = "The tide comes in over the flat sand, and the gulls lift off the water one by one. ";
-  let text: String = filler.repeat((n / 20).max(1));
+  let text: String = own.map_or_else(|| filler.repeat((n / 20).max(1)), str::to_owned);
   vec![
     Segment { text: "<|turn>user\n".into(), special: true },
     Segment { text: format!("{text}\n{}", if long_reply { LONG_QUESTION } else { SHORT_QUESTION }), special: false },
@@ -636,7 +647,7 @@ fn probe_prompt(n: usize, long_reply: bool) -> Vec<super::protocol::Segment> {
 
 /// LM6: loads the model, reads a prompt twice (the second time from the cache, plus a little), writes 16 tokens
 /// each, and prints one line of JSON. `--device <name> <nth>`, `--ctx <n>`, `--prompt-tokens <n>`, `--engine <dir>`,
-/// `--reply-tokens <n>` (16), `--grammar-file <gbnf>`, and the choices in `Options` against their defaults: `--host`, `--no-op-offload`,
+/// `--reply-tokens <n>` (16), `--grammar-file <gbnf>`, `--prompt-file <text>`, and the choices in `Options` against their defaults: `--host`, `--no-op-offload`,
 /// `--min-chunk <n>`, `--card-experts <layers>`, `--kv q8_0`, `--threads <n>`, `--threads-batch <n>`,
 /// `--moe-cache-mib <n>` and `--moe-cache-cpu-share <f>`.
 fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
@@ -653,6 +664,8 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
   let reply_tokens: u32 = value("--reply-tokens").and_then(|v| v.parse().ok()).unwrap_or(16);
   // A GBNF file the reply must follow, as structured output does (`llama.cpp/grammars/json.gbnf`, say).
   let grammar = value("--grammar-file").and_then(|path| std::fs::read_to_string(path).ok());
+  // Real text to read instead of the repeated sentence (`--prompt-tokens` is then ignored).
+  let own_prompt = value("--prompt-file").and_then(|path| std::fs::read_to_string(path).ok());
   let options = Options {
     no_host: !args.iter().any(|a| a == "--host"),
     op_offload: !args.iter().any(|a| a == "--no-op-offload"),
@@ -679,7 +692,7 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
   let mut session = Session::default();
   let mut runs = Vec::new();
   for (id, extra) in [("cold", ""), ("warm", " And in two words?")] {
-    let mut segments = probe_prompt(prompt_tokens, reply_tokens > 16);
+    let mut segments = probe_prompt(prompt_tokens, reply_tokens > 16, own_prompt.as_deref());
     if !extra.is_empty() {
       segments.insert(2, super::protocol::Segment { text: extra.into(), special: false });
     }
@@ -729,6 +742,14 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
     "loadSec": loaded.load_sec,
     "runs": runs,
     "checkpoints": session.checkpoints.len(),
+    "grammar": {
+      "drawn": loaded.ctx.drawn,
+      "refused": loaded.ctx.refused,
+      "refusals": loaded.ctx.refusals.iter().map(|&(a, b)| {
+        let piece = |t| String::from_utf8_lossy(&loaded.ctx.model.piece(t)).into_owned();
+        [piece(a), piece(b)]
+      }).collect::<Vec<_>>(),
+    },
     "memory": {
       "peakWorkingSetAfterLoad": peak_after_load,
       "privateAfterLoad": private_after_load,
@@ -926,7 +947,7 @@ ws ::= [ \t\n]*"#;
     let cancel = Arc::new(AtomicBool::new(false));
     let placed = place(api, &model, device.as_ref(), 16_384).expect("placed");
     let mut loaded = load(api, &model, placed, 16_384, Options::default(), Arc::clone(&cancel)).expect("loaded");
-    let base = probe_prompt(3000, false);
+    let base = probe_prompt(3000, false, None);
     let mut follow = base.clone();
     follow.extend([
       Segment { text: "The tide and the gulls.".into(), special: false },

@@ -49,6 +49,10 @@ pub trait Engine: Tokenizer {
   fn start_sampler(&mut self, request: &GenerateRequest, triggers: &[Token]) -> Result<(), String>;
   fn sample(&mut self) -> Token;
   fn end_sampler(&mut self);
+  /// Tokens the grammar has refused since the engine was made.
+  fn grammar_refusals(&self) -> u64 {
+    0
+  }
 }
 
 /// What stays between requests: the tokens in the cache and the checkpoints (decision 9: one cache for every request).
@@ -223,6 +227,7 @@ fn read_and_write(
   }
 
   engine.start_sampler(request, triggers).map_err(|e| Failure::new(LlmErrorKind::Engine, e))?;
+  let refusals_before = engine.grammar_refusals();
   let writing = Instant::now();
   let mut text = Utf8Stream::default();
   let mut written = 0u32;
@@ -259,6 +264,7 @@ fn read_and_write(
       output_sec,
       prompt_per_sec: per_sec(total, prompt_sec),
       output_per_sec: per_sec(written, output_sec),
+      grammar_refusals: engine.grammar_refusals().saturating_sub(refusals_before),
     },
   })
 }

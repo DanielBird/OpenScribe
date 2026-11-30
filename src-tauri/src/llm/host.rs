@@ -82,6 +82,10 @@ pub struct LocalLlmTimings {
   pub output_sec: f64,
   pub prompt_per_sec: f64,
   pub output_per_sec: f64,
+  /// With the experts on the processor, the last layers whose experts went on the card (placement's count).
+  pub card_expert_layers: u32,
+  /// Tokens the grammar refused and the worker drew again.
+  pub grammar_refusals: u64,
 }
 
 /// What a finished request gives the page.
@@ -131,7 +135,7 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq)]
 enum Phase {
   Loading,
-  Ready { card: Device, placement: Placement, load_sec: f64 },
+  Ready { card: Device, placement: Placement, load_sec: f64, card_expert_layers: u32 },
 }
 
 impl Phase {
@@ -366,9 +370,9 @@ impl Host {
   fn event(&mut self, event: Event, now: Instant, out: &mut Vec<Action>) {
     match event {
       Event::Loading => {}
-      Event::Ready { card, placement, load_sec, .. } => {
+      Event::Ready { card, placement, load_sec, budget, .. } => {
         if let Some(worker) = &mut self.worker {
-          worker.phase = Phase::Ready { card, placement, load_sec };
+          worker.phase = Phase::Ready { card, placement, load_sec, card_expert_layers: budget.card_expert_layers };
         }
         match self.running.take() {
           Some(mut running) if !running.sent => {
@@ -388,7 +392,7 @@ impl Host {
       Event::Done { id, stop, usage, timings } if self.running_id() == Some(id.as_str()) => {
         let loaded_now = self.running.as_ref().is_some_and(|r| r.loaded_now);
         let outcome = match self.worker.as_ref().map(|w| &w.phase) {
-          Some(Phase::Ready { card, placement, load_sec }) => Ok(LocalLlmResult {
+          Some(Phase::Ready { card, placement, load_sec, card_expert_layers }) => Ok(LocalLlmResult {
             stop,
             usage,
             timings: LocalLlmTimings {
@@ -400,6 +404,8 @@ impl Host {
               output_sec: timings.output_sec,
               prompt_per_sec: timings.prompt_per_sec,
               output_per_sec: timings.output_per_sec,
+              card_expert_layers: *card_expert_layers,
+              grammar_refusals: timings.grammar_refusals,
             },
           }),
           _ => Err(LlmError::new(LlmErrorKind::Engine, "a reply before the model was loaded")),
@@ -523,7 +529,7 @@ mod tests {
       id: id.into(),
       stop: Stop::End,
       usage: Usage { prompt_tokens: 10, cached_tokens: 4, output_tokens: 2 },
-      timings: Timings { prompt_sec: 1.0, output_sec: 2.0, prompt_per_sec: 6.0, output_per_sec: 1.0 },
+      timings: Timings { prompt_sec: 1.0, output_sec: 2.0, prompt_per_sec: 6.0, output_per_sec: 1.0, grammar_refusals: 0 },
     }
   }
 

@@ -97,6 +97,10 @@ function makeSchemas() {
         outputSec: finite.nonnegative(),
         promptPerSec: finite.nonnegative(),
         outputPerSec: finite.nonnegative(),
+        /** With the experts on the processor, the last layers whose experts went on the card. */
+        cardExpertLayers: count.optional(),
+        /** Tokens the grammar refused and the worker drew again. */
+        grammarRefusals: count.optional(),
       }),
     }),
     error: z.object({

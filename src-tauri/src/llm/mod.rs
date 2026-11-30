@@ -3,6 +3,7 @@
 //! (`commands.rs`), the queue, the idle timer and cancel (`host.rs`), carried out with real processes (`worker.rs`). Its
 //! pack (the model file) is in `crate::packs::llm`.
 
+pub mod card_use;
 pub mod commands;
 pub mod error;
 pub mod fake;

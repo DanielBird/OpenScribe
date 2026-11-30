@@ -451,9 +451,26 @@ build's `--probe` (new switches below) read a 10,530-token prompt, then wrote 25
   (6,073 MiB), and writing is fastest. At ten (6,345 MiB) it's back to the baseline, and at eleven (6,617) it's
   slower than the baseline, presumably the driver spilling into shared memory. Keep about 1.1 GB of the reported free
   memory unused, not 10 %.
-- **The free memory moves.** While the maintainer's summary ran, Task Manager showed 5.4 GB used on the card, about
-  1 GB more than the other apps used during these runs. A fixed layer count would have crossed the cliff then, so the
-  count must come from the free memory at load, in `placement.rs`.
+- **The free memory moves, and ggml doesn't see it.** While the maintainer's summary ran, Task Manager showed 5.4 GB
+  used on the card. On 2026-11-30, `nvidia-smi` showed other programs using 0.8–1.6 GB while ggml-vulkan reported
+  7,430 MiB free every time, and 8 layers then wrote anywhere from 15.8 to 22.2 tokens/s (about 19 with none).
+- **So the worker reads the card's real use** (`card_use.rs`), Task Manager's figure, before placing:
+  - DXGI lists the adapters (`EnumAdapters1`, `GetDesc1`, skipping software ones). The one whose `Description`
+    matches ggml's card name (trimmed, ignoring case) gives its LUID. With two of that name, the busier one counts.
+  - PDH reads `\GPU Adapter Memory(luid_0x<high>_0x<low>_phys_0)\Dedicated Usage` (`PdhAddEnglishCounterW`, one
+    sample of a gauge). On the RTX it read 1,622 MiB with `nvidia-smi` at 1,621.
+  - A dedicated card's budget is then the smaller of ggml's free and the total less that use.
+  - When the use can't be read (no match, no counter, any error), no experts go on the card.
+  - `Budget.cardInUseBytes` records it, and the probe prints it.
+- **With other programs open** (1,336–1,380 MiB in use), placement chose 6 layers, and with `json.gbnf` it wrote
+  21.1, 21.5 and 21.6 tokens/s in three runs (20.7–20.9 warm).
+- **The repeated sentence flatters.** With 42,000 characters of real prose (`--prompt-file`, the User Guide and
+  Privacy notes, 10,275 tokens) and a 1,024-token reply under `json.gbnf`: 0 layers read at 176–197 tokens/s and
+  wrote 18.6–18.9; 8 layers read at 209–220 and wrote 21.2–22.3, with the card peaking at 7,719 MiB and no slowdown.
+- **In the app** the same 37-minute summary wrote 22.0, 18.9 and 16.4 tokens/s (the last with 8 layers and the card
+  at 7,132 MiB). Not explained yet. The summary's own grammar (exported from `grammar.ts`) refused 8 % of the probe's
+  tokens, but the probe's prompt doesn't show the schema, so that rate isn't the app's. Settings → Timings now names
+  the layers and the tokens the format refused, for the next runs.
 - **Threads:** 8 for writing (the 13700K's performance cores) and 16 for reading gave +4–7 %, near the noise.
   `threads()` gives 12 on 24 logical processors, and some of those land on efficiency cores.
 - **No gain:** a q8_0 KV cache only pays where it lets more layers fit, and here it didn't help past the cliff. The
@@ -468,15 +485,18 @@ build's `--probe` (new switches below) read a 10,530-token prompt, then wrote 25
 - **Measured with placement's count:** 23.7 tokens/s writing and 255 reading at 10,530 tokens (8 layers); the
   opt-in real-file tests pass with it, the restored checkpoint included.
 - **Not changed:** threads (+4–7 % is too close to the noise to ship on one processor), the F16 cache, the MoE cache.
-- **Still to check:** the app with Teams and a browser open (the free memory at load decides), a transcription on the
-  same card beside a working Gemma (LM8: Gemma now leaves less of the card free), and the work laptop (LM13, an
-  integrated card, so no change there).
+- **Still to check:**
+  - a quiet run (8 layers expected);
+  - the summary in the app, busy and quiet;
+  - the MSIX, whose worker must still read the counters (full trust, so it should; if not, no experts on the card);
+  - a transcription on the same card beside a working Gemma (LM8: Gemma now leaves less of the card free);
+  - the work laptop (LM13, an integrated card, so no change there).
 
 ### Debug switches and commands
 
 - `describe.exe --llm-worker --template <gguf> [--engine <dir>]`: prints the chat template to stdout.
 - `describe.exe --llm-worker --probe <gguf> [--device <name> <nth>] [--ctx <n>] [--prompt-tokens <n>] [--engine <dir>]
-  [--reply-tokens <n>] [--host] [--no-op-offload] [--min-chunk <n>] [--card-experts <layers>] [--kv q8_0]
+  [--reply-tokens <n>] [--grammar-file <gbnf>] [--prompt-file <text>] [--host] [--no-op-offload] [--min-chunk <n>] [--card-experts <layers>] [--kv q8_0]
   [--threads <n>] [--threads-batch <n>] [--moe-cache-mib <n>] [--moe-cache-cpu-share <f>]`: prints one JSON line.
   `--engine` must be an absolute path. `--engine` defaults to `llm\` beside the exe,
   else `src-tauri/llm-runtime/`.

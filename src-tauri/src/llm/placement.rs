@@ -3,9 +3,10 @@
 //!
 //! 1. Everything on the card, if it fits with a 10 % margin;
 //! 2. else the experts' tensors on the processor (memory-mapped) and the rest on the card, if the rest fits on the
-//!    card and the experts fit in the RAM available now. On a dedicated card, the last layers' experts (all but
-//!    `ffn_down_exps`) then go on the card too, as many as fit with `CARD_EXPERTS_HEADROOM` left over: the processor
-//!    reads fewer experts for each token (local-llm.md, *Speeding up the RTX*);
+//!    card and the experts fit in the RAM available now. On a dedicated card whose memory in use by every program
+//!    could be read (`card_use.rs`), the last layers' experts (all but `ffn_down_exps`) then go on the card too, as
+//!    many as fit with `CARD_EXPERTS_HEADROOM` left over: the processor reads fewer experts for each token
+//!    (local-llm.md, *Speeding up the RTX*). Without that figure, none do;
 //! 3. else nothing is loaded: `memory`.
 
 use super::protocol::Placement;
@@ -20,12 +21,13 @@ pub const RAM_RESERVE: u64 = 2 << 30;
 /// card, and with less it was slower still (the driver spilling into shared memory). This keeps one layer clear of that.
 pub const CARD_EXPERTS_HEADROOM: u64 = 768 << 20;
 
-/// The card as ggml reports it.
+/// The card as ggml reports it, and its dedicated memory in use by every program, when Windows could say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardMemory {
   pub kind: GpuKind,
   pub free: u64,
   pub total: u64,
+  pub in_use: Option<u64>,
 }
 
 /// The computer's RAM (`GlobalMemoryStatusEx`).
@@ -61,13 +63,18 @@ pub enum Decision {
   Refuse { card_needed: u64, processor_needed: u64, budget: u64 },
 }
 
-/// What placement may use on `card`. A dedicated card's free memory is trusted. An integrated card's isn't (Phase 37
+/// What placement may use on `card`. A dedicated card's free memory is trusted, but ggml's figure leaves out other
+/// programs (it stayed at 7,430 MiB on the RTX while they used 0.8 to 1.6 GB), so the card's total less what is in use
+/// caps it when that is known. An integrated card's isn't (Phase 37
 /// saw the UHD 770 report "50.5 GB free of 34.2", and a carve-out can be a few hundred MB): it is the smallest of the
 /// reported free and total, half the RAM (Windows' limit on a card's shared memory), and the RAM available now less
 /// `RAM_RESERVE`.
 pub fn card_budget(card: CardMemory, ram: Ram) -> u64 {
   match card.kind {
-    GpuKind::Gpu => card.free.min(card.total),
+    GpuKind::Gpu => {
+      let free = card.free.min(card.total);
+      card.in_use.map_or(free, |used| free.min(card.total.saturating_sub(used)))
+    }
     GpuKind::IntegratedGpu => card
       .free
       .min(card.total)
@@ -80,8 +87,9 @@ fn with_margin(bytes: u64) -> u64 {
   bytes.saturating_add(bytes / 100 * MARGIN_PERCENT)
 }
 
-/// Where the weights go on a card whose budget is `budget`.
-pub fn place(needs: Needs, kind: GpuKind, budget: u64, ram: Ram) -> Decision {
+/// Where the weights go on a card whose budget is `budget`. `experts_may_go_on_card`: the budget counts every
+/// program's use (`CardMemory::in_use` was read), so experts may go on a dedicated card.
+pub fn place(needs: Needs, kind: GpuKind, budget: u64, ram: Ram, experts_may_go_on_card: bool) -> Decision {
   let ram_free = ram.available.saturating_sub(RAM_RESERVE);
   let on_card = |weights: u64| with_margin(weights + needs.kv + needs.compute);
 
@@ -102,7 +110,7 @@ pub fn place(needs: Needs, kind: GpuKind, budget: u64, ram: Ram) -> Decision {
     // Only a dedicated card: an integrated one reads the same RAM as the processor, so nothing would be gained.
     // The experts stay counted for the RAM, since the memory map backs them until they're copied.
     let layers = match kind {
-      GpuKind::Gpu if needs.card_experts_per_layer > 0 => {
+      GpuKind::Gpu if experts_may_go_on_card && needs.card_experts_per_layer > 0 => {
         let spare = budget.saturating_sub(card).saturating_sub(CARD_EXPERTS_HEADROOM);
         (spare / needs.card_experts_per_layer).min(needs.n_layer as u64) as u32
       }
@@ -158,12 +166,13 @@ mod tests {
     }
   }
 
+  /// A dedicated card whose use by other programs was read (and is nothing).
   fn dedicated(free: u64, total: u64) -> CardMemory {
-    CardMemory { kind: GpuKind::Gpu, free, total }
+    CardMemory { kind: GpuKind::Gpu, free, total, in_use: Some(0) }
   }
 
   fn integrated(free: u64, total: u64) -> CardMemory {
-    CardMemory { kind: GpuKind::IntegratedGpu, free, total }
+    CardMemory { kind: GpuKind::IntegratedGpu, free, total, in_use: None }
   }
 
   fn ram(total: u64, available: u64) -> Ram {
@@ -171,7 +180,7 @@ mod tests {
   }
 
   fn decide(card: CardMemory, ram: Ram) -> Decision {
-    place(gemma(), card.kind, card_budget(card, ram), ram)
+    place(gemma(), card.kind, card_budget(card, ram), ram, card.in_use.is_some())
   }
 
   fn placement(decision: Decision) -> Option<Placement> {
@@ -203,21 +212,43 @@ mod tests {
     assert!(card_needed + CARD_EXPERTS_HEADROOM <= 7 * GB + 500 * MB, "{card_needed}");
   }
 
+  /// The RTX 2070 SUPER as ggml reports it whatever else runs, with `in_use` from the performance counter.
+  fn rtx(in_use: Option<u64>) -> CardMemory {
+    CardMemory { kind: GpuKind::Gpu, free: 7_792_885_760, total: 8_601_468_928, in_use }
+  }
+
+  fn rtx_layers(in_use: Option<u64>) -> u32 {
+    let r = ram(64 * GB, 33 * GB);
+    let card = rtx(in_use);
+    card_layers(place(real_gemma(), card.kind, card_budget(card, r), r, card.in_use.is_some()))
+  }
+
   #[test]
   fn the_rtx_takes_eight_layers_of_experts_one_short_of_the_cliff() {
-    // 7,431 MiB free, as in the measurements: 9 layers was fastest and 10 fell back, so 8 keeps a layer clear.
-    let place_on = |free: u64| card_layers(place(real_gemma(), GpuKind::Gpu, free, ram(64 * GB, 33 * GB)));
-    assert_eq!(place_on(7431 * MB), 8);
-    // While the maintainer's summary ran, other apps held about 1 GB more of the card.
-    assert_eq!(place_on(6400 * MB), 5);
+    // Quiet (828 MiB in use): 9 layers was fastest and 10 fell back, so 8 keeps a layer clear.
+    assert_eq!(rtx_layers(Some(828 * MB)), 8);
+  }
+
+  #[test]
+  fn other_programs_on_the_card_leave_fewer_layers() {
+    // Chrome, Rider and Spotify open (1,622 MiB in use): ggml still says 7,431 MiB free, which gave 8 layers and
+    // writing from 15.8 to 22.2 tokens a second.
+    assert_eq!(card_budget(rtx(Some(1_622 * MB)), ram(64 * GB, 33 * GB)), 8_601_468_928 - 1_622 * MB);
+    assert_eq!(rtx_layers(Some(1_622 * MB)), 5);
     // Too little spare for one layer: none, and the experts stay as before.
-    assert_eq!(place_on(4800 * MB), 0);
+    assert_eq!(rtx_layers(Some(3_500 * MB)), 0);
+  }
+
+  #[test]
+  fn without_the_cards_use_no_experts_go_on_it() {
+    assert_eq!(card_budget(rtx(None), ram(64 * GB, 33 * GB)), 7_792_885_760, "ggml's figure");
+    assert_eq!(rtx_layers(None), 0);
   }
 
   #[test]
   fn never_more_layers_than_the_model_has() {
     let n = Needs { n_layer: 2, ..gemma() };
-    let decision = place(n, GpuKind::Gpu, 8 * GB, ram(64 * GB, 48 * GB));
+    let decision = place(n, GpuKind::Gpu, 8 * GB, ram(64 * GB, 48 * GB), true);
     assert_eq!((placement(decision), card_layers(decision)), (Some(Placement::ExpertsOnProcessor), 2));
   }
 
