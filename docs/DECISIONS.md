@@ -1387,10 +1387,18 @@ summarise them.
   - **The experts on the processor stay memory-mapped:** `use_extra_bufts = false` (no repacking) and
     **`no_host = true`**. llama.cpp's default put them in the card's pinned host memory, and read the prompt at 42
     tokens a second on the RTX 2070 SUPER, against 178 with plain mapped memory and whole batches.
+  - **On a dedicated card, the last layers' experts go on it too,** as many as its free memory holds with 768 MiB
+    left beyond the estimates (`placement::CARD_EXPERTS_HEADROOM`). Only `ffn_gate_up_exps` moves (272 MiB a layer):
+    the Vulkan engine keeps `ffn_down_exps` on the processor, so the override names it. On the RTX that is 8 layers,
+    and writing went from about 21 to 24 tokens a second. One layer more than the measured best fell back to the old
+    speed, and two were slower than it, so placement keeps a layer clear of that. An integrated card reads the same
+    RAM, so its experts stay put.
   - **Prefix reuse uses checkpoints** of the window layers (`PARTIAL_ONLY`), at most three, each about 300 MB of RAM.
     `swa_full` defaults to `true` at b12840 and is turned off: it would cost 13 GB more at 65,536.
-  - **The grammar comes first** in the sampler chain (the plan put it after the draw, where it would constrain
-    nothing).
+  - **The grammar checks the token drawn** (the plan put it after the draw, where it would constrain nothing). The
+    chain draws as usual; the grammar checks that one token, and only when it refuses it is the grammar applied to
+    the whole vocabulary and the token drawn again, as llama.cpp's `common_sampler_sample` does by default. Applied
+    first to all 262,144 tokens, it cut a summary's writing to 8.6 tokens a second on the RTX, against 22 this way.
   - **The template's tool calls aren't JSON:** `call:NAME{key:value,…}`, with strings between `<|"|>` tokens. The lazy
     grammar and the parser follow it. A call's string can't contain `<`.
   - **The model can write a marker itself.** Transcript text tokenised with special tokens off stays text, but

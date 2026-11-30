@@ -254,6 +254,17 @@ pub struct Shape {
 pub struct Sizes {
   pub experts: u64,
   pub rest: u64,
+  /// The largest of one layer's experts that can go on the card: all but `ffn_down_exps`, which the Vulkan engine
+  /// keeps on the processor (local-llm.md, *Speeding up the RTX*).
+  pub card_experts_per_layer: u64,
+}
+
+/// The expert tensor that always stays on the processor with the experts placed there.
+pub const DOWN_EXPERTS: &str = "ffn_down_exps";
+
+/// The layer a tensor belongs to (`blk.<n>.…`).
+fn layer_of(name: &str) -> Option<u32> {
+  name.strip_prefix("blk.")?.split('.').next()?.parse().ok()
 }
 
 impl Header {
@@ -276,14 +287,20 @@ impl Header {
   }
 
   pub fn sizes(&self) -> Sizes {
-    self.tensors.iter().fold(Sizes::default(), |mut s, t| {
+    let mut per_layer: HashMap<u32, u64> = HashMap::new();
+    let mut sizes = self.tensors.iter().fold(Sizes::default(), |mut s, t| {
       if is_expert(&t.name) {
         s.experts += t.bytes;
+        if let Some(il) = layer_of(&t.name).filter(|_| !t.name.split('.').any(|part| part == DOWN_EXPERTS)) {
+          *per_layer.entry(il).or_default() += t.bytes;
+        }
       } else {
         s.rest += t.bytes;
       }
       s
-    })
+    });
+    sizes.card_experts_per_layer = per_layer.into_values().max().unwrap_or(0);
+    sizes
   }
 
   pub fn shape(&self) -> Result<Shape, String> {
@@ -525,6 +542,7 @@ pub(crate) mod tests {
     let s = header(&small_gemma()).sizes();
     assert_eq!(s.experts, 64 * 64 * 4 / 32 * 18 + 32 * 64 * 4 / 32 * 18 + 4 * 4);
     assert_eq!(s.rest, 2 * 3 * 18 + 64 * 64 / 32 * 18 + 64 * 4 * 4 + 64 * 32 * 2);
+    assert_eq!(s.card_experts_per_layer, 64 * 64 * 4 / 32 * 18, "the gate and up experts, not the down ones or their scale");
   }
 
   #[test]
@@ -579,5 +597,6 @@ pub(crate) mod tests {
     assert_eq!(shape.n_layer, 30);
     assert!(sizes.experts + sizes.rest < def.models[0].bytes);
     assert!(sizes.experts > sizes.rest);
+    assert_eq!(sizes.card_experts_per_layer, 285_474_816, "ffn_gate_up_exps, 272.25 MiB");
   }
 }

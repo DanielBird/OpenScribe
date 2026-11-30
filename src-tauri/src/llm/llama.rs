@@ -107,6 +107,24 @@ pub struct ContextParams {
   pub ctx_other: *mut c_void,
 }
 
+/// `llama_token_data`: a candidate for the samplers.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TokenData {
+  id: i32,
+  logit: f32,
+  p: f32,
+}
+
+/// `llama_token_data_array`, over a buffer the caller owns.
+#[repr(C)]
+struct TokenDataArray {
+  data: *mut TokenData,
+  size: usize,
+  selected: i64,
+  sorted: bool,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct SamplerChainParams {
@@ -159,7 +177,11 @@ pub struct Api {
   sampler_init_grammar_lazy:
     unsafe extern "C" fn(Opaque, *const c_char, *const c_char, *const *const c_char, usize, *const i32, usize) -> Opaque,
   sampler_sample: unsafe extern "C" fn(Opaque, Opaque, i32) -> i32,
+  sampler_apply: unsafe extern "C" fn(Opaque, *mut TokenDataArray),
+  sampler_accept: unsafe extern "C" fn(Opaque, i32),
   sampler_free: unsafe extern "C" fn(Opaque),
+  get_logits_ith: unsafe extern "C" fn(Opaque, i32) -> *mut f32,
+  vocab_n_tokens: unsafe extern "C" fn(Opaque) -> i32,
   dev_count: unsafe extern "C" fn() -> usize,
   dev_get: unsafe extern "C" fn(usize) -> Opaque,
   dev_type: unsafe extern "C" fn(Opaque) -> i32,
@@ -276,7 +298,11 @@ impl Api {
       sampler_init_grammar: sym!(m, "llama_sampler_init_grammar"),
       sampler_init_grammar_lazy: sym!(m, "llama_sampler_init_grammar_lazy_patterns"),
       sampler_sample: sym!(m, "llama_sampler_sample"),
+      sampler_apply: sym!(m, "llama_sampler_apply"),
+      sampler_accept: sym!(m, "llama_sampler_accept"),
       sampler_free: sym!(m, "llama_sampler_free"),
+      get_logits_ith: sym!(m, "llama_get_logits_ith"),
+      vocab_n_tokens: sym!(m, "llama_vocab_n_tokens"),
       dev_count: sym!(ggml, "ggml_backend_dev_count"),
       dev_get: sym!(ggml, "ggml_backend_dev_get"),
       dev_type: sym!(base, "ggml_backend_dev_type"),
@@ -516,7 +542,11 @@ pub struct Context {
   pub model: Arc<Model>,
   ptr: Opaque,
   batch: Opaque,
+  /// The reply's chain (top-k, top-p, temperature, the draw) and, apart from it, its grammar (null for none).
   sampler: Opaque,
+  grammar: Opaque,
+  /// The candidates, one per token of the vocabulary, refilled for each token.
+  candidates: Vec<TokenData>,
   /// Read by llama.cpp's abort callback (on the processor's share) and between `llama_process` calls.
   pub cancel: Arc<AtomicBool>,
 }
@@ -543,7 +573,8 @@ impl Context {
       unsafe { (api.free)(ptr) };
       return Err("llama.cpp couldn't make a batch".into());
     }
-    Ok(Self { api, model, ptr, batch, sampler: std::ptr::null_mut(), cancel })
+    let null = std::ptr::null_mut();
+    Ok(Self { api, model, ptr, batch, sampler: null, grammar: null, candidates: Vec::new(), cancel })
   }
 
   fn memory(&self) -> Opaque {
@@ -633,8 +664,8 @@ impl Context {
     }
   }
 
-  /// Starts a sampler for one reply: the grammar first (so only what it allows is sampled), then top-k, top-p,
-  /// temperature and the draw. `triggers` are token ids that start a lazy grammar.
+  /// Starts a sampler for one reply: a chain of top-k, top-p, temperature and the draw, and the grammar (or the lazy
+  /// one, which `triggers`' token ids start) apart from it, for `sample`. `triggers` are token ids.
   pub fn start_sampler(
     &mut self,
     grammar: Option<&str>,
@@ -648,7 +679,7 @@ impl Context {
     let api = self.api;
     let vocab = self.model.vocab;
     let root = CString::new("root").unwrap_or_default();
-    // SAFETY: each sampler is added to the chain, which owns it; the chain is freed in `end_sampler`.
+    // SAFETY: each sampler is added to the chain, which owns it; the chain and the grammar are freed in `end_sampler`.
     unsafe {
       let chain = (api.sampler_chain_init)((api.sampler_chain_default_params)());
       if chain.is_null() {
@@ -657,14 +688,13 @@ impl Context {
       self.sampler = chain;
       if let Some(grammar) = grammar {
         let text = CString::new(grammar).map_err(|_| "the grammar holds a NUL")?;
-        let g = (api.sampler_init_grammar)(vocab, text.as_ptr(), root.as_ptr());
-        if g.is_null() {
+        self.grammar = (api.sampler_init_grammar)(vocab, text.as_ptr(), root.as_ptr());
+        if self.grammar.is_null() {
           return Err("the grammar doesn't parse".into());
         }
-        (api.sampler_chain_add)(chain, g);
       } else if let Some((grammar, triggers)) = lazy {
         let text = CString::new(grammar).map_err(|_| "the grammar holds a NUL")?;
-        let g = (api.sampler_init_grammar_lazy)(
+        self.grammar = (api.sampler_init_grammar_lazy)(
           vocab,
           text.as_ptr(),
           root.as_ptr(),
@@ -673,10 +703,9 @@ impl Context {
           triggers.as_ptr(),
           triggers.len(),
         );
-        if g.is_null() {
+        if self.grammar.is_null() {
           return Err("the tool-call grammar doesn't parse".into());
         }
-        (api.sampler_chain_add)(chain, g);
       }
       (api.sampler_chain_add)(chain, (api.sampler_init_top_k)(top_k));
       (api.sampler_chain_add)(chain, (api.sampler_init_top_p)(top_p, 1));
@@ -686,19 +715,80 @@ impl Context {
     Ok(())
   }
 
-  /// Samples the next token from the last decode's logits (and accepts it into the sampler: `llama_sampler_sample`
-  /// does).
+  /// Fills the candidates from the last decode's logits and runs the grammar and then the chain over them: the token
+  /// drawn, if one was. Only after the grammar refused the chain's own draw.
+  fn draw_with_grammar(&mut self) -> Option<Token> {
+    let api = self.api;
+    // SAFETY: -1 is the last token with logits, which the last decode asked for; the vocabulary's size is its row's.
+    let logits = unsafe {
+      let n_vocab = (api.vocab_n_tokens)(self.model.vocab).max(0) as usize;
+      let row = (api.get_logits_ith)(self.ptr, -1);
+      if row.is_null() {
+        return None;
+      }
+      std::slice::from_raw_parts(row, n_vocab)
+    };
+    self.candidates.clear();
+    self.candidates.extend(logits.iter().enumerate().map(|(id, &logit)| TokenData { id: id as i32, logit, p: 0.0 }));
+    let mut array =
+      TokenDataArray { data: self.candidates.as_mut_ptr(), size: self.candidates.len(), selected: -1, sorted: false };
+    // SAFETY: the array points into `candidates`, which outlives the calls; samplers may reorder and shrink it.
+    unsafe {
+      (api.sampler_apply)(self.grammar, &mut array);
+      (api.sampler_apply)(self.sampler, &mut array);
+      let at = usize::try_from(array.selected).ok().filter(|&at| at < array.size)?;
+      Some((*array.data.add(at)).id)
+    }
+  }
+
+  /// Whether the grammar allows `token` next.
+  fn allows(&self, token: Token) -> bool {
+    let mut one = TokenData { id: token, logit: 1.0, p: 0.0 };
+    let mut array = TokenDataArray { data: &mut one, size: 1, selected: -1, sorted: false };
+    // SAFETY: an array of one candidate on the stack; the grammar sets its logit to -inf if it doesn't allow it.
+    unsafe { (self.api.sampler_apply)(self.grammar, &mut array) };
+    one.logit != f32::NEG_INFINITY
+  }
+
+  /// Samples the next token from the last decode's logits, and accepts it into the grammar and the chain.
+  ///
+  /// The grammar is checked against the token drawn, and only applied to the whole vocabulary when it refuses it (as
+  /// llama.cpp's `common_sampler_sample` does by default). Applied first, it checked all 262,144 of Gemma's tokens for
+  /// each one written: 8.6 tokens a second on the RTX against 23.7 without a grammar (local-llm.md). The usual draw
+  /// stays in llama.cpp (`llama_sampler_sample`, which accepts into the chain): copying the logits here for each token
+  /// cost 15 % in a debug build.
   pub fn sample(&mut self) -> Token {
-    // SAFETY: a sampler made by `start_sampler`; -1 is the last token with logits.
-    unsafe { (self.api.sampler_sample)(self.sampler, self.ptr, -1) }
+    // SAFETY: a chain made by `start_sampler`; -1 is the last token with logits.
+    let drawn = unsafe { (self.api.sampler_sample)(self.sampler, self.ptr, -1) };
+    if self.grammar.is_null() {
+      return drawn;
+    }
+    let token = if self.allows(drawn) { drawn } else { self.draw_with_grammar().unwrap_or(drawn) };
+    // SAFETY: samplers made by `start_sampler`. A token the grammar refused (only if it refused everything) isn't
+    // given to it: llama.cpp's grammar can't accept one. The chain's samplers keep no state from what they accept.
+    unsafe {
+      if self.allows(token) {
+        (self.api.sampler_accept)(self.grammar, token);
+      }
+      if token != drawn {
+        (self.api.sampler_accept)(self.sampler, token);
+      }
+    }
+    token
   }
 
   pub fn end_sampler(&mut self) {
-    if !self.sampler.is_null() {
-      // SAFETY: the chain, which frees what it owns, once.
-      unsafe { (self.api.sampler_free)(self.sampler) };
-      self.sampler = std::ptr::null_mut();
+    // SAFETY: the chain, which frees what it owns, and the grammar, each once.
+    unsafe {
+      if !self.sampler.is_null() {
+        (self.api.sampler_free)(self.sampler);
+      }
+      if !self.grammar.is_null() {
+        (self.api.sampler_free)(self.grammar);
+      }
     }
+    self.sampler = std::ptr::null_mut();
+    self.grammar = std::ptr::null_mut();
   }
 }
 

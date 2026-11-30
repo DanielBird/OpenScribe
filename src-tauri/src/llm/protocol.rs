@@ -143,6 +143,9 @@ pub struct Budget {
   pub card_needed_bytes: u64,
   pub processor_needed_bytes: u64,
   pub kv_bytes: u64,
+  /// With the experts on the processor, the last layers whose experts (all but `ffn_down_exps`) went on the card.
+  #[serde(default)]
+  pub card_expert_layers: u32,
 }
 
 /// What the worker says.

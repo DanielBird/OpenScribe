@@ -331,14 +331,25 @@ one at a time, and a `cancel` at any moment.
 - **Loading the model:**
   - `devices = [card]`, `n_gpu_layers = -1`, `split_mode = NONE`, `load_mode = MMAP`, `lazy_mode = OFF`;
   - `use_extra_bufts = false` (no repacking) and **`no_host = true`** (see *Placement and memory*);
-  - with the experts on the processor, the override `ffn_.*_exps` → `ggml_backend_cpu_buffer_type()`.
+  - with the experts on the processor, the override `ffn_.*_exps` → `ggml_backend_cpu_buffer_type()`;
+  - on a dedicated card with room, the last *n* layers keep their other experts on the card: the override becomes
+    `ffn_down_exps|^blk\.(0|…|29−n)\.ffn_.*_exps` (see *Speeding up the RTX*).
 - **The context:**
   - `n_seq_max = 1`, flash attention auto, `swa_full = false`;
   - `n_ubatch` = `n_batch` = 512 on a dedicated card, 256 on an integrated one;
   - threads: half the logical processors, from 4 to 16;
   - `moe_cache_*` stays 0 (experimental, not tried).
-- **Samplers:** the grammar first (a lazy one is triggered by the markers' tokens), then top-k 64, top-p 0.95,
-  temperature 1.0 and the draw. The grammar must come first: after the draw it would constrain nothing.
+- **Samplers:** a chain of top-k 64, top-p 0.95, temperature 1.0 and the draw (`llama_sampler_sample`), and the
+  grammar apart from it (a lazy one is triggered by the markers' tokens).
+  - The grammar checks the token drawn, as a one-candidate array (`llama_sampler_apply`). Only when it refuses it does
+    the worker copy the logits (`llama_get_logits_ith`), apply the grammar to all of them, then the chain, and draw
+    again. This is llama.cpp's own `common_sampler_sample` with `grammar_first = false`.
+  - **Why:** applied first, the grammar checked all 262,144 tokens for each one written. With llama.cpp's
+    `json.gbnf` at a 10,530-token prompt the RTX wrote 8.6 tokens a second, against 23.7 without a grammar. This way
+    it writes the same with or without one (18.8 against 19.1 with no experts on the card, on a busier PC).
+  - Copying the logits for every token cost 15 % in a debug build, so the usual draw stays in llama.cpp.
+  - A drawn token is slightly likelier than with the grammar first: a refused draw is redrawn, not renormalised away.
+    llama.cpp's server works the same way.
 - **The prompt is read in chunks,** one `llama_process` call each, with the cancel flag checked between them (the
   abort callback only works on the processor's share).
   - Chunks are sized to take about a second each, from 32 tokens up to a whole batch.
@@ -412,7 +423,7 @@ prompt plus 14 tokens, writing 16 tokens each time, on a PC with 64 GB of RAM.
     longer than 5 s there, the app's kill after 5 s (*The commands*) ends the worker.
 - **Not measured yet:** near the full context, a transcription beside it (LM8), and the laptop (LM13).
 
-### Speeding up the RTX: measured, not shipped (2026-11-29)
+### Speeding up the RTX (2026-11-29)
 
 The maintainer found a 37-minute interview's summary slow, with Task Manager showing the RTX 2070 SUPER at 13 %. With
 the experts on the processor, writing is bound by the processor reading them from RAM, and the card waits. A debug
@@ -447,9 +458,19 @@ build's `--probe` (new switches below) read a 10,530-token prompt, then wrote 25
   `threads()` gives 12 on 24 logical processors, and some of those land on efficiency cores.
 - **No gain:** a q8_0 KV cache only pays where it lets more layers fit, and here it didn't help past the cliff. The
   experimental MoE cache gave nothing with this prompt.
-- **Not shipped.** `Options` keeps the app's defaults (no experts on the card, F16 cache, `threads()`). Shipping
-  means placement working out the layer count from the free memory (less ~1.1 GB, at 272 MiB a layer), a test on the
-  work laptop (LM13), and a check in the app with Teams and a browser open.
+- **Shipped: placement counts the layers** (`placement.rs`, D64). On a dedicated card, with the experts on the
+  processor, the layers are the card's budget less the estimate for the rest (already about 0.6 GB above llama.cpp's
+  own figures) and `CARD_EXPERTS_HEADROOM` (768 MiB), divided by `gguf::Sizes::card_experts_per_layer`
+  (`ffn_gate_up_exps`, 285,474,816 bytes). The override names `ffn_down_exps` for every layer, so the count is exact
+  whatever the engine would choose. At 7,431 MiB free that is **8 layers**: one short of the best, since the cliff
+  costs far more than a layer (about 3 %). With 1 GB less free, 5. Placement counted 6.73 GB for the card, and
+  llama.cpp's buffers on the card came to 5,803 MiB (6.08 GB).
+- **Measured with placement's count:** 23.7 tokens/s writing and 255 reading at 10,530 tokens (8 layers); the
+  opt-in real-file tests pass with it, the restored checkpoint included.
+- **Not changed:** threads (+4–7 % is too close to the noise to ship on one processor), the F16 cache, the MoE cache.
+- **Still to check:** the app with Teams and a browser open (the free memory at load decides), a transcription on the
+  same card beside a working Gemma (LM8: Gemma now leaves less of the card free), and the work laptop (LM13, an
+  integrated card, so no change there).
 
 ### Debug switches and commands
 

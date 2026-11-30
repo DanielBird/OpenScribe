@@ -1008,3 +1008,30 @@ maintainer needs:
 - **Speech pack:** its bridge ignores `checkedBytes`, so its band is unchanged. Its files are small enough that the
   check is quick.
 - **Not checked yet:** a real 14.4 GB check in the app (Cancel during it, then Download again).
+
+### Speed: the last layers' experts on a dedicated card (2026-11-29)
+
+- **Why:** a 37-minute interview's summary felt slow, with the RTX 2070 SUPER at 13 %. With the experts on the
+  processor, writing waits on the processor reading them from RAM.
+- **Measured first** with new `--probe` switches (`--card-experts`, `--kv`, `--threads`, `--threads-batch`,
+  `--moe-cache-*`, `--reply-tokens`). The table is in local-llm.md, *Speeding up the RTX*.
+- **Shipped:** `placement.rs` gives a dedicated card the last layers' experts (all but `ffn_down_exps`), as many as fit
+  with `CARD_EXPERTS_HEADROOM` (768 MiB) left beyond the estimates. `Budget.cardExpertLayers` reports it (Rust only;
+  the page doesn't read `Budget`). On the RTX: 8 layers, writing about 21 → 24 tokens/s, reading 237 → 255 (D64).
+- **Not shipped:** 8 writing / 16 reading threads (+4–7 %, near the noise, and only measured on a 13700K), a q8_0 KV
+  cache and llama.cpp's MoE cache (no gain).
+- **Still open:** the app with other programs holding card memory, LM8 (Gemma now leaves less of the card for a
+  transcription that starts while it works), and showing the layer count in Settings' Timings if it helps support.
+
+### Speed: the grammar checks the token drawn (2026-11-30)
+
+- **Found:** the same summary, re-run after the change above, wrote 2,042 tokens at 9.7 tokens/s. The probe's new
+  `--grammar-file` (llama.cpp's `json.gbnf`) showed why: 8.6 tokens/s with the grammar, 23.7 without. The grammar ran
+  first in the chain, over all 262,144 tokens, for each token written.
+- **Fixed** in `llama.rs`: the chain draws, the grammar checks that token, and only a refused token is redrawn with
+  the grammar over the whole vocabulary (D64, local-llm.md *Samplers*). The opt-in real-file tests pass, the grammar's
+  included.
+- **Open: experts on the card with other programs running.** ggml's free memory for the card stayed at about
+  7,430 MiB while `nvidia-smi` showed other programs' use go from 0.8 to 1.6 GB. With Chrome, Rider and Spotify open,
+  8 layers wrote anywhere from 15.8 to 22.2 tokens/s, against about 19 with none. Placement needs the card's real use
+  (Task Manager's figure, from the GPU performance counters) before it can be trusted, or the layers should stay off.

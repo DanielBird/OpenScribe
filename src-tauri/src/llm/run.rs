@@ -11,6 +11,7 @@ use super::generate::{Engine, Failure, Session, generate};
 use super::llama::{self, Api, Card, Context, ContextParams, DecodeError, Model, ModelParams};
 use super::placement::{self, CardMemory, Decision, Needs, Ram};
 use super::prefix::MAX_CHECKPOINTS;
+use super::gguf::DOWN_EXPERTS;
 use super::protocol::{Budget, Device, Event, GenerateRequest, PROBE_FLAG, Placement, Request, TEMPLATE_FLAG};
 use super::tokens::{Token, Tokenizer};
 use crate::stt::error::without_path;
@@ -105,9 +106,9 @@ pub struct Options {
   pub op_offload: bool,
   /// The smallest prompt chunk; none is the default (`generate::MIN_CHUNK`).
   pub min_chunk: Option<usize>,
-  /// With the experts on the processor, the last this many layers keep theirs on the card (llama.cpp's
-  /// `--n-cpu-moe`, counted from the other end). 0 in the app.
-  pub card_expert_layers: u32,
+  /// With the experts on the processor, how many of the last layers keep theirs on the card; none is placement's
+  /// count (`placement::CARD_EXPERTS_HEADROOM`).
+  pub card_expert_layers: Option<u32>,
   /// The KV cache's ggml type for K and V: `TYPE_F16` in the app.
   pub kv_type: i32,
   /// Threads for writing and for reading the prompt; none is `threads()`.
@@ -127,7 +128,7 @@ impl Default for Options {
       no_host: true,
       op_offload: true,
       min_chunk: None,
-      card_expert_layers: 0,
+      card_expert_layers: None,
       kv_type: llama::TYPE_F16,
       threads: None,
       threads_batch: None,
@@ -137,14 +138,19 @@ impl Default for Options {
   }
 }
 
-/// The override pattern for the experts that stay on the processor: all of them, or the first `n_layer - on_card`
-/// layers' when the last `on_card` layers keep theirs on the card.
+/// The override pattern for the experts that stay on the processor: all of them, or, when the last `on_card` layers
+/// keep theirs on the card, every `ffn_down_exps` and the first layers' others. The Vulkan engine keeps the down
+/// experts on the processor anyway (they have scales); naming them keeps placement's count exact.
 fn processor_experts_pattern(n_layer: u32, on_card: u32) -> String {
   if on_card == 0 {
     return EXPERTS_PATTERN.into();
   }
-  let layers: Vec<String> = (0..n_layer.saturating_sub(on_card)).map(|il| il.to_string()).collect();
-  format!("^blk\\.({})\\.{EXPERTS_PATTERN}", layers.join("|"))
+  let on_processor = n_layer.saturating_sub(on_card);
+  if on_processor == 0 {
+    return DOWN_EXPERTS.into();
+  }
+  let layers: Vec<String> = (0..on_processor).map(|il| il.to_string()).collect();
+  format!("{DOWN_EXPERTS}|^blk\\.({})\\.{EXPERTS_PATTERN}", layers.join("|"))
 }
 
 /// A loaded model and its context: the engine `generate` runs on.
@@ -261,6 +267,8 @@ pub struct Placed {
   pub budget: Budget,
   pub n_ubatch: u32,
   pub n_layer: u32,
+  /// The last layers whose experts (all but the down ones) go on the card.
+  pub card_expert_layers: u32,
 }
 
 /// Chooses the card and places the weights (decision 5), before anything is loaded.
@@ -285,6 +293,8 @@ pub fn place(api: &Api, model: &Path, saved: Option<&Device>, n_ctx: u32) -> Res
     kv,
     compute: COMPUTE_BASE + COMPUTE_PER_UBATCH_TOKEN * n_ubatch as u64,
     checkpoints: shape.checkpoint_bytes(n_ctx, n_ubatch, 2) * MAX_CHECKPOINTS as u64,
+    card_experts_per_layer: sizes.card_experts_per_layer,
+    n_layer: shape.n_layer,
   };
   let ram = ram();
   let memory = CardMemory { kind: card.kind(), free: card.free_bytes, total: card.device.memory_bytes };
@@ -297,12 +307,14 @@ pub fn place(api: &Api, model: &Path, saved: Option<&Device>, n_ctx: u32) -> Res
     card_needed_bytes: 0,
     processor_needed_bytes: 0,
     kv_bytes: kv,
+    card_expert_layers: 0,
   };
   match placement::place(needs, card.kind(), card_bytes, ram) {
-    Decision::Place { placement, card_needed, processor_needed } => {
+    Decision::Place { placement, card_needed, processor_needed, card_expert_layers } => {
       budget.card_needed_bytes = card_needed;
       budget.processor_needed_bytes = processor_needed;
-      Ok(Placed { card, device, placement, budget, n_ubatch, n_layer: shape.n_layer })
+      budget.card_expert_layers = card_expert_layers;
+      Ok(Placed { card, device, placement, budget, n_ubatch, n_layer: shape.n_layer, card_expert_layers })
     }
     Decision::Refuse { card_needed, processor_needed, budget: card_budget } => Err(failure(
       LlmErrorKind::Memory,
@@ -330,7 +342,7 @@ pub fn load(
 ) -> Result<Loaded, Failure> {
   let started = Instant::now();
   let mut devices = [placed.card.handle, std::ptr::null_mut()];
-  let on_card = options.card_expert_layers.min(placed.n_layer);
+  let on_card = options.card_expert_layers.unwrap_or(placed.card_expert_layers).min(placed.n_layer);
   let pattern = std::ffi::CString::new(processor_experts_pattern(placed.n_layer, on_card)).unwrap_or_default();
   let overrides = [
     llama::BuftOverride { pattern: pattern.as_ptr(), buft: api.cpu_buffer_type() },
@@ -384,7 +396,7 @@ pub fn load(
       .or((placed.placement == Placement::ExpertsOnProcessor).then_some(placed.n_ubatch as usize)),
     card: placed.device,
     placement: placed.placement,
-    budget: placed.budget,
+    budget: Budget { card_expert_layers: on_card, ..placed.budget },
     load_sec: started.elapsed().as_secs_f64(),
   })
 }
@@ -624,7 +636,7 @@ fn probe_prompt(n: usize, long_reply: bool) -> Vec<super::protocol::Segment> {
 
 /// LM6: loads the model, reads a prompt twice (the second time from the cache, plus a little), writes 16 tokens
 /// each, and prints one line of JSON. `--device <name> <nth>`, `--ctx <n>`, `--prompt-tokens <n>`, `--engine <dir>`,
-/// `--reply-tokens <n>` (16), and the choices in `Options` against their defaults: `--host`, `--no-op-offload`,
+/// `--reply-tokens <n>` (16), `--grammar-file <gbnf>`, and the choices in `Options` against their defaults: `--host`, `--no-op-offload`,
 /// `--min-chunk <n>`, `--card-experts <layers>`, `--kv q8_0`, `--threads <n>`, `--threads-batch <n>`,
 /// `--moe-cache-mib <n>` and `--moe-cache-cpu-share <f>`.
 fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
@@ -639,11 +651,13 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
     Some(Device { name: args.get(at + 1)?.clone(), nth: args.get(at + 2)?.parse().ok()? })
   });
   let reply_tokens: u32 = value("--reply-tokens").and_then(|v| v.parse().ok()).unwrap_or(16);
+  // A GBNF file the reply must follow, as structured output does (`llama.cpp/grammars/json.gbnf`, say).
+  let grammar = value("--grammar-file").and_then(|path| std::fs::read_to_string(path).ok());
   let options = Options {
     no_host: !args.iter().any(|a| a == "--host"),
     op_offload: !args.iter().any(|a| a == "--no-op-offload"),
     min_chunk: value("--min-chunk").and_then(|v| v.parse().ok()),
-    card_expert_layers: value("--card-experts").and_then(|v| v.parse().ok()).unwrap_or(0),
+    card_expert_layers: value("--card-experts").and_then(|v| v.parse().ok()),
     kv_type: if value("--kv").is_some_and(|v| v == "q8_0") { llama::TYPE_Q8_0 } else { llama::TYPE_F16 },
     threads: value("--threads").and_then(|v| v.parse().ok()),
     threads_batch: value("--threads-batch").and_then(|v| v.parse().ok()),
@@ -669,10 +683,13 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
     if !extra.is_empty() {
       segments.insert(2, super::protocol::Segment { text: extra.into(), special: false });
     }
+    if grammar.is_some() {
+      segments.insert(2, super::protocol::Segment { text: " Reply with a JSON object.".into(), special: false });
+    }
     let request = GenerateRequest {
       id: id.into(),
       segments,
-      grammar: None,
+      grammar: grammar.clone(),
       lazy_grammar: None,
       max_tokens: reply_tokens,
       sampling: super::protocol::Sampling { seed: Some(0), ..Default::default() },
@@ -699,6 +716,7 @@ fn probe(model: Option<PathBuf>, args: &[String]) -> i32 {
       "opOffload": options.op_offload,
       "minChunk": options.min_chunk,
       "cardExpertLayers": options.card_expert_layers,
+      "cardExpertLayersUsed": loaded.budget.card_expert_layers,
       "kvType": options.kv_type,
       "threads": options.threads.unwrap_or_else(threads),
       "threadsBatch": options.threads_batch.or(options.threads).unwrap_or_else(threads),
@@ -779,20 +797,11 @@ mod tests {
   #[test]
   fn the_last_layers_can_keep_their_experts_on_the_card() {
     assert_eq!(processor_experts_pattern(30, 0), EXPERTS_PATTERN);
-    let pattern = processor_experts_pattern(4, 2);
-    assert_eq!(pattern, "^blk\\.(0|1)\\.ffn_.*_exps");
-    let re = regex_lite(&pattern);
-    assert!(re("blk.1.ffn_gate_up_exps.weight") && !re("blk.2.ffn_down_exps.weight") && !re("blk.11.ffn_down_exps.weight"));
-  }
-
-  /// Just enough of the pattern for the test: `^blk\.(a|b)\.ffn_.*_exps`.
-  fn regex_lite(pattern: &str) -> impl Fn(&str) -> bool {
-    let inner = pattern.trim_start_matches("^blk\\.(").split(")\\.").next().unwrap_or_default().to_string();
-    move |name: &str| {
-      let Some(rest) = name.strip_prefix("blk.") else { return false };
-      let (il, tail) = rest.split_once('.').unwrap_or_default();
-      inner.split('|').any(|l| l == il) && tail.starts_with("ffn_") && tail.contains("_exps")
-    }
+    // llama.cpp searches each tensor's name with it (std::regex_search): blk.0 and blk.1 keep all their experts on the
+    // processor, blk.2 and blk.3 only their down experts.
+    assert_eq!(processor_experts_pattern(4, 2), "ffn_down_exps|^blk\\.(0|1)\\.ffn_.*_exps");
+    assert_eq!(processor_experts_pattern(4, 4), "ffn_down_exps");
+    assert_eq!(processor_experts_pattern(4, 9), "ffn_down_exps");
   }
 
   #[test]
