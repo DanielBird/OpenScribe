@@ -403,6 +403,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 38 | [Find and replace names](phases/38-replace-names.md) | 9 | – | ☑ Done (2026-11-21; manual row 23 open, and not yet committed on its own branch) |
 | 39 | [Edit a summary by hand](phases/39-edit-summaries.md) | 14, 15, 21 | – | ☑ Done (2026-11-22, D60; manual row 24 open, not yet committed) |
 | 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ◐ Built (2026-11-29, D63, D64); the maintainer's checks open (LM3, LM4, LM5's questions, LM6 near the full context, LM7 in the app, LM8, LM9, the certification kit for LM12, and LM13 on the work laptop from the Store). The MSIX is 37.7 MB with Gemma's engine |
+| 41 | [Gemini 4 Hydrogen in place of Gemini 3.8 Flash](phases/41-gemini-hydrogen.md) | 19, 20, 40 | – | ☐ Not started (planned 2026-11-30) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 
