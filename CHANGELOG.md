@@ -6,6 +6,8 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-30
+
 ### Added
 
 - **Desktop app: Gemma on this computer.** After **Download Gemma** in Settings (14.4 GB from Hugging Face, for a
@@ -190,7 +192,8 @@ The first release: one HTML file that colleagues open in Edge or Chrome.
 - On a slow laptop, renaming a speaker in a 3-hour transcript takes about 0.1–0.2 s per keystroke.
 - Firefox is not supported.
 
-[Unreleased]: https://github.com/DanielBird/Describe/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/DanielBird/Describe/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/DanielBird/Describe/compare/v1.2.0...v1.5.0
 [1.2.0]: https://github.com/DanielBird/Describe/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DanielBird/Describe/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/DanielBird/Describe/releases/tag/v1.0.0
