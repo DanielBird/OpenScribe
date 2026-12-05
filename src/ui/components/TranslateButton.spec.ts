@@ -58,9 +58,9 @@ describe('TranslateButton', () => {
     await flushPromises();
     expect(wrapper!.get<HTMLDialogElement>('dialog').element.open).toBe(true);
 
-    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'gemini', 'gemini-3.8-flash');
+    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'gemini', 'gemini-4-hydrogen');
     await flushPromises();
-    expect(start).toHaveBeenCalledExactlyOnceWith('gemini', 'gemini-3.8-flash');
+    expect(start).toHaveBeenCalledExactlyOnceWith('gemini', 'gemini-4-hydrogen');
     expect(wrapper!.get<HTMLDialogElement>('dialog').element.open).toBe(false);
   });
 

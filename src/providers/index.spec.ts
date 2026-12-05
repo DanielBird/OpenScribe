@@ -42,6 +42,6 @@ describe('Gemma in the provider factories', () => {
 
   it('still builds Claude and Gemini by their ids', () => {
     expect(getLlmProvider('claude', 'test-key', 'claude-sonnet-5-5').id).toBe('claude');
-    expect(getLlmProvider('gemini', 'test-key', 'gemini-3.8-flash').id).toBe('gemini');
+    expect(getLlmProvider('gemini', 'test-key', 'gemini-4-hydrogen').id).toBe('gemini');
   });
 });

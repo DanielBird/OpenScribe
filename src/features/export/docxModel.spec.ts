@@ -211,11 +211,11 @@ describe('buildDocModel', () => {
     const gemini = {
       ...doc,
       translations: {
-        en: { ...doc.translations.en!, provider: 'gemini' as const, model: 'gemini-3.8-flash' },
+        en: { ...doc.translations.en!, provider: 'gemini' as const, model: 'gemini-4-hydrogen' },
       },
     };
     expect(metaOf(gemini, { version: 'en' }).Language).toBe(
-      'English (translated from German with Gemini, gemini-3.8-flash)',
+      'English (translated from German with Gemini, gemini-4-hydrogen)',
     );
   });
 

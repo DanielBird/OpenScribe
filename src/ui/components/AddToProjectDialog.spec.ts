@@ -128,7 +128,7 @@ describe('AddToProjectDialog', () => {
   it('with a Gemini model, asks for the Gemini key and says the text goes to Google', async () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key';
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
     await open('ready');
     await summariseBox().setValue(true);
     const field = wrapper!.findComponent(ApiKeyField);
@@ -152,8 +152,8 @@ describe('AddToProjectDialog', () => {
     expect(select.findAll('option').map((o) => o.text())).toEqual([
       'Sonnet 5.5',
       'Opus 5.5',
-      'Gemini 3.8 Flash',
-      'Gemini 4 Argon',
+      'Gemini 4 Hydrogen',
+      'Gemini 4 Carbon',
     ]);
   });
 
@@ -163,10 +163,10 @@ describe('AddToProjectDialog', () => {
     await open('ready');
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
 
-    await wrapper!.get('select').setValue('gemini-4-argon');
-    expect(settings.projectModel).toBe('gemini-4-argon');
+    await wrapper!.get('select').setValue('gemini-4-carbon');
+    expect(settings.projectModel).toBe('gemini-4-carbon');
     expect(JSON.parse(localStorage.getItem('describe.v1.prefs') ?? '{}')).toMatchObject({
-      projectModel: 'gemini-4-argon',
+      projectModel: 'gemini-4-carbon',
     });
     expect(wrapper!.findComponent(ApiKeyField).props()).toMatchObject({
       provider: 'gemini',
@@ -190,7 +190,7 @@ describe('AddToProjectDialog', () => {
     settings.claudeKey = 'test-key';
     settings.geminiKey = 'test-key-gemini';
     await open('ready');
-    await wrapper!.get('select').setValue('gemini-3.8-flash');
+    await wrapper!.get('select').setValue('gemini-4-hydrogen');
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
     expect(add().attributes('disabled')).toBeUndefined();
   });

@@ -302,7 +302,7 @@ test.describe('Verify key (mocked Claude and Gemini)', () => {
       label: 'Gemini (Google) API key',
       url: 'https://generativelanguage.googleapis.com/**',
       keyHeader: 'x-goog-api-key',
-      models: { models: [{ name: 'models/gemini-3.8-flash' }] },
+      models: { models: [{ name: 'models/gemini-4-hydrogen' }] },
       badKey: {
         error: {
           code: 400,

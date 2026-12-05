@@ -265,16 +265,21 @@ describe('SessionSummary', () => {
     expect(goTo).toHaveBeenCalledWith('output');
   });
 
-  it('names a Gemini model in the details', async () => {
+  it.each([
+    ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+    // Retired models keep their names (D65).
+    ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
+    ['gemini-4-argon', 'Gemini 4 Argon'],
+  ])('names the Gemini model %s in the details', async (model, label) => {
     const { project, text } = show();
     project.sessions = [
       makeProjectSession(text, [], {
-        file: { ...summaryFile(text), model: 'gemini-4-argon', provider: 'gemini' },
+        file: { ...summaryFile(text), model, provider: 'gemini' },
         status: 'ok',
       }),
     ];
     await flushPromises();
-    expect(wrapper!.get('details').text()).toContain('Made with Gemini 4 Argon on 15 Oct 2026');
+    expect(wrapper!.get('details').text()).toContain(`Made with ${label} on 15 Oct 2026`);
   });
 
   it('marks a quote that no longer matches its turn', async () => {

@@ -175,8 +175,8 @@ test('Project works from the keyboard: open, the Brief, the model, search, Copy,
   await expect(model).toHaveValue('claude-opus-5-5');
   await page.keyboard.press('Tab');
   await tabTo(page, model, { backwards: true });
-  await page.keyboard.type('Gemini 3.8');
-  await expect(model).toHaveValue('gemini-3.8-flash');
+  await page.keyboard.type('Gemini 4 H');
+  await expect(model).toHaveValue('gemini-4-hydrogen');
 
   // Search, under the question box: it puts focus in its box. Then Copy the last hit, just above the box (and More).
   await tabTo(page, modeButton(page, 'Search'));

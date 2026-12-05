@@ -328,21 +328,21 @@ describe('settings store', () => {
     it('saves the translation choice and the notice flag, and loads them in a new store', () => {
       const settings = useSettingsStore();
       settings.languageHint = 'de';
-      settings.translationProvider = 'gemini';
-      settings.translationModel = 'gemini-3.5-flash-lite';
+      settings.translationProvider = 'claude';
+      settings.translationModel = 'claude-sonnet-5-5';
       settings.hideTranslationNotice = true;
       expect(storedPrefs()).toEqual({
         languageHint: 'de',
         zeroRetention: false,
-        translationProvider: 'gemini',
-        translationModel: 'gemini-3.5-flash-lite',
+        translationProvider: 'claude',
+        translationModel: 'claude-sonnet-5-5',
         hideTranslationNotice: true,
       });
 
       setActivePinia(createPinia());
       const reloaded = useSettingsStore();
-      expect(reloaded.translationProvider).toBe('gemini');
-      expect(reloaded.translationModel).toBe('gemini-3.5-flash-lite');
+      expect(reloaded.translationProvider).toBe('claude');
+      expect(reloaded.translationModel).toBe('claude-sonnet-5-5');
       expect(reloaded.hideTranslationNotice).toBe(true);
       expect(reloaded.languageHint).toBe('de');
     });
@@ -355,7 +355,7 @@ describe('settings store', () => {
       ],
     ])("falls back to the provider's default model for %s", (_, stored) => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify(stored));
-      expect(useSettingsStore().translationModel).toBe('gemini-3.8-flash');
+      expect(useSettingsStore().translationModel).toBe('gemini-4-hydrogen');
     });
 
     it('follows playback by default and saves the choice', () => {
@@ -385,7 +385,6 @@ describe('settings store', () => {
 
     it.each([
       ['an unknown model', { projectModel: 'claude-haiku-5-5' }],
-      ['a translation-only model', { projectModel: 'gemini-3.6-flash' }],
       ['a value that is not a string', { projectModel: 5 }],
     ])('falls back to the default project model for %s', (_, stored) => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify(stored));
@@ -393,12 +392,55 @@ describe('settings store', () => {
     });
 
     it('keeps a Gemini project model, and its provider follows the model', () => {
-      localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: 'gemini-4-argon' }));
+      localStorage.setItem(
+        'describe.v1.prefs',
+        JSON.stringify({ projectModel: 'gemini-4-carbon' }),
+      );
       const settings = useSettingsStore();
-      expect(settings.projectModel).toBe('gemini-4-argon');
+      expect(settings.projectModel).toBe('gemini-4-carbon');
       expect(settings.projectProvider).toBe('gemini');
       settings.projectModel = 'claude-opus-5-5';
       expect(settings.projectProvider).toBe('claude');
+    });
+
+    describe('retired models (D65)', () => {
+      it.each([
+        ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+        ['gemini-4-argon', 'gemini-4-carbon'],
+      ])('moves a saved %s project model to %s, and saves it at once', (saved, replacement) => {
+        localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: saved }));
+        const settings = useSettingsStore();
+        expect(settings.projectModel).toBe(replacement);
+        expect(settings.projectProvider).toBe('gemini');
+        expect(storedPrefs()).toEqual({ projectModel: replacement });
+
+        setActivePinia(createPinia());
+        expect(useSettingsStore().projectModel).toBe(replacement);
+      });
+
+      it.each(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])(
+        'moves a saved %s translation model to Hydrogen, and saves it at once',
+        (saved) => {
+          localStorage.setItem(
+            'describe.v1.prefs',
+            JSON.stringify({ translationProvider: 'gemini', translationModel: saved }),
+          );
+          const settings = useSettingsStore();
+          expect(settings.translationProvider).toBe('gemini');
+          expect(settings.translationModel).toBe('gemini-4-hydrogen');
+          expect(storedPrefs()).toEqual({
+            translationProvider: 'gemini',
+            translationModel: 'gemini-4-hydrogen',
+          });
+        },
+      );
+
+      it('writes nothing when no retired model is saved', () => {
+        const stored = JSON.stringify({ projectModel: 'claude-haiku-5-5', translationModel: 'x' });
+        localStorage.setItem('describe.v1.prefs', stored);
+        useSettingsStore();
+        expect(localStorage.getItem('describe.v1.prefs')).toBe(stored);
+      });
     });
 
     it('defaults the chat settings to medium, and saves and loads them (D48)', () => {
@@ -458,8 +500,8 @@ describe('settings store', () => {
       settings.setKey('elevenlabs', 'test-key');
       settings.languageHint = 'de';
       settings.zeroRetention = true;
-      settings.translationProvider = 'gemini';
-      settings.translationModel = 'gemini-3.6-flash';
+      settings.translationProvider = 'claude';
+      settings.translationModel = 'claude-sonnet-5-5';
       settings.hideTranslationNotice = true;
       settings.followPlayback = false;
       settings.projectModel = 'claude-opus-5-5';

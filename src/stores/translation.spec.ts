@@ -150,13 +150,13 @@ describe('translation store', () => {
 
   it('remembers the provider and model for next time', async () => {
     const { calls } = fakeProviders();
-    useSettingsStore().geminiKey = 'test-key';
+    useSettingsStore().claudeKey = 'test-key';
     await withDoc();
     const store = useTranslationStore();
-    const running = store.start('gemini', 'gemini-3.6-flash');
+    const running = store.start('claude', 'claude-sonnet-5-5');
     const settings = useSettingsStore();
-    expect(settings.translationProvider).toBe('gemini');
-    expect(settings.translationModel).toBe('gemini-3.6-flash');
+    expect(settings.translationProvider).toBe('claude');
+    expect(settings.translationModel).toBe('claude-sonnet-5-5');
     await answerAll(calls);
     await running;
   });
@@ -405,7 +405,7 @@ describe('translation store', () => {
     expect(created).toHaveLength(0);
 
     const running = store.start('claude', 'claude-opus-5-5');
-    await store.start('gemini', 'gemini-3.8-flash');
+    await store.start('gemini', 'gemini-4-hydrogen');
     expect(created).toHaveLength(1);
     await answerAll(calls);
     await running;

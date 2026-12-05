@@ -284,7 +284,7 @@ describe('Add to project', () => {
     const llm = fakeClaude(folder);
     await readyProject(folder);
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-4-argon';
+    settings.projectModel = 'gemini-4-carbon';
     settings.geminiKey = 'test-key-gemini';
     const doc = german('de-1');
     await useTranscriptStore().setDoc(doc);
@@ -292,14 +292,14 @@ describe('Add to project', () => {
     await usePipelineStore().addCurrentTranscript({ summarise: true });
 
     expect(llm.requests.map((r) => [r.schemaName, r.provider, r.model, r.apiKey])).toEqual([
-      ['translation_batch', 'gemini', 'gemini-4-argon', 'test-key-gemini'],
-      ['session_summary', 'gemini', 'gemini-4-argon', 'test-key-gemini'],
+      ['translation_batch', 'gemini', 'gemini-4-carbon', 'test-key-gemini'],
+      ['session_summary', 'gemini', 'gemini-4-carbon', 'test-key-gemini'],
     ]);
     expect(docOf(folder, doc).translations.en).toMatchObject({
       provider: 'gemini',
-      model: 'gemini-4-argon',
+      model: 'gemini-4-carbon',
     });
-    expect(summaryOf(folder, doc)).toMatchObject({ model: 'gemini-4-argon', provider: 'gemini' });
+    expect(summaryOf(folder, doc)).toMatchObject({ model: 'gemini-4-carbon', provider: 'gemini' });
   });
 
   it('asks for the Gemini key when a Gemini model has none, and stops', async () => {
@@ -307,7 +307,7 @@ describe('Add to project', () => {
     const llm = fakeClaude(folder);
     await readyProject(folder);
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
     settings.geminiKey = '';
     const doc = english('en-1');
     await useTranscriptStore().setDoc(doc);
@@ -315,7 +315,7 @@ describe('Add to project', () => {
     expect(pipeline.needsKey).toBe(true);
     settings.projectModel = 'claude-sonnet-5-5';
     expect(pipeline.needsKey).toBe(false);
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
 
     await pipeline.addCurrentTranscript({ summarise: true });
     expect(llm.requests).toEqual([]);
@@ -817,7 +817,7 @@ describe('Summarise in Project mode', () => {
     };
     const pipeline = usePipelineStore();
 
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
     await pipeline.summarise(docs.map((d) => d.id));
     expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['ok', 'failed', 'none']);
     expect(pipeline.stopped).toMatchObject({ kind: 'rate_limit' });

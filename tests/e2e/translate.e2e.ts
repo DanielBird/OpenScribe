@@ -140,14 +140,16 @@ test('a transcript in another language is named, translated and exported by its 
   expect((await downloading).suggestedFilename()).toBe('tone-5s - transcript (Spanish).docx');
 });
 
-test('translates with Gemini and the chosen model', async ({ page }) => {
+test('translates with Gemini', async ({ page }) => {
   const calls = await mockGemini(page);
   await transcribe(page);
 
   await translateButton(page).click();
   const dialog = translateDialog(page);
   await dialog.getByRole('radio', { name: 'Gemini' }).check();
-  await dialog.getByLabel('Model').selectOption({ label: 'Gemini 3.6 Flash' });
+  // Gemini 4 Hydrogen is Gemini's only model (D65).
+  await expect(dialog.getByLabel('Model')).toHaveValue('gemini-4-hydrogen');
+  await expect(dialog.getByLabel('Model').locator('option')).toHaveText(['Gemini 4 Hydrogen']);
   await dialog.getByLabel('Gemini (Google) API key').fill('test-key');
   await dialog.getByRole('checkbox', { name: "Don't show again" }).check();
   await dialog.getByRole('button', { name: 'Translate', exact: true }).click();
@@ -155,14 +157,14 @@ test('translates with Gemini and the chosen model', async ({ page }) => {
   await expect(turnTexts(page).first()).toHaveText('English t1.');
   expect(calls).toHaveLength(1);
   // Every Gemini request streams (DECISIONS.md T15).
-  expect(calls[0]!.url).toContain('/models/gemini-3.6-flash:streamGenerateContent?alt=sse');
+  expect(calls[0]!.url).toContain('/models/gemini-4-hydrogen:streamGenerateContent?alt=sse');
   expect(calls[0]!.key).toBe('test-key');
   expect(calls[0]!.url).not.toContain('test-key');
 
   // The next time, the dialog remembers Gemini and the model, has the key and skips the notice.
   await page.getByRole('button', { name: 'Re-translate…' }).click();
   await expect(dialog.getByRole('radio', { name: 'Gemini' })).toBeChecked();
-  await expect(dialog.getByLabel('Model')).toHaveValue('gemini-3.6-flash');
+  await expect(dialog.getByLabel('Model')).toHaveValue('gemini-4-hydrogen');
   await expect(dialog.getByText('This replaces the English translation.')).toBeVisible();
   await expect(dialog.getByText('Only the transcript text')).toHaveCount(0);
   await expect(dialog.getByLabel('Gemini (Google) API key')).toHaveCount(0);

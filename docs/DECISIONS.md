@@ -104,8 +104,8 @@ cannot be bundled into the single file, or adds more than 1 MB, the fallback is 
 
 ### T7 — Model lists live in one file
 `src/providers/llm/models.ts` lists the selectable models and the defaults: Claude `claude-opus-5-5`
-(alternative `claude-sonnet-5-5`), Gemini `gemini-3.8-flash` (alternatives `gemini-3.6-flash`,
-`gemini-3.5-flash-lite`). Changing a model is a one-line edit.
+(alternative `claude-sonnet-5-5`), Gemini `gemini-4-hydrogen` (the only one since D65). Changing a model is a
+one-line edit.
 
 ### T8 — zod runs in jitless mode, imported only via `src/lib/zod.ts`
 zod 4 speeds up object parsing by compiling code with `new Function`. It checks whether eval is allowed when an
@@ -392,7 +392,8 @@ summarise them.
   - **Phase 20 (after the chat, also in 2.0: maintainer, 2026-10-21):** a Gemini `AgentProvider`. Until then, the
     chat is offered only with a Claude model.
   - **The Gemini models** (PROJECTS.md §9 Q5, maintainer, 2026-10-21): Gemini 3.8 Flash and Gemini 4 Argon, a cheap
-    one and a strong one, as Sonnet and Opus are for Claude.
+    one and a strong one, as Sonnet and Opus are for Claude (3.8 Flash and 4 Argon replaced by 4 Hydrogen and 4
+    Carbon: D65).
 - **Why:** a team with only a Google key, or with data rules that prefer Google, can still use Analyse mode. The
   pipeline and the summaries already go through `LlmProvider`, so the first step is small. The agent needs a
   second implementation, so it waits until the Claude agent has been proven.
@@ -1430,3 +1431,22 @@ summarise them.
   - The Store listing names the optional 14.4 GB download (desktop.md's Phase 40 wording).
   - A new Gemma file is a new pack id and another 14.4 GB download for everyone; the model id `gemma-4-26b-a4b` stays
     (RELEASING.md).
+
+### D65 — Gemini 4 Hydrogen and Carbon in place of Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite and Argon (2026-12-02; Phase 41)
+- **Decision** (maintainer's requests, 2026-11-30 and 2026-12-02): Gemini 4 Hydrogen (`gemini-4-hydrogen`)
+  replaces Gemini 3.8 Flash in the Translate dialog, where it is the Gemini default, and as the cheaper Gemini
+  project model. Gemini 4 Carbon (`gemini-4-carbon`) replaces Gemini 4 Argon as the stronger one. A saved choice
+  of an old model moves to its replacement; summaries and chats made with the old models keep their names.
+  Thinking stays `MEDIUM`. At the maintainer's further request (2026-12-02), Gemini 3.6 Flash and 3.5 Flash-Lite
+  leave the Translate dialog too, so Hydrogen is the only Gemini translation model; a saved choice of either moves to
+  it.
+- **Why:** Google calls Hydrogen the recommended upgrade from 3.8 Flash. Its input and output prices are 3.8
+  Flash's from 2027-01-01, which `MODEL_PRICES` already used, and its cache read is half ($0.075 against $0.15).
+  Argon is being deprecated (maintainer, 2026-12-02); Carbon has its prices, limits and thinking levels.
+- **Consequences:**
+  - `models.ts` gains `RETIRED_MODELS`: a model no longer offered, the model a saved choice moves to, and its label.
+    The next model swap adds a line there.
+  - The Translate dialog's Gemini **Model** select has one option, as Gemma's does.
+  - 3.8 Flash and Argon have no price in `MODEL_PRICES`: nothing sends them requests after the update.
+  - Live checks G2, A1–A4 (Gemini), H2 and C1 are run with Hydrogen and Carbon. HY1 and CB1 check that each takes
+    `thinkingLevel` through `generateContentStream`, as DeScribe sends it.

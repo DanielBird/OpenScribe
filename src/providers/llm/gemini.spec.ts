@@ -78,7 +78,7 @@ function setup(answer: (seen: Seen) => Response | Promise<Response>) {
   });
   const provider = createGeminiProvider({
     apiKey: ` ${KEY} `,
-    model: 'gemini-3.8-flash',
+    model: 'gemini-4-hydrogen',
     fetch,
     maxRetries: 0,
   });
@@ -140,7 +140,7 @@ describe('createGeminiProvider', () => {
 
     const [req] = seen;
     expect(req!.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse',
     );
     expect(req!.headers.get('x-goog-api-key')).toBe(KEY);
     expect(req!.url).not.toContain(KEY);
@@ -383,7 +383,7 @@ describe('createGeminiProvider', () => {
 });
 
 describe('verifyGeminiKey', () => {
-  const MODELS = { models: [{ name: 'models/gemini-3.8-flash' }] };
+  const MODELS = { models: [{ name: 'models/gemini-4-hydrogen' }] };
 
   function check(answer: () => Response | Promise<Response>, key = ` ${KEY} `) {
     const seen: { url: string; method: string; headers: Headers }[] = [];

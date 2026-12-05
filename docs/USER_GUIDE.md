@@ -240,7 +240,7 @@ click **Reconnect "…"** once and allow access when the browser asks.
 use it. If a colleague changed the brief while you were editing it, DeScribe says so: **Reload** shows their version.
 
 **Model** (at the top): the model for project work. Claude: **Sonnet 5.5** or **Opus 5.5**, which costs about twice
-as much. Gemini: **Gemini 3.8 Flash** or **Gemini 4 Argon**, which costs about 2.7 times as much. In the Windows app,
+as much. Gemini: **Gemini 4 Hydrogen** or **Gemini 4 Carbon**, which costs about 2.7 times as much. In the Windows app,
 **Gemma 4 (this computer)** runs on your computer, with no key and nothing sent
 ([Gemma on this computer](#gemma-on-this-computer-windows-app)). Translations and summaries for the project, and the
 chat, go to that model's provider, with its key. The choice is saved on this

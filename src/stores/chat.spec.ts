@@ -460,11 +460,11 @@ describe('chat store', () => {
     const chat = useChatStore();
     const settings = useSettingsStore();
     settings.setKey('gemini', 'gemini-key');
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
     expect(chat.provider).toBe('gemini');
 
     await chat.ask('One');
-    expect(made[0]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-3.8-flash' });
+    expect(made[0]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-4-hydrogen' });
     // 1000 in × $1.50 + 200 out × $7.50, per million.
     expect(answer(chat).costUsd).toBeCloseTo((1000 * 1.5 + 200 * 7.5) / 1e6);
 
@@ -472,7 +472,7 @@ describe('chat store', () => {
     expect(chat.modelChanged).toBe(true);
     expect(chat.provider).toBe('gemini');
     await chat.ask('Two');
-    expect(made[1]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-3.8-flash' });
+    expect(made[1]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-4-hydrogen' });
 
     chat.newChat();
     expect(chat.provider).toBe('claude');
@@ -620,7 +620,7 @@ describe('chat store', () => {
   it('needs the Gemini key for a Gemini model, whatever the Claude key', () => {
     const chat = useChatStore();
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-4-argon';
+    settings.projectModel = 'gemini-4-carbon';
     expect(chat.needsKey).toBe(true);
     settings.setKey('gemini', 'gemini-key');
     expect(chat.needsKey).toBe(false);

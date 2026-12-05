@@ -101,7 +101,7 @@ export interface AgentProvider {
 
 /**
  * Room for thinking and a long answer, per agent request. Claude needs streaming for this much (the skill's default);
- * Gemini 4 Argon's output limit is 65,536.
+ * Gemini 4 Hydrogen's and Carbon's output limit is 65,536.
  */
 export const AGENT_MAX_OUTPUT_TOKENS = 64000;
 

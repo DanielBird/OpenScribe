@@ -353,8 +353,8 @@ are Medium, the default.
 
 Both providers implement the same `AgentProvider` contract ([providers/llm/types.ts](../src/providers/llm/types.ts))
 on the same loop, so the tools, budgets, instructions and answer handling are the same with Claude and Gemini
-(D26). The project model is chosen in Project mode: Sonnet 5.5 by default, or Opus 5.5, Gemini 3.8 Flash or Gemini 4
-Argon ([models.ts](../src/providers/llm/models.ts)). The request details are in
+(D26). The project model is chosen in Project mode: Sonnet 5.5 by default, or Opus 5.5, Gemini 4 Hydrogen or Gemini
+4 Carbon ([models.ts](../src/providers/llm/models.ts)). The request details are in
 [reference/llm-providers.md](reference/llm-providers.md) ("Project agent", "Project agent with Gemini").
 
 - **Manual, streamed loops,** not the SDKs' tool runners or automatic function calling. For Claude, this is what

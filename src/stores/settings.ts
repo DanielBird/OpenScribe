@@ -25,6 +25,7 @@ import {
   LOCAL_MODEL,
   PROJECT_MODELS,
   projectProviderOf,
+  replacementOf,
 } from '../providers/llm/models';
 import type { AgentEffort } from '../providers/llm/types';
 import type { KeyCheckResult } from '../providers/transcription/types';
@@ -156,10 +157,19 @@ export function readingLevelsFor(model: string): Readonly<Record<BudgetLevel, nu
   return projectProviderOf(model) === 'local' ? LOCAL_MODEL.readingTokens : READING_LEVELS;
 }
 
-/** The translation model offered for `provider`: the saved one if it's still offered, else the default. */
+/**
+ * The translation model offered for `provider`: the saved one if it's still offered, else the default. A retired one
+ * moves to its replacement first (D65).
+ */
 function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
   if (provider === 'local') return LOCAL_MODEL.id;
-  return saved && isKnownModel(provider, saved) ? saved : LLM_MODELS[provider].default;
+  const model = saved === undefined ? undefined : replacementOf(saved);
+  return model && isKnownModel(provider, model) ? model : LLM_MODELS[provider].default;
+}
+
+/** Whether `saved` is a retired model that `replacementOf` moves (D65). */
+function wasRetired(saved: string | undefined): boolean {
+  return saved !== undefined && replacementOf(saved) !== saved;
 }
 
 const CHAT_AUTHOR_KEY = 'chatAuthor';
@@ -466,19 +476,27 @@ export const useSettingsStore = defineStore('settings', () => {
     ([provider, model]) => savePrefs({ translationProvider: provider, translationModel: model }),
     { flush: 'sync' },
   );
+  // A retired saved model moved (D65): save it now, since the watcher doesn't run for the first value.
+  if (wasRetired(prefs.translationModel)) savePrefs({ translationModel: translationModel.value });
   watch(hideTranslationNotice, (hide) => savePrefs({ hideTranslationNotice: hide }), {
     flush: 'sync',
   });
 
   // --- Project model (Project mode) --------------------------------------------------------------
 
-  /** Always one of `PROJECT_MODELS`: a missing, unknown or outdated saved model falls back to the default. */
+  /**
+   * Always one of `PROJECT_MODELS`: a retired saved model moves to its replacement (D65); a missing, unknown or
+   * outdated one falls back to the default.
+   */
+  const savedProjectModel = prefs.projectModel && replacementOf(prefs.projectModel);
   const projectModel = ref<string>(
-    prefs.projectModel && isProjectModel(prefs.projectModel)
-      ? prefs.projectModel
+    savedProjectModel && isProjectModel(savedProjectModel)
+      ? savedProjectModel
       : PROJECT_MODELS.default,
   );
   watch(projectModel, (model) => savePrefs({ projectModel: model }), { flush: 'sync' });
+  // As for the translation model.
+  if (wasRetired(prefs.projectModel)) savePrefs({ projectModel: projectModel.value });
   /** Whose key the pipeline and the summaries use (DECISIONS.md D26). */
   const projectProvider = computed<LlmProviderId>(() => projectProviderOf(projectModel.value));
 

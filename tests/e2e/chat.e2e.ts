@@ -135,7 +135,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
     sessionStorage.setItem('describe.v1.key.gemini', JSON.stringify('test-key-gemini')),
   );
   const claude = await mockAgent(page, () => says('Not Claude.'));
-  // About $0.23 a request with Gemini 3.8 Flash: 0.1M in × $1.50 + 0.01M out × $7.50.
+  // About $0.23 a request with Gemini 4 Hydrogen: 0.1M in × $1.50 + 0.01M out × $7.50.
   const usage = geminiUsage(100_000, 10_000);
   const calls = await mockGeminiAgent(page, (n) =>
     n === 0
@@ -153,7 +153,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
         },
   );
   await openChat(page, false);
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 3.8 Flash' });
+  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
 
   await ask(page, 'Where do people charge?');
   const answer = answers(page).first();
@@ -162,7 +162,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
   expect(claude).toHaveLength(0);
   expect(calls).toHaveLength(2);
   expect(calls[0]!.key).toBe('test-key-gemini');
-  expect(calls[0]!.url).toContain('/models/gemini-3.8-flash:streamGenerateContent?alt=sse');
+  expect(calls[0]!.url).toContain('/models/gemini-4-hydrogen:streamGenerateContent?alt=sse');
   expect(calls[0]!.body.tools[0]!.functionDeclarations.map((f) => f.name)).toContain(
     'search_transcripts',
   );

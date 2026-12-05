@@ -38,7 +38,7 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 - A project chat with Claude or Gemini: the model searches and reads the transcripts and summaries, then answers with
   quotes that DeScribe checks. What it did and the approximate cost are under each answer. Chats are saved in the
   project folder for colleagues to read, and `/compact` summarises a long one.
-- The model for project work is chosen in Analyse: Claude Sonnet 5.5 or Opus 5.5, Gemini 3.8 Flash or Gemini 4 Argon.
+- The model for project work is chosen in Analyse: Claude Sonnet 5.5 or Opus 5.5, Gemini 4 Hydrogen or Gemini 4 Carbon.
 
 **Settings:** API keys (with **Verify key** and **Remember keys on this computer**), your name on chats, **Clear
 saved data**, and where data goes.

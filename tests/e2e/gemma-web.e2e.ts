@@ -49,7 +49,7 @@ test('the project model list has no Gemma', async ({ page }) => {
   await expect(options).toHaveText([
     'Sonnet 5.5',
     'Opus 5.5',
-    'Gemini 3.8 Flash',
-    'Gemini 4 Argon',
+    'Gemini 4 Hydrogen',
+    'Gemini 4 Carbon',
   ]);
 });

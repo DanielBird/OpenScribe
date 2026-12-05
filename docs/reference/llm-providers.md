@@ -139,9 +139,12 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
   - **Automatic continuation:** the SDK resumes a stream the server cut at a `continuationToken` by itself (on by
     default, `config.automaticContinuation`), and sums the usage across the requests. DeScribe keeps the default.
   - **Thinking:** `thinkingConfig.thinkingLevel` is `GEMINI_THINKING` (`MEDIUM`) in `models.ts`, set explicitly as
-    `CLAUDE_EFFORT` is. Google's thinking page (2026-10-21): 3.8 Flash supports low, medium and high, default medium;
-    4 Argon supports low, medium and high, default not documented. Thinking tokens **count against
-    `maxOutputTokens`**, as on Claude, so the summary's 32,000 leaves room for both (Argon's output limit is 65,536).
+    `CLAUDE_EFFORT` is. Google's thinking page (2026-12-02): 4 Hydrogen supports low, medium, high and xhigh, default
+    high; 4 Carbon supports low, medium and high, default medium. On both, thinking can't be turned off and `minimal`
+    is an error. The page describes the levels only for the Interactions API (`thinking_level`); that
+    `generateContentStream` takes `thinkingLevel` for each is live check HY1/CB1. Thinking tokens **count against
+    `maxOutputTokens`**, as on Claude, so the summary's 32,000 leaves room for both (Hydrogen's and Carbon's output
+    limit is 65,536).
   - The field is **`responseJsonSchema`**, which takes JSON Schema. Its value is `z.toJSONSchema(schema)` with
     `$schema` removed, because Gemini doesn't list `$schema` as supported, and with zod's nullable form
     (`anyOf: [<schema>, { type: 'null' }]`) rewritten as the type array Google documents (`type: ['string', 'null']`).
@@ -150,13 +153,20 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
 - **Fallback (T6):** if the SDK cannot be bundled into the single file, use REST:
   `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with header
   `x-goog-api-key`.
-- **Models:** for translation (`LLM_MODELS`), default `gemini-3.8-flash`; alternatives `gemini-3.6-flash`,
-  `gemini-3.5-flash-lite`. For project work (`PROJECT_MODELS`, D26), `gemini-3.8-flash` and `gemini-4-argon`. The
-  Gemini 2.5 family is restricted for new projects, so do not use it.
-- **Prices** (Google's pricing page, standard paid tier, 2026-10-21, $ per million tokens): 3.8 Flash $0.75 in,
-  $3.75 out, $0.075 cache read, doubling on 2027-01-01; 4 Argon $2 in, $10 out, $0.10 cache read (implicit caching
-  only), doubling on 2026-12-01. No higher price above a prompt size for either. `MODEL_PRICES` holds the doubled
-  prices (Phase 20, see "Project agent with Gemini").
+- **Models:** for translation (`LLM_MODELS`), `gemini-4-hydrogen` only. For project work (`PROJECT_MODELS`, D26), `gemini-4-hydrogen` and `gemini-4-carbon`, both
+  generally available (since 2026-11-12 and 2026-11-10) with no preview or dated id. They replaced `gemini-3.8-flash`,
+  `gemini-3.6-flash`, `gemini-3.5-flash-lite` and `gemini-4-argon` in Phase 41 (D65): a saved choice of either moves to its replacement, and `RETIRED_MODELS`
+  keeps their names for old summaries. The Gemini 2.5 family is restricted for new projects, so do not use it.
+  - **Google's docs** moved from `ai.google.dev/gemini-api/docs/…` to `aistudio.google.com/docs/…` (the old links
+    answer `301`). Both models' *What's new* pages show requests to `https://generativelanguage.googleapis.com`, say
+    `temperature`, `top_p` and `top_k` should be left out (DeScribe sends none), and that explicit caching isn't
+    supported (DeScribe uses none).
+- **Prices** (Google's pricing page, standard paid tier, 2026-12-02, $ per million tokens): 4 Hydrogen $1.50 in,
+  $7.50 out, $0.075 cache read, no change announced; 4 Carbon $4 in, $20 out, $0.20 cache read since 2026-12-01
+  (introductory $2 and $10 before), paid tier only. Output includes thinking. Implicit caching only (Hydrogen's from
+  4,096 prompt tokens), and no higher price above a prompt size for either. `MODEL_PRICES` holds these prices (see
+  "Project agent with Gemini"). Google says Argon spent fewer tokens per turn than Carbon does, at the same prices, so
+  a Carbon answer may cost more than an Argon one did (G2, A1).
 - **Errors:** 400 with `API_KEY_INVALID` → `auth`; 402 → `quota`; 429 `RESOURCE_EXHAUSTED` → `rate_limit`, or
   `quota` for a daily quota; 5xx → `server`; a blocked prompt or a `SAFETY` finish reason → `refused`.
   - **402 and 429 (Phase 19, T15):** Google's API errors page (2026-10-21) lists 402 for a used-up prepaid credit
@@ -338,7 +348,7 @@ tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
       tools: [{ functionDeclarations }],          // the 4 tools, always in this order
       automaticFunctionCalling: { disable: true },
       thinkingConfig: { thinkingLevel: ThinkingLevel[GEMINI_THINKING_FOR[req.effort]] },  // LOW, MEDIUM (default) or HIGH: the user's (D48)
-      maxOutputTokens: 64000,                     // AGENT_MAX_OUTPUT_TOKENS (Argon's limit is 65,536)
+      maxOutputTokens: 64000,                     // AGENT_MAX_OUTPUT_TOKENS (Hydrogen's and Carbon's limit is 65,536)
       abortSignal,
     },
   })
@@ -390,9 +400,10 @@ tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
 - **Conversation:** an opaque `AgentConversation` with the model id; the contents live in a `WeakMap` that belongs
   to the provider module, as Claude's do. A conversation from another model, another provider (a Claude conversation is unknown here) or one the
   provider didn't make throws an `Error`.
-- **Cost:** `MODEL_PRICES` (per million tokens) has 3.8 Flash $1.50 in, $7.50 out, $0.15 cache read and 4 Argon $4,
-  $20, $0.20, no cache writes. These are the prices from 2026-12-01 (Argon) and 2027-01-01 (Flash), twice today's:
-  the maintainer chose to over-estimate until then rather than date the prices.
+- **Cost:** `MODEL_PRICES` (per million tokens) has 4 Hydrogen $1.50 in, $7.50 out, $0.075 cache read and 4 Carbon
+  $4, $20, $0.20, no cache writes: the prices of 2026-12-02 (D65). Until Phase 41 it had 3.8 Flash and 4 Argon at the
+  prices they were to rise to; 3.8 Flash and Argon now have none, since nothing sends them requests, and a saved chat
+  keeps the cost it was given.
 
 ## Resuming a saved chat (Phase 21)
 
@@ -523,12 +534,14 @@ browser. Phase 21 (D29) changed "Chats aren't kept" to say where chats are saved
 | A3 | Project agent: effort `low`, `medium` and `high`, and the tool and reading levels (answer quality, tool calls, cost; does High with High stay inside the context window?) | *Pending*. The default stays `medium` (T9, D48). | – |
 | A4 | Project agent: the real API accepts the browser's CORS preflight with the agent's headers (`anthropic-beta`, `x-stainless-*`) from `Origin: null` | *Pending*. The agent sends the same headers as translation (no tool-runner helper header), so L3's check covers it once run. | – |
 | G1 | Gemini accepts `responseJsonSchema` for the summary schema (with the nullable `speakerId` as a type array), and the streamed reply parses: the same request as the unit tests. Also closes L3 for Gemini translation. | *Pending* (no real API calls until the maintainer asks). Assumption: the request as built in Phase 19. | – |
-| G2 | Gemini summary quality on the S1–S3 sessions (a real German one and a real English one), with 3.8 Flash and 4 Argon: the dropped-quote rate, tokens, time and cost per hour, against Sonnet 5.5 | *Pending*. Prices are above. | – |
-| A1–A4 (Gemini) | Phase 18's A1–A4 with Gemini 3.8 Flash and Gemini 4 Argon: quote recall against Sonnet 5.5; cost per question and the cached share (implicit caching); thinking `MEDIUM` against `HIGH`; CORS for `:streamGenerateContent?alt=sse` with function calling, and that Gemini accepts the tools' `parametersJsonSchema` | *Pending* (no real API calls until the maintainer asks). Assumption: the request as built in Phase 20, with D46's budget note at the end of each function response. | – |
+| G2 | Gemini summary quality on the S1–S3 sessions (a real German one and a real English one), with 4 Hydrogen and 4 Carbon (Phase 41; Phase 19 named 3.8 Flash and 4 Argon): the dropped-quote rate, tokens, time and cost per hour, against Sonnet 5.5 | *Pending*. Prices are above. | – |
+| A1–A4 (Gemini) | Phase 18's A1–A4 with Gemini 4 Hydrogen and Gemini 4 Carbon (Phase 41; Phase 20 named 3.8 Flash and 4 Argon), and whether Carbon spends more tokens per question than Argon did: quote recall against Sonnet 5.5; cost per question and the cached share (implicit caching); thinking `MEDIUM` against `HIGH`; CORS for `:streamGenerateContent?alt=sse` with function calling, and that Gemini accepts the tools' `parametersJsonSchema` | *Pending* (no real API calls until the maintainer asks). Assumption: the request as built in Phase 20, with D46's budget note at the end of each function response. | – |
 | G3 | CORS from `file://` for `:streamGenerateContent?alt=sse`, and a real 429 from a spent quota and from a rate limit: what their bodies and details say | *Pending*. Until then, the 429 mapping above and the queue rule (a Gemini `rate_limit` stops **Summarise all**). | – |
 | H1 | A resumed chat, and a live follow-up (D47), with Sonnet 5.5 and Opus 5.5, on an account created after 2026-08-31 (preserved thinking enforced): earlier turns as text only, then a question that uses tools | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since no thinking block is sent back (see "Resuming a saved chat"). | – |
-| H2 | A resumed chat, and a live follow-up (D47), with Gemini 3.8 Flash and 4 Argon: earlier model turns without thought signatures, then a question that calls functions | *Pending*. Assumption: accepted, since only the current turn's function calls need signatures. | – |
-| C1 | `/compact` on a long chat with Sonnet 5.5, Opus 5.5, Gemini 3.8 Flash and Gemini 4 Argon: the summary request reads its prefix from the cache (`cache_read_input_tokens`), the summary keeps what follow-up questions need, and a question after it is accepted | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since the new conversation is text only, as in H1 and H2. | – |
+| H2 | A resumed chat, and a live follow-up (D47), with Gemini 4 Hydrogen and 4 Carbon (Phase 41): earlier model turns without thought signatures, then a question that calls functions | *Pending*. Assumption: accepted, since only the current turn's function calls need signatures. | – |
+| C1 | `/compact` on a long chat with Sonnet 5.5, Opus 5.5, Gemini 4 Hydrogen and Gemini 4 Carbon (Phase 41): the summary request reads its prefix from the cache (`cache_read_input_tokens`), the summary keeps what follow-up questions need, and a question after it is accepted | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since the new conversation is text only, as in H1 and H2. | – |
+| HY1 | Gemini 4 Hydrogen through `generateContentStream` (`:streamGenerateContent`, as DeScribe sends it) with `thinkingConfig.thinkingLevel` `LOW`, `MEDIUM` and `HIGH`: accepted, and the reply's `thoughtsTokenCount` changes with the level (Phase 41) | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, as for 3.8 Flash and Argon. If it's rejected, `GEMINI_THINKING`/`GEMINI_THINKING_FOR` change for Hydrogen. | – |
+| CB1 | HY1 with Gemini 4 Carbon. Google's Carbon page shows only Interactions API examples, so this also confirms that `:streamGenerateContent` serves Carbon | *Pending*. Assumption: accepted, as for Argon, whose levels and default Carbon shares. If it's rejected, `GEMINI_THINKING_FOR` changes for Carbon. | – |
 | K1 | Claude key check: `GET /v1/models?limit=1` from `file://` (`Origin: null`) passes the CORS preflight with the SDK's headers, a valid key gets 200, a wrong one 401 `authentication_error` | *Pending* (no real API calls until the maintainer asks). Assumption: as for messages (L3), since the SDK sends the same headers. | – |
 | K2 | Gemini key check: `GET /v1beta/models?pageSize=1` from `file://` passes CORS, a valid key gets 200, a wrong one 400 with `API_KEY_INVALID` | *Pending*. Assumption: the 400 body already mapped for `generateContent`. | – |
 | M1 | Gemma on this computer (Phase 40): translation, summary and chat quality against Claude's on the same sessions (LM3–LM5), the dropped-quote rate, and the time each takes on the PC's cards and the work laptop (LM13) | *Pending* (the maintainer's runs; no API is involved). Assumption: the features' prompts and checks as for Claude and Gemini, with the grammars of [local-llm.md](local-llm.md#the-pages-provider-task-6). The rows' status is in [local-llm.md](local-llm.md#the-measurements-lm3lm8-lm13). | – |

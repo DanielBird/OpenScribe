@@ -32,8 +32,8 @@ describe('ProjectHeader', () => {
     expect(select.findAll('option').map((o) => o.text())).toEqual([
       'Sonnet 5.5',
       'Opus 5.5',
-      'Gemini 3.8 Flash',
-      'Gemini 4 Argon',
+      'Gemini 4 Hydrogen',
+      'Gemini 4 Carbon',
     ]);
   });
 
@@ -47,7 +47,7 @@ describe('ProjectHeader', () => {
     expect(JSON.parse(localStorage.getItem('describe.v1.prefs') ?? '{}')).toMatchObject({
       projectModel: 'claude-opus-5-5',
     });
-    await select.setValue('gemini-4-argon');
+    await select.setValue('gemini-4-carbon');
     expect(settings.projectProvider).toBe('gemini');
   });
 

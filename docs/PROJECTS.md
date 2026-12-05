@@ -682,7 +682,8 @@ The questions about the search box, the model and the caps were answered on 2026
     - The cost is sharing (A1). Each researcher has their own project, unless the folder is shared some other way.
 
 - **Q5 Gemini for project work (D26, 2026-10-21).** *Answered by the maintainer on 2026-10-21:* Gemini 3.8 Flash and
-  Gemini 4 Argon, and Phase 20 ships in 2.0. The questions were:
+  Gemini 4 Argon, and Phase 20 ships in 2.0. 3.8 Flash and 4 Argon replaced by 4 Hydrogen and 4 Carbon (D65,
+  2026-12-02). The questions were:
   - **Which Gemini models?** Today's Gemini list (T7) has only Flash models. Long summaries and a 30-call agent may
     need a stronger one. Phase 19 lists the candidates that Google's model list offers at the time, with prices, and
     the maintainer picks them. The draft offers `gemini-3.8-flash` only.

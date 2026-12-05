@@ -48,8 +48,8 @@ describe('ProjectModelSelect in the desktop app', () => {
     expect(options()).toEqual([
       { text: 'Sonnet 5.5', disabled: false },
       { text: 'Opus 5.5', disabled: false },
-      { text: 'Gemini 3.8 Flash', disabled: false },
-      { text: 'Gemini 4 Argon', disabled: false },
+      { text: 'Gemini 4 Hydrogen', disabled: false },
+      { text: 'Gemini 4 Carbon', disabled: false },
       { text: 'Gemma 4 (download in Settings)', disabled: true },
     ]);
     bridge.next = { state: 'ready', pack: TEST_LLM_PACK };

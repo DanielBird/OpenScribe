@@ -290,7 +290,7 @@ test('Add to project can switch to a Gemini model in its dialog, which asks for 
   const ready = page.getByRole('dialog', { name: /^Add to Hearing at home/ });
   await ready.getByRole('checkbox').check();
   await expect(ready.getByLabel('Model')).toHaveValue('claude-sonnet-5-5');
-  await ready.getByLabel('Model').selectOption({ label: 'Gemini 3.8 Flash' });
+  await ready.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
   await expect(ready).toContainText('The transcript text is sent to Google.');
   await ready.getByLabel('Gemini (Google) API key').fill('test-key-gemini');
   await ready.getByRole('button', { name: 'Add', exact: true }).click();
@@ -302,12 +302,12 @@ test('Add to project can switch to a Gemini model in its dialog, which asks for 
   const files = folder.files(ROOT);
   const [summaryName] = sessionsDir(files, '.summary.json');
   const summary = JSON.parse(files[summaryName!]!) as SessionSummaryFile;
-  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-3.8-flash' });
+  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-4-hydrogen' });
 
   // The same setting as the Analyse header.
   await clickInHeader(page, 'Home');
   await enterProject(page);
-  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue('gemini-3.8-flash');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue('gemini-4-hydrogen');
 });
 
 test('with a Gemini model, a German session is translated and summarised by Gemini, and its quotes copy', async ({
@@ -320,7 +320,7 @@ test('with a Gemini model, a German session is translated and summarised by Gemi
   const claude = await mockAnthropic(page, projectAnswer);
   const gemini = await mockGemini(page, projectAnswer);
   await openProject(page);
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Argon' });
+  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Carbon' });
 
   await sessions(page).first().click();
   await page.getByRole('button', { name: 'Summarise', exact: true }).click();
@@ -338,12 +338,12 @@ test('with a Gemini model, a German session is translated and summarised by Gemi
     'summary',
   ]);
   expect(gemini.every((c) => c.key === 'test-key-gemini')).toBe(true);
-  expect(gemini[0]!.url).toContain('/models/gemini-4-argon:streamGenerateContent?alt=sse');
+  expect(gemini[0]!.url).toContain('/models/gemini-4-carbon:streamGenerateContent?alt=sse');
   const saved = JSON.parse(folder.files(ROOT)[transcriptPath(doc)]!) as { doc: TranscriptDoc };
-  expect(saved.doc.translations.en).toMatchObject({ provider: 'gemini', model: 'gemini-4-argon' });
+  expect(saved.doc.translations.en).toMatchObject({ provider: 'gemini', model: 'gemini-4-carbon' });
   const summary = JSON.parse(folder.files(ROOT)[summaryPath(doc)]!) as SessionSummaryFile;
-  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-4-argon', droppedQuotes: 0 });
-  await expect(page.locator('details', { hasText: 'Made with Gemini 4 Argon' })).toHaveCount(1);
+  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-4-carbon', droppedQuotes: 0 });
+  await expect(page.locator('details', { hasText: 'Made with Gemini 4 Carbon' })).toHaveCount(1);
 
   await page.locator('.quote-card').first().getByRole('button', { name: /^Copy/ }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());

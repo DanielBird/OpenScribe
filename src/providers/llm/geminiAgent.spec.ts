@@ -25,7 +25,7 @@ import {
 } from './types';
 
 const KEY = 'test-key-gemini-agent-123';
-const MODEL = 'gemini-3.8-flash';
+const MODEL = 'gemini-4-hydrogen';
 
 /** A tool that echoes its query, and records what it was called with. */
 function searchTool(calls: string[] = []): AgentTool<{ query: string }> {
@@ -435,16 +435,16 @@ describe('createGeminiAgent', () => {
     ]);
     expect(result.text).toBe('Yes, at night.');
 
-    const argon = setup([], 'gemini-4-argon').agent;
-    await expect(argon.run(request({ conversation }))).rejects.toThrow("can't continue on");
+    const carbon = setup([], 'gemini-4-carbon').agent;
+    await expect(carbon.run(request({ conversation }))).rejects.toThrow("can't continue on");
   });
 
   it("refuses a conversation started on another model or provider, or one it didn't make", async () => {
     const { agent } = setup(threeReplies());
     const { conversation } = await agent.run(request());
-    const argon = setup([], 'gemini-4-argon').agent;
-    await expect(argon.run(request({ conversation }))).rejects.toThrow(
-      "a conversation started on gemini-3.8-flash can't continue on gemini-4-argon",
+    const carbon = setup([], 'gemini-4-carbon').agent;
+    await expect(carbon.run(request({ conversation }))).rejects.toThrow(
+      "a conversation started on gemini-4-hydrogen can't continue on gemini-4-carbon",
     );
 
     const forged = { model: MODEL } as unknown as AgentConversation;

@@ -105,7 +105,7 @@ export function geminiTurn(
     ],
     usageMetadata: opts.usage ?? geminiUsage(100, 50),
     ...(opts.promptFeedback ? { promptFeedback: opts.promptFeedback } : {}),
-    modelVersion: 'gemini-3.8-flash',
+    modelVersion: 'gemini-4-hydrogen',
   };
 }
 

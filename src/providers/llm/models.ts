@@ -11,12 +11,8 @@ export const LLM_MODELS = {
     ],
   },
   gemini: {
-    default: 'gemini-3.8-flash',
-    options: [
-      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
-      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (cheapest)' },
-    ],
+    default: 'gemini-4-hydrogen',
+    options: [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' }],
   },
 } as const;
 
@@ -32,9 +28,9 @@ export function isKnownModel(provider: CloudLlmProviderId, id: string): boolean 
 }
 
 /**
- * How much Gemini thinks per request (DECISIONS.md T15), set explicitly as `CLAUDE_EFFORT` is. `MEDIUM` is Gemini 3.8
- * Flash's default and both project models support it; Gemini 4 Argon's default isn't documented. The value of the
- * SDK's `ThinkingLevel`, written as a literal so this file doesn't import the SDK.
+ * How much Gemini thinks per request (DECISIONS.md T15), set explicitly as `CLAUDE_EFFORT` is. `MEDIUM` is Gemini 4
+ * Carbon's default (Gemini 4 Hydrogen's is `high`), and both project models take it. The value of the SDK's
+ * `ThinkingLevel`, written as a literal so this file doesn't import the SDK.
  */
 export const GEMINI_THINKING = 'MEDIUM' as const;
 
@@ -94,8 +90,8 @@ export const PROJECT_MODELS: {
   options: [
     { id: 'claude-sonnet-5-5', provider: 'claude', label: 'Sonnet 5.5' },
     { id: 'claude-opus-5-5', provider: 'claude', label: 'Opus 5.5' },
-    { id: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini 3.8 Flash' },
-    { id: 'gemini-4-argon', provider: 'gemini', label: 'Gemini 4 Argon' },
+    { id: 'gemini-4-hydrogen', provider: 'gemini', label: 'Gemini 4 Hydrogen' },
+    { id: 'gemini-4-carbon', provider: 'gemini', label: 'Gemini 4 Carbon' },
     ...(__DESKTOP__
       ? [{ id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' } as const]
       : []),
@@ -107,18 +103,38 @@ export function isProjectModel(id: string): boolean {
   return PROJECT_MODELS.options.some((o) => o.id === id);
 }
 
+/** Models DeScribe no longer offers (D65): what a saved choice moves to, and the name old work shows. */
+export const RETIRED_MODELS: Readonly<Record<string, { label: string; replacedBy: string }>> = {
+  'gemini-3.8-flash': { label: 'Gemini 3.8 Flash', replacedBy: 'gemini-4-hydrogen' },
+  'gemini-4-argon': { label: 'Gemini 4 Argon', replacedBy: 'gemini-4-carbon' },
+  'gemini-3.6-flash': { label: 'Gemini 3.6 Flash', replacedBy: 'gemini-4-hydrogen' },
+  'gemini-3.5-flash-lite': { label: 'Gemini 3.5 Flash-Lite', replacedBy: 'gemini-4-hydrogen' },
+};
+
+/** `id`'s entry in `RETIRED_MODELS`. An own property only: a saved id could be `toString`. */
+function retired(id: string): { label: string; replacedBy: string } | undefined {
+  return Object.hasOwn(RETIRED_MODELS, id) ? RETIRED_MODELS[id] : undefined;
+}
+
+/** The model a saved `id` stands for now: its replacement if it's retired, else `id`. */
+export function replacementOf(id: string): string {
+  return retired(id)?.replacedBy ?? id;
+}
+
 /** The provider of a project model. Claude for an unknown id, which can't be selected anyway. */
 export function projectProviderOf(model: string): LlmProviderId {
   return PROJECT_MODELS.options.find((o) => o.id === model)?.provider ?? 'claude';
 }
 
 /**
- * A project model's label ("Sonnet 5.5"), or the id itself for a model that is no longer offered. Gemma is named in
- * both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
+ * A project model's label ("Sonnet 5.5"), a retired model's (D65), or the id itself for any other model. Gemma is
+ * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
  */
 export function projectModelLabel(model: string): string {
   if (model === LOCAL_MODEL.id) return LOCAL_MODEL.label;
-  return PROJECT_MODELS.options.find((o) => o.id === model)?.label ?? model;
+  return (
+    PROJECT_MODELS.options.find((o) => o.id === model)?.label ?? retired(model)?.label ?? model
+  );
 }
 
 /**
@@ -135,15 +151,14 @@ export interface ModelPrices {
 /**
  * List prices for an answer's approximate cost (PROJECTS.md §5.5), keyed by model id (DECISIONS.md D26).
  * - Claude: from the `claude-api` skill (2026-10-06).
- * - Gemini: Google's pricing page, standard paid tier (2026-10-21). These are the prices from 2026-12-01 (4 Argon) and
- *   2027-01-01 (3.8 Flash), twice those before: the maintainer chose to over-estimate until then. Neither model costs
- *   more above some prompt size. Output includes thinking.
+ * - Gemini: Google's pricing page, standard paid tier (2026-12-02). Neither model costs more above some prompt size.
+ *   Output includes thinking.
  */
 export const MODEL_PRICES: Readonly<Record<string, ModelPrices>> = {
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  'gemini-3.8-flash': { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
-  'gemini-4-argon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },
+  'gemini-4-hydrogen': { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+  'gemini-4-carbon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },
 };
 
 /** The approximate cost of `usage` on `model`, or `null` for a model without prices. */

@@ -176,7 +176,7 @@ describe('compactChat', () => {
     ]);
     const provider = createGeminiAgent({
       apiKey: 'test-key',
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       fetch,
       maxRetries: 0,
     });

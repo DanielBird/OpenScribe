@@ -503,7 +503,7 @@ test('Analyse with a Gemini model: the grouped model select and the Gemini key d
   await page.getByRole('button', { name: /^Analyse/ }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
   await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 3.8 Flash' });
+  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
   await expectAccessible(page, testInfo, 'Analyse, a Gemini model');
 
   const question = page.getByRole('textbox', { name: 'Question' });

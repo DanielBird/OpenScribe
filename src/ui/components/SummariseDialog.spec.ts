@@ -64,7 +64,7 @@ describe('SummariseDialog', () => {
   it('with a Gemini model, asks for the Gemini key and says the text goes to Google', async () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key';
-    settings.projectModel = 'gemini-4-argon';
+    settings.projectModel = 'gemini-4-carbon';
     await open();
     expect(wrapper!.findComponent(ApiKeyField).props()).toMatchObject({
       provider: 'gemini',

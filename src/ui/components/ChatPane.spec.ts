@@ -200,13 +200,13 @@ describe('ChatPane', () => {
   it('with a Gemini model, asks Gemini: the box shows and no notice', async () => {
     const settings = useSettingsStore();
     settings.setKey('gemini', 'gemini-key');
-    settings.projectModel = 'gemini-3.8-flash';
+    settings.projectModel = 'gemini-4-hydrogen';
     runs = [done('Answered by Gemini.')];
     show();
     expect(wrapper!.find('.notice').exists()).toBe(false);
     await ask('Who charges?');
     expect(wrapper!.text()).toContain('Answered by Gemini.');
-    expect(made).toEqual([{ id: 'gemini', model: 'gemini-3.8-flash' }]);
+    expect(made).toEqual([{ id: 'gemini', model: 'gemini-4-hydrogen' }]);
   });
 
   it('keeps a Claude chat going after a switch to Gemini, until New chat', async () => {
@@ -214,7 +214,7 @@ describe('ChatPane', () => {
     useSettingsStore().setKey('gemini', 'gemini-key');
     show();
     await ask('Who charges?');
-    useSettingsStore().projectModel = 'gemini-4-argon';
+    useSettingsStore().projectModel = 'gemini-4-carbon';
     await flushPromises();
     expect(wrapper!.text()).toContain('The model change applies to your next chat.');
     useChatStore().newChat();
@@ -242,7 +242,7 @@ describe('ChatPane', () => {
   });
 
   it('asks for a missing Gemini key with a Gemini model, and names Google', async () => {
-    useSettingsStore().projectModel = 'gemini-3.8-flash';
+    useSettingsStore().projectModel = 'gemini-4-hydrogen';
     runs = [done('Answered.')];
     show();
     await ask('Who charges?');

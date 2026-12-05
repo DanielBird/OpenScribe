@@ -6,6 +6,13 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Gemini 4 Hydrogen and Gemini 4 Carbon** replace Gemini 3.8 Flash and Gemini 4 Argon. Hydrogen is now the
+  Translate dialog's only Gemini model (Gemini 3.6 Flash and 3.5 Flash-Lite are gone), and the project model offers
+  Hydrogen and Carbon. If you had chosen one of the old models, DeScribe switches you to its replacement. Summaries
+  made with the old models still name them.
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

@@ -2,12 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
 import {
   estimateCostUsd,
+  isKnownModel,
+  isProjectModel,
+  LLM_MODELS,
   LOCAL_MODEL,
   LOCAL_THINKING_FOR,
-  isProjectModel,
   PROJECT_MODELS,
   projectModelLabel,
   projectProviderOf,
+  replacementOf,
+  RETIRED_MODELS,
 } from './models';
 
 const usage = {
@@ -25,12 +29,17 @@ describe('estimateCostUsd', () => {
     expect(estimateCostUsd('claude-opus-5-5', usage)).toBeCloseTo(1.05, 10);
   });
 
-  it('prices Gemini 3.8 Flash and Gemini 4 Argon usage, with no cache writes', () => {
+  it('prices Gemini 4 Hydrogen and Gemini 4 Carbon usage, with no cache writes', () => {
     const gemini = { ...usage, cacheWriteTokens: 0 };
-    // 0.1 × $1.50 + 0.01 × $7.50 + 1 × $0.15
-    expect(estimateCostUsd('gemini-3.8-flash', gemini)).toBeCloseTo(0.375, 10);
+    // 0.1 × $1.50 + 0.01 × $7.50 + 1 × $0.075
+    expect(estimateCostUsd('gemini-4-hydrogen', gemini)).toBeCloseTo(0.3, 10);
     // 0.1 × $4 + 0.01 × $20 + 1 × $0.20
-    expect(estimateCostUsd('gemini-4-argon', gemini)).toBeCloseTo(0.8, 10);
+    expect(estimateCostUsd('gemini-4-carbon', gemini)).toBeCloseTo(0.8, 10);
+  });
+
+  it('has no price for a retired model (D65)', () => {
+    expect(estimateCostUsd('gemini-3.8-flash', usage)).toBeNull();
+    expect(estimateCostUsd('gemini-4-argon', usage)).toBeNull();
   });
 
   it('prices every cloud project model, and Gemma on this computer at nothing', () => {
@@ -49,8 +58,8 @@ describe('project models', () => {
   it.each([
     ['claude-sonnet-5-5', 'claude', 'Sonnet 5.5'],
     ['claude-opus-5-5', 'claude', 'Opus 5.5'],
-    ['gemini-3.8-flash', 'gemini', 'Gemini 3.8 Flash'],
-    ['gemini-4-argon', 'gemini', 'Gemini 4 Argon'],
+    ['gemini-4-hydrogen', 'gemini', 'Gemini 4 Hydrogen'],
+    ['gemini-4-carbon', 'gemini', 'Gemini 4 Carbon'],
   ] as const)('%s is a %s model labelled "%s"', (id, provider, label) => {
     expect(isProjectModel(id)).toBe(true);
     expect(projectProviderOf(id)).toBe(provider);
@@ -61,8 +70,8 @@ describe('project models', () => {
     expect(PROJECT_MODELS.options.map((o) => o.id)).toEqual([
       'claude-sonnet-5-5',
       'claude-opus-5-5',
-      'gemini-3.8-flash',
-      'gemini-4-argon',
+      'gemini-4-hydrogen',
+      'gemini-4-carbon',
     ]);
     expect(PROJECT_MODELS.default).toBe('claude-sonnet-5-5');
   });
@@ -71,6 +80,46 @@ describe('project models', () => {
     expect(isProjectModel('gemini-9-ultra')).toBe(false);
     expect(projectProviderOf('gemini-9-ultra')).toBe('claude');
     expect(projectModelLabel('gemini-9-ultra')).toBe('gemini-9-ultra');
+  });
+});
+
+describe('translation models', () => {
+  it('offers Gemini 4 Hydrogen as the only Gemini model', () => {
+    expect(LLM_MODELS.gemini.default).toBe('gemini-4-hydrogen');
+    expect(LLM_MODELS.gemini.options.map((o) => o.id)).toEqual(['gemini-4-hydrogen']);
+    expect(LLM_MODELS.gemini.options[0].label).toBe('Gemini 4 Hydrogen');
+  });
+});
+
+describe('retired models (D65)', () => {
+  it('moves a retired id to its replacement', () => {
+    expect(replacementOf('gemini-3.8-flash')).toBe('gemini-4-hydrogen');
+    expect(replacementOf('gemini-4-argon')).toBe('gemini-4-carbon');
+    expect(replacementOf('gemini-3.6-flash')).toBe('gemini-4-hydrogen');
+    expect(replacementOf('gemini-3.5-flash-lite')).toBe('gemini-4-hydrogen');
+  });
+
+  it('leaves an offered or unknown id as it is', () => {
+    expect(replacementOf('claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
+    expect(replacementOf('gemini-9-ultra')).toBe('gemini-9-ultra');
+    expect(replacementOf('toString')).toBe('toString');
+  });
+
+  it('still names a retired model, and any other unknown id by the id', () => {
+    expect(projectModelLabel('gemini-3.8-flash')).toBe('Gemini 3.8 Flash');
+    expect(projectModelLabel('gemini-4-argon')).toBe('Gemini 4 Argon');
+    expect(projectModelLabel('gemini-3.6-flash')).toBe('Gemini 3.6 Flash');
+    expect(projectModelLabel('gemini-3.5-flash-lite')).toBe('Gemini 3.5 Flash-Lite');
+    expect(projectModelLabel('constructor')).toBe('constructor');
+  });
+
+  it('replaces each with an offered model, and offers none of them', () => {
+    for (const [id, { replacedBy }] of Object.entries(RETIRED_MODELS)) {
+      expect(isProjectModel(replacedBy) || isKnownModel('gemini', replacedBy)).toBe(true);
+      expect(isProjectModel(id)).toBe(false);
+      expect(isKnownModel('gemini', id)).toBe(false);
+      expect(isKnownModel('claude', id)).toBe(false);
+    }
   });
 });
 

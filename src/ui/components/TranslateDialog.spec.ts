@@ -76,20 +76,32 @@ describe('TranslateDialog', () => {
     await open();
 
     await radio('Gemini').setValue(true);
-    expect(modelSelect().element.value).toBe('gemini-3.8-flash');
-    await modelSelect().setValue('gemini-3.5-flash-lite');
+    expect(modelSelect().element.value).toBe('gemini-4-hydrogen');
+    expect(
+      modelSelect()
+        .findAll('option')
+        .map((o) => o.text()),
+    ).toEqual(['Gemini 4 Hydrogen']);
     await confirm().trigger('click');
-    expect(wrapper!.emitted('translate')).toEqual([['gemini', 'gemini-3.5-flash-lite']]);
+
+    await radio('Claude').setValue(true);
+    expect(modelSelect().element.value).toBe('claude-opus-5-5');
+    await modelSelect().setValue('claude-sonnet-5-5');
+    await confirm().trigger('click');
+    expect(wrapper!.emitted('translate')).toEqual([
+      ['gemini', 'gemini-4-hydrogen'],
+      ['claude', 'claude-sonnet-5-5'],
+    ]);
   });
 
   it('starts with the model last used for that provider', async () => {
     const settings = useSettingsStore();
-    settings.geminiKey = 'test-key';
-    settings.translationProvider = 'gemini';
-    settings.translationModel = 'gemini-3.6-flash';
+    settings.claudeKey = 'test-key';
+    settings.translationProvider = 'claude';
+    settings.translationModel = 'claude-sonnet-5-5';
     await open();
-    expect(radio('Gemini').element.checked).toBe(true);
-    expect(modelSelect().element.value).toBe('gemini-3.6-flash');
+    expect(radio('Claude').element.checked).toBe(true);
+    expect(modelSelect().element.value).toBe('claude-sonnet-5-5');
   });
 
   it('asks for a missing key in place and keeps the field while it is typed', async () => {
