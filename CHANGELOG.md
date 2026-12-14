@@ -6,6 +6,8 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-05
+
 ### Changed
 
 - **Gemini 4 Hydrogen and Gemini 4 Carbon** replace Gemini 3.8 Flash and Gemini 4 Argon. Hydrogen is now the
@@ -199,7 +201,8 @@ The first release: one HTML file that colleagues open in Edge or Chrome.
 - On a slow laptop, renaming a speaker in a 3-hour transcript takes about 0.1–0.2 s per keystroke.
 - Firefox is not supported.
 
-[Unreleased]: https://github.com/DanielBird/Describe/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/DanielBird/Describe/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/DanielBird/Describe/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/DanielBird/Describe/compare/v1.2.0...v1.5.0
 [1.2.0]: https://github.com/DanielBird/Describe/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DanielBird/Describe/compare/v1.0.0...v1.1.0
