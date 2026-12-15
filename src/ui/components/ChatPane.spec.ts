@@ -326,6 +326,18 @@ describe('ChatPane', () => {
     expect(box().element.value).toBe('Who charges at night?');
   });
 
+  it('keeps an unsent question for the project it was typed in', async () => {
+    const project = useProjectStore();
+    show();
+    await box().setValue('Who charges at night?');
+    project.project = makeProjectFile({ id: '99999999-2222-4333-8444-555555555555' });
+    await flushPromises();
+    expect(box().element.value).toBe('');
+    project.project = makeProjectFile();
+    await flushPromises();
+    expect(box().element.value).toBe('Who charges at night?');
+  });
+
   describe('when the Foundry deployment runs another model (Phase 42)', () => {
     beforeEach(() => {
       vi.stubGlobal('__DESKTOP__', true);

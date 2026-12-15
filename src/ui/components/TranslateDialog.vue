@@ -10,8 +10,10 @@ import {
   isKnownModel,
   LLM_MODELS,
   LOCAL_MODEL,
+  projectModelLabel,
 } from '../../providers/llm/models';
 import { useLocalModelStore } from '../../stores/localModel';
+import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranslationStore } from '../../stores/translation';
 import { PROVIDER_LIST, PROVIDER_NAMES } from '../providerNames';
@@ -19,12 +21,16 @@ import ApiKeyField from './ApiKeyField.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 
 // Choices for "Translate to English": provider, model and, when needed, the key. The translation itself
-// runs after the dialog closes; TranslateButton shows its progress (DECISIONS.md D14). In the desktop app a third
-// provider, **This computer**, is Gemma (Phase 40, decision 11): no key and no data notice, and greyed out until it is
-// downloaded. Its words are desktop-only constants, so none of them reaches the web build.
-const LOCAL_RADIO = __DESKTOP__
-  ? { label: 'This computer', note: 'Download Gemma in Settings' }
-  : null;
+// runs after the dialog closes; TranslateButton shows its progress (DECISIONS.md D14). The desktop app has two more
+// providers, greyed out until they are set up in Settings: **Claude in Foundry** (Phase 42, decision 4), which has its
+// key there, and **This computer**, which is Gemma (Phase 40, decision 11) and has no key and no data notice. Their
+// words are desktop-only constants, so none of them reaches the web build.
+const DESKTOP_PROVIDERS = __DESKTOP__
+  ? ([
+      { id: 'foundry', label: PROVIDER_NAMES.foundry.label, note: 'Set up in Settings' },
+      { id: 'local', label: 'This computer', note: 'Download Gemma in Settings' },
+    ] as const)
+  : [];
 const props = defineProps<{
   open: boolean;
   /**
@@ -43,8 +49,9 @@ const emit = defineEmits<{
 const settings = useSettingsStore();
 const translation = useTranslationStore();
 const localModel = useLocalModelStore();
+const nav = useNavStore();
 const id = useId();
-const ids = { model: `${id}-model`, localNote: `${id}-local-note` };
+const ids = { model: `${id}-model` };
 
 const provider = ref<LlmProviderId>(settings.translationProvider);
 const model = ref<string>(settings.translationModel);
@@ -52,12 +59,21 @@ const model = ref<string>(settings.translationModel);
 const cloud = computed<CloudLlmProviderId | null>(() =>
   isCloudLlmProvider(provider.value) ? provider.value : null,
 );
-const localReady = computed(() => LOCAL_RADIO !== null && localModel.ready);
-const modelOptions = computed(() =>
-  isCatalogProvider(provider.value)
-    ? LLM_MODELS[provider.value].options
-    : [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }],
+const desktopProviders = computed(() =>
+  DESKTOP_PROVIDERS.map((p) => ({
+    ...p,
+    ready: p.id === 'foundry' ? settings.foundry !== null : localModel.ready,
+    noteId: `${id}-${p.id}-note`,
+  })),
 );
+/** Foundry and Gemma have one model each. Foundry's is its deployment's, so there is none until it is set up. */
+const modelOptions = computed<readonly { id: string; label: string }[]>(() => {
+  const p = provider.value;
+  if (isCatalogProvider(p)) return LLM_MODELS[p].options;
+  if (p === 'local') return [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }];
+  const deployed = settings.foundry?.deployment.model;
+  return deployed ? [{ id: deployed, label: projectModelLabel(deployed) }] : [];
+});
 /** Decided when the dialog opens or the provider changes, so the field stays while the key is typed. */
 const keyNeeded = ref(false);
 const dontShowAgain = ref(false);
@@ -70,21 +86,22 @@ const message = computed(() => {
   return `Translates only the ${n === 1 ? 'turn' : `${n} turns`} that changed.`;
 });
 const CONFIRM_LABELS = { new: 'Translate', update: 'Update', replace: 'Re-translate' } as const;
-const keyMissing = computed(
-  () => cloud.value !== null && settings.keyFor(cloud.value).trim() === '',
-);
+/** The provider's key, or Foundry's setup. */
+const missing = computed(() => settings.llmMissing(provider.value) !== null);
 /** Nothing is sent with Gemma, so there's nothing to say about it (decision 12). */
 const showNotice = computed(() => cloud.value !== null && !settings.hideTranslationNotice);
 
+/** Never for Foundry: it needs more than a key, and its resource can refuse a good one (its network rules). */
 function needsKey(p: LlmProviderId): boolean {
-  if (!isCloudLlmProvider(p)) return false;
+  if (!isCatalogProvider(p)) return false;
   const authFailed = translation.error?.kind === 'auth' && translation.target?.providerId === p;
-  return settings.keyFor(p).trim() === '' || authFailed;
+  return settings.llmMissing(p) === 'key' || authFailed;
 }
 
-/** The last model used with `p`, or its default. Gemma has one. */
+/** The last model used with `p`, or its default. Foundry and Gemma have one ('' while Foundry isn't set up). */
 function modelFor(p: LlmProviderId): string {
-  if (!isCatalogProvider(p)) return LOCAL_MODEL.id;
+  if (p === 'local') return LOCAL_MODEL.id;
+  if (p === 'foundry') return settings.foundry?.deployment.model ?? '';
   const last = settings.translationModel;
   return settings.translationProvider === p && isKnownModel(p, last) ? last : LLM_MODELS[p].default;
 }
@@ -107,12 +124,12 @@ watch(
     awaitingLocal.value = false;
     if (!open) return;
     // A saved This computer that can't run now opens on Claude, with its notice: nothing is sent before Translate.
-    // So does Claude in Foundry, which the dialog doesn't offer yet (Phase 42, task 5).
+    // Claude in Foundry stays chosen while it isn't set up, as after a restart without its key: text meant for the
+    // user's own resource must not go to Anthropic by default (D66).
     const saved = settings.translationProvider;
-    const usable = isCatalogProvider(saved) || (saved === 'local' && localReady.value);
-    choose(usable ? saved : 'claude');
-    awaitingLocal.value =
-      saved === 'local' && !usable && LOCAL_RADIO !== null && !localModel.checked;
+    const waits = saved === 'local' && !localModel.ready;
+    choose(waits ? 'claude' : saved);
+    awaitingLocal.value = waits && !localModel.checked;
     dontShowAgain.value = false;
   },
   { immediate: true },
@@ -123,7 +140,7 @@ watch(
   (checked) => {
     if (!checked || !awaitingLocal.value) return;
     awaitingLocal.value = false;
-    if (props.open && localReady.value) choose('local');
+    if (props.open && localModel.ready) choose('local');
   },
 );
 
@@ -132,8 +149,13 @@ function onProviderChange(): void {
   choose(provider.value);
 }
 
+function openSettings(): void {
+  emit('cancel');
+  nav.openSettings();
+}
+
 function onConfirm(): void {
-  if (keyMissing.value) return;
+  if (missing.value) return;
   if (dontShowAgain.value) settings.hideTranslationNotice = true;
   emit('translate', provider.value, model.value);
 }
@@ -145,7 +167,7 @@ function onConfirm(): void {
     title="Translate to English"
     :message="message"
     :confirm-label="CONFIRM_LABELS[mode]"
-    :confirm-disabled="keyMissing"
+    :confirm-disabled="missing"
     @confirm="onConfirm"
     @cancel="emit('cancel')"
   >
@@ -162,24 +184,32 @@ function onConfirm(): void {
           />
           {{ p.label }}
         </label>
-        <span v-if="LOCAL_RADIO" class="local">
-          <label class="provider" :class="{ disabled: !localReady }">
+        <span v-for="p in desktopProviders" :key="p.id" class="desktop-provider">
+          <label class="provider" :class="{ disabled: !p.ready }">
             <input
               v-model="provider"
               type="radio"
               :name="`${id}-provider`"
-              value="local"
-              :disabled="!localReady"
-              :aria-describedby="localReady ? undefined : ids.localNote"
+              :value="p.id"
+              :disabled="!p.ready"
+              :aria-describedby="p.ready ? undefined : p.noteId"
               @change="onProviderChange"
             />
-            {{ LOCAL_RADIO.label }}
+            {{ p.label }}
           </label>
-          <span v-if="!localReady" :id="ids.localNote" class="note">{{ LOCAL_RADIO.note }}</span>
+          <button
+            v-if="!p.ready"
+            :id="p.noteId"
+            type="button"
+            class="link-button note"
+            @click="openSettings"
+          >
+            {{ p.note }}
+          </button>
         </span>
       </fieldset>
 
-      <div class="field">
+      <div v-if="modelOptions.length > 0" class="field">
         <label :for="ids.model" class="label">Model</label>
         <select :id="ids.model" :key="provider" v-model="model" class="control">
           <option v-for="m in modelOptions" :key="m.id" :value="m.id">
@@ -235,7 +265,7 @@ function onConfirm(): void {
   accent-color: var(--color-accent);
 }
 
-.local {
+.desktop-provider {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -247,7 +277,6 @@ function onConfirm(): void {
 }
 
 .note {
-  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
 

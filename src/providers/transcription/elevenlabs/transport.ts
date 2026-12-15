@@ -1,5 +1,6 @@
-// XMLHttpRequest transport (DECISIONS.md T2: fetch can't report upload progress). Injectable for tests.
+// ElevenLabs' requests, over the shared XHR code. Injectable for tests.
 import { ProviderError } from '../../errors';
+import { sendXhr, XhrFailure, type XhrOptions } from '../xhr';
 import { ELEVENLABS_MESSAGES } from './errors';
 
 export interface HttpResult {
@@ -21,51 +22,23 @@ export interface Transport {
   get(url: string, headers: Record<string, string>, signal?: AbortSignal): Promise<HttpResult>;
 }
 
-interface SendOptions {
-  signal?: AbortSignal;
-  onUploadProgress?: (loaded: number, total: number) => void;
-  onUploadDone?: () => void;
-}
-
 /** Resolves for any HTTP status; status mapping happens in errors.ts. Rejects only on abort or network failure. */
-function send(
+async function send(
   method: 'GET' | 'POST',
   url: string,
   body: FormData | null,
   headers: Record<string, string>,
-  { signal, onUploadProgress, onUploadDone }: SendOptions,
+  opts: XhrOptions,
 ): Promise<HttpResult> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new ProviderError('aborted', ELEVENLABS_MESSAGES.aborted));
-      return;
+  try {
+    const { status, bodyText } = await sendXhr(method, url, body, headers, opts);
+    return { status, bodyText };
+  } catch (err) {
+    if (err instanceof XhrFailure) {
+      throw new ProviderError(err.reason, ELEVENLABS_MESSAGES[err.reason]);
     }
-
-    const xhr = new XMLHttpRequest();
-    const onAbortSignal = () => xhr.abort();
-    const settle = (fn: () => void) => {
-      signal?.removeEventListener('abort', onAbortSignal);
-      fn();
-    };
-
-    xhr.open(method, url);
-    xhr.timeout = 0; // no client timeout: transcribing a long file can take many minutes
-    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
-
-    if (body) {
-      xhr.upload.onprogress = (e) => onUploadProgress?.(e.loaded, e.lengthComputable ? e.total : 0);
-      xhr.upload.onload = () => onUploadDone?.();
-    }
-    xhr.onload = () => settle(() => resolve({ status: xhr.status, bodyText: xhr.responseText }));
-    xhr.onerror = () =>
-      settle(() => reject(new ProviderError('network', ELEVENLABS_MESSAGES.network)));
-    xhr.ontimeout = xhr.onerror;
-    xhr.onabort = () =>
-      settle(() => reject(new ProviderError('aborted', ELEVENLABS_MESSAGES.aborted)));
-
-    signal?.addEventListener('abort', onAbortSignal, { once: true });
-    xhr.send(body);
-  });
+    throw err;
+  }
 }
 
 export const xhrTransport: Transport = {

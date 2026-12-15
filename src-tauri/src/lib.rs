@@ -1,8 +1,10 @@
+mod app_folder;
 mod close_guard;
 // First, so its `sym!` macro is in scope in the engines' modules below.
 #[macro_use]
 mod dll;
 mod splash;
+pub mod foundry;
 pub mod llm;
 pub mod packs;
 pub mod stt;
@@ -61,9 +63,12 @@ pub fn run() {
   let dropped = Arc::clone(&stt);
   let llm = Arc::new(llm::commands::Llm::default());
   let gemma = Arc::clone(&llm);
+  let foundry = Arc::new(foundry::Foundry::default());
+  let converting = Arc::clone(&foundry);
   tauri::Builder::default()
     .manage(stt)
     .manage(llm)
+    .manage(foundry)
     .invoke_handler(tauri::generate_handler![
       stt::commands::stt_choose_recording,
       stt::commands::stt_status,
@@ -80,16 +85,26 @@ pub fn run() {
       llm::commands::llm_remove_model,
       llm::commands::llm_generate,
       llm::commands::llm_cancel,
+      foundry::commands::foundry_prepare,
+      foundry::commands::foundry_read,
+      foundry::commands::foundry_cancel,
+      foundry::commands::foundry_release,
     ])
     .on_window_event(move |window, event| {
+      // The app ends next: the converted recordings go with the window that had them (foundry/uploads.rs).
+      if let WindowEvent::Destroyed = event {
+        converting.closing();
+      }
       let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
       match event {
         WindowEvent::DragDrop(drop) => stt::commands::on_drag_drop(&webview, &dropped, drop),
         // Closing while DeScribe works asks first (close_guard.rs): a run, a download, a Gemma request running or
-        // waiting (Phase 40, decision 14), or work the page reports. The workers die with the app either way (their job
-        // objects, or their pipes to the app closing), and a download's .part file is kept for the next attempt.
+        // waiting (Phase 40, decision 14), a conversion for Foundry, or work the page reports. The workers die with
+        // the app either way (their job objects, or their pipes to the app closing), and a download's .part file is
+        // kept for the next attempt.
         WindowEvent::CloseRequested { api, .. } => {
-          if close_guard::CLOSE_GUARD.should_hold(&webview, dropped.is_busy() || gemma.is_busy()) {
+          let busy = dropped.is_busy() || gemma.is_busy() || converting.is_converting();
+          if close_guard::CLOSE_GUARD.should_hold(&webview, busy) {
             api.prevent_close();
           }
         }
@@ -99,6 +114,8 @@ pub fn run() {
     .setup(move |app| {
       // Partial downloads this build won't finish, of either pack (DECISIONS.md D54), off the main thread.
       std::thread::spawn(packs::clean_stale_parts_at_start);
+      // Converted recordings a crash left behind.
+      std::thread::spawn(foundry::uploads::sweep_at_start);
       // The window is made here from tauri.conf.json (where `create` is false) so it can handle new-window requests:
       // a link with target="_blank" opens in the default browser, where WebView2 would otherwise open nothing.
       let config = app
@@ -116,6 +133,7 @@ pub fn run() {
       let (handle, label, overdue) = (app.handle().clone(), config.label.clone(), Arc::clone(&launch));
       let reloaded = Arc::clone(app.state::<Arc<stt::Stt>>().inner());
       let reloaded_llm = Arc::clone(app.state::<Arc<llm::commands::Llm>>().inner());
+      let reloaded_foundry = Arc::clone(app.state::<Arc<foundry::Foundry>>().inner());
       std::thread::spawn(move || {
         std::thread::sleep(REVEAL_TIMEOUT);
         match handle.get_webview_window(&label) {
@@ -126,13 +144,14 @@ pub fn run() {
       let window = window
         .on_page_load(move |window, payload| match payload.event() {
           PageLoadEvent::Finished => launch.reveal(&window),
-          // F5 or a navigation: the page that held the close guard, and owned any local run, download or Gemma
-          // request, is gone. Gemma's model stays loaded.
+          // F5 or a navigation: the page that held the close guard, and owned any local run, download, Gemma request
+          // or converted recording, is gone. Gemma's model stays loaded.
           PageLoadEvent::Started => {
             close_guard::CLOSE_GUARD.set(false);
             reloaded.cancel_any_run();
             reloaded.cancel_any_download();
             reloaded_llm.page_gone();
+            reloaded_foundry.page_gone();
           }
         })
         // The user chose the folder in Windows' own picker, so the app grants access to it itself: WebView2's prompts

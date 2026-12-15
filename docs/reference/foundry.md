@@ -1,8 +1,8 @@
 # Microsoft Foundry — reference for DeScribe
 
 *Facts gathered 2026-12-15 for Phase 42, task 1, from Microsoft's and Anthropic's pages read in full (the raw markdown,
-not a summary), the npm package, and unauthenticated requests. Nothing here has run against a real Foundry resource:
-see [Live checks](#live-checks). [Sources](#sources) are at the end.*
+not a summary), the npm package, and unauthenticated requests. What has run against a real Foundry resource since is in
+[Live checks](#live-checks). [Sources](#sources) are at the end.*
 
 Desktop app only (DECISIONS.md D66). One Foundry resource, with one key, serves both halves:
 
@@ -53,6 +53,32 @@ version with a reference page.
 | `profanityFilterMode` | `None`, `Masked`, `Removed`, `Tags` | **Not in MAI's table.** Fast transcription's, default `Masked`. |
 | `channels` | – | MAI doesn't do separate channels. Not sent. |
 
+**What DeScribe sends** (`src/providers/transcription/foundry/request.ts`; MAI accepts it without `maxSpeakers` and `phraseList`, as Verify
+sends it; the rest is FY2):
+
+```json
+{
+  "locales": ["nb"],
+  "diarization": { "enabled": true, "maxSpeakers": 3 },
+  "phraseList": { "phrases": ["DeScribe"] },
+  "profanityFilterMode": "None",
+  "enhancedMode": {
+    "enabled": true,
+    "model": "MAI-Transcribe-2.5",
+    "modelOptions": { "timestamps": "word", "transcribeStyle": "verbatim" }
+  }
+}
+```
+
+- `locales` only for a language chosen in Setup, `maxSpeakers` only for a number chosen there, and `phraseList` only with a glossary.
+- One speaker in Setup sends `"diarization": { "enabled": false }`, since `maxSpeakers` starts at 2.
+- The file is named `audio.wav` (`audio.ogg` for Ogg Opus), never the recording's own name.
+- 408, 429 (not the daily limit), 500, 502, 503, 504 and a broken connection are sent again after 5 s, then after 30 s.
+
+**What Verify sends** (`verify.ts`): one second of silence, as a 16 kHz mono WAV, with `"locales": ["en"]` and the rest as above. Any
+200 passes. It is sent once, and ended after 30 s without an answer. MAI accepts the silence (FY6, 2026-12-15), so it doesn't count as `EmptyAudioFile`. No page says what a resource in a
+region without MAI answers.
+
 ### Reply
 
 `durationMilliseconds`; `combinedPhrases[]` (`text`); `phrases[]`:
@@ -85,6 +111,8 @@ version with a reference page.
   Microsoft documents no way to carry speakers from one request to the next.
 - **Quota per resource:** 600 requests a minute, shared with fast and batch transcription. For 2.5 also **100 hours of
   audio a day, reset at 00:00 UTC**. Both can be raised on request. The free tier (F0) has no fast transcription.
+- **Asking for more hours:** the *Foundry Tools Quota Increase Request* form (`aka.ms/foundry-tools-quota-increase`), with a
+  work email address and the figures for MAI-Transcribe-2.5 in **Justification**.
 - **Glossary:** 10,000 words in total. No limit per phrase and no forbidden characters are published.
 
 ### Audio
@@ -103,7 +131,7 @@ MAI-Transcribe-2.5's 65 codes. `normalizeLanguage` returns each one unchanged.
 `pt` `ro` `ru` `sk` `sl` `sr` `sv` `sw` `ta` `te` `th` `tr` `uk` `ur` `vi` `yue` `zh`
 
 Against the languages Setup offers for ElevenLabs:
-- **Norwegian** is `no` there and `nb` here, so `languages.ts` must map it, or a saved choice of Norwegian is lost.
+- **Norwegian** is `no` there and `nb` here, so `languages.ts` maps it: DeScribe keeps `no` and sends `nb`.
 - **Belarusian** (`be`) isn't one of MAI's.
 
 ### Regions
@@ -145,9 +173,11 @@ tried, since that needs a resource.
 - `OPTIONS` from `Origin: http://tauri.localhost` asking for `ocp-apim-subscription-key`: 200,
   `access-control-allow-origin: *`, `access-control-allow-methods: POST`, and the header allowed.
 - `POST` without a key (`swedencentral`): 401 with `access-control-allow-origin: *` and `access-control-expose-headers:
-  Operation-Location,Location,Apim-Request-Id`. So the page can read an error's body and its `apim-request-id`.
+  Operation-Location,Location,Apim-Request-Id`. So the page can read an error's body and its `apim-request-id`, but not `Retry-After`.
 
-This makes FY1's speech half likely, not done.
+**On the user's own resource** (`<resource>.cognitiveservices.azure.com`, 2026-12-15): Verify's transcription request from
+`http://tauri.localhost` got its 200, so the host allows the app's origin and the key's header. A real run sends the same header to
+the same address.
 
 ## Claude in Foundry
 
@@ -180,6 +210,20 @@ standard format. `/v1/messages/count_tokens` is there too.
 - Anthropic is an independent processor for Microsoft, and its data use terms apply.
 - A Global deployment isn't tied to the resource's region. US Data Zone keeps inference in the United States. There is no
   EU data zone for Claude.
+- **Microsoft's page** (*Data, privacy, and security for Claude*) says the same for both versions: Anthropic is "the seller and
+  operator" and an independent processor, under its Commercial Terms and data processing addendum. On version 2, prompts and
+  outputs "never leave Azure"; on version 1 they may be processed outside Azure. Microsoft may share contact, transaction
+  and usage information with Anthropic. It states no retention period.
+
+### Deploying it
+
+For USER_GUIDE, from *Use Claude models in Foundry*. Not tried: no resource yet.
+
+- In the portal: **Build → Catalog → Model Catalog**, a Claude model, **Deploy**. **Default settings** gives version 2, *Hosted on
+  Azure*. **Custom settings** has the version, the deployment's name and the region scope (Global or Data Zone).
+- It needs a pay-as-you-go subscription with a payment method, access to Azure Marketplace, and the Contributor or Owner
+  role on the resource group. Free trial, student, credits-only and Cloud Solution Provider subscriptions can't deploy it.
+- A subscription with zero data retention can get a 400, "Data retention required", for some Claude models.
 
 ### Price
 
@@ -260,7 +304,8 @@ access-control-request-headers: anthropic-dangerous-direct-browser-access,anthro
 `x-stainless-helper-method` comes with `stream()` only. `anthropic-version` is `2023-06-01`. A request with `betas` would add
 `anthropic-beta`; Foundry's has none.
 
-CORS on this host is unchecked: it has no shared or regional address to ask, and an unknown resource name doesn't resolve.
+**CORS on this host:** allowed for Verify's `count_tokens` request from `http://tauri.localhost` (2026-12-15), which sends these
+headers except `x-stainless-helper-method`. A streamed `/v1/messages` request from that origin is still to be seen (FY1).
 
 ## Live checks
 
@@ -269,12 +314,12 @@ With the maintainer's resource and key, given at the time (AGENTS.md *External A
 
 | Id | Check | Result |
 |---|---|---|
-| FY1 | CORS on both hosts, then both real requests from the app | *Pending*. Speech: the regional hosts allow it ([CORS](#cors)). Claude: nothing known. |
-| FY2 | The resource's key on the speech host; `maxSpeakers` and `profanityFilterMode` with MAI; the reply's `speaker`, `locale` and punctuation in `words` | *Pending*. The key half is likely: a Q&A user with a Foundry resource (`AIServices`) made MAI requests on `<resource>.cognitiveservices.azure.com`. |
+| FY1 | CORS on both hosts, then both real requests from the app | **In part** (the maintainer, 2026-12-15, a debug build with the shipped CSP): Verify passes both halves, with `Origin: http://tauri.localhost` on the requests. So both hosts allow the app's origin, and the CSP lets them through. *Left:* a transcription and a streamed Claude request (a translation, summary or question) from that build. |
+| FY2 | The resource's key on the speech host; `maxSpeakers` and `profanityFilterMode` with MAI; the reply's `speaker`, `locale` and punctuation in `words` | **In part** (2026-12-15): the resource's key works on the speech host, and MAI accepts `profanityFilterMode: "None"` (Verify sends it). *Left:* whether it honours that, `maxSpeakers`, and the reply's shape. |
 | FY3 | 30 min, 1 h and just under 2 h in one request, with diarization; then a 3-hour recording in parts, with and without speaker clips | *Pending*. It sets the length of the parts, and shows whether speakers match across them. |
-| FY4 | Claude through `AnthropicFoundry`: structured output, effort, thinking, caching, streaming, tools, `countTokens`; what a reply's `model` names | *Pending* |
-| FY5 | One resource serves both, with Claude hosted on Azure: Sweden Central, then East US. Try Sonnet 5.5 as a Global deployment | *Pending*. On paper yes for Opus 5.5 ([Regions for both](#regions-for-both)). |
-| FY6 | Verify's one second of silence passes and costs about nothing | *Pending* |
+| FY4 | Claude through `AnthropicFoundry`: structured output, effort, thinking, caching, streaming, tools, `countTokens`; what a reply's `model` names | **In part** (2026-12-15): `countTokens` works. *Left:* the rest. |
+| FY5 | One resource serves both, with Claude hosted on Azure: Sweden Central, then East US. Try Sonnet 5.5 as a Global deployment | **In part** (2026-12-15): one resource serves both. *Left:* record its region, the Claude model, and that the deployment is hosted on Azure ([Regions for both](#regions-for-both)). |
+| FY6 | Verify's one second of silence passes and costs about nothing; what a region without MAI answers | **In part** (2026-12-15): the silence passes. *Left:* its cost on the bill, and a region without MAI. |
 | FY7 | A wrong key, endpoint and deployment name, and a resource limited to some networks, give decision 13's messages | *Pending*. Speech, wrong key: 401 with the JSON body, seen without a key. |
 | FY8 | A long glossary is accepted and helps | *Pending* |
 
@@ -310,7 +355,9 @@ Read 2026-12-15. The date in brackets is the page's own last update.
   (2026-11-24),
   [Claude quotas](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models-quotas-limits),
   [Use Claude models in Foundry](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-claude)
-  (2026-11-24).
+  (2026-11-24),
+  [Data, privacy, and security for Claude](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/claude-models/data-privacy)
+  (read for task 10, through a summarising fetch).
 - Microsoft's models: [MAI-Transcribe-2.5 in the catalog](https://ai.azure.com/catalog/models/MAI-Transcribe-2.5),
   [MAI-Transcribe-2's model card](https://microsoft.ai/pdf/MAI-Transcribe-2-Model-Card.pdf) (the sample reply; 2.5 has no card
   at that address).

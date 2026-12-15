@@ -30,6 +30,8 @@ with WebView2, packed as MSIX. The HTML file stays.
   asked (D50, D55, D56; Phases 33–36), on the processor or a graphics card the user chooses (D58; Phase 37)
 - In the desktop app: translation, session summaries and the project chat with Google's Gemma 4 on the computer's
   graphics card, downloaded from Hugging Face when asked (D63, D64; Phase 40)
+- In the desktop app: transcription with Microsoft's MAI-Transcribe-2.5, and translation, summaries and the chat with
+  Claude, both in the user's own Microsoft Foundry resource (D66; Phase 42)
 - Find and replace names in a transcript (Phase 38)
 - Correct a session summary by hand (Phase 39)
 
@@ -58,11 +60,11 @@ with WebView2, packed as MSIX. The HTML file stays.
 | Constraint | Consequence |
 |---|---|
 | Shared as one `.html` file, opened from `file://` | `vite-plugin-singlefile`. Everything is inlined. Page origin is `null`, so every API must allow CORS (verified, see reference docs). |
-| Runs locally, apart from AI API calls | No backend. Keys live in the browser. A CSP limits `connect-src` to the 3 API hosts. |
+| Runs locally, apart from AI API calls | No backend. Keys live in the browser. A CSP limits `connect-src` to the 3 API hosts, and in the desktop app also to the user's Foundry resource (D66). |
 | Mostly TypeScript; npm and Vite available | Vue 3 + TS + Vite toolchain |
 | Edge/Chrome on Windows | Target Chromium only. Firefox is best-effort. |
 | Single maintainer | Keep it simple: no router, no UI kit, few dependencies, strong tests |
-| A desktop app from the Store as well (D35) | A second build, `vite build --mode desktop`, embedded by Tauri in `src-tauri/`. Its own CSP in `tauri.conf.json`, with the same three hosts. `__DESKTOP__` is the only switch in `src/`. |
+| A desktop app from the Store as well (D35) | A second build, `vite build --mode desktop`, embedded by Tauri in `src-tauri/`. Its own CSP in `tauri.conf.json`, with the same three hosts plus the two Azure wildcards for Microsoft Foundry (D66). `__DESKTOP__` is the only switch in `src/`. |
 
 ## 5. Architecture
 
@@ -79,6 +81,9 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 page, the commands, and the worker (`describe.exe
                                 --stt-worker`): Media Foundation decoding, NeMo-Speech.cpp's C API, the 30 s pieces,
                                 the graphics cards' probe (`--devices`, D58)
+  src/foundry/                  a recording converted for Microsoft Foundry (D66): the commands, the conversion (in the
+                                speech worker, `--convert`), the copies in `foundry-uploads\` and their clean-up
+  src/app_folder.rs             the app's own folder: the model packs and those copies
   src/packs/                    both model packs (D54, D64): the shared check, receipt and clean-up (files.rs), the
                                 download over WinHTTP (download.rs), each pack's list and folder (speech.rs, llm.rs)
   src/llm/                      Gemma on the computer (D63, D64): the commands and the queue (commands.rs, host.rs,
@@ -100,6 +105,9 @@ src/
     desktopRecording.ts         the desktop app's Choose file (Windows' dialog) and native drops (D53)
     settings.ts                 keys (via storage/secrets) + Verify key, prefs, selected File + file check
     glossary.ts                 term list, persisted on every change
+    transcriptionRequest.ts     what each engine still needs before a run, and how the run signs in
+    llmRequest.ts               the same for a request to a language model
+    foundryCheck.ts             Verify for Microsoft Foundry (desktop): the last check's results
     job.ts                      transcription job state machine; the last local run's timings
     transcript.ts               current TranscriptDoc (shallowRef), view version, speaker renames, text edits,
                                 autosave; its project link: saving back to the folder with the change check (D25)
@@ -140,8 +148,14 @@ src/
   providers/
     index.ts                    getTranscriptionProvider, getLlmProvider, getAgentProvider(provider, …) (+ test overrides)
     errors.ts                   ProviderError (kind, status, userMessage, retryable), redactSecret, withoutSecret
+    foundry/                    the user's Foundry resource, desktop only (D66): resource.ts (its name and the two
+                                addresses), auth.ts (how both halves sign in), types.ts, errors.ts
     transcription/types.ts      TranscriptionProvider, NormalizedTranscription
+    transcription/xhr.ts        one request with upload progress, for both services below
     transcription/elevenlabs/   limits.ts, types.ts, request.ts, transport.ts (XHR), mapper.ts, errors.ts, provider.ts
+    transcription/foundry/      MAI-Transcribe, desktop only (D66): bridge.ts (the converted recording), parts.ts and
+                                stitch.ts (long recordings), send.ts, request.ts, transport.ts, mapper.ts, provider.ts,
+                                verify.ts (Settings' Verify)
     transcription/local/        on the computer, desktop only (D53): bridge.ts (the commands, zod schemas), mapper.ts
                                 (words + speaker segments → tokens, the clean-up), limits.ts (from pack.json),
                                 errors.ts, provider.ts
@@ -151,10 +165,14 @@ src/
                                 GEMINI_THINKING, MODEL_PRICES, LOCAL_MODEL and LOCAL_THINKING_FOR (Gemma's caps,
                                 reading levels and thinking)
     llm/claude.ts, llm/gemini.ts  both stream generateStructured
+    llm/claudeService.ts        what differs between Claude on Anthropic's API and in Foundry: the client, the model's
+                                name, the fallback, the errors
     llm/agentLoop.ts            the project agent's loop, shared by both providers: conversation, streamed text,
                                 re-sends, tools
     llm/claudeAgent.ts          the project agent with Claude: its streamed request and the checks of its reply
     llm/geminiAgent.ts          the same with Gemini: a streamed function-calling request (Phase 20)
+    llm/foundry/                Claude in Foundry, desktop only (D66): client.ts (the only importer of the Foundry SDK),
+                                errors.ts, service.ts
     llm/local/                  Gemma, desktop only (D63, D64): bridge.ts (the llm_* commands, zod schemas),
                                 format.ts (the template's turns as segments), grammar.ts (JSON Schema → GBNF, the
                                 tool-call grammar), reply.ts, errors.ts, provider.ts, agent.ts (with the room guard),
@@ -190,7 +208,8 @@ src/
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
-                                SpeechPackSection, LocalModelSection (Settings, desktop only), GemmaCredit (About),
+                                SpeechPackSection, LocalModelSection, FoundrySection (Settings, desktop only),
+                                GemmaCredit (About),
                                 OpenSettingsButton, ProjectModelSelect;
                                 Analyse mode: ProjectHeader, BriefDialog, SessionList, SessionSummary, QuoteCard,
                                 SummariseDialog, KeyDialog; the chat: ChatPane (Chat | Search),
@@ -220,9 +239,12 @@ src/
     agent.ts                    test only: a scripted fake fetch for the agent (request n → reply n) + builders
     agentCorpus.ts              test only: a three-session corpus (English, German translated, French untranslated)
     localLlmBridge.ts           test only: a scriptable fake of Gemma's bridge
+    foundry.ts                  test only: sets Microsoft Foundry up
+    foundrySpeech.ts            test only: conversations as MAI-Transcribe replies
     gbnf.ts                     test only: a small GBNF matcher, to check what Gemma's grammars accept
 fixtures/
   elevenlabs/                   ElevenLabs responses and errors (from scripts/make-elevenlabs-fixtures.mjs)
+  foundry/                      MAI-Transcribe's replies and errors (from scripts/make-foundry-fixtures.mjs)
   audio/                        short test recordings (from scripts/make-test-audio.mjs)
   large/                        3-hour response for test:perf (from scripts/make-large-fixture.mjs; gitignored)
   local-llm/                    Gemma's chat template, the fake worker's scripts, golden/ (from
@@ -230,7 +252,8 @@ fixtures/
 tests/e2e/                      Playwright specs (file:// + route mocks): *.e2e.ts, *.perf.ts, helpers.ts,
                                 projectFolder.ts (the fake project folder)
 scripts/                        postbuild.mjs, verify-single-file.mjs, release.mjs, live-check-elevenlabs.mjs,
-                                make-elevenlabs-fixtures.mjs, make-test-audio.mjs, make-large-fixture.mjs,
+                                make-elevenlabs-fixtures.mjs, make-foundry-fixtures.mjs, make-test-audio.mjs,
+                                make-large-fixture.mjs,
                                 pack-desktop.mjs (the MSIX), speech-pack-test-server.mjs (a stand-in for Hugging
                                 Face, for debug builds, serving both packs), build-stt-runtime.ps1 and
                                 build-llm-runtime.ps1 (the engines), fetch-speech-pack.mjs (desktop:fetch-models),
@@ -267,6 +290,8 @@ graph TD
    On the computer (desktop app, D53), the local provider calls `stt_start` with the recording's token instead; Rust
    runs the worker, which decodes the file and runs both models, and `local/mapper.ts` joins words and speakers into
    the same tokens.
+   With Microsoft Foundry (desktop app, D66), Rust first converts the recording (`foundry_prepare`). The provider reads
+   the copy, sends it in parts of at most an hour, and `stitch.ts` joins the replies into the same tokens.
 5. `transcript` store holds the doc (`shallowRef`) and autosaves it to IndexedDB. `OutputView` renders it.
 6. Optional steps: translation adds `doc.translations.en`, the export builds a `.docx` from the doc, and playback
    seeks an `<audio>` element.
@@ -281,7 +306,8 @@ export const TRANSCRIPT_SCHEMA_VERSION = 1 as const;
 
 export type LanguageHint = 'auto' | 'en' | 'de' | 'fr';
 export type TranscriptVersion = 'original' | 'en';
-export type LlmProviderId = 'claude' | 'gemini';
+export type CloudLlmProviderId = 'claude' | 'gemini' | 'foundry';
+export type LlmProviderId = CloudLlmProviderId | 'local';
 
 export interface SourceInfo {
   fileName: string;
@@ -291,11 +317,11 @@ export interface SourceInfo {
   durationSec: number | null;  // probed in the browser; null if unknown
 }
 
-export type TranscriptionProviderId = 'elevenlabs' | 'local';
+export type TranscriptionProviderId = 'elevenlabs' | 'local' | 'foundry';
 
 export interface TranscriptionRequestInfo {
   provider: TranscriptionProviderId | (string & {}); // any non-empty string a newer build wrote (D52)
-  model: string;               // 'scribe_v2', or the speech pack's id for 'local'
+  model: string;               // 'scribe_v2', 'MAI-Transcribe-2.5', or the speech pack's id for 'local'
   languageHint: LanguageHint;
   numSpeakers: number | null;  // null = auto
   zeroRetention: boolean;
@@ -404,7 +430,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 39 | [Edit a summary by hand](phases/39-edit-summaries.md) | 14, 15, 21 | – | ☑ Done (2026-11-22, D60; manual row 24 open, not yet committed) |
 | 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ◐ Built (2026-11-29, D63, D64); the maintainer's checks open (LM3, LM4, LM5's questions, LM6 near the full context, LM7 in the app, LM8, LM9, the certification kit for LM12, and LM13 on the work laptop from the Store). The MSIX is 37.7 MB with Gemma's engine |
 | 41 | [Gemini 4 Hydrogen and Carbon in place of Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite and Argon](phases/41-gemini-hydrogen.md) | 19, 20, 40 | – | ☑ Done (2026-12-02, D65; live checks HY1 and CB1, and G2, A1–A4, H2 and C1 with Hydrogen and Carbon, open) |
-| 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ In progress (tasks 1–4 done 2026-12-15, D66; colleagues get it once live checks FY1–FY4 pass) |
+| 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ Built (2026-12-15, D66). Verify passes on a real resource from the app's own origin (FY1 in part). The rest of live checks FY1–FY8 and the manual rows MF1–MF8 open; colleagues get it once FY1–FY4 pass |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

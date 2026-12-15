@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "AuthenticationTypeDisabled",
+    "message": "Public access is disabled. Please configure private endpoint."
+  }
+}

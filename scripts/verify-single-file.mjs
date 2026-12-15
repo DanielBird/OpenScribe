@@ -1,4 +1,4 @@
-// Asserts that the build is one self-contained HTML file with the expected CSP and no Tauri code, and that the
+// Asserts that the build is one self-contained HTML file with the expected CSP and no desktop-only code, and that the
 // three lists of API hosts agree (AGENTS.md rules 1 and 2).
 // Usage: node scripts/verify-single-file.mjs [--dist <dir>]   (defaults to ./dist)
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -6,13 +6,18 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Must match API_HOSTS in vite.config.ts and connect-src in src-tauri/tauri.conf.json (checked below). Changing
- * this list needs a DECISIONS.md entry.
+ * Must match API_HOSTS in vite.config.ts and, with DESKTOP_ONLY_HOSTS, connect-src in src-tauri/tauri.conf.json (checked
+ * below). Changing either list needs a DECISIONS.md entry.
  */
 const ALLOWED_HOSTS = [
   'https://api.elevenlabs.io',
   'https://api.anthropic.com',
   'https://generativelanguage.googleapis.com',
+];
+/** The user's own Microsoft Foundry resource, whose name is part of the host: the desktop app only (DECISIONS.md D66). */
+const DESKTOP_ONLY_HOSTS = [
+  'https://*.cognitiveservices.azure.com',
+  'https://*.services.ai.azure.com',
 ];
 /** Tauri's own IPC sources in the desktop CSP, which aren't API hosts. */
 const TAURI_IPC_SOURCES = ['ipc:', 'http://ipc.localhost'];
@@ -36,6 +41,15 @@ const TAURI_MARKERS = [
   'llm_download',
   'gemma-4-26B_q4_0-it.gguf',
   'Download Gemma',
+];
+/** Strings that only the Foundry code contains: its hosts, its SDK, its Settings band, Verify and transcription (D66). */
+const FOUNDRY_MARKERS = [
+  ...DESKTOP_ONLY_HOSTS.map((h) => h.replace('https://*.', '')),
+  'AnthropicFoundry',
+  'Keys and Endpoint',
+  'foundryCheck',
+  'foundry_prepare',
+  'transcribeStyle',
 ];
 const EXPECTED_FILE = 'describe.html';
 const WARN_BYTES = 3 * 1024 * 1024;
@@ -69,10 +83,10 @@ const parseCsp = (content) =>
       .map(([name, ...values]) => [name.toLowerCase(), values]),
   );
 
-/** Fails with the missing and extra hosts when `hosts` isn't the same set as ALLOWED_HOSTS. */
-function checkHosts(where, hosts) {
-  const missing = ALLOWED_HOSTS.filter((h) => !hosts.includes(h));
-  const extra = hosts.filter((h) => !ALLOWED_HOSTS.includes(h));
+/** Fails with the missing and extra hosts when `hosts` isn't the same set as `allowed`. */
+function checkHosts(where, hosts, allowed) {
+  const missing = allowed.filter((h) => !hosts.includes(h));
+  const extra = hosts.filter((h) => !allowed.includes(h));
   if (missing.length > 0) fail(`${where} is missing ${missing.join(', ')}`);
   if (extra.length > 0) fail(`${where} has hosts that aren't allowed: ${extra.join(', ')}`);
 }
@@ -148,13 +162,17 @@ if (html) {
     }
   }
 
-  // The whole file, script bodies included: Tauri's code only belongs in the desktop build.
+  // The whole file, script bodies included: this code only belongs in the desktop build.
   for (const marker of TAURI_MARKERS) {
     if (html.includes(marker)) fail(`found Tauri code ("${marker}") in the web build`);
   }
+  for (const marker of FOUNDRY_MARKERS) {
+    if (html.includes(marker)) fail(`found Foundry code ("${marker}") in the web build`);
+  }
 }
 
-// The same hosts in all three places (AGENTS.md rule 2), whichever build was checked above.
+// The same hosts in all three places, and Foundry's in the desktop CSP only (AGENTS.md rule 2), whichever build was
+// checked above.
 try {
   const viteConfig = readFileSync(VITE_CONFIG, 'utf8');
   const list = viteConfig.match(/const API_HOSTS = \[([\s\S]*?)\]/)?.[1];
@@ -162,7 +180,7 @@ try {
     fail('vite.config.ts: API_HOSTS not found');
   } else {
     const hosts = [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]);
-    checkHosts('API_HOSTS in vite.config.ts', hosts);
+    checkHosts('API_HOSTS in vite.config.ts', hosts, ALLOWED_HOSTS);
   }
 } catch {
   fail('cannot read vite.config.ts');
@@ -177,7 +195,10 @@ try {
     const connect = (directives.get('connect-src') ?? []).filter(
       (h) => !TAURI_IPC_SOURCES.includes(h),
     );
-    checkHosts('connect-src in src-tauri/tauri.conf.json', connect);
+    checkHosts('connect-src in src-tauri/tauri.conf.json', connect, [
+      ...ALLOWED_HOSTS,
+      ...DESKTOP_ONLY_HOSTS,
+    ]);
     if (csp.includes("'unsafe-eval'")) fail("the desktop CSP must never contain 'unsafe-eval'");
     if (directives.get('default-src')?.join(' ') !== "'none'")
       fail("the desktop CSP's default-src must be 'none'");

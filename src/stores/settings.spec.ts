@@ -7,6 +7,7 @@ import { createLocalProvider } from '../providers/transcription/local/provider';
 import type { KeyCheckResult } from '../providers/transcription/types';
 import { READING_LEVELS } from '../features/agent/limits';
 import { LOCAL_MODEL } from '../providers/llm/models';
+import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
 import { readingLevelsFor, useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
@@ -811,7 +812,6 @@ describe('settings store', () => {
       const settings = await readyStore();
       settings.elevenLabsKey = '';
       settings.setTranscriptionEngine('local');
-      expect(settings.keyRequired).toBe(false);
       expect(settings.missingRequirements).toEqual([]);
       settings.setTranscriptionEngine('elevenlabs');
       expect(settings.missingRequirements).toEqual(['Add your ElevenLabs API key in Settings.']);
@@ -1001,10 +1001,7 @@ describe('settings store', () => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
 
     beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
-    afterEach(() => {
-      setTranscriptionProviderForTests(null, 'foundry');
-      vi.unstubAllGlobals();
-    });
+    afterEach(() => vi.unstubAllGlobals());
 
     it('is set up once the endpoint, the key and the model are saved (decision 4)', () => {
       const settings = useSettingsStore();
@@ -1027,6 +1024,23 @@ describe('settings store', () => {
       });
       settings.foundryKey = '  ';
       expect(settings.foundry).toBeNull();
+    });
+
+    it('keeps a deployment’s name, but not a key in its place, or the name of another model’s', () => {
+      const settings = useSettingsStore();
+      settings.foundryKey = 'test-key';
+      expect(settings.setFoundryDeployment(' my-claude ')).toBe(true);
+      for (const key of ['test-key', '0123456789ABCDEF0123456789abcdef', 'aB3'.repeat(28)]) {
+        expect(settings.setFoundryDeployment(key)).toBe(false);
+      }
+      expect(settings.foundryDeployment).toBe('my-claude');
+
+      settings.chooseFoundryModel('claude-sonnet-5-5');
+      settings.chooseFoundryModel('claude-sonnet-5-5');
+      expect(settings.foundryDeployment).toBe('my-claude');
+      settings.chooseFoundryModel('claude-opus-5-5');
+      expect([settings.foundryModel, settings.foundryDeployment]).toEqual(['claude-opus-5-5', '']);
+      expect(settings.setFoundryDeployment('')).toBe(true);
     });
 
     it('saves the resource, deployment and model, and never the key with them', () => {
@@ -1070,15 +1084,29 @@ describe('settings store', () => {
     });
 
     it('stays the engine without its key: a recording never goes to ElevenLabs instead', () => {
-      setTranscriptionProviderForTests(
-        { ...createElevenLabsProvider(), id: 'foundry', needsKey: false },
-        'foundry',
-      );
-      save({ transcriptionEngine: 'foundry', foundry: SAVED });
+      save({ transcriptionEngine: 'foundry', foundry: SAVED, languageHint: 'no' });
       const settings = useSettingsStore();
       expect(settings.foundry).toBeNull();
       expect(settings.transcriptionEngine).toBe('foundry');
       expect(settings.transcription.id).toBe('foundry');
+      expect(settings.languageHint).toBe('no'); // chosen for ElevenLabs, and kept
+      expect(settings.missingRequirements).toContain('Set up Microsoft Foundry in Settings.');
+      expect(settings.missingRequirements).not.toContain(
+        'Add your ElevenLabs API key in Settings.',
+      );
+    });
+
+    it('is ready to transcribe once it is set up, without an ElevenLabs key', async () => {
+      const settings = await readyStore();
+      settings.elevenLabsKey = '';
+      settings.setTranscriptionEngine('foundry');
+      expect(settings.missingRequirements).toEqual(['Set up Microsoft Foundry in Settings.']);
+      setUpFoundry(settings);
+      expect(settings.missingRequirements).toEqual([]);
+      settings.numSpeakers = 36;
+      expect(settings.missingRequirements).toEqual([
+        'Number of speakers must be a whole number from 1 to 35.',
+      ]);
     });
 
     it('says what each provider still needs', () => {

@@ -1,9 +1,13 @@
-//! Keeping Windows awake while a run or a download is going (Phase 34, Task 4; Phase 35): a 40-minute transcription
+//! Keeping Windows awake while a run, a download or a Foundry upload is going (Phase 34, Task 4; Phases 35, 42): a 40-minute transcription
 //! mustn't die because the laptop went to sleep. A power request held for the run and released when it ends, however it ends. It doesn't stop
 //! the user closing the lid or choosing Sleep.
 
 #[cfg(windows)]
 pub struct KeepAwake(windows::Win32::Foundation::HANDLE);
+
+// SAFETY: a power request's handle belongs to the process, so any thread may clear and close it.
+#[cfg(windows)]
+unsafe impl Send for KeepAwake {}
 
 #[cfg(windows)]
 impl KeepAwake {

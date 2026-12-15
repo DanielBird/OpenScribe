@@ -323,6 +323,15 @@ describe('verifyFoundryClaude', () => {
     expect(await result).toEqual({ ok: false, message });
   });
 
+  it('is sent once, without the SDK’s repeats', async () => {
+    const { fetch, requests } = scriptedFetch([
+      { status: 503, body: apiError('api_error', 'Down.') },
+    ]);
+    const result = await verifyFoundryClaude(SETUP, SETUP.deployment, signal, { fetch });
+    expect(result).toEqual({ ok: false, message: FOUNDRY_MESSAGES.server });
+    expect(requests).toHaveLength(1);
+  });
+
   it('asks for a key without calling the API when it is empty', async () => {
     const noKey: FoundrySetup = { ...SETUP, auth: { kind: 'key', key: ' ' } };
     const { result, requests } = verify({ status: 200, body: {} }, signal, noKey);

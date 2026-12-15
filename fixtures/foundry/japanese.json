@@ -1,0 +1,20 @@
+{
+  "durationMilliseconds": 4900,
+  "combinedPhrases": [{"text":"今日は、ありがとうございます。 始めましょう。 はい。"}],
+  "phrases": [
+    {"speaker":0,"offsetMilliseconds":200,"durationMilliseconds":1900,"text":"今日は、ありがとうございます。","locale":"ja","confidence":0,"words":[
+      {"text":"今日","offsetMilliseconds":200,"durationMilliseconds":300},
+      {"text":"は","offsetMilliseconds":600,"durationMilliseconds":300},
+      {"text":"ありがとう","offsetMilliseconds":1000,"durationMilliseconds":300},
+      {"text":"ござい","offsetMilliseconds":1400,"durationMilliseconds":300},
+      {"text":"ます","offsetMilliseconds":1800,"durationMilliseconds":300}
+    ]},
+    {"speaker":0,"offsetMilliseconds":2700,"durationMilliseconds":700,"text":"始めましょう。","locale":"ja","confidence":0,"words":[
+      {"text":"始め","offsetMilliseconds":2700,"durationMilliseconds":300},
+      {"text":"ましょう","offsetMilliseconds":3100,"durationMilliseconds":300}
+    ]},
+    {"speaker":1,"offsetMilliseconds":4000,"durationMilliseconds":300,"text":"はい。","locale":"ja","confidence":0,"words":[
+      {"text":"はい","offsetMilliseconds":4000,"durationMilliseconds":300}
+    ]}
+  ]
+}

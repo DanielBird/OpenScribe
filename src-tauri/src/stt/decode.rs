@@ -4,6 +4,9 @@
 //!
 //! The reader is asked for 16 kHz mono 16-bit PCM, which it converts to itself. If it refuses, it gives floats at the
 //! file's own rate, mixed down to mono here; the engine resamples any rate from 8 to 96 kHz itself.
+//!
+//! Audio that starts later than the recording, as a video's can, has silence before it, so a sample's place is its time
+//! in the page's player.
 
 /// A decoding failure: the stage, Media Foundation's HRESULT (0 for others) and its message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,12 +26,23 @@ impl DecodeError {
   }
 }
 
+/// The longest silence put before audio that starts late. A later start is taken for a clock's time.
+const MAX_LEAD_SEC: f64 = 3600.0;
+
+/// How much silence goes before the audio: `start_sec`, unless that can't be right for a file of `duration_sec`.
+fn lead_samples(start_sec: f64, duration_sec: Option<f64>, rate: u32) -> u64 {
+  let possible = start_sec <= MAX_LEAD_SEC && duration_sec.is_none_or(|length| start_sec < length);
+  // A negative start is 0 as u64.
+  if possible { (start_sec * rate as f64).round() as u64 } else { 0 }
+}
+
 #[cfg(windows)]
 pub use native::Decoder;
 
 #[cfg(windows)]
 mod native {
-  use super::DecodeError;
+  use super::{DecodeError, lead_samples};
+  use crate::stt::mp4;
   use std::path::Path;
   use windows::Win32::Media::MediaFoundation::*;
   use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
@@ -52,7 +66,18 @@ mod native {
     duration_sec: Option<f64>,
     finished: bool,
     com: bool,
+    /// When the audio starts, if only the file's edit list says so (`mp4.rs`).
+    edit_start_sec: f64,
+    /// Whether the first samples have been read.
+    begun: bool,
+    /// Silence still to give before `held`.
+    lead: u64,
+    /// The first samples, while the silence before them is given.
+    held: Vec<f32>,
   }
+
+  /// Silence is given this many samples at a time, so a long one stays out of memory.
+  const SILENCE_BLOCK: u64 = 65_536;
 
   impl Decoder {
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
@@ -66,9 +91,19 @@ mod native {
           return Err(wrap("starting Media Foundation (MFStartup)")(e));
         }
         match Self::open_reader(path) {
-          Ok((reader, rate, channels, float, duration_sec)) => {
-            Ok(Self { reader: Some(reader), rate, channels, float, duration_sec, finished: false, com })
-          }
+          Ok((reader, rate, channels, float, duration_sec)) => Ok(Self {
+            reader: Some(reader),
+            rate,
+            channels,
+            float,
+            duration_sec,
+            finished: false,
+            com,
+            edit_start_sec: mp4::audio_start_sec(path),
+            begun: false,
+            lead: 0,
+            held: Vec::new(),
+          }),
           Err(e) => {
             let _ = MFShutdown();
             if com {
@@ -123,17 +158,29 @@ mod native {
       self.duration_sec
     }
 
-    /// Appends the next decoded samples (mono, -1..1) to `out`. Returns false at the end of the recording.
+    /// Appends the next decoded samples (mono, -1..1) to `out`, with silence first if the audio starts late. Returns
+    /// false at the end of the recording.
     pub fn next_block(&mut self, out: &mut Vec<f32>) -> Result<bool, DecodeError> {
+      if self.lead > 0 {
+        let silence = self.lead.min(SILENCE_BLOCK);
+        self.lead -= silence;
+        out.resize(out.len() + silence as usize, 0.0);
+        if self.lead == 0 {
+          out.append(&mut self.held);
+        }
+        return Ok(true);
+      }
       let Some(reader) = self.reader.as_ref().filter(|_| !self.finished) else { return Ok(false) };
       // SAFETY: the buffer is locked while it is read and unlocked before the sample is dropped.
       unsafe {
         let mut flags = 0u32;
+        let mut at = 0i64; // in 100 ns
         let mut sample = None;
         reader
-          .ReadSample(STREAM, 0, None, Some(&mut flags), None, Some(&mut sample))
+          .ReadSample(STREAM, 0, None, Some(&mut flags), Some(&mut at), Some(&mut sample))
           .map_err(wrap("decoding (ReadSample)"))?;
         if let Some(sample) = sample {
+          let before = out.len();
           let buffer = sample.ConvertToContiguousBuffer().map_err(wrap("ConvertToContiguousBuffer"))?;
           let mut ptr = std::ptr::null_mut();
           let mut len = 0u32;
@@ -150,6 +197,15 @@ mod native {
             );
           }
           buffer.Unlock().map_err(wrap("Unlock"))?;
+          if !self.begun {
+            self.begun = true;
+            // The reader gives the time for WebM and MKV, and 0 for an MP4 whatever its edit list says.
+            let start_sec = (at as f64 / 10_000_000.0).max(self.edit_start_sec);
+            self.lead = lead_samples(start_sec, self.duration_sec, self.rate);
+            if self.lead > 0 {
+              self.held = out.split_off(before);
+            }
+          }
         }
         if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
           self.finished = true;
@@ -212,6 +268,29 @@ mod tests {
     assert!((seconds - 5.0).abs() < 0.05, "decoded {seconds} s");
     assert!(samples.iter().all(|s| (-1.0..=1.0).contains(s)));
     assert!(samples.iter().any(|s| s.abs() > 0.1), "the tone is audible");
+  }
+
+  #[test]
+  fn an_impossible_start_adds_no_silence() {
+    assert_eq!(lead_samples(5.0, Some(25.0), 16_000), 80_000);
+    assert_eq!(lead_samples(5.0, None, 16_000), 80_000);
+    assert_eq!(lead_samples(0.0, Some(25.0), 16_000), 0);
+    assert_eq!(lead_samples(-0.02, Some(25.0), 16_000), 0);
+    assert_eq!(lead_samples(25.0, Some(25.0), 16_000), 0, "it would start at the end");
+    assert_eq!(lead_samples(1_000_000.0, None, 16_000), 0, "a clock's time");
+  }
+
+  #[test]
+  fn audio_that_starts_late_has_silence_before_it() {
+    // One whose edit list says when, and one whose samples do.
+    for name in ["late-2s.mp4", "late-2s.webm"] {
+      let mut decoder = Decoder::open(&fixture(name)).unwrap();
+      let mut samples = Vec::new();
+      while decoder.next_block(&mut samples).unwrap() {}
+      let rate = decoder.rate() as f64;
+      let first = samples.iter().position(|s| s.abs() > 0.1).expect("the tone") as f64 / rate;
+      assert!((first - 2.0).abs() < 0.05, "{name}: the tone starts at {first} s");
+    }
   }
 
   #[test]

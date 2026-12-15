@@ -13,15 +13,12 @@ pub mod files;
 pub mod llm;
 pub mod speech;
 
+use crate::app_folder;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
 
 pub use speech::Role;
-
-/// `identifier` in tauri.conf.json: the unpackaged app's folder under `%LOCALAPPDATA%`, as the web view's (T17).
-const IDENTIFIER: &str = "io.github.danielbird.describe";
 
 /// Where a pack lives, and what it calls itself.
 #[derive(Debug, PartialEq, Eq)]
@@ -123,35 +120,14 @@ pub fn is_pinned(url: &str, file: &str) -> bool {
   )
 }
 
-/// Where a pack is kept: its `dir_env` in a debug build if it is set; otherwise `<folder>` in the installed app's
-/// LocalCache (kept across updates, removed on uninstall: Phase 33's D7), or in `%LOCALAPPDATA%\<identifier>`
-/// unpackaged.
+/// Where a pack is kept: its `dir_env` in a debug build if it is set; otherwise `<folder>` in the app's folder.
 pub fn root(place: &Place) -> Option<PathBuf> {
   if cfg!(debug_assertions)
     && let Some(dir) = std::env::var_os(place.dir_env).filter(|v| !v.is_empty())
   {
     return Some(PathBuf::from(dir));
   }
-  static APP: OnceLock<Option<PathBuf>> = OnceLock::new();
-  APP
-    .get_or_init(|| {
-      package_cache_dir()
-        .or_else(|| std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join(IDENTIFIER)))
-    })
-    .as_ref()
-    .map(|dir| dir.join(place.folder))
-}
-
-/// The installed app's `LocalCache`, or `None` without package identity.
-#[cfg(windows)]
-fn package_cache_dir() -> Option<PathBuf> {
-  let folder = windows::Storage::ApplicationData::Current().ok()?.LocalCacheFolder().ok()?;
-  Some(PathBuf::from(folder.Path().ok()?.to_os_string()))
-}
-
-#[cfg(not(windows))]
-fn package_cache_dir() -> Option<PathBuf> {
-  None
+  app_folder::path().map(|dir| dir.join(place.folder))
 }
 
 /// Whether `name` is one plain file name, so joining it onto a folder stays in that folder: not empty, `.` or `..`,

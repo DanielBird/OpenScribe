@@ -18,17 +18,30 @@ const ids = {
   zeroRetentionHelp: `${id}-zero-retention-help`,
   optionsPanel: `${id}-options-panel`,
   engine: `${id}-engine`,
+  engineNote: `${id}-engine-note`,
 };
 
 // Whether This computer is offered depends on the speech models (Phase 36, decision 2): ask Rust each time Setup opens,
 // as well as at start (main.ts).
 if (__DESKTOP__) onMounted(() => void useSpeechPackStore().refresh());
-const local = computed(() => settings.transcriptionEngine === 'local');
+/**
+ * Where the desktop app can transcribe. Foundry is listed before it is set up, with the way to Settings (Phase 42,
+ * decision 4), and stays chosen without its key. This computer is listed once its speech models are ready.
+ */
+const engines = computed(() => {
+  if (!__DESKTOP__) return [];
+  const { foundry, localAvailable } = settings;
+  return [
+    { id: 'elevenlabs', label: 'ElevenLabs', ready: true },
+    { id: 'foundry', label: 'Microsoft Foundry', ready: foundry !== null },
+    ...(localAvailable ? [{ id: 'local', label: 'This computer', ready: true } as const] : []),
+  ] as const;
+});
 const supports = computed(() => settings.transcription.supports);
 
 const optionsOpen = ref(false);
 // The keys are on Settings (D27); Setup only points there while the required one is missing.
-const keyMissing = computed(() => settings.keyRequired && settings.elevenLabsKey.trim() === '');
+const keyMissing = computed(() => settings.transcriptionMissing(settings.transcription) === 'key');
 
 // Auto-detect only where the engine reports what it detected: on this computer a language is chosen (Phase 36).
 const languages = computed(() =>
@@ -81,30 +94,33 @@ const optionsSummary = computed(() => {
         </div>
       </section>
 
-      <section v-if="settings.localAvailable" class="band" aria-labelledby="setup-engine">
+      <section v-if="engines.length > 0" class="band" aria-labelledby="setup-engine">
         <h2 id="setup-engine">Transcribe with</h2>
         <div class="band-content engine-content">
           <fieldset class="engine" aria-labelledby="setup-engine">
-            <label class="choice">
-              <input
-                type="radio"
-                :name="ids.engine"
-                value="elevenlabs"
-                :checked="!local"
-                @change="settings.setTranscriptionEngine('elevenlabs')"
-              />
-              ElevenLabs
-            </label>
-            <label class="choice">
-              <input
-                type="radio"
-                :name="ids.engine"
-                value="local"
-                :checked="local"
-                @change="settings.setTranscriptionEngine('local')"
-              />
-              This computer
-            </label>
+            <span v-for="engine in engines" :key="engine.id" class="engine-option">
+              <label class="choice" :class="{ disabled: !engine.ready }">
+                <input
+                  type="radio"
+                  :name="ids.engine"
+                  :value="engine.id"
+                  :checked="settings.transcriptionEngine === engine.id"
+                  :disabled="!engine.ready"
+                  :aria-describedby="engine.ready ? undefined : ids.engineNote"
+                  @change="settings.setTranscriptionEngine(engine.id)"
+                />
+                {{ engine.label }}
+              </label>
+              <button
+                v-if="!engine.ready"
+                :id="ids.engineNote"
+                type="button"
+                class="link-button note"
+                @click="nav.openSettings()"
+              >
+                Set up in Settings
+              </button>
+            </span>
           </fieldset>
         </div>
       </section>
@@ -247,7 +263,7 @@ const optionsSummary = computed(() => {
   color: var(--color-text);
 }
 
-/* Where to transcribe: the two choices on one line, the hint close under them. */
+/* Where to transcribe: the choices on one line, with the way to Settings beside one that isn't set up. */
 .engine-content {
   gap: var(--space-2);
 }
@@ -266,6 +282,22 @@ const optionsSummary = computed(() => {
   align-items: center;
   gap: var(--space-2);
   cursor: pointer;
+}
+
+.engine-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.choice.disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.note {
+  font-size: var(--font-size-sm);
 }
 
 .choice input {

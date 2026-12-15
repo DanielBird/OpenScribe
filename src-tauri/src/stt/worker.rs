@@ -6,9 +6,12 @@
 //! the app is gone (`run.rs`). Its peak memory is read through its process handle after it exits.
 
 use super::error::{SttError, SttErrorKind, without_path};
-use super::protocol::{DEVICES_FLAG, Event, GpuDevice, Job, WORKER_FLAG, WorkerResult};
+use super::protocol::{
+  CONVERT_FLAG, ConvertJob, Converted, DEVICES_FLAG, Event, GpuDevice, Job, WORKER_FLAG, WorkerResult,
+};
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -137,16 +140,21 @@ pub enum Finished {
 #[derive(Debug)]
 enum Ending {
   Done(WorkerResult),
+  Converted(Converted),
   DeviceMissing(String),
   ListingHung,
 }
 
-/// This exe as a worker, with no window: `--stt-worker` and `args`.
-fn worker_command(args: &[&std::ffi::OsStr]) -> Result<Command, SttError> {
-  let exe = std::env::current_exe().map_err(|e| SttError::new(SttErrorKind::Engine, format!("finding the app: {e}")))?;
-  let mut command = hidden_command(&exe);
+/// This exe, which is also the worker.
+pub fn this_exe() -> Result<PathBuf, SttError> {
+  std::env::current_exe().map_err(|e| SttError::new(SttErrorKind::Engine, format!("finding the app: {e}")))
+}
+
+/// `exe` as a worker, with no window: `--stt-worker` and `args`.
+fn worker_command(exe: &Path, args: &[&OsStr]) -> Command {
+  let mut command = hidden_command(exe);
   command.arg(WORKER_FLAG).args(args);
-  Ok(command)
+  command
 }
 
 /// `exe` started with no console window: either worker (Gemma's too, `llm/worker.rs`).
@@ -165,9 +173,8 @@ pub(crate) fn hidden_command(exe: &Path) -> Command {
 /// that crashes or hangs can't take the app with it. Empty if the engine won't load, finds no card, or the worker
 /// fails; `ListingHung` if it hasn't answered within `timeout`, and it is ended.
 pub fn devices(runtime_dir: &Path, timeout: Duration) -> Result<Vec<GpuDevice>, ListingHung> {
-  let Ok(mut command) = worker_command(&[DEVICES_FLAG.as_ref(), runtime_dir.as_os_str()]) else {
-    return Ok(Vec::new());
-  };
+  let Ok(exe) = this_exe() else { return Ok(Vec::new()) };
+  let mut command = worker_command(&exe, &[DEVICES_FLAG.as_ref(), runtime_dir.as_os_str()]);
   command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
   let Ok(mut child) = command.spawn() else { return Ok(Vec::new()) };
   let stopper = Stopper::for_child(&child);
@@ -204,8 +211,69 @@ fn devices_in(stdout: impl std::io::Read) -> Vec<GpuDevice> {
 
 /// Runs `job` in a worker, calling `on_event` for each `Started` and `Progress` event. Blocks until the worker exits,
 /// except when listing the job's card hangs (audit GPU-2): that worker is ended and not waited for, as the probe isn't.
-pub fn run(job: &Job, running: &Running, mut on_event: impl FnMut(&Event)) -> Result<Finished, SttError> {
-  let mut command = worker_command(&[])?;
+pub fn run(job: &Job, running: &Running, on_event: impl FnMut(&Event)) -> Result<Finished, SttError> {
+  let request = Request {
+    exe: &this_exe()?,
+    args: &[],
+    line: serde_json::to_string(job).unwrap_or_default(),
+    recording: &job.recording,
+    on_a_card: job.device.is_some(),
+  };
+  let (ending, peak_memory_bytes) = ask(&request, running, on_event)?;
+  Ok(match ending {
+    Ending::Done(result) => Finished::Done(Outcome { result, peak_memory_bytes }),
+    Ending::DeviceMissing(reason) => Finished::DeviceMissing { reason },
+    Ending::ListingHung => Finished::ListingHung,
+    Ending::Converted(_) => return Err(unexpected()),
+  })
+}
+
+/// Converts a recording for Microsoft Foundry in a worker, which is `exe`: the app, or in a test the app it built.
+/// Calls `on_event` as `run` does, and blocks until the worker exits.
+pub fn convert(
+  exe: &Path,
+  job: &ConvertJob,
+  running: &Running,
+  on_event: impl FnMut(&Event),
+) -> Result<Converted, SttError> {
+  let request = Request {
+    exe,
+    args: &[CONVERT_FLAG.as_ref()],
+    line: serde_json::to_string(job).unwrap_or_default(),
+    recording: &job.recording,
+    on_a_card: false,
+  };
+  match ask(&request, running, on_event)? {
+    (Ending::Converted(converted), _) => Ok(converted),
+    _ => Err(unexpected()),
+  }
+}
+
+/// A worker that did something else than it was asked.
+fn unexpected() -> SttError {
+  SttError::new(SttErrorKind::Engine, "the worker gave another job's result")
+}
+
+/// What a worker is started for.
+struct Request<'a> {
+  exe: &'a Path,
+  /// After `WORKER_FLAG`.
+  args: &'a [&'a OsStr],
+  /// Its one line on stdin.
+  line: String,
+  /// Left out of a crash's detail.
+  recording: &'a Path,
+  /// Whether it lists the cards first, which has a deadline, and whose crash is the card's.
+  on_a_card: bool,
+}
+
+/// Starts a worker for `request` and listens to it until it ends. With how it ended, its peak memory.
+fn ask(
+  request: &Request,
+  running: &Running,
+  mut on_event: impl FnMut(&Event),
+) -> Result<(Ending, Option<u64>), SttError> {
+  let mut command = worker_command(request.exe, request.args);
   command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
   if running.is_cancelled() {
     return Err(SttError::new(SttErrorKind::Cancelled, "cancelled before the engine started"));
@@ -216,9 +284,8 @@ pub fn run(job: &Job, running: &Running, mut on_event: impl FnMut(&Event)) -> Re
     let _ = child.kill();
   }
 
-  let line = serde_json::to_string(job).unwrap_or_default();
   if let Some(mut stdin) = child.stdin.take() {
-    let _ = writeln!(stdin, "{line}");
+    let _ = writeln!(stdin, "{}", request.line);
   }
   let stderr_tail = Arc::new(Mutex::new(Vec::<String>::new()));
   let stderr_thread = child.stderr.take().map(|stderr| {
@@ -234,7 +301,7 @@ pub fn run(job: &Job, running: &Running, mut on_event: impl FnMut(&Event)) -> Re
   });
 
   // Only a run on a card lists the cards, and only that has a deadline, until the worker says the card is there.
-  let deadline = job.device.as_ref().map(|_| Instant::now() + LISTING_TIMEOUT);
+  let deadline = request.on_a_card.then(|| Instant::now() + LISTING_TIMEOUT);
   let outcome = child.stdout.take().and_then(|stdout| read_events(&lines_of(stdout), running, deadline, &mut on_event));
   if let Some(Ok(Ending::ListingHung)) = outcome {
     // Ended, but a driver that hangs might not let it end: neither it nor its stderr is waited for. Its job object is
@@ -245,7 +312,7 @@ pub fn run(job: &Job, running: &Running, mut on_event: impl FnMut(&Event)) -> Re
     if running.is_cancelled() {
       return Err(SttError::new(SttErrorKind::Cancelled, "cancelled"));
     }
-    return Ok(Finished::ListingHung);
+    return Ok((Ending::ListingHung, None));
   }
   let status = child.wait();
   #[cfg(windows)]
@@ -261,15 +328,13 @@ pub fn run(job: &Job, running: &Running, mut on_event: impl FnMut(&Event)) -> Re
     return Err(SttError::new(SttErrorKind::Cancelled, "cancelled"));
   }
   match outcome {
-    Some(Ok(Ending::Done(result))) => Ok(Finished::Done(Outcome { result, peak_memory_bytes: peak })),
-    Some(Ok(Ending::DeviceMissing(reason))) => Ok(Finished::DeviceMissing { reason }),
-    Some(Ok(Ending::ListingHung)) => Ok(Finished::ListingHung),
+    Some(Ok(ending)) => Ok((ending, peak)),
     Some(Err(error)) => Err(error),
     None => {
       let code = status.ok().and_then(|s| s.code());
       let tail = stderr_tail.lock().map(|t| t.join("\n")).unwrap_or_default();
-      let error = crashed(code, &tail, &job.recording);
-      Err(if job.device.is_some() { on_a_card(error) } else { error })
+      let error = crashed(code, &tail, request.recording);
+      Err(if request.on_a_card { on_a_card(error) } else { error })
     }
   }
 }
@@ -329,6 +394,7 @@ fn read_events(
     match Event::from_line(&line) {
       Some(Event::DeviceFound) => deadline = None,
       Some(Event::Done(result)) => outcome = Some(Ok(Ending::Done(result))),
+      Some(Event::Converted(converted)) => outcome = Some(Ok(Ending::Converted(converted))),
       Some(Event::Failed { kind, detail }) => {
         running.end();
         return Some(Err(SttError::new(kind, detail)));

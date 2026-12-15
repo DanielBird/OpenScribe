@@ -212,6 +212,18 @@ describe('validateList', () => {
     expect(result.invalid.map((i) => i.term)).toEqual(['bad [1]', 'bad {2}']);
   });
 
+  it('counts the words of the whole list where the provider limits that', () => {
+    const limits = { ...LIMITS, maxTotalWords: 5 };
+    expect(
+      validateList(['one two', 'bad [x] y', 'three', 'four five six', 'seven'], limits),
+    ).toEqual({
+      valid: ['one two', 'three'],
+      invalid: [{ term: 'bad [x] y', issues: ['unsupported_chars'] }],
+      overLimit: ['four five six', 'seven'],
+    });
+    expect(validateList(['one two', 'three four five'], limits).overLimit).toEqual([]);
+  });
+
   it('handles an empty list', () => {
     expect(validateList([], LIMITS)).toEqual({ valid: [], invalid: [], overLimit: [] });
   });

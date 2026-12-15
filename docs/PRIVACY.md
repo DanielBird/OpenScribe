@@ -1,6 +1,6 @@
 # DeScribe privacy statement
 
-*Last updated: 29 November 2026*
+*Last updated: 15 December 2026*
 
 This statement explains what personal data DeScribe handles, where it goes, and how you control it. It covers the
 DeScribe desktop app from the Microsoft Store and the single-file version that runs in Edge or Chrome. DeScribe is
@@ -11,11 +11,11 @@ published by Dtype ("we", "us").
 - **We don't collect your data.** There is no DeScribe server or account, and no analytics or advertising. The app
   sends nothing to us.
 - **Your recordings and transcripts go to the AI providers you choose.** The app sends them straight from your
-  computer to ElevenLabs, Anthropic or Google, using API keys that you supply. Their own terms and privacy policies
-  apply to that data.
+  computer to ElevenLabs, Anthropic or Google, or, in the desktop app, to your own Microsoft Foundry resource, using
+  API keys that you supply. Their own terms and privacy policies apply to that data.
 - **Or your recordings stay on your computer.** In the desktop app, you can choose to transcribe on your computer
-  instead of with ElevenLabs. The recording is then not sent anywhere. The speech models this needs are downloaded
-  from Hugging Face when you ask for them.
+  instead of with ElevenLabs or Microsoft. The recording is then not sent anywhere. The speech models this needs are
+  downloaded from Hugging Face when you ask for them.
 - **Or your transcripts stay on your computer too.** In the desktop app, you can choose Google's Gemma model, which
   runs on your computer, to translate, summarise and answer questions. Your transcripts, summaries and chats are then
   not sent anywhere. The model is downloaded from Hugging Face when you ask for it.
@@ -28,12 +28,12 @@ names, and anything said in a conversation. DeScribe handles:
 
 | Data | Where it goes |
 |---|---|
-| **Audio and video recordings** you choose to transcribe | Sent to ElevenLabs for transcription, or, in the desktop app, transcribed on your computer and not sent anywhere. Not saved by DeScribe. |
-| **Glossary terms** (for example names and product terms) | Sent to ElevenLabs with each recording, and to Anthropic or Google when you translate (not with Gemma, which runs on your computer). Saved on your computer, and with each transcript you add to a project. |
-| **Transcripts** (the text, speaker labels, timestamps and the recording's file name) | The last transcript is saved on your computer. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini; with Gemma, in the desktop app, not sent anywhere. Saved in your project folder if you add it to a project. |
-| **Project briefs, summaries, questions and chats** | Sent to the provider chosen for the project (Anthropic or Google) when you analyse a project or ask about it, or, with Gemma chosen in the desktop app, not sent anywhere. Saved in your project folder. |
+| **Audio and video recordings** you choose to transcribe | Sent to ElevenLabs for transcription, or, in the desktop app, to your Microsoft Foundry resource if you choose it, or transcribed on your computer and not sent anywhere. Not saved by DeScribe, apart from a temporary copy while Microsoft Foundry transcribes ([below](#data-stored-on-your-computer)). |
+| **Glossary terms** (for example names and product terms) | Sent to ElevenLabs or Microsoft, whichever transcribes, with each recording, and to Anthropic, Google or Microsoft when you translate (not with Gemma, which runs on your computer). Saved on your computer, and with each transcript you add to a project. |
+| **Transcripts** (the text, speaker labels, timestamps and the recording's file name) | The last transcript is saved on your computer. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini, and to Microsoft Foundry only when you do so with Claude in Foundry, in the desktop app; with Gemma, in the desktop app, not sent anywhere. Saved in your project folder if you add it to a project. |
+| **Project briefs, summaries, questions and chats** | Sent to the provider chosen for the project (Anthropic or Google, or Microsoft in the desktop app) when you analyse a project or ask about it, or, with Gemma chosen in the desktop app, not sent anywhere. Saved in your project folder. |
 | **Your name** (optional, in Settings) | Saved on your computer, and shown on the chats you save in a project. If you leave it empty, DeScribe uses a random name. |
-| **API keys** for ElevenLabs, Anthropic and Google | Sent only to the provider each key belongs to, to sign your requests. Saved on your computer only if you tick **Remember keys on this computer**. |
+| **API keys** for ElevenLabs, Anthropic, Google and Microsoft Foundry | Sent only to the provider each key belongs to, to sign your requests. Saved on your computer only if you tick **Remember keys on this computer**. |
 
 DeScribe doesn't collect your location, contacts, device identifiers, usage statistics or crash reports.
 
@@ -45,14 +45,16 @@ doesn't use your data for advertising, profiling or any other purpose.
 
 ## Who receives your data
 
-DeScribe connects only to these four services. The desktop app connects to Hugging Face only to download the speech
-models or Gemma, when you ask it to, and sends it none of your data.
+DeScribe connects only to these five services, and to the last two only from the desktop app. It connects to Microsoft
+Foundry only if you set it up, and to Hugging Face only to download the speech models or Gemma, when you
+ask it to. It sends Hugging Face none of your data.
 
 | Provider | Receives | Privacy policy | Terms |
 |---|---|---|---|
 | ElevenLabs (speech to text) | Recordings and glossary | [elevenlabs.io/privacy-policy](https://elevenlabs.io/privacy-policy) | [elevenlabs.io/terms-of-use](https://elevenlabs.io/terms-of-use) |
 | Anthropic (Claude) | Transcript text, glossary, project briefs, summaries, questions and chats | [anthropic.com/legal/privacy](https://www.anthropic.com/legal/privacy) | [anthropic.com/legal/commercial-terms](https://www.anthropic.com/legal/commercial-terms) |
 | Google (Gemini) | Transcript text, glossary, project briefs, summaries, questions and chats | [policies.google.com/privacy](https://policies.google.com/privacy) | [ai.google.dev/gemini-api/terms](https://ai.google.dev/gemini-api/terms) |
+| Microsoft (Microsoft Foundry, desktop app only) | For transcription: the audio of your recordings and the glossary. For Claude in Foundry: transcript text, glossary, project briefs, summaries, questions and chats, which Anthropic processes too ([below](#microsoft-foundry)). | [privacy.microsoft.com](https://privacy.microsoft.com/privacystatement) | [azure.microsoft.com/support/legal](https://azure.microsoft.com/support/legal/) |
 | Hugging Face (desktop app only, the speech models' and Gemma's downloads) | The download request and your computer's IP address, as any website does. None of your recordings, transcripts, keys or settings. | [huggingface.co/privacy](https://huggingface.co/privacy) | [huggingface.co/terms-of-service](https://huggingface.co/terms-of-service) |
 
 You (or your organisation) hold the account and API key with each provider, so the data is processed under your
@@ -80,6 +82,32 @@ retention off.
 
 We never receive your data, so we can't sell, rent, share or disclose it.
 
+### Microsoft Foundry
+
+In the desktop app only, and only if you enter your own (or your organisation's) Microsoft Foundry resource in Settings.
+
+**Transcription:** when you choose **Microsoft Foundry** on Setup, DeScribe sends the recording's audio and the glossary to
+Microsoft's MAI-Transcribe model through that resource. It converts the audio on your computer first, and doesn't send
+the picture of a video. (An Ogg Opus file is sent as it is.) Microsoft says that it doesn't store the audio or the
+transcript after it has replied, and that it processes them in the resource's region or data zone. To tell speakers
+apart, it extracts characteristics of their voices, and discards them when it has finished
+([Microsoft's page on speech data](https://learn.microsoft.com/azure/foundry/responsible-ai/speech-service/speech-to-text/data-privacy-security)).
+
+**Claude in Foundry:** when you choose it to translate, summarise or answer questions, the text goes to the Claude model
+deployed in that resource. Anthropic, not Microsoft, operates that service. It processes your text as an independent
+processor, and its [commercial terms](https://www.anthropic.com/legal/commercial-terms) and data terms apply as well as
+Microsoft's
+([Microsoft's page on Claude's data](https://learn.microsoft.com/azure/foundry/responsible-ai/claude-models/data-privacy)).
+Where that happens depends on how Claude was deployed, which DeScribe can't see:
+- **Hosted on Azure** (the default): your text is processed on Azure, and anything kept, such as content flagged for a
+  safety review, is stored there. Anthropic keeps records without your text, such as usage, billing and safety scores,
+  on its own systems outside Azure.
+- **Hosted on Anthropic's infrastructure:** your text is processed there, which may be outside Azure.
+- Either way, it isn't tied to the resource's region. A US Data Zone deployment runs in the United States, and a Global
+  one can run in other countries.
+
+Whoever manages the resource can tell you how Claude was deployed.
+
 ## Data stored on your computer
 
 - **The desktop app** keeps its data in its own storage in your Windows user profile. Uninstalling DeScribe deletes
@@ -94,6 +122,10 @@ Otherwise, keys are kept only until you close the app or the browser tab.
 the last transcription on your computer took. **Remove** in Settings deletes them, and uninstalling DeScribe does
 too.
 
+**A copy of the recording's audio** is kept in the desktop app's own storage while Microsoft Foundry transcribes it,
+about 115 MB for each hour. DeScribe deletes it when the transcription finishes, fails or is cancelled, and when you
+close the app. If the app stops unexpectedly, the copy is deleted the next time it starts.
+
 **Project folders** are ordinary folders that you choose, for example on OneDrive or SharePoint. DeScribe saves
 transcripts, summaries and chats there. Anyone who can open the folder can read them, so choose a folder that only
 the right people can access.
@@ -103,8 +135,9 @@ the right people can access.
 ## How to see, export and delete your data
 
 - **Settings → Forget all keys** deletes your saved API keys.
-- **Settings → Clear saved data** deletes your glossary, settings (including your name), last transcript, the link to
-  your project and the copy of its text from this computer. It doesn't touch your project folder, the speech models or Gemma.
+- **Settings → Clear saved data** deletes your glossary, settings (including your name and the name of your Microsoft
+  Foundry resource), last transcript, the link to your project and the copy of its text from this computer. It doesn't
+  touch your project folder, the speech models or Gemma.
 - **Settings → Transcribe on this computer → Remove** deletes the speech models.
 - **Settings → Gemma on this computer → Remove Gemma** deletes Gemma.
 - **Your project folder** is yours to manage. Delete or move its files as you would any others.
@@ -121,23 +154,27 @@ computer only to remember the data listed above.
 ## Artificial intelligence
 
 DeScribe uses AI models from ElevenLabs, Anthropic and Google to transcribe, translate, summarise and answer
-questions. In the desktop app it can also transcribe with NVIDIA's speech models (Parakeet and Nemotron Diarization),
-which run on your computer, and translate, summarise and answer questions with Google's Gemma 4, which runs on your
-computer too. AI output can be wrong. Check transcripts, translations and summaries before you rely on them, especially
+questions. In the desktop app it can also transcribe with Microsoft's MAI-Transcribe, through Microsoft Foundry, or with
+NVIDIA's speech models (Parakeet and Nemotron Diarization), which run on your computer. It can also translate, summarise
+and answer questions there with Claude through Microsoft Foundry, or with Google's Gemma 4, which runs on your computer
+too. AI output can be wrong. Check transcripts, translations and summaries before you rely on them, especially
 names, numbers and quotes. We don't train AI models, and DeScribe doesn't send your data to us for that purpose.
 
 ## Security
 
 DeScribe sends data to the providers over encrypted HTTPS connections, and its content security policy blocks
-connections to any other address. The desktop app downloads the speech models and Gemma over HTTPS from fixed addresses on
-Hugging Face that are built into the app, and checks each file before using it. API keys are never written to logs, web addresses or error messages. In the
+connections to any other address. In the desktop app, the policy also allows the two Microsoft domains that Foundry
+resources use; DeScribe connects only to the resource you name in Settings. The desktop app downloads the speech models
+and Gemma over HTTPS from fixed addresses on Hugging Face that are built into the app, and checks each file before using
+it. API keys are never written to logs, web addresses or error messages. In the
 single-file version, remembered keys can be read by any other web page you open from a file on your computer. If you
 share a computer, leave **Remember keys on this computer** unticked.
 
 ## Where your data is processed
 
 The providers may process your data outside your country, including in the United States. Their privacy policies
-describe where they process data and how they protect it when they move it across borders.
+describe where they process data and how they protect it when they move it across borders. For Microsoft Foundry, see
+[above](#microsoft-foundry).
 
 ## Children
 

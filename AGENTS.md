@@ -20,12 +20,12 @@ The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX f
 | UI | Vue 3, Composition API, `<script setup lang="ts">` single-file components |
 | Language | TypeScript 6.0 (`~6.0`; `typescript-eslint` does not support 6.1+/7 yet), `strict: true`. Node ≥ 22.12. |
 | Build | Vite + `vite-plugin-singlefile` → `dist/describe.html` |
-| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). |
+| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). Microsoft Foundry, with the user's own resource and key (D66): MAI-Transcribe-2.5 (`src/providers/transcription/foundry/`, the recording converted first by `src-tauri/src/foundry/`) and Claude (`src/providers/llm/foundry/`). |
 | State | Pinia |
 | Styling | Plain scoped CSS + design tokens in `src/ui/styles/tokens.css`. No UI kit, no CSS framework. |
 | Unit / component tests | Vitest + `@vue/test-utils` + `happy-dom` (+ `fake-indexeddb` where needed) |
 | E2E tests | Playwright, run against the **built** `dist/describe.html` over `file://`, with API calls mocked by `page.route()` |
-| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@google/genai`; in the desktop build only, `@tauri-apps/api` (D53) |
+| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@google/genai`; in the desktop build only, `@tauri-apps/api` (D53) and `@anthropic-ai/foundry-sdk` 0.6.x (D66) |
 
 Adding any other runtime dependency requires a one-line entry in [docs/DECISIONS.md](docs/DECISIONS.md)
 explaining why. Dev dependencies are fine when needed.
@@ -69,6 +69,11 @@ explaining why. Dev dependencies are fine when needed.
      desktop app by the CSP in `src-tauri/tauri.conf.json`. Adding a host means updating the CSP (`API_HOSTS` in
      `vite.config.ts`), `connect-src` in `tauri.conf.json`, `ALLOWED_HOSTS` in `scripts/verify-single-file.mjs` (which
      fails when the three disagree), `docs/DECISIONS.md`, and the data-flow text in Settings' About section.
+   - **The page, in the desktop app only,** may also talk to the user's own Microsoft Foundry resource:
+     `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com` (DECISIONS.md D66). The addresses are
+     built only in `src/providers/foundry/resource.ts`, from a checked resource name, and by the Foundry SDK. The same
+     script fails if the desktop CSP has any other extra host, or the web build contains Foundry's hosts or SDK
+     (`DESKTOP_ONLY_HOSTS`, `FOUNDRY_MARKERS`).
    - **Rust, in the desktop app,** downloads only the URLs in `src-tauri/speech-pack/pack.json` and
      `src-tauri/llm-pack/pack.json` (Gemma's, D63), compiled into the exe: each one HTTPS on `huggingface.co`, pinned
      to a commit (`pack::is_pinned`, checked by `cargo test` for both lists), and the HTTPS hosts its redirects name.
@@ -88,6 +93,8 @@ explaining why. Dev dependencies are fine when needed.
    - `src/desktop/**` (the desktop app's Rust side: the recording handed over, the close guard) never imports Vue,
      stores, storage or UI. `src/desktop/ipc.ts` is the only code that imports `@tauri-apps/api` or touches
      WebView2's `chrome.webview` (D53).
+   - `src/providers/foundry/**` is what the two Foundry providers share: the resource, signing in, errors.
+     `src/providers/llm/foundry/client.ts` is the only code that imports `@anthropic-ai/foundry-sdk` (D66).
    - Stores (`src/stores/**`) orchestrate providers, features, media and storage, and never import from `src/ui/`.
      Components talk to stores. Only stores use `src/storage/`.
    - `src/storage/folder.ts` is the only code that calls the File System Access API (`showDirectoryPicker` and
@@ -157,8 +164,8 @@ explaining why. Dev dependencies are fine when needed.
 - Stub parameters that are intentionally unused are prefixed with `_` (allowed by the lint config).
 - Import zod only as `import { z } from '<relative path>/lib/zod'` (DECISIONS T8: jitless mode, so it never needs
   eval under our CSP). ESLint rejects direct `zod` imports.
-- Test fixtures under `fixtures/elevenlabs/` are generated by `node scripts/make-elevenlabs-fixtures.mjs`. Edit the
-  script, not the JSON files.
+- Test fixtures under `fixtures/elevenlabs/` are generated by `node scripts/make-elevenlabs-fixtures.mjs`, and those
+  under `fixtures/foundry/` by `node scripts/make-foundry-fixtures.mjs`. Edit the script, not the JSON files.
 - `fixtures/audio/tone-5s.wav` (the e2e test recording) is generated by `node scripts/make-test-audio.mjs`. Edit the
   script, not the WAV.
 - `THIRD-PARTY-NOTICES*.txt` (shown in Settings → About → Licences) are generated by `npm run notices`. Run it after

@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import length from '../../../../fixtures/foundry/error-400-length.json';
+import language from '../../../../fixtures/foundry/error-400-language.json';
+import error401 from '../../../../fixtures/foundry/error-401.json';
+import error403 from '../../../../fixtures/foundry/error-403.json';
+import error404 from '../../../../fixtures/foundry/error-404.json';
+import timeout from '../../../../fixtures/foundry/error-408.json';
+import error413 from '../../../../fixtures/foundry/error-413.json';
+import error415 from '../../../../fixtures/foundry/error-415.json';
+import rateLimit from '../../../../fixtures/foundry/error-429.json';
+import daily from '../../../../fixtures/foundry/error-429-daily-assumed.json';
+import diarization from '../../../../fixtures/foundry/error-503-diarization.json';
+import { technicalDetails } from '../../errors';
+import { parseFoundryError, type FoundryFailure } from '../../foundry/errors';
+import { FOUNDRY_AUDIO_ERROR_KINDS, FoundryAudioError } from './bridge';
+import {
+  audioError,
+  FOUNDRY_SPEECH_MESSAGES,
+  gaveUpError,
+  isDailyLimit,
+  isTemporary,
+  maybeTooLong,
+  oggOpusError,
+  speechError,
+} from './errors';
+
+const KEY = 'test-key-SENTINEL-0123';
+const NOW = new Date('2026-12-15T15:30:00Z');
+
+const failure = (status: number, body: unknown = {}): FoundryFailure => ({
+  status,
+  requestId: 'req-1',
+  ...parseFoundryError(typeof body === 'string' ? body : JSON.stringify(body)),
+});
+const shown = (status: number, body?: unknown) => speechError(failure(status, body), KEY, NOW);
+
+describe('a refused request', () => {
+  it.each([
+    [0, '', 'network', /^Couldn't reach your Foundry resource/],
+    [401, error401, 'auth', /doesn't accept this key/],
+    [403, error403, 'auth', /may accept only some networks/],
+    [404, error404, 'validation', /couldn't find this resource. Check the endpoint/],
+    [429, rateLimit, 'rate_limit', /Try again in a minute/],
+    [408, timeout, 'server', /had a problem/],
+    [503, diarization, 'server', /had a problem/],
+    [413, error413, 'validation', /Please report this/],
+    [415, error415, 'validation', /Please report this/],
+    [400, language, 'validation', /recording: No language was identified in the audio\.$/],
+    [422, {}, 'validation', /^Microsoft Foundry couldn't process the recording\.$/],
+  ])('%s is explained', (status, body, kind, message) => {
+    const error = shown(status, body);
+    expect(error.kind).toBe(kind);
+    expect(error.userMessage).toMatch(message);
+    expect(error.opts.status).toBe(status);
+    expect(technicalDetails(error)).toContain('request req-1');
+  });
+
+  it('starts a refusal as the caller says, and nothing else', () => {
+    const start = "Microsoft Foundry couldn't run it";
+    const message = (status: number, body: unknown) =>
+      speechError(failure(status, body), KEY, NOW, start).userMessage;
+    expect(message(400, language)).toBe(`${start}: No language was identified in the audio.`);
+    expect(message(422, {})).toBe(`${start}.`);
+    // Verify has no recording to report.
+    for (const body of [error413, error415]) {
+      const status = body === error413 ? 413 : 415;
+      expect(message(status, body)).toMatch(/^Microsoft Foundry couldn't run it[:.]/);
+      expect(message(status, body)).not.toContain('recording');
+    }
+    expect(message(401, error401)).toBe(shown(401, error401).userMessage);
+  });
+
+  it('never shows the key, also where a long reason is cut', () => {
+    const echo = `${'x'.repeat(290)} ${KEY} was refused`;
+    for (const status of [400, 401, 413, 429, 500]) {
+      const error = shown(status, { error: { code: KEY, message: echo } });
+      const all = `${error.userMessage}\n${technicalDetails(error)}`;
+      expect(all).not.toContain('SENTINEL');
+      expect(all).not.toContain(KEY.slice(0, 8));
+    }
+  });
+});
+
+describe('the daily audio limit', () => {
+  beforeEach(() => vi.stubEnv('TZ', 'Europe/Oslo'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('says when the hours reset, on this computer’s clock', () => {
+    const error = shown(429, daily);
+    expect(error.kind).toBe('quota');
+    expect(error.userMessage).toMatch(
+      /used today's transcription hours\. They reset at \d\d:\d\d\.$/,
+    );
+    const reset = new Date('2026-12-16T00:00:00Z');
+    const local = `${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`;
+    expect(error.userMessage).toContain(local);
+  });
+
+  it.each([
+    ['You used 100 audio hours per day.', true],
+    ['The audio quota of this resource is used up.', true],
+    ['Requests exceeded the call rate limit. Retry after 10 seconds.', false],
+    ['Too many audio requests.', false],
+    ['', false],
+  ])('is recognised by its words only: %s', (message, expected) => {
+    expect(isDailyLimit({ status: 429, message })).toBe(expected);
+    expect(isDailyLimit({ status: 400, message })).toBe(false);
+  });
+});
+
+describe('what a failure means for the run', () => {
+  it.each([
+    // status, body, sent again, shorter parts
+    [0, '', true, false],
+    [408, timeout, true, true],
+    [429, rateLimit, true, false],
+    [429, daily, false, false],
+    [500, '', true, true],
+    [503, diarization, true, true],
+    [501, '', false, true],
+    [400, length, false, true],
+    [400, language, false, false],
+    [401, error401, false, false],
+    [413, error413, false, false],
+  ])('%s: sent again %#', (status, body, again, shorter) => {
+    expect([isTemporary(failure(status, body)), maybeTooLong(failure(status, body))]).toEqual([
+      again,
+      shorter,
+    ]);
+  });
+
+  it('names the shortest part that failed in Technical details', () => {
+    const error = gaveUpError(failure(503, diarization), 'part 3 of 9, 10 min', KEY);
+    expect(error.userMessage).toBe(FOUNDRY_SPEECH_MESSAGES.gaveUp);
+    expect(technicalDetails(error)).toMatch(
+      /^server · HTTP 503\ndiarization_unavailable: part 3 of 9, 10 min: MAI service/,
+    );
+    expect(gaveUpError(failure(500), 'part 1 of 1, 5 min', KEY).opts.detail).toBe(
+      'part 1 of 1, 5 min (request req-1)',
+    );
+  });
+});
+
+describe('an Ogg Opus file', () => {
+  it.each([
+    [400, length, 'validation'],
+    [413, error413, 'validation'],
+    [408, timeout, 'server'],
+    [503, diarization, 'server'],
+  ])('needs another format after a %s', (status, body, kind) => {
+    const error = oggOpusError(failure(status, body), KEY, NOW);
+    expect([error.kind, error.userMessage]).toEqual([kind, FOUNDRY_SPEECH_MESSAGES.oggOpus]);
+  });
+
+  it('has the usual message for anything else', () => {
+    expect(oggOpusError(failure(401, error401), KEY, NOW).kind).toBe('auth');
+  });
+});
+
+describe('a failure on this computer', () => {
+  it.each(FOUNDRY_AUDIO_ERROR_KINDS)('%s has a message, with its detail kept apart', (kind) => {
+    const error = audioError(new FoundryAudioError(kind, 'the detail'));
+    expect(error.userMessage).not.toContain('the detail');
+    expect(error.opts.detail).toBe(`${kind}: the detail`);
+    expect(error.kind === 'aborted').toBe(kind === 'cancelled');
+  });
+});

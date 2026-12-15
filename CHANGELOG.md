@@ -6,14 +6,35 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop app: Microsoft Foundry.** If your organisation has a Microsoft Foundry resource, enter its endpoint and key
+  under **Microsoft Foundry** in Settings, and choose the Claude model deployed in it. **Verify** checks both. DeScribe
+  can then:
+  - **transcribe with Microsoft's MAI-Transcribe-2.5:** choose **Microsoft Foundry** under **Transcribe with** on Setup. It
+    finds the speakers, detects the language and uses your glossary. DeScribe prepares the recording on your computer
+    first, and sends one longer than an hour in parts;
+  - **translate, summarise and answer questions with Claude in Foundry:** choose it in the Translate dialog, or as a
+    project's model.
+
+  No ElevenLabs, Claude or Gemini key is needed, and Azure bills what you use. Transcripts and summaries made with it
+  open in the HTML file too. The [privacy statement](docs/PRIVACY.md) says where your data goes.
+
+### Changed
+
+- **Desktop app:** Setup always shows **Transcribe with**. It used to appear only once the speech models were downloaded.
+
 ### Fixed
 
 - **A lost connection during a chat answer with Claude** now says so at once. DeScribe used to ask the question up to three
   times, which could cost more, and then said that it couldn't read the reply.
 - **A question typed in the project chat** is kept when you open another page, such as Settings, before sending it.
+  It stays with the project you typed it in.
 - **A refused API key** no longer makes DeScribe ask for another provider's key after you switch the project's model.
 - **The chat's cost with Sonnet 5.5** was shown too high: text that Claude reads from its cache costs half of what DeScribe
   counted.
+- **Times in a video whose sound starts late** are now right when you transcribe on this computer. They were too early by
+  as long as the sound waits, so playing a turn started in the wrong place.
 
 ## [1.5.1] - 2026-12-05
 

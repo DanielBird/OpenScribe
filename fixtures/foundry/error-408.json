@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "Timeout",
+    "message": "The operation was timeout."
+  }
+}

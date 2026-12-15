@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGlossaryStore } from '../../stores/glossary';
+import { useSettingsStore } from '../../stores/settings';
 import GlossaryEditor from './GlossaryEditor.vue';
 
 const STORAGE_KEY = 'describe.v1.glossary';
@@ -318,6 +319,24 @@ describe('GlossaryEditor', () => {
       const skipped = chips().filter((c) => c.classes('skipped'));
       expect(skipped).toHaveLength(1);
       expect(skipList().get('li').text()).toBe('term 1000: over the limit of 1000 terms');
+    });
+
+    it('follows the engine: Foundry takes these terms, and limits the words in the list (Phase 42)', async () => {
+      vi.stubGlobal('__DESKTOP__', true);
+      const words = Array.from({ length: 9999 }, (_, i) => `w${i}`).join(' ');
+      mountEditor(['Foo [bar]', words, 'over']);
+      expect(skipList().get('summary').text()).toBe('2 terms will be skipped');
+      useSettingsStore().setTranscriptionEngine('foundry');
+      await wrapper!.vm.$nextTick();
+      expect(
+        skipList()
+          .findAll('li')
+          .map((li) => li.text().slice(-40)),
+      ).toEqual([
+        expect.stringContaining('over the limit of 10,000 words'),
+        'over: over the limit of 10,000 words',
+      ]);
+      vi.unstubAllGlobals();
     });
 
     it('shows no notice when every term is valid', () => {

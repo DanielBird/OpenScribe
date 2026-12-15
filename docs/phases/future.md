@@ -27,7 +27,8 @@ speaker misattributions). The user accepts or rejects each suggestion.
 ## F2 — More transcription providers
 
 *Partly delivered by Phases 33–36 (DECISIONS D50, D56): the desktop app has a second provider, `local`, and Setup's
-choice between it and ElevenLabs (`supports` hides what a provider can't take). A third provider would add its id
+choice between it and ElevenLabs (`supports` hides what a provider can't take). Phase 42 (D66) added the third, `foundry`:
+MAI-Transcribe-2.5 in the user's own Microsoft Foundry resource, with its own glossary limits. A fourth would add its id
 and its place in that choice.*
 
 **Hooks:** the `TranscriptionProvider` interface, the `NormalizedTranscription` tokens, provider-agnostic

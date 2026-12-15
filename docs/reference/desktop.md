@@ -17,7 +17,8 @@ The same Vue app as the HTML file, in a Tauri 2 window, which draws with WebView
 `__DESKTOP__` is the only switch in `src/`. The Rust side is configuration, the launch splash, the close guard and
 transcription on the computer ([below](#transcribing-on-this-computer-phase-34)) with its speech models' download
 ([below](#the-speech-models-download-phase-35)), and Gemma on the computer
-([below](#gemma-on-this-computer-phase-40)): fifteen commands of its own, no plugins, and a capability that grants
+([below](#gemma-on-this-computer-phase-40)), and the conversion of a recording for Microsoft Foundry
+([below](#the-recording-converted-for-microsoft-foundry-phase-42)): nineteen commands of its own, no plugins, and a capability that grants
 only those. The app is packed as MSIX with Microsoft's `winapp` CLI,
 not Tauri's bundler, and the Store signs, hosts and updates it.
 
@@ -110,7 +111,7 @@ Made by `winapp manifest generate`, then edited:
   - **Why it's set:** WebView2's `msedgewebview2.exe` runs outside the package, so Windows doesn't redirect its
     writes. Installed 1.0.0, without `data_directory`, kept its profile in the unpackaged folder, shared with
     `tauri dev`, where an uninstall would have left it (keys included).
-- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's fifteen commands and nothing else
+- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's nineteen commands and nothing else
   (`build.rs` lists them with `AppManifest::commands`, so each needs its `allow-…` permission). Any other call is
   denied: `plugin:opener|open_url` ("opener.open_url not allowed"), `plugin:window|close`, an unknown command.
 - **DevTools:** debug builds have them. Release builds don't, because the `devtools` feature isn't enabled
@@ -145,14 +146,16 @@ As shipped, in `src-tauri/tauri.conf.json` (`app.security.csp`):
 ```
 default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
 media-src blob:; font-src 'self' data:;
-connect-src ipc: http://ipc.localhost https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com;
+connect-src ipc: http://ipc.localhost https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com https://*.cognitiveservices.azure.com https://*.services.ai.azure.com;
 base-uri 'none'; form-action 'none'
 ```
 
 As the web view received it (W13): the same directives, with three `'sha256-…'` sources added to `script-src` for
 Tauri's own scripts. The hashes change with each build. `npm run verify:single-file` fails if `connect-src` here
-(without `ipc:` and `http://ipc.localhost`), `API_HOSTS` in `vite.config.ts` and its own `ALLOWED_HOSTS` aren't the
-same three hosts, or if this CSP loses `default-src 'none'` or gains `'unsafe-eval'`.
+(without `ipc:`, `http://ipc.localhost` and the two Azure wildcards), `API_HOSTS` in `vite.config.ts` and its own
+`ALLOWED_HOSTS` aren't the same three hosts, or if this CSP loses `default-src 'none'` or gains `'unsafe-eval'`. The
+wildcards are for the user's own Microsoft Foundry resource (D66, Phase 42) and aren't in the HTML file's CSP. The CSP
+above is the one in the repository; W13 read the web view's before they were added.
 
 ## The Store
 
@@ -212,7 +215,7 @@ link.
 | W10 | **Open project** with the existing folder code: the picker, **Add to project**, access after a restart. On the work laptop: does Edge's folder-write block (D34) apply inside the app? | **Pass, with Reconnect.** The picker opens, **Add to project** saves (the file is there after a restart). After a restart **Reconnect** is needed, and it asks for permission twice (view, then edit), in prompts that name `http://tauri.localhost`. The app now grants folder access itself, and the prompts are gone (**confirmed on the installed build**). The Reconnect screen had no **New project…**, though refusing a folder pointed to it; it has now, in both builds (**confirmed on the installed build**), on the same row as the other buttons when the window has room. | *not run* |
 | W11 | The last transcript and the glossary survive a restart, and **Clear saved data** clears them. | **Pass.** Both were there after a restart; after **Clear saved data** ("…from this app.") and a restart, both were gone and the key stayed. | *not run* |
 | W12 | Mouse Back and Forward, Alt+Left and Alt+Right (D28), F5, Ctrl+R, Ctrl+F, Ctrl+P, Ctrl+plus and Ctrl+minus: which do something. | **Pass.** All of them work except Ctrl+plus and Ctrl+minus, which is fine (no fix wanted). | *not run* |
-| W13 | Debug build: the CSP the web view reports, and the Network panel shows only the three API hosts (plus Tauri's `ipc`). | **Pass.** The CSP is [above](#the-csp). Requests over a whole run went to `http://tauri.localhost` and the three API hosts only, with no `ipc` traffic (the app makes no IPC calls). No console errors. | *not run* |
+| W13 | Debug build: the CSP the web view reports, and the Network panel shows only the three API hosts (plus Tauri's `ipc`), and the user's own Foundry resource once it's set up (Phase 42). | **Pass.** The CSP is [above](#the-csp). Requests over a whole run went to `http://tauri.localhost` and the three API hosts only, with no `ipc` traffic (the app makes no IPC calls). No console errors. | *not run* |
 | W14 | **Update:** submit a second version. It updates and keeps keys, glossary and the last transcript. | *Store only* | *not run* |
 | W15 | **Uninstall:** saved data goes too. Record where it lived. | **Failed in 1.0.0, fixed.** Installed 1.0.0 kept its data outside the package, in `%LOCALAPPDATA%\io.github.danielbird.describe\EBWebView`. With `data_directory`, a side-by-side test package (`DeScribe.Test`) kept it in `Packages\DeScribe.Test_gsbrz2a1s0qx4\LocalState\EBWebView` (7.6 MB on first launch), and uninstalling removed that folder. **Confirmed by the maintainer** on the installed build: after uninstalling, `PackagesDeScribe_gsbrz2a1s0qx4` was gone. | *not run* |
 | W16 | **Launch:** the mark appears at once and looks sharp, with no taskbar button. The app then appears already maximised, with no blank window or jump, and Tab works without a click. Check after a reboot (a cold start), at 100 % and 150 %, on a second monitor and on a blue wallpaper. | **Order and timing pass** (the agent, release exe, an empty profile). The splash was up within about 60 ms in four of five runs. The window appeared maximised at 600–730 ms and was never visible at 1280 × 860. Tab reached **Transcribe** with no click. With the page-load reveal disabled, the watchdog opened the window at 15.2 s. **How the mark looks on screen is still to check:** a full-screen, always-on-top window covered it in the agent's runs. *Cold start, 150 % and the second monitor: not run.* | *not run* |
@@ -262,7 +265,7 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
   exe, or in a debug build from `DESCRIBE_STT_RUNTIME_DIR` or `src-tauri/stt-runtime/`. A run on a graphics card loads
   the Vulkan engine from `vulkan\` under the same folder ([Phase 37](#on-the-graphics-card-phase-37)).
 - **Keep awake:** a `PowerRequestSystemRequired` power request is held for the run.
-- **Closing:** while the page's guard is set or a local run is going, closing the window shows a task dialog
+- **Closing:** while the page's guard is set, or a local run or a conversion is going, closing the window shows a task dialog
   (**Keep open** / **Close**). Checked first: WebView2's `beforeunload` didn't stop the window closing.
 - **Debug-build switches** (none work in a release build):
 
@@ -467,6 +470,54 @@ DECISIONS.md D63, D64; the file, the engine, the worker, placement and the numbe
 | LM11 | The failures with the fake worker, each message, **Summarise all**'s stops, "Waiting for Gemma…", a screen reader. | **Pass (the agent):** each message as in the User Guide's troubleshooting; **Summarise all** stopped at the first session on not ready, `no-card`, `memory` and `gpu`, and went on past `too-long` and `bad_output`; the chat's `too-long` names /compact; "Waiting for Gemma…" behind a summary. *Narrator: not run* (the live regions are unit-tested). | |
 | LM12 | The MSIX: size before and after, all three engines inside, the certification kit passes. | **In part (the agent):** 37.7 MB against 21.3 MB without `llm\`; all 28 engine files inside with their hashes; the staged exe runs Gemma from `llm\` ([Size](#transcribing-on-this-computer-phase-34)). *The certification kit and installing it: the maintainer.* | |
 | LM13 | The Store build on the work laptop: LM6's measures on the Radeon 740M, then LM3, LM4 and one LM5 question, plugged in and on battery. Measured, not a gate. | | *The maintainer.* |
+
+## Microsoft Foundry (Phase 42)
+
+Transcription with MAI-Transcribe-2.5 and Claude, in the user's own Foundry resource (DECISIONS.md D66). The page makes
+every request; Rust only converts the recording ([below](#the-recording-converted-for-microsoft-foundry-phase-42)). Facts about
+the service and the live checks FY1–FY8 are in [foundry.md](foundry.md).
+
+**The agent's results** are from the debug exe over CDP, with a new WebView2 profile, a local HTTPS server in place of
+Foundry and every other host blocked (2026-12-15). The maintainer's are from a real resource. The installed MSIX hasn't run.
+The recording has to be outside `AppData` on a first launch.
+
+| ID | Check | Maintainer's PC | Work laptop |
+|---|---|---|---|
+| MF1 | Settings → **Microsoft Foundry**: paste the endpoint, the key, choose the model, **Verify** says both halves are fine. A wrong key, endpoint and deployment name each say what to do. Restart without **Remember keys**: Foundry is still chosen on Setup, and Next waits for the key. | **In part (the agent):** set up in the debug app, and the restart. Verify with stubbed replies, in the dev server's desktop mode. **The maintainer (2026-12-15):** Verify passes both halves on a real resource, in a debug build. *Left: the wrong key, endpoint and deployment name (FY7).* | *not run* |
+| MF2 | Transcribe a 3-hour `.m4a` with several speakers: "Preparing the recording…", then "Uploading part 2 of 4" and "Transcribing part 2 of 4…"; one label per person, nothing lost or doubled at the cuts. | **In part (the agent):** a generated 130-minute `.m4a` in 3 parts, with all 7,800 words back once each. *Real speech: the maintainer, with FY3.* | *not run* |
+| MF3 | Transcribe a stereo `.wav` with a glossary: speakers are told apart, and the terms are spelled right. | *Not run: the maintainer, with FY2 and FY8.* | *not run* |
+| MF4 | Cancel while converting, and again while uploading: it stops at once, and `foundry-uploads\` is empty. The same after a failed run. | **Pass (the agent)** for the cancels, also while waiting for the reply. A failed run: in the specs. | *not run* |
+| MF5 | Close the window while converting, and again while uploading: DeScribe asks first. After closing anyway, `foundry-uploads\` is empty. | *Not run.* | *not run* |
+| MF6 | With **Claude in Foundry**: translate a transcript, **Add to project** with a summary, ask a question and a follow-up. The summary's details name the Claude model, and the HTML file opens the session. Change the Claude model in Settings: the open chat asks for a new one. | *Not run: the maintainer, with FY4.* | *not run* |
+| MF7 | Narrator reads each phase once ("Preparing the recording…", the upload, each part), Verify's two results, and an error with its buttons. | *Not run: the maintainer.* | *not run* |
+| MF8 | The installed MSIX: its **first launch**, then a Foundry transcription, then no file in `foundry-uploads\`. The Windows App Certification Kit passes. | *Not run: the maintainer.* | *not run* |
+
+## The recording, converted for Microsoft Foundry (Phase 42)
+
+Phase 42's decision 6. The page's side is `src/providers/transcription/foundry/bridge.ts`.
+
+- **The commands** (`src-tauri/src/foundry/commands.rs`). None takes a path:
+
+  | Command | What it does |
+  |---|---|
+  | `foundry_prepare { token, runId, onProgress }` | Converts the recording to a 16-bit mono WAV; returns `{ job, bytes, sampleRate, dataStart }`. One at a time. Progress: `{ phase: 'converting', doneSec, totalSec }` |
+  | `foundry_read { job, start, length }` | That range of the copy, as an `ArrayBuffer`: all of it or an error, at most 16 MiB at once |
+  | `foundry_cancel { runId }` | Ends that conversion; its `foundry_prepare` then fails with `cancelled`, also if the cancel came first |
+  | `foundry_release { job }` | Deletes the copy; one that is already gone is fine |
+
+- **The worker:** `describe.exe --stt-worker --convert`, in a job object as a local run is. It reads `{ recording, output }` on stdin,
+  writes the file itself, and needs no speech engine or model.
+- **Errors:** the `stt_*` commands' kinds, plus `ogg-opus` (Windows can't decode it, and the page can upload it as it is) and `disk`
+  (less free space than the copy needs plus 100 MB).
+- **The copies** are in `foundry-uploads\` in the app's folder (`app_folder.rs`), named by job id, 115 MB an hour.
+  - Each is deleted on release, on a failed or cancelled conversion, on reload and when the window closes. One left by a crash is
+    deleted at the next start.
+  - The app holds each one open, so a second DeScribe can't delete it.
+  - Windows is kept awake from the start of the conversion until the copy is released, so during its upload too.
+- **Why the page doesn't get a `File`:** a first launch can't open files in the app's folder (WebView2 159): `getFile()` fails with `SecurityError` until DeScribe is
+  restarted. It affects `%LOCALAPPDATA%`, `C:\ProgramData` and dot folders in the home folder, not Documents, Desktop, Music,
+  Downloads or an ordinary folder in the home folder. Found with a new, unpackaged profile; the installed MSIX is untested.
+  `foundry_read` needs no file handle, so it works then too. A recording chosen from one of those folders still fails.
 
 ## Input for Phase 25
 

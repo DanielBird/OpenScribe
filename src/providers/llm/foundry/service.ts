@@ -25,7 +25,8 @@ export function foundryService(setup: FoundrySetup, opts?: ClaudeClientOptions):
 
 /**
  * Checks the key and the deployment's name by counting the tokens of one word, which is free and generates nothing. It
- * can't tell which model the deployment runs. Rejects only when `signal` aborts.
+ * can't tell which model the deployment runs. Sent once, as the speech half is, so the user isn't kept waiting. Rejects
+ * only when `signal` aborts.
  */
 export async function verifyFoundryClaude(
   connection: FoundryConnection,
@@ -36,7 +37,8 @@ export async function verifyFoundryClaude(
   const signIn = claudeSignIn(connection.auth);
   if (signIn.empty) return { ok: false, message: CLAUDE_MESSAGES.keyEmpty };
   try {
-    await foundryClient(connection.resource, signIn, opts).messages.countTokens(
+    const client = foundryClient(connection.resource, signIn, { maxRetries: 0, ...opts });
+    await client.messages.countTokens(
       { model: deployment.name, messages: [{ role: 'user', content: 'Hi' }] },
       { signal },
     );

@@ -1,0 +1,43 @@
+{
+  "durationMilliseconds": 13800,
+  "combinedPhrases": [{"text":"Guten Tag und willkommen zu unserem Gespräch. Danke, ich freue mich sehr. Wie lange arbeiten Sie schon an dem Projekt? Seit ungefähr zwei Jahren, gemeinsam mit einem kleinen Team."}],
+  "phrases": [
+    {"speaker":1,"offsetMilliseconds":200,"durationMilliseconds":2700,"text":"Guten Tag und willkommen zu unserem Gespräch.","locale":"de","confidence":0,"words":[
+      {"text":"Guten","offsetMilliseconds":200,"durationMilliseconds":300},
+      {"text":"Tag","offsetMilliseconds":600,"durationMilliseconds":300},
+      {"text":"und","offsetMilliseconds":1000,"durationMilliseconds":300},
+      {"text":"willkommen","offsetMilliseconds":1400,"durationMilliseconds":300},
+      {"text":"zu","offsetMilliseconds":1800,"durationMilliseconds":300},
+      {"text":"unserem","offsetMilliseconds":2200,"durationMilliseconds":300},
+      {"text":"Gespräch.","offsetMilliseconds":2600,"durationMilliseconds":300}
+    ]},
+    {"speaker":2,"offsetMilliseconds":3500,"durationMilliseconds":1900,"text":"Danke, ich freue mich sehr.","locale":"de","confidence":0,"words":[
+      {"text":"Danke,","offsetMilliseconds":3500,"durationMilliseconds":300},
+      {"text":"ich","offsetMilliseconds":3900,"durationMilliseconds":300},
+      {"text":"freue","offsetMilliseconds":4300,"durationMilliseconds":300},
+      {"text":"mich","offsetMilliseconds":4700,"durationMilliseconds":300},
+      {"text":"sehr.","offsetMilliseconds":5100,"durationMilliseconds":300}
+    ]},
+    {"speaker":1,"offsetMilliseconds":6000,"durationMilliseconds":3100,"text":"Wie lange arbeiten Sie schon an dem Projekt?","locale":"de","confidence":0,"words":[
+      {"text":"Wie","offsetMilliseconds":6000,"durationMilliseconds":300},
+      {"text":"lange","offsetMilliseconds":6400,"durationMilliseconds":300},
+      {"text":"arbeiten","offsetMilliseconds":6800,"durationMilliseconds":300},
+      {"text":"Sie","offsetMilliseconds":7200,"durationMilliseconds":300},
+      {"text":"schon","offsetMilliseconds":7600,"durationMilliseconds":300},
+      {"text":"an","offsetMilliseconds":8000,"durationMilliseconds":300},
+      {"text":"dem","offsetMilliseconds":8400,"durationMilliseconds":300},
+      {"text":"Projekt?","offsetMilliseconds":8800,"durationMilliseconds":300}
+    ]},
+    {"speaker":2,"offsetMilliseconds":9700,"durationMilliseconds":3500,"text":"Seit ungefähr zwei Jahren, gemeinsam mit einem kleinen Team.","locale":"de","confidence":0,"words":[
+      {"text":"Seit","offsetMilliseconds":9700,"durationMilliseconds":300},
+      {"text":"ungefähr","offsetMilliseconds":10100,"durationMilliseconds":300},
+      {"text":"zwei","offsetMilliseconds":10500,"durationMilliseconds":300},
+      {"text":"Jahren,","offsetMilliseconds":10900,"durationMilliseconds":300},
+      {"text":"gemeinsam","offsetMilliseconds":11300,"durationMilliseconds":300},
+      {"text":"mit","offsetMilliseconds":11700,"durationMilliseconds":300},
+      {"text":"einem","offsetMilliseconds":12100,"durationMilliseconds":300},
+      {"text":"kleinen","offsetMilliseconds":12500,"durationMilliseconds":300},
+      {"text":"Team.","offsetMilliseconds":12900,"durationMilliseconds":300}
+    ]}
+  ]
+}

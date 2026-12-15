@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalSttBridgeForTests } from '../../providers/index';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
+import { setUpFoundry } from '../../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../../testing/localBridge';
 import SetupView from './SetupView.vue';
 
@@ -173,17 +174,16 @@ describe('SetupView', () => {
       vi.unstubAllGlobals();
     });
 
-    it('offers no choice until the speech models are ready', async () => {
+    const engines = () =>
+      wrapper!.findAll<HTMLInputElement>('input[type="radio"]').map((r) => r.element.value);
+
+    it('doesn’t offer This computer until the speech models are ready', async () => {
       await mountDesktop('missing');
-      expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
-        'Recording',
-        'API key',
-        'Options',
-      ]);
-      expect(wrapper!.find('input[type="radio"]').exists()).toBe(false);
+      expect(engines()).toEqual(['elevenlabs', 'foundry']);
+      expect(radio('ElevenLabs').element.checked).toBe(true);
     });
 
-    it('offers ElevenLabs and This computer, with ElevenLabs chosen the first time', async () => {
+    it('offers ElevenLabs, Foundry and This computer, with ElevenLabs chosen the first time', async () => {
       await mountDesktop();
       expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
         'Recording',
@@ -195,6 +195,7 @@ describe('SetupView', () => {
       expect(group.attributes('aria-labelledby')).toBe('setup-engine');
       expect(radio('ElevenLabs').element.checked).toBe(true);
       expect(radio('This computer').element.checked).toBe(false);
+      expect(engines()).toEqual(['elevenlabs', 'foundry', 'local']);
       expect(wrapper!.text()).not.toContain('Slower.');
     });
 
@@ -210,6 +211,7 @@ describe('SetupView', () => {
       ]);
       expect(wrapper!.findAll('label').map((l) => l.text())).toEqual([
         'ElevenLabs',
+        'Microsoft Foundry',
         'This computer',
         'Language',
       ]);
@@ -231,7 +233,7 @@ describe('SetupView', () => {
       });
       const local = {
         bands: ['Recording', 'Transcribe with', 'Options'],
-        labels: ['ElevenLabs', 'This computer', 'Language'],
+        labels: ['ElevenLabs', 'Microsoft Foundry', 'This computer', 'Language'],
         summary: 'Language: English',
       };
       expect(layout()).toEqual(local);
@@ -257,9 +259,71 @@ describe('SetupView', () => {
       await flushPromises();
       expect(wrapper.findAll('h2').map((h) => h.text())).toEqual([
         'Recording',
+        'Transcribe with',
         'API key',
         'Options',
       ]);
+      expect(radio('ElevenLabs').element.checked).toBe(true);
+    });
+
+    describe('Microsoft Foundry (Phase 42)', () => {
+      const settingsLink = () =>
+        wrapper!.findAll('button').find((b) => b.text() === 'Set up in Settings');
+
+      it('is disabled until it is set up, with the way to Settings', async () => {
+        await mountDesktop();
+        const { element } = radio('Microsoft Foundry');
+        expect([element.disabled, element.checked]).toEqual([true, false]);
+        expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBe(
+          settingsLink()!.attributes('id'),
+        );
+        await settingsLink()!.trigger('click');
+        expect(useNavStore().mode).toBe('settings');
+      });
+
+      it('can be chosen once it is set up, with the options it takes', async () => {
+        await mountDesktop();
+        const settings = useSettingsStore();
+        setUpFoundry(settings);
+        await flushPromises();
+        expect(settingsLink()).toBeUndefined();
+        expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBeUndefined();
+        await radio('Microsoft Foundry').setValue(true);
+        expect(settings.transcriptionEngine).toBe('foundry');
+        expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
+          'Recording',
+          'Transcribe with',
+          'Options',
+        ]);
+        expect(byLabel('Number of speakers').attributes('max')).toBe('35');
+        expect(wrapper!.text()).not.toContain('Zero retention');
+        const languages = byLabel('Language')
+          .findAll('option')
+          .map((o) => o.attributes('value'));
+        expect(languages).toHaveLength(66);
+        expect(languages[0]).toBe('auto');
+        expect(wrapper!.text()).not.toContain('ElevenLabs API key');
+      });
+
+      it('stays chosen without its key, and Next waits for it', async () => {
+        localStorage.setItem(
+          'describe.v1.prefs',
+          JSON.stringify({
+            transcriptionEngine: 'foundry',
+            foundry: { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
+          }),
+        );
+        await mountDesktop();
+        const { element } = radio('Microsoft Foundry');
+        expect([element.disabled, element.checked]).toEqual([true, true]);
+        expect(wrapper!.findAll('h2').map((h) => h.text())).not.toContain('API key');
+        expect(wrapper!.get('[data-testid="step-footer"]').text()).toContain(
+          'Set up Microsoft Foundry in Settings.',
+        );
+        await radio('ElevenLabs').setValue(true);
+        expect(useSettingsStore().transcriptionEngine).toBe('elevenlabs');
+        expect(radio('Microsoft Foundry').element.checked).toBe(false);
+      });
     });
 
     it('lists the pack’s languages with This computer', async () => {

@@ -69,7 +69,7 @@ impl Recordings {
 }
 
 /// 32 hex digits. Not a secret (every script in the page is the app's), only a name for a path the page can't see.
-fn new_token() -> String {
+pub fn new_token() -> String {
   static COUNTER: AtomicU64 = AtomicU64::new(0);
   let n = COUNTER.fetch_add(1, Ordering::Relaxed);
   let t = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);

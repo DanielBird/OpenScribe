@@ -6,7 +6,10 @@ export interface KeytermLimits {
   maxTerms: number;
   maxChars: number;
   maxWords: number;
+  /** Every character in this string is rejected by the provider inside a term. */
   forbiddenChars: string;
+  /** The most words in the whole list, for a provider that limits that (Microsoft Foundry). */
+  maxTotalWords?: number;
 }
 
 export type TermIssue = 'too_long' | 'too_many_words' | 'unsupported_chars';
@@ -83,20 +86,22 @@ export function mergeTerms(
   return { terms, added, duplicates };
 }
 
+const wordCount = (term: string) => (term.trim() === '' ? 0 : term.trim().split(/\s+/).length);
+
 /** Why the provider would reject `term`; empty when it is fine. */
 export function validateTerm(term: string, limits: KeytermLimits): TermIssue[] {
   const issues: TermIssue[] = [];
   // Code points, not UTF-16 units, so characters outside the BMP count once.
   if ([...term].length > limits.maxChars) issues.push('too_long');
-  const words = term.trim() === '' ? 0 : term.trim().split(/\s+/).length;
-  if (words > limits.maxWords) issues.push('too_many_words');
+  if (wordCount(term) > limits.maxWords) issues.push('too_many_words');
   if ([...limits.forbiddenChars].some((c) => term.includes(c))) issues.push('unsupported_chars');
   return issues;
 }
 
 /**
  * Splits a list into the terms that can be sent, the invalid ones, and valid ones beyond
- * `maxTerms` (counted after the invalid ones are removed).
+ * `maxTerms` or `maxTotalWords` (counted after the invalid ones are removed). The list is cut at the first term that
+ * doesn't fit, so which terms are sent follows their order, not their length.
  */
 export function validateList(
   terms: string[],
@@ -105,10 +110,16 @@ export function validateList(
   const valid: string[] = [];
   const invalid: { term: string; issues: TermIssue[] }[] = [];
   const overLimit: string[] = [];
+  const { maxTerms, maxTotalWords = Number.POSITIVE_INFINITY } = limits;
+  let words = 0;
   for (const term of terms) {
     const issues = validateTerm(term, limits);
-    if (issues.length > 0) invalid.push({ term, issues });
-    else if (valid.length < limits.maxTerms) valid.push(term);
+    if (issues.length > 0) {
+      invalid.push({ term, issues });
+      continue;
+    }
+    words += wordCount(term);
+    if (valid.length < maxTerms && words <= maxTotalWords) valid.push(term);
     else overLimit.push(term);
   }
   return { valid, invalid, overLimit };

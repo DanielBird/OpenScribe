@@ -90,6 +90,35 @@ export const savedTurnText = (page: Page, turnId: string) =>
     turnId,
   );
 
+/** Rewrites the autosaved transcript's engine, as a desktop build would have saved it. */
+export const setSavedEngine = (page: Page, engine: { provider: string; model: string }) =>
+  page.evaluate(
+    (saved) =>
+      new Promise<boolean>((resolve) => {
+        const open = indexedDB.open('describe-v1');
+        open.onerror = () => resolve(false);
+        open.onsuccess = () => {
+          const db = open.result;
+          const store = db.transaction('keyval', 'readwrite').objectStore('keyval');
+          const key = 'describe.v1.lastTranscript';
+          const get = store.get(key);
+          get.onsuccess = () => {
+            const doc = get.result as { request: Record<string, unknown> } | undefined;
+            if (!doc) return resolve(false);
+            doc.request = { ...doc.request, ...saved, zeroRetention: false, keyterms: [] };
+            const put = store.put(doc, key);
+            put.onsuccess = () => {
+              db.close();
+              resolve(true);
+            };
+            put.onerror = () => resolve(false);
+          };
+          get.onerror = () => resolve(false);
+        };
+      }),
+    engine,
+  );
+
 /** The 5-second test recording (`node scripts/make-test-audio.mjs`). */
 export const TONE_WAV = fileURLToPath(new URL('../../fixtures/audio/tone-5s.wav', import.meta.url));
 

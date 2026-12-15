@@ -175,13 +175,14 @@ tables here, where they differ.
    - **Ogg Opus**, which Media Foundation can't read (`decode.rs`), is uploaded as it is, whole: MAI takes it, but DeScribe
      can't cut it into parts. One that is too long fails with decision 13's message. A stereo one may come back with one
      speaker; the Handoff records it if FY3 shows that.
-   - The converted file reaches the page as a `File` through the recordings handover (`desktop/recordings.ts`, D53),
-     and the page uploads it, or its parts, with upload progress, as for ElevenLabs. Rust makes no Foundry request
+   - The page reads the converted file a range at a time (`foundry_read`; maintainer, 2026-12-15), builds the part it is
+     about to send, and uploads it with upload progress, as for ElevenLabs. Not as a `File`, as the recording itself comes
+     (D53): WebView2 won't open one in the app's folder on a first launch (Handoff). Rust makes no Foundry request
      (decision 10).
    - The file is deleted when the run ends however it ends (done, failed, cancelled), and any left in
-     `foundry-uploads/` are deleted when the app starts. PRIVACY.md says a temporary copy is written. WebView2 may
-     still hold the handed-over file open when the run ends, and Windows then refuses the delete: `foundry_release`
-     counts that as done and leaves the file to the start-up sweep (task 6's spike checks whether it happens).
+     `foundry-uploads/` are deleted when the app starts. PRIVACY.md says a temporary copy is written. If another
+     program has the file open and Windows refuses the delete, `foundry_release` counts that as done and leaves the file to
+     the start-up sweep.
 7. **Progress:** a new `converting` phase (seconds done of the total), then `uploading` (bytes), then `processing`.
    JobStatus: "Preparing the recording 12:30 of 1:02:00", then the existing upload and processing lines. With parts
    (decision 15), both name the part: "Uploading part 2 of 4". The number of parts can grow during a run.
@@ -261,8 +262,8 @@ tables here, where they differ.
 15. **Long recordings go in parts** (maintainer, 2026-12-15). MAI's limit for one request is 2 h, and possibly less with
     speakers (reference/foundry.md), so it never limits the recording. `maxDurationSec` is 10 h, as for ElevenLabs.
     - **Cutting.** A recording of up to 1 h goes whole. A longer one is cut into equal parts of at most 50 min of new
-      audio: 3 h is 4 parts of 45 min. The page builds each part as a `Blob`: a WAV header and slices of the converted
-      `File`, so no part is written to disk or read into memory. A part also stays under 250 MB, so a WAV above
+      audio: 3 h is 4 parts of 45 min. The page builds each part as a `Blob`: a WAV header and ranges of the converted
+      file, read just before the part is sent. So one part at a time is in memory, about 115 MB an hour at 16 kHz. A part also stays under 250 MB, so a WAV above
       16 kHz gets shorter parts.
     - **Speakers.** Each reply numbers its speakers from scratch. So every part after the first starts with audio that is
       already transcribed, its *lead-in*:
@@ -271,16 +272,20 @@ tables here, where they differ.
         silence between clips. Without the clips, someone quiet around a cut would come back as a new speaker.
 
       The lead-in shows which of the new labels is which known speaker: the pair that agrees for the most seconds is
-      matched first, one label to one speaker. A label that matches nobody is a new speaker. If Setup's number of speakers
-      is already reached and exactly one known speaker is unmatched, the label is that speaker.
+      matched first, one label to one speaker. They must agree for at least 1 s, and for at least half of what the label
+      says in the lead-in (task 7). A label that matches nobody is a new speaker. If Setup's number of speakers
+      is already reached, and exactly one label and one known speaker are unmatched, the label is that speaker, unless it
+      agreed with somebody who was matched to another label (audit of task 7).
     - **When in doubt, a new speaker.** The user can give two speakers the same name, but can't separate two people who
       were joined (reassigning a turn is F3 in `future.md`).
     - **Words.** The two transcripts meet inside the overlap, at the longest pause that isn't within 30 s of its ends. The
       earlier part keeps the words whose middle is before it and the later part the rest, so no word is cut, lost or
-      doubled. Nothing else from the lead-in reaches the transcript.
+      doubled. Without such a pause, they meet at the earlier transcript's word boundary nearest the overlap's middle. Where only one of the two transcripts
+      has words, for at least 2 s of speech, they are kept on either side of that point (audit of task 7). Nothing else from
+      the lead-in reaches the transcript.
     - **One part at a time.** A lead-in needs the speakers of the parts before it.
     - **Failures.** A part is sent again up to twice, after a wait, for a 429 that isn't the daily limit, a 500, 502, 503 or
-      504, a 408 or a network failure. If a 408, a 5xx or `AudioLengthLimitExceeded` remains, MAI probably can't identify
+      504, a 408 or a network failure (only once the resource was reached, so a wrong endpoint is reported at once). If a 408, a 5xx or `AudioLengthLimitExceeded` remains, MAI probably can't identify
       speakers over that length: the new audio per part is halved, down to 10 min, for the rest of the run. Any other error,
       or a failure at 10 min, ends the run. **Try again** starts from the beginning.
     - **Cost.** Lead-ins are billed and count towards the daily 100 hours: 3 to 10 min for each part after the first (10 only with 35 speakers).
@@ -400,19 +405,20 @@ tables here, where they differ.
      size (decision 15)? Write the answers and the conversion speed for an hour of audio in the Handoff.
    - The speech worker gets a `convert` request: decode with `decode.rs`, write the WAV, report progress (seconds of audio
      done, and the total if the file states it), stop on cancel. It sends no audio over its pipe: it writes the file
-     itself, and Rust then hands that file to the page.
+     itself, and the page then reads it.
    - Commands, each in `build.rs` (`AppManifest::commands`) and `capabilities/default.json`:
-     - `foundry_prepare(token)` starts the conversion of the recording that `token` names (D53), with progress events,
-       and resolves when the converted file has been handed to the page. It returns a job id, the file's bytes, its
-       sample rate and where its samples start.
-     - `foundry_cancel(job)` stops it.
+     - `foundry_prepare(token, runId, onProgress)` starts the conversion of the recording that `token` names (D53), with
+       progress events, and resolves when the converted file is ready to read. It returns a job id, the
+       file's bytes, its sample rate and where its samples start.
+     - `foundry_read(job, start, length)` gives those bytes of the file, at most 16 MiB at once.
+     - `foundry_cancel(runId)` stops it. The page makes `runId`, as for `stt_cancel`: the job id comes only at the end.
      - `foundry_release(job)` deletes the file; a missing file is fine.
      - No command takes a path, a URL or a host. The file's name is the job id, which Rust makes.
-   - At start, delete everything in `foundry-uploads/`. Ogg Opus: the command reports that it can't decode the file,
-     and the provider decides to upload the original (decision 6).
+   - At start, delete everything in `foundry-uploads/`. Ogg Opus: the command fails with
+     `ogg-opus`, and the provider decides to upload the original (decision 6).
    - `cargo test` (*Required tests*).
 7. **The transcription provider** (`src/providers/transcription/foundry/`)
-   - `bridge.ts` (the three commands, with zod schemas made on first use, as `local/bridge.ts`), `languages.ts`
+   - `bridge.ts` (the four commands; `foundry_read` in pieces of at most 16 MiB; with zod schemas made on first use, as `local/bridge.ts`), `languages.ts`
      (DeScribe's language codes ↔ MAI's codes, from task 1), `limits.ts` (`FOUNDRY_SPEECH_MODEL`,
      `FOUNDRY_SPEECH_API_VERSION`, the limits: `maxFileBytes` unlimited for the original, since it is converted;
      `maxDurationSec` 10 h; decision 15's lengths; `maxSpeakers` and the glossary's limits from task 1),
@@ -420,7 +426,7 @@ tables here, where they differ.
      `stitch.ts` (decision 15: the cut, the speakers, the joined words; pure, no I/O),
      `request.ts` (the `definition` and the form), `transport.ts` (XHR with upload progress and abort, as ElevenLabs'),
      `mapper.ts`, `errors.ts`, `provider.ts`.
-   - The run: `foundry_prepare` → `converting` progress → the `File` arrives → for each part: build it, upload,
+   - The run: `foundry_prepare` → `converting` progress → for each part: read and build it, upload,
      `processing`, read the reply, stitch → tokens. A recording of one part takes the same path. `foundry_release` runs in
      a `finally`.
    - `mapper.ts`: one function reads a reply into words (with the phrase's speaker and locale), and another turns the
@@ -544,7 +550,7 @@ export function verifyFoundry(
   connection: FoundryConnection,
   deployment: FoundryDeployment,
   signal: AbortSignal,
-): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>; // `claude` alone until task 9
+): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>;
 
 // src/providers/transcription/types.ts (additions)
 export interface TranscriptionInput {
@@ -554,22 +560,39 @@ export interface TranscriptionInput {
 export type TranscriptionProgress =
   /** Microsoft Foundry: converting the recording on this computer, in seconds of audio. */
   | { phase: 'converting'; doneSec: number; totalSec: number | null };
-// `uploading` and `processing` gain `part?: { index: number; of: number }`, from 1; only for a recording in parts.
+/** Which part of a long recording, from 1. `of` can grow during a run. */
+export interface PartProgress {
+  index: number;
+  of: number;
+}
+// `uploading` and `processing` gain `part?: PartProgress`, only for a recording in parts.
+// `TranscriptionProvider.limits.keyterms` is `KeytermLimits` (domain/glossary.ts), which gains `maxTotalWords?`.
+
+// src/providers/transcription/xhr.ts: one request, for ElevenLabs' transport and Foundry's
+export function sendXhr(
+  method: 'GET' | 'POST',
+  url: string,
+  body: FormData | null,
+  headers: Record<string, string>,
+  opts: XhrOptions,
+): Promise<XhrReply>; // rejects only with an XhrFailure
 
 // src/providers/transcription/foundry/limits.ts
-export const FOUNDRY_SPEECH_MODEL = 'MAI-Transcribe-2.5';
-export const FOUNDRY_SPEECH_API_VERSION = '2025-10-15';
+export const FOUNDRY_SPEECH_MODEL = 'MAI-Transcribe-2.5'; // FOUNDRY_SPEECH_API_VERSION is in foundry/resource.ts
+export const MAX_PART_BYTES = 249_000_000;
 /** Decision 15. FY3 sets these. */
 export const PARTS = { wholeSec: 3600, newSec: 3000, minNewSec: 600, overlapSec: 180, clipSec: 11, gapSec: 1 } as const;
 
 // src/providers/transcription/foundry/parts.ts
 /** The converted WAV: 16-bit mono samples from `dataStart` on. */
 export interface ConvertedAudio {
-  file: File;
+  bytes: number;
+  /** A range of the file, in any length: the bridge asks `foundry_read` for it in pieces. */
+  read(start: number, length: number): Promise<Blob>;
   sampleRate: number;
   dataStart: number;
 }
-/** A stretch of the recording inside a part; silence when `recordingStart` is null. */
+/** A stretch of the recording inside a part, in seconds; silence when `recordingStart` is null. */
 export interface Span {
   partStart: number;
   recordingStart: number | null;
@@ -579,9 +602,42 @@ export interface Span {
 export interface Part {
   spans: Span[];
   newFrom: number; // where the new audio starts in the recording; 0 for the first part
+  newTo: number; // and where it ends: the next part's `newFrom`
 }
-export function planPart(from: number, newSec: number, durationSec: number, known: readonly StitchedWord[]): Part;
-export function partBlob(audio: ConvertedAudio, part: Part): Blob;
+export function planPart(
+  audio: Omit<ConvertedAudio, 'read'>, // its sample rate and size also limit a part
+  from: number,
+  maxNewSec: number,
+  known: readonly StitchedWord[],
+): Part;
+export function partBlob(audio: ConvertedAudio, part: Part): Promise<Blob>;
+
+// src/providers/transcription/foundry/bridge.ts
+/** `release` deletes the copy and never rejects. The job id stays inside the bridge. */
+export interface PreparedAudio extends ConvertedAudio {
+  release(): Promise<void>;
+}
+export interface FoundryAudioBridge {
+  /** Rejects with a FoundryAudioError (a kind and a detail), and then leaves no copy. */
+  prepare(
+    file: File,
+    opts: { signal: AbortSignal; onProgress: (p: { doneSec: number; totalSec: number | null }) => void },
+  ): Promise<PreparedAudio>;
+}
+
+// src/providers/transcription/foundry/provider.ts
+export function createFoundryProvider(
+  bridge: FoundryAudioBridge,
+  deps?: { post?: SpeechPost; pause?: Wait; now?: () => Date },
+): TranscriptionProvider;
+
+// src/providers/transcription/foundry/verify.ts
+/** One second of silence, sent once. Rejects only when `signal` aborts. */
+export function verifyFoundrySpeech(
+  connection: FoundryConnection,
+  signal: AbortSignal,
+  deps?: { post?: SpeechPost; now?: () => Date },
+): Promise<KeyCheckResult>;
 
 // src/providers/transcription/foundry/stitch.ts
 /** Adds a part's words to those before it: cut in the overlap, speakers matched on the lead-in. */
@@ -593,31 +649,39 @@ export function stitch(
 ): StitchedWord[];
 ```
 
-Rust commands (all in `build.rs` and the capability): `foundry_prepare(token: String) -> { job: String, bytes: u64, sample_rate: u32, data_start: u32 }`
-(progress as events, the file handed over as a recording is), `foundry_cancel(job: String)`, `foundry_release(job:
-String)`.
+Rust commands (all in `build.rs` and the capability), as the page calls them:
+
+- `foundry_prepare({ token, runId, onProgress })` → `{ job, bytes, sampleRate, dataStart }`. Progress on the channel:
+  `{ phase: 'converting', doneSec, totalSec }`, `totalSec` null if the file doesn't state it.
+- `foundry_read({ job, start, length })` → an `ArrayBuffer` of exactly those bytes. Fails for more than 16 MiB (16 × 1024 ×
+  1024), a range past the end, or a job that was released.
+- `foundry_cancel({ runId })`, `foundry_release({ job })`.
+- They fail as the `stt_*` commands do, with two new kinds: `ogg-opus` and `disk` (no room for the copy).
 
 ## Acceptance criteria
 
-- [ ] In the desktop app, Settings' Microsoft Foundry band takes any of decision 2's endpoint forms and keeps the
+Ticked against faked replies and specs (2026-12-15), before any request had reached a real resource. The 3-hour recording waits for
+real speech (FY3), and the Definition of Done for the commit.
+
+- [x] In the desktop app, Settings' Microsoft Foundry band takes any of decision 2's endpoint forms and keeps the
       name. Verify reports the speech and the Claude check separately, against mocked replies.
-- [ ] With Foundry set up, Setup's **Microsoft Foundry** transcribes a recording in a format MAI doesn't take (an
+- [x] With Foundry set up, Setup's **Microsoft Foundry** transcribes a recording in a format MAI doesn't take (an
       `.m4a`): it is converted, uploaded with progress and transcribed. The request has decision 5's definition, the
       transcript has speakers, turns and word timings, and it records decision 8. The converted file is gone afterwards,
       also after a cancel and after a failure.
 - [ ] A 3-hour recording goes in parts, each within MAI's limit, and comes back as one transcript: times that match the
       recording, no word lost or doubled at a cut, and one label per person, also for someone who is silent around a cut.
       If MAI refuses a part's length, the run goes on with shorter parts.
-- [ ] The Translate dialog, a summary and a chat question with **Claude in Foundry** go to
+- [x] The Translate dialog, a summary and a chat question with **Claude in Foundry** go to
       `https://<resource>.services.ai.azure.com/anthropic/v1/messages` with the deployment name as `model`, with no
       `betas` and no `fallbacks`, and record provider `foundry` with the chosen Claude model.
-- [ ] Until Foundry is set up, every Foundry choice is disabled and links to Settings.
-- [ ] Decision 13's errors show their messages, and no message or Technical details contain the key.
-- [ ] The HTML file offers Foundry nowhere. It opens a transcript, a translation and a summary that the desktop app
+- [x] Until Foundry is set up, every Foundry choice is disabled and links to Settings.
+- [x] Decision 13's errors show their messages, and no message or Technical details contain the key.
+- [x] The HTML file offers Foundry nowhere. It opens a transcript, a translation and a summary that the desktop app
       made with Foundry, and names them. `verify:single-file` passes, and fails if the web build contains a Foundry
       host or the Foundry SDK.
-- [ ] The desktop CSP is the web list plus exactly the two Azure wildcards.
-- [ ] D66, AGENTS.md, ROADMAP, reference/foundry.md, llm-providers.md, desktop.md, PRIVACY, About, USER_GUIDE,
+- [x] The desktop CSP is the web list plus exactly the two Azure wildcards.
+- [x] D66, AGENTS.md, ROADMAP, reference/foundry.md, llm-providers.md, desktop.md, PRIVACY, About, USER_GUIDE,
       TESTING, CHANGELOG, README and the notices are updated.
 - [ ] The Definition of Done, `cargo test` included.
 
@@ -645,6 +709,8 @@ String)`.
     exactly once at a cut, with times that differ slightly between the two replies; an overlap with no pause or no words;
     clip words never in the result. Also a generated 3-hour conversation, cut, relabelled at random and stitched back to
     the original.
+  - `verify.spec.ts`: the request and its second of silence; any 200 passes; each failure's message after one request; no key; a
+    cancel.
   - `languages.spec.ts`: every MAI language code maps to a code `normalizeLanguage` keeps, and back.
   - `claude.spec.ts`, `claudeAgent.spec.ts`: the Foundry route's URL, header, `model`, no `betas` or `fallbacks`; a
     refusal is `refused`; an error whose body names the key comes back without it; an aborted request is `aborted`
@@ -680,7 +746,7 @@ Run with the maintainer's Foundry resource and key, given at the time (AGENTS.md
 | FY3 | Long recordings (decision 15). (a) How long a part can be with speakers: 30 min, 1 h, then just under 2 h in one request; accepted, speakers found, how long it takes. (b) A 3-hour stereo `.m4a` with at least four people, one of them quiet, in parts: one label per person, and nothing lost or doubled at the cuts, compared with the same recording from ElevenLabs. (c) The same without the clips, to see whether they help | *Pending*. Decision 15's lengths are estimates. If clips confuse MAI, they go and the overlap grows. |
 | FY4 | Claude in Foundry from the app through `AnthropicFoundry`: structured output (a translation batch and a summary), effort, adaptive thinking, automatic caching (`cache_read_input_tokens` above 0 on the second chat request), streaming, tool use; `countTokens` for Verify; whether a reply's `model` names the model or the deployment (if the model, Verify can check the user's choice) | *Pending*. Assumed to work, per the skill's platform table. |
 | FY5 | One resource, in a region with MAI-Transcribe-2.5, serves a Claude deployment hosted on Azure (try Sweden Central, then East US) | *Pending*. If none does, decision 5 (one resource only) can't be kept: ask the maintainer. |
-| FY6 | Verify's speech check: one second of silence costs about nothing and passes | *Pending*. |
+| FY6 | Verify's speech check: one second of silence costs about nothing and passes. Also what a resource in a region without MAI answers, since no page says | *Pending*. If MAI refuses silence, Verify needs a recording with a word in it. |
 | FY7 | A wrong key, a wrong endpoint, a wrong deployment name and a resource limited to some networks give decision 13's messages | *Pending*. |
 | FY8 | A glossary of many terms (towards the limit from task 1) is accepted, and its terms are spelled right in the transcript | *Pending*. |
 
@@ -718,8 +784,8 @@ converting line; the Windows App Certification Kit still passes.
 - **The daily quota:** 100 audio hours a day per resource for MAI-Transcribe-2.5, shared by everyone on the resource.
 - **MAI's parameters (FY2):** MAI's table lists neither `maxSpeakers` nor `profanityFilterMode`. If MAI ignores the
   first, Foundry loses Setup's number of speakers; if it rejects the second, its default may mask words.
-- **The handed-over file:** if WebView2 keeps it open after the run, Windows refuses the delete, and the copy stays
-  until the next start (decision 6, task 6's spike).
+- **The converted copy:** if another program has it open when the run ends, Windows may refuse the delete, and the copy
+  stays until the next start (decision 6).
 - **The SDK:** `@anthropic-ai/foundry-sdk` in WebView2, in Vite's desktop bundle, and with the installed
   `@anthropic-ai/sdk` (task 1). It stays on 0.6.x until DeScribe moves to `@anthropic-ai/sdk` 1.x (decision 11).
 - **Model churn:** Microsoft retires MAI-Transcribe versions on a schedule; the model name is one constant, and a
@@ -930,3 +996,282 @@ The chat's box was emptied by going to Settings, which is where a Foundry model 
 
 *Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The chat was also tried in the dev server's desktop
 mode with a fake agent. The HTML file contains no Foundry host or SDK (searched by hand until task 9).
+
+**2026-12-15, task 5 (the UI for Claude in Foundry):** the Settings band with Verify's Claude half, **Claude in Foundry** in the
+Translate dialog and the project model list, the hosts and About. It has run only against faked replies: FY1 and FY4 are still
+pending, and the packaged app wasn't run.
+
+*Moved here from later tasks:*
+- **From task 9:** `connect-src`, and `verify-single-file.mjs`'s `DESKTOP_ONLY_HOSTS` and web build check. Each check was shown
+  failing on a scratch copy. Task 9 keeps `verifyFoundrySpeech`.
+- **From task 10:** AGENTS.md rule 2, `desktop.md`'s CSP, and About's words for Claude in Foundry, since rule 2 wants them changed
+  with the hosts. Still task 10's: PRIVACY.md, About's privacy links, how to get a Foundry key, and everything on speech.
+
+*Decided here* (approved by the maintainer with the plan):
+- **A saved Foundry that isn't set up stays chosen in the Translate dialog,** with Translate off. Opening on Claude would have sent
+  text meant for the user's own resource to Anthropic by default, after any restart without *Remember*.
+- **The links to Settings in the Translate dialog are buttons,** Gemma's too (it was plain text). `OpenSettingsButton` shows only
+  beside an error. A list can't hold a link, so the project model says "Claude in Foundry (set up in Settings)".
+- **No second Remember checkbox:** the one under **API keys** covers every key.
+
+*Built:*
+- **`stores/foundryCheck.ts`** holds Verify's state. A result is cleared by any change to what it tested.
+- **The endpoint is saved on leaving the box,** not on each keystroke: the first characters of a key typed there would have been
+  saved as a resource name. Verify saves it first.
+
+*For later tasks:*
+- **Task 8:** Setup's link can be the same `.link-button`. `foundry-web.e2e.ts` still needs Setup and the saved transcript and summary.
+- **Task 9:** `verifyFoundry` gains `speech`; add it to `CHECK_FAILED` (`foundryCheck.ts`) and as the first line of `checks`
+  (`FoundrySection.vue`).
+- **A store only the desktop app uses** needs `/* @__PURE__ */` before `defineStore`, or the HTML file keeps its code.
+- A 401 or 404 in Verify ends "Check it in Settings.", which is where the user already is (decision 13's words, left as they are).
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The band, Verify, the dialog and the model list were also
+tried in the dev server's desktop mode with a stubbed `fetch`. Not committed.
+
+**2026-12-15, audit of tasks 4 and 5:** five fixes. The second also changes the HTML file.
+- **Choosing another Claude model empties the deployment's name** (`settings.chooseFoundryModel`). The old name stayed, so work
+  that still ran on the old deployment was recorded and priced as the new model's, and Verify couldn't tell.
+- **An unsent chat question belongs to the project it was typed in** (`useProjectUi().chatDraft` has the project's id). Since task
+  4 it stayed in the box when another project was opened.
+- **The first click after a refused endpoint works,** on Verify or a model. The error appeared under the box between press and
+  release and moved them away, so it is now beside the label.
+- **Verify keeps focus while it checks:** it is `aria-disabled` then, as **Save as .docx** is.
+- **A key pasted as the deployment's name is refused** (`settings.setFoundryDeployment`), as for the endpoint. The name is now
+  saved on leaving the box.
+
+*For task 9:* the speech half needs no deployment, but `verify()` in `FoundrySection.vue` stops at a refused deployment name.
+
+**2026-12-15, task 6 (the recording, converted):** the commands, the worker's `--convert`, the copies and their clean-up, and
+the page's half of a handover (replaced since: see the last entry). Nothing calls them yet, so a user sees no change. Not committed. The audio paths were tried in the
+debug app over CDP with a local server in place of Foundry; the installed MSIX wasn't run.
+
+*Solved since by `foundry_read` (the last entry): where the copy goes.* On the **first launch with a new WebView2 profile**, which is a colleague's first
+launch after installing, the page can't open the copy in the app's folder: `getFile()` fails with `SecurityError`. So their first
+Foundry transcription would fail after the conversion, until they restart DeScribe.
+- It lasts until DeScribe is restarted. Reloading the page and asking for permission again don't help. From the second launch on it
+  works (640 handovers in a row on a used profile).
+- It fails under `%LOCALAPPDATA%` (also `Temp`), `C:\ProgramData`, and a folder starting with a dot in the home folder. It works in
+  Desktop, Documents, Music, Downloads and an ordinary folder in the home folder. The file's size makes no difference. The cause is
+  unknown (WebView2 159.0.4402.55).
+- The same applies to any recording opened from those folders on a first launch, also for transcription on the computer and with
+  ElevenLabs. That isn't new.
+- The folder is set in one place, `uploads::folder()` (`src-tauri/src/foundry/uploads.rs`).
+
+*The spike's answers:*
+- **Rust can delete the copy while the page holds its `File`:** when idle, during an upload and just after one. Reading it
+  afterwards gives `NotFoundError`. Decision 6's worry didn't happen.
+- **A `Blob` of a header and slices uploads correctly:** 347 MB in four slices arrived with the right SHA-256.
+- **The page's memory stays flat:** 248 MB before that upload and at its peak.
+
+*Speed and memory* (the maintainer's PC, the release exe's worker, `.m4a`): 1 hour in 11 s with 25 MB, 3 hours in 19–24 s with 30 MB.
+
+*Different from the task's text* (approved by the maintainer with the plan):
+- **`foundry_cancel` takes the page's `runId`.** `foundry_prepare` returns the job id only when it ends, so a running conversion
+  couldn't be named.
+- **Two error kinds:** `ogg-opus`, from the file's first bytes, since Windows gives the same error for any file it can't read; and
+  `disk`, checked before writing, with 100 MB to spare.
+- **The copy is held open** so that a second DeScribe's start-up sweep can't delete it.
+- **Copies are also deleted on reload and when the window closes.** Closing during a conversion asks first.
+
+*Also changed:* a run's place and its cancelling moved from `Stt` to `stt/runs.rs`, and starting a worker is shared in
+`stt/worker.rs`, so local transcription and the conversion use the same code. The app's folder is in `app_folder.rs`.
+
+*For task 7:*
+- Call `foundry_release(job)` in a `finally`. After `foundry_prepare` fails there is no copy and no job to release.
+- `foundry_read` can fail after `foundry_prepare` succeeds. Release the job then too.
+- The other kinds are the `stt_*` commands': `unreadable`, `recording`, `busy`, `cancelled`, `out-of-memory`, `cpu`, `engine`. `disk`
+  needs a message.
+- The page closes its guard itself while uploading: Rust's covers only the conversion.
+
+*For task 10:* PRIVACY.md needs the copy's folder. Add a manual check: the installed app's first launch, a Foundry transcription,
+then no file left in `foundry-uploads/`.
+
+**2026-12-15, audit of task 6:** three fixes. The first also changes transcription on this computer. Not committed.
+- **Audio that starts late keeps its place.** The decoder dropped the wait before a video's sound, so every word came too early
+  (5 s in the test files). It now puts silence there, from the samples' own time or, for an MP4, from its edit list
+  (`stt/mp4.rs`). A start past the file's stated length, or over an hour, is ignored.
+- **Windows stays awake until `foundry_release`,** not only while converting: sleep during an upload would start the run again
+  from the beginning, and bill it again.
+
+**2026-12-15, the first launch** (maintainer: read the copy in ranges): **`foundry_read(job, start, length)`** replaces handing the
+copy to the page as a `File`, which WebView2 refused on a first launch. Not committed.
+- **Why not another folder:** those that worked are the user's own, and OneDrive often syncs Documents and Desktop. The copy is a
+  recording in the clear.
+- **Checked in the debug app over CDP with a new WebView2 profile:** an hour of `.m4a` converted in 8 s, then its 115 MB read in 7
+  pieces in 0.8 s, with the file's SHA-256. A release during a read deleted the copy, and the read still finished. The installed
+  MSIX wasn't run, and nothing was uploaded.
+- **Removed:** `convertedRecording` and the `converted` message. `desktop/recordings.ts` is as it was before task 6.
+- **Memory:** one part at a time is in memory, where a `File`'s slices cost none. Let go of a part's `Blob` before reading the next.
+- **Not fixed:** a recording the user *chooses* from `%LOCALAPPDATA%`, `C:\ProgramData` or a dot folder still can't be opened on a
+  first launch, for any engine.
+
+*For task 7:* an Ogg Opus file uploaded as it is has no copy, so nothing keeps Windows awake during its upload.
+
+**2026-12-15, task 7 (the transcription provider):** `src/providers/transcription/foundry/`, behind
+`getTranscriptionProvider('foundry')` in the desktop app. Nothing offers it yet, so a user sees no change, and the HTML file has none
+of it. Not committed. **No request has reached MAI:** there is no Foundry resource yet, so FY2 (does it accept the request?) and FY3
+(does it recognise speakers from a lead-in?) are open.
+
+*Decided here* (approved by the maintainer with the plan):
+- **A label takes a known speaker only if they agree for at least 1 s and half of what it says in the lead-in.** By decision 15's
+  first text, a few misplaced words could have given one person's second label someone else's name, which can't be undone.
+- **Setup's number of speakers** settles a leftover label only when one label and one known speaker are left.
+- **One speaker in Setup** sends `diarization: { enabled: false }`: the documented `maxSpeakers` starts at 2.
+- **A network failure is sent again only if an upload had gone out or the resource had answered.** Otherwise a wrong endpoint would
+  take 35 s to report. The waits are 5 s and 30 s; CORS hides `Retry-After`.
+- **The upload is called `audio.wav` or `audio.ogg`,** never the recording's own name, which can be a person's.
+- **Norwegian stays `no` in DeScribe** and is sent as `nb`, so the choice survives a change of engine.
+- **Without a pause in the overlap,** the parts meet at the word boundary nearest its middle.
+
+*Different from the task's text* (*Contracts* is updated):
+- `planPart` takes the audio's shape, since its sample rate and size also limit a part, and `Part` has `newTo`.
+- A phrase without `speaker` counts as one more label, so a reply without any gives one speaker, not `null`.
+- Two more files: `transcription/xhr.ts`, the request code ElevenLabs' transport had (its spec passes unchanged), and `send.ts`, one
+  file with its repeats.
+- Rust's `cpu` kind, which only transcribing on the computer has, becomes `engine`.
+
+*Tried in the debug app* over CDP, on a new WebView2 profile, with a local HTTPS server in place of Foundry and every other host
+blocked. A generated 130-minute `.m4a` said a numbered "word" each second, by three speakers, one of them silent for 95 minutes. The
+server decoded the words from the WAV it got and shuffled the speaker numbers in each reply.
+- All 7,800 words came back once, in order and with the right speaker: in 3 parts with a 503 in between, and in 6 after
+  `AudioLengthLimitExceeded`. Starts were at most 0.06 s off.
+- `foundry-uploads/` was empty after each run, and after a cancel while converting, uploading and waiting for the reply.
+- **Found and fixed:** asking for `apim-request-id` when CORS hides it wrote an error to the console. `xhr.ts` now reads it from the
+  list of headers.
+- **To repeat it:** the recording must be outside `AppData` (the *first launch* entry above).
+
+*For later tasks:*
+- **Task 8, `job.ts`:** pass `settings.foundry` as `input.foundry`, read again on **Try again**. Show `converting`, and let the status
+  go back from `processing` to `uploading` between parts: now `uploading` changes only `progress`.
+- **Task 8, the glossary:** its store always uses ElevenLabs' limits, so terms Foundry would take are skipped. Use the engine's
+  `limits.keyterms`, and give `GlossaryEditor` words for a list that is over the total.
+- **Task 9:** the speech half of `verifyFoundry` can use `buildFormData`, `postSpeech` and `speechError`.
+- **Not new:** `SENTENCE_END` in `domain/segmentation.ts` doesn't know `。`, so a long Japanese or Chinese turn splits only at the hard
+  limit.
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`.
+
+**2026-12-15, audit of task 7:** five fixes, none of them visible yet. Not committed.
+- **A phrase keeps its punctuation when MAI's words are in lower case** (`mapper.ts`). A word that came again later in the phrase
+  was found there, and the whole phrase fell back to the bare words. Whether MAI sends lower case is FY2.
+- **Words only one reply has in the overlap are kept** (`stitch.ts`), from 2 s of speech. If a part's reply missed its start, up to
+  150 s that were already transcribed disappeared without an error.
+- **Setup's number of speakers doesn't settle a label that was heard as somebody else.** MAI can hear one person as two, and the
+  second label got the quiet person's name. It is a new speaker now, also when that makes one more than Setup says.
+- **A clip avoids other voices** (`parts.ts`): others talking in it count double against it. Phrases said at once come one after
+  the other in a reply, so the old check missed them.
+- **"Half of what the label says" is all it says in the lead-in,** not only what coincides with known speakers.
+
+A phrase with words but no text gets spaces between them.
+
+**2026-12-15, task 8 (the job and Setup):** the desktop app's Setup offers **Microsoft Foundry**, and a run converts, uploads in
+parts and comes back as a transcript. The HTML file looks and behaves as before. Not committed. **No request has reached MAI,** so FY1–FY4
+are still pending.
+
+*Decided here* (approved by the maintainer with the plan):
+- **The band *Transcribe with* always shows in the desktop app.** This computer still appears there only once its models are ready
+  (Phase 36, decision 2).
+- **Foundry chosen but not set up stays checked, and disabled,** with **Set up in Settings** beside it, as in the Translate dialog.
+- **Set up means decision 4's three fields,** so someone who only transcribes also has to say which Claude model they have.
+- **The conversion's line is short,** "Preparing the recording…", with the bar and times under it, as for this computer. Decision 7 had
+  the times in the sentence, which a screen reader would have read out over and over.
+- **The timer starts again with each part,** since the line names the part: "Transcribing part 2 of 4… 00:01:12".
+
+*Built:*
+- **`stores/transcriptionRequest.ts`**, the counterpart of `llmRequest.ts`: what an engine still needs, the error that says so, and
+  how a run signs in. `settings.transcriptionMissing(provider)` replaces `keyRequired`.
+- **`job.ts`:** the status `converting`, `job.part`, and `processing` back to `uploading` between parts. `localProgress` is now
+  `audioProgress`, since the conversion uses it too. **Try again** signs in as Settings is now.
+- **The glossary's limits follow the engine.** With Foundry, terms that ElevenLabs refuses are sent, and a list past the end reads
+  "over the limit of 10,000 words".
+- **`foundry-web.e2e.ts`** has Setup, a saved transcript and a summary. `setSavedEngine` (`helpers.ts`) came from `localTranscript.e2e.ts`.
+
+*Tried in the debug app* over CDP, with a new WebView2 profile, a local HTTPS server in place of Foundry and every other host blocked:
+- set up in Settings, then a 5-minute `.m4a` in one piece;
+- after a restart without *Remember*: Foundry still chosen, Next waiting for the key;
+- a 130-minute `.m4a`: cancelled while converting, cancelled while uploading (0.6 of 79 MB had gone), then all of it in 3 parts. The
+  7,800 words came back once each.
+- `foundry-uploads/` was empty after each run and each cancel, and there were no console errors. The installed MSIX wasn't run.
+
+*For later tasks:*
+- **Task 10, before any release:** recordings can now go to Microsoft, but PRIVACY.md and About only mention Claude in Foundry.
+  USER_GUIDE should say that Setup always has the choice now.
+- **A long glossary costs on every translation batch.** A transcript's terms go with each batch, and Foundry takes up to 10,000
+  words of them. With Claude in Foundry, that could meet the limit of 40,000 input tokens a minute. Not changed here.
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`.
+
+**2026-12-15, task 9 (Verify's speech half):** Verify shows **Transcription** and **Claude**, in that order. The hosts and
+`verify-single-file.mjs` were done in task 5. Not committed. **No request has reached MAI,** so FY6 is still pending.
+
+*Decided here* (approved by the maintainer with the plan):
+- **The second of silence goes with `locales: ["en"]`,** otherwise as a real run's. With Auto-detect, Microsoft could answer silence with
+  `NoLanguageIdentified`, and a working resource would look broken.
+- **It is sent once.** A real run's two repeats would keep the user waiting for 35 s.
+- **Both checks run at once and appear together.**
+- **A 400 or 422 reads "Microsoft Foundry couldn't run MAI-Transcribe-2.5: …",** since Verify has no recording to blame. A used-up daily
+  limit counts as a failure, with the time it resets.
+- **A refused deployment name still stops both halves** (the question from task 5's audit). The box refuses only a pasted key.
+
+*Built:* `transcription/foundry/verify.ts`. `send.ts` has `sendOnce`, one attempt of `send`, and the WAV header is in `wav.ts`. The
+specs of `send.ts` and `parts.ts` pass unchanged.
+
+*Tried* in the dev server's desktop mode with stubbed requests: both passing, transcription refused with a 400 and a 503, and a setting
+changed during a check, which stops it. The packaged app wasn't run.
+
+*For task 10:* nothing new. PRIVACY.md needn't mention Verify: it sends silence and the word "Hi".
+
+*For any module only the desktop app uses:* text built from a constant at import (`` `… ${MODEL}` ``) stays in the HTML file, even when
+nothing uses it. Build it in a function.
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The host check was also shown failing on a scratch copy
+of the HTML file with a Foundry address in it.
+
+**2026-12-15, audit of tasks 8 and 9:** three fixes. Not committed.
+- **Try again after a refusal that can end** (`JobStatus.vue`). A 403 from Foundry had no button at all, though joining the right
+  network is enough. A wrong key, a wrong endpoint or a missing setup offered only **Open Settings**, also once it was fixed there.
+  Both now have **Try again** while Foundry is set up. ElevenLabs and this computer are as before.
+- **A 413 or 415 in Verify** reads "Microsoft Foundry couldn't run MAI-Transcribe-2.5", as a 400 does. It asked the user to report a
+  recording that Verify doesn't have.
+- **Each half of Verify ends after 30 s** ("Microsoft Foundry didn't answer in time"), and Claude's is sent once too. The results
+  come together, so a half without an answer hid the other's for as long as it took.
+
+*For FY6:* `EmptyAudioFile` is a documented error, and Verify would show it as a failure of a resource that works. If MAI answers
+silence with it, Verify needs a recording with a word in it.
+
+**2026-12-15, task 10 (docs, About and the notices):** PRIVACY.md, USER_GUIDE, About and the docs the task lists now cover Foundry.
+The notices were up to date already. Not committed. **Nothing has run against a real resource,** so FY1–FY8 and the rest of
+MF1–MF8 are open.
+
+*Decided here* (approved by the maintainer with the plan):
+- **Neither PRIVACY.md nor About promises that text stays in Azure:** the user can deploy the Claude version that Anthropic hosts, and
+  DeScribe can't tell. PRIVACY.md describes both.
+- **The terms link is Azure's legal page,** which leads to the terms and the data protection addendum for any kind of agreement.
+- **MF8 covers the installed app's first launch** (task 6's extra check), so the rows stay MF1–MF8.
+- `PRODUCT.md` and some lines in `README.md` that earlier phases had made wrong were corrected too.
+
+*Also fixed:* About in the desktop app had no space between its sentences on Claude in Foundry and on Gemma, since task 5. Vue
+drops a line break between two blocks.
+
+*For the maintainer:*
+- **Check USER_GUIDE's setup steps with the first real resource** (FY1–FY5). They come from Microsoft's pages: the **Keys and
+  Endpoint** page, the model catalog, the regions, and whether Sonnet 5.5 is offered in Sweden Central.
+- **Publish PRIVACY.md with the release that has Foundry,** not before: it's the Store listing's statement too.
+- **CHANGELOG lists Foundry under *Unreleased*.** If a desktop release goes out before FY1–FY4 pass, leave Foundry out of the
+  app and out of its notes.
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`; only the commit is left. About was read in the dev
+server's desktop mode, and the HTML file has none of its new words. The packaged app wasn't run.
+
+**2026-12-15, the first live check (FY1, in part):** the maintainer ran **Verify** against a real Foundry resource, in a debug build with
+the shipped CSP (`npx tauri build --debug --no-bundle`). Both halves passed, and the requests had `Origin: http://tauri.localhost`.
+Results are in [reference/foundry.md](../reference/foundry.md#live-checks).
+- **The largest risk is all but gone:** both hosts allow the app's origin, so nothing points to decision 14's fallback (requests from
+  Rust).
+- **FY1 stays open for two requests from that build:** a transcription, and a streamed Claude request. Verify calls `count_tokens`, not
+  `/v1/messages`, and without `x-stainless-helper-method`.
+- **Also shown:** one key and one resource serve both halves (FY2, FY5), `countTokens` works (FY4), and MAI accepts the second of silence
+  (FY6) and `profanityFilterMode` (FY2).
+- **`tauri dev` can't settle FY1:** its page comes from `http://localhost:5173`, without the CSP. The maintainer's earlier transcription
+  and summary with Foundry, in the dev app, worked.

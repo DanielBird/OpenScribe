@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGlossaryStore } from './glossary';
+import { useSettingsStore } from './settings';
 
 const STORAGE_KEY = 'describe.v1.glossary';
 const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown;
@@ -211,6 +212,33 @@ describe('glossary store', () => {
         maxWords: 5,
         forbiddenChars: '<>{}[]\\',
       });
+    });
+  });
+
+  describe('with Microsoft Foundry (Phase 42)', () => {
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('sends the terms ElevenLabs would refuse, and follows a change of engine', () => {
+      const glossary = useGlossaryStore();
+      const settings = useSettingsStore();
+      const long = 'a'.repeat(50);
+      glossary.addFromText(['Oticon', long, 'Foo [bar]', 'one two three four five six'].join('\n'));
+      expect(glossary.validTerms).toEqual(['Oticon']);
+      settings.setTranscriptionEngine('foundry');
+      expect(glossary.validTerms).toEqual(glossary.terms);
+      expect(glossary.validation.invalid).toEqual([]);
+      settings.setTranscriptionEngine('elevenlabs');
+      expect(glossary.validTerms).toEqual(['Oticon']);
+    });
+
+    it('holds the whole list to 10,000 words', () => {
+      const glossary = useGlossaryStore();
+      useSettingsStore().setTranscriptionEngine('foundry');
+      const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
+      glossary.addFromText([words(9999), 'last', 'over'].join('\n'));
+      expect(glossary.validTerms).toHaveLength(2);
+      expect(glossary.validation.overLimit).toEqual(['over']);
     });
   });
 

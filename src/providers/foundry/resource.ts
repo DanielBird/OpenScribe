@@ -16,8 +16,11 @@ export function isFoundryResourceName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/.test(name);
 }
 
-/** One form of Azure's keys. As a name it would be saved outside secrets.ts and become part of a host. */
-const looksLikeKey = (text: string) => /^[0-9a-f]{32}$/.test(text);
+/**
+ * The forms of Azure's keys: 32 hex digits, or a longer run of letters and digits than any name. Taken for a name, a key
+ * would be saved outside secrets.ts and sent as part of a host or a request.
+ */
+const looksLikeKey = (text: string) => /^([0-9a-f]{32}|[0-9a-z]{65,})$/i.test(text);
 
 /** The resource's name from an endpoint of the resource or the bare name; null for anything else (decision 2). */
 export function parseFoundryResource(input: string): string | null {
@@ -35,6 +38,12 @@ export function parseFoundryResource(input: string): string | null {
   if (host === undefined) return null;
   const name = url.hostname.slice(0, -(host.length + 1));
   return isFoundryResourceName(name) ? name : null;
+}
+
+/** The deployment's name as it is sent ('' for none, which means the model's id); null for a key pasted in its place. */
+export function parseFoundryDeployment(input: string): string | null {
+  const text = input.trim();
+  return looksLikeKey(text) ? null : text;
 }
 
 /** Where a recording is transcribed. */

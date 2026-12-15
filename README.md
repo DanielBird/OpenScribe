@@ -3,7 +3,8 @@
 DeScribe turns recorded interviews and meetings, in English or many other languages, into speaker-labelled, timestamped
 transcripts, and helps a research team find quotes and themes across a whole project of them. It sends recordings to
 ElevenLabs Speech-to-Text and uses Claude or Gemini to translate, summarise and answer questions, always with the
-user's own API keys.
+user's own API keys. The Windows app can also do all of this with the user's own Microsoft Foundry resource, or on the
+computer.
 
 One source builds two apps:
 
@@ -40,6 +41,12 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
   project folder for colleagues to read, and `/compact` summarises a long one.
 - The model for project work is chosen in Analyse: Claude Sonnet 5.5 or Opus 5.5, Gemini 4 Hydrogen or Gemini 4 Carbon.
 
+**Only in the Windows app:**
+- **Microsoft Foundry** ([DECISIONS.md](docs/DECISIONS.md) D66): transcription with MAI-Transcribe-2.5, and Claude for text,
+  in one Foundry resource whose endpoint and key the user enters in Settings. Its checks on a real resource aren't
+  finished: see the live checks in [docs/reference/foundry.md](docs/reference/foundry.md#live-checks).
+- **On the computer:** transcription with NVIDIA's speech models (D50), and text with Google's Gemma 4 (D63).
+
 **Settings:** API keys (with **Verify key** and **Remember keys on this computer**), your name on chats, **Clear
 saved data**, and where data goes.
 
@@ -47,10 +54,13 @@ The user-facing description is [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ## Where data goes
 
-- Only three hosts are ever called: `api.elevenlabs.io`, `api.anthropic.com` and `generativelanguage.googleapis.com`.
-  A Content Security Policy enforces it: injected into the HTML file at build time, and in
+- The HTML file calls only three hosts: `api.elevenlabs.io`, `api.anthropic.com` and
+  `generativelanguage.googleapis.com`. The desktop app may also call the user's own Foundry resource
+  (`*.cognitiveservices.azure.com` and `*.services.ai.azure.com`), and downloads the models the user asks for from
+  Hugging Face.
+- A Content Security Policy limits both pages: injected into the HTML file at build time, and in
   `src-tauri/tauri.conf.json` for the desktop app. `npm run verify:single-file` fails if the two lists, and its own,
-  disagree.
+  disagree, or if the HTML file contains any of Foundry's code.
 - There is no backend. Keys, the glossary, settings and the last transcript stay in the browser's (or the desktop
   app's own) storage. Project files live in the folder the user picks.
 
@@ -123,17 +133,18 @@ See [ROADMAP.md §5](docs/ROADMAP.md#5-architecture) for every file. In short:
 | Folder | What's in it |
 |---|---|
 | `src/domain` | Pure TypeScript: the canonical `TranscriptDoc`, segmentation, glossary, the corpus (search, quote check, citations), summaries, projects and chats |
-| `src/providers` | ElevenLabs transcription; Claude and Gemini for structured output and for the project agent's tool-use loop |
+| `src/providers` | Transcription with ElevenLabs, Microsoft Foundry or on the computer; Claude (also in Foundry), Gemini and Gemma for structured output and for the project agent's tool-use loop |
 | `src/features` | Translation, `.docx` export, session summaries, and the project agent (tools, context, checked answers, `/compact`) |
 | `src/stores` | Pinia stores: the only place that wires providers, features and storage to the UI |
 | `src/storage` | `localStorage`, keys (`secrets.ts`), IndexedDB, and the project folder (`folder.ts`, the only code that calls the File System Access API) |
 | `src/ui` | Vue views (Home, Setup, Glossary, Output, Project, Settings), components and styles |
-| `src-tauri` | The desktop app: `tauri.conf.json` (window, CSP), a capability that grants nothing, `src/lib.rs`, icons, and the MSIX manifest in `msix/` |
+| `src-tauri` | The desktop app: `tauri.conf.json` (window, CSP), a capability that grants only the app's own commands, the Rust side in `src/` (the speech and Gemma workers, the model downloads, the conversion for Foundry), icons, and the MSIX manifest in `msix/` |
 | `tests/e2e` | Playwright specs, run on the built HTML file with mocked APIs and an in-memory project folder |
 | `fixtures`, `scripts` | Generated test data, and the build, verify, release and pack scripts |
 
-Nothing in `src/` imports Tauri. `__DESKTOP__`, a build-time define, is the only switch between the two builds, and it
-changes only some of Settings' wording. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
+Only `src/desktop/ipc.ts` imports Tauri. `__DESKTOP__`, a build-time define, is the only switch between the two builds: what
+only the desktop app offers sits behind it, and the HTML file has none of that code. Decisions and their reasons are in
+[docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Docs
 
@@ -145,8 +156,8 @@ changes only some of Settings' wording. Decisions and their reasons are in [docs
   each phase's tasks and handoff notes, and the status of each phase
 - [docs/AGENTIC_SEARCH.md](docs/AGENTIC_SEARCH.md): how the Project chat's agent searches the transcripts, and its
   tools
-- [docs/reference/](docs/reference/): API and platform facts for ElevenLabs, Claude and Gemini, the File System
-  Access API, and the desktop app
+- [docs/reference/](docs/reference/): API and platform facts for ElevenLabs, Claude and Gemini, Microsoft Foundry, the
+  models on the computer, the File System Access API, and the desktop app
 
 ## License
 

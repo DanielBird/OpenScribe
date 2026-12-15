@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { projectFiles } from '../../src/testing/projectSeed';
 import {
@@ -12,6 +11,7 @@ import {
   openHome,
   reloadApp,
   run,
+  setSavedEngine,
   test,
   useProjectFolder,
 } from './helpers';
@@ -22,35 +22,6 @@ import { germanSession } from './sessionDocs';
 
 const LOCAL = { provider: 'local', model: 'nvidia-parakeet-nemotron-1' } as const;
 
-/** Rewrites the saved transcript's engine to `LOCAL`, as a desktop build would have saved it. */
-const makeSavedTranscriptLocal = (page: Page) =>
-  page.evaluate(
-    (engine) =>
-      new Promise<boolean>((resolve) => {
-        const open = indexedDB.open('describe-v1');
-        open.onerror = () => resolve(false);
-        open.onsuccess = () => {
-          const db = open.result;
-          const store = db.transaction('keyval', 'readwrite').objectStore('keyval');
-          const key = 'describe.v1.lastTranscript';
-          const get = store.get(key);
-          get.onsuccess = () => {
-            const doc = get.result as { request: Record<string, unknown> } | undefined;
-            if (!doc) return resolve(false);
-            doc.request = { ...doc.request, ...engine, zeroRetention: false, keyterms: [] };
-            const put = store.put(doc, key);
-            put.onsuccess = () => {
-              db.close();
-              resolve(true);
-            };
-            put.onerror = () => resolve(false);
-          };
-          get.onerror = () => resolve(false);
-        };
-      }),
-    LOCAL,
-  );
-
 test('a transcript made on this computer opens on Output and exports with its engine', async ({
   page,
 }, testInfo) => {
@@ -59,7 +30,7 @@ test('a transcript made on this computer opens on Output and exports with its en
   await goToGlossary(page);
   await run(page);
   await expect(page.locator('li.turn').first()).toBeVisible();
-  await expect.poll(() => makeSavedTranscriptLocal(page)).toBe(true);
+  await expect.poll(() => setSavedEngine(page, LOCAL)).toBe(true);
 
   await reloadApp(page);
   await page.getByRole('button', { name: 'Open' }).click();

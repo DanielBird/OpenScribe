@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "InvalidArgument",
+    "message": "The request is invalid.",
+    "innerError": {
+      "code": "AudioLengthLimitExceeded",
+      "message": "The audio is longer than the limit."
+    }
+  }
+}

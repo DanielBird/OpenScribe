@@ -1,0 +1,18 @@
+{
+  "durationMilliseconds": 4400,
+  "combinedPhrases": [{"text":"Just one person here. Still the same person."}],
+  "phrases": [
+    {"offsetMilliseconds":200,"durationMilliseconds":1500,"text":"Just one person here.","locale":"en","confidence":0,"words":[
+      {"text":"Just","offsetMilliseconds":200,"durationMilliseconds":300},
+      {"text":"one","offsetMilliseconds":600,"durationMilliseconds":300},
+      {"text":"person","offsetMilliseconds":1000,"durationMilliseconds":300},
+      {"text":"here.","offsetMilliseconds":1400,"durationMilliseconds":300}
+    ]},
+    {"offsetMilliseconds":2300,"durationMilliseconds":1500,"text":"Still the same person.","locale":"en","confidence":0,"words":[
+      {"text":"Still","offsetMilliseconds":2300,"durationMilliseconds":300},
+      {"text":"the","offsetMilliseconds":2700,"durationMilliseconds":300},
+      {"text":"same","offsetMilliseconds":3100,"durationMilliseconds":300},
+      {"text":"person.","offsetMilliseconds":3500,"durationMilliseconds":300}
+    ]}
+  ]
+}

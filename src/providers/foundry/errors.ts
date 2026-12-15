@@ -14,6 +14,9 @@ export const FOUNDRY_MESSAGES = {
     "Microsoft Foundry is busy or your resource's limit was reached. Try again in a minute.",
   server: 'Microsoft Foundry had a problem. Try again.',
   network: "Couldn't reach your Foundry resource. Check the endpoint and your connection.",
+  /** Verify only: a transcription may take many minutes. */
+  noAnswer:
+    "Microsoft Foundry didn't answer in time. Check the endpoint and your connection, then try again.",
   unexpected: 'Something went wrong while talking to Microsoft Foundry. Try again.',
 } as const;
 

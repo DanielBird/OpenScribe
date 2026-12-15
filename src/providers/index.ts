@@ -1,5 +1,6 @@
 // Which provider the app uses for each job. One place to change, and one place for tests to swap.
 import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
+import { FOUNDRY_MESSAGES } from './foundry/errors';
 import type { FoundryConnection, FoundryDeployment, FoundrySetup } from './foundry/types';
 import { claudeProviderOn, createClaudeProvider, verifyClaudeKey } from './llm/claude';
 import { claudeAgentOn, createClaudeAgent } from './llm/claudeAgent';
@@ -12,6 +13,9 @@ import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provid
 import { foundryChatModel, type CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
+import { createTauriFoundryBridge } from './transcription/foundry/bridge';
+import { createFoundryProvider } from './transcription/foundry/provider';
+import { verifyFoundrySpeech } from './transcription/foundry/verify';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
 import { createLocalProvider } from './transcription/local/provider';
 import type { KeyCheckResult, TranscriptionProvider } from './transcription/types';
@@ -36,13 +40,15 @@ export function setLocalSttBridgeForTests(bridge: LocalSttBridge | null): void {
   localBridgeOverride = bridge;
 }
 
-/** Nothing offers Foundry's transcription until its provider is built (Phase 42, task 7), and the web build never does. */
-const FOUNDRY_UNAVAILABLE = 'Microsoft Foundry is not available in this build';
+/** The web build never offers it (DECISIONS.md D66). */
+const FOUNDRY_SPEECH_IS_DESKTOP_ONLY =
+  'Transcription with Microsoft Foundry is only in the desktop app';
 
 /**
- * ElevenLabs, or this computer's speech models in the desktop app (DECISIONS.md D11, D50). The web build has only
- * ElevenLabs: `__DESKTOP__` is false there, so the local provider and its Tauri code are left out of the bundle.
- * Foundry throws rather than fall back: a recording meant for the user's own resource must not go to ElevenLabs.
+ * ElevenLabs, or in the desktop app this computer's speech models (DECISIONS.md D11, D50) or the user's Microsoft
+ * Foundry resource (D66). The web build has only ElevenLabs: `__DESKTOP__` is false there, so the other providers and
+ * their Tauri code are left out of the bundle. There, Foundry throws rather than fall back: a recording meant for the
+ * user's own resource must not go to ElevenLabs.
  */
 export function getTranscriptionProvider(
   id: TranscriptionProviderId = 'elevenlabs',
@@ -53,7 +59,12 @@ export function getTranscriptionProvider(
     const bridge = getLocalSttBridge();
     if (bridge) return (transcription.local ??= createLocalProvider(bridge));
   }
-  if (id === 'foundry') throw new Error(FOUNDRY_UNAVAILABLE);
+  if (id === 'foundry') {
+    if (__DESKTOP__) {
+      return (transcription.foundry ??= createFoundryProvider(createTauriFoundryBridge()));
+    }
+    throw new Error(FOUNDRY_SPEECH_IS_DESKTOP_ONLY);
+  }
   return (transcription.elevenlabs ??= createElevenLabsProvider());
 }
 
@@ -199,17 +210,42 @@ export function verifyLlmKey(
   return id === 'claude' ? verifyClaudeKey(apiKey, signal) : verifyGeminiKey(apiKey, signal);
 }
 
+/** Each half of Verify sends next to nothing, so no answer by then means that none is coming. */
+const FOUNDRY_CHECK_LIMIT_MS = 30_000;
+
+/** `check`, ended and explained when it takes too long. Rejects only when `signal` aborts. */
+async function withinLimit(
+  check: (signal: AbortSignal) => Promise<KeyCheckResult>,
+  signal: AbortSignal,
+): Promise<KeyCheckResult> {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), FOUNDRY_CHECK_LIMIT_MS);
+  try {
+    return await check(AbortSignal.any([signal, late.signal]));
+  } catch (err) {
+    if (signal.aborted || !late.signal.aborted) throw err;
+    return { ok: false, message: FOUNDRY_MESSAGES.noAnswer };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Checks the user's Foundry resource for Settings' Verify (Phase 42, decision 3). Task 9 adds the speech half. Rejects
- * only when `signal` aborts.
+ * Checks both halves of the user's Foundry resource for Settings' Verify (Phase 42, decision 3). The results come
+ * together, so each half has a time limit: one that gets no answer can't hide the other's. Rejects only when `signal`
+ * aborts.
  */
 export async function verifyFoundry(
   connection: FoundryConnection,
   deployment: FoundryDeployment,
   signal: AbortSignal,
-): Promise<{ claude: KeyCheckResult }> {
-  if (__DESKTOP__) return { claude: await verifyFoundryClaude(connection, deployment, signal) };
-  throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }> {
+  if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+  const [speech, claude] = await Promise.all([
+    withinLimit((s) => verifyFoundrySpeech(connection, s), signal),
+    withinLimit((s) => verifyFoundryClaude(connection, deployment, s), signal),
+  ]);
+  return { speech, claude };
 }
 
 let agentFactoryOverride: AgentProviderFactory | null = null;

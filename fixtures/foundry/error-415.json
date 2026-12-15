@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "UnsupportedMediaType",
+    "message": "The audio format is not supported."
+  }
+}

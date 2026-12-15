@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), and for downloading and running Gemma on this computer (Phase 40), and nothing from Tauri's plugins.",
+  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), for downloading and running Gemma on this computer (Phase 40), and for converting a recording for Microsoft Foundry (Phase 42), and nothing from Tauri's plugins.",
   "windows": ["main"],
   "permissions": [
     "allow-stt-choose-recording",
@@ -18,6 +18,10 @@
     "allow-llm-download-cancel",
     "allow-llm-remove-model",
     "allow-llm-generate",
-    "allow-llm-cancel"
+    "allow-llm-cancel",
+    "allow-foundry-prepare",
+    "allow-foundry-read",
+    "allow-foundry-cancel",
+    "allow-foundry-release"
   ]
 }

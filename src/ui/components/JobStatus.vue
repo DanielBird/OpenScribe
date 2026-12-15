@@ -4,12 +4,14 @@ import { formatBytes } from '../../domain/filecheck';
 import { formatTimestamp } from '../../domain/transcript';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
+import { useSettingsStore } from '../../stores/settings';
 import ErrorDetails from './ErrorDetails.vue';
 
-// Progress, error and cancelled states of a transcription run. Only the phase is announced (the
+// Progress, error and cancelled states of a transcription run. Only the phase and part are announced (the
 // status line); the changing percentage and the timer are not, so screen readers aren't flooded.
 const job = useJobStore();
 const nav = useNavStore();
+const settings = useSettingsStore();
 const desktop = __DESKTOP__;
 
 /** Errors that a retry of the same request can't fix: the key or the request must change first. */
@@ -18,12 +20,17 @@ const NEEDS_SETUP_CHANGE = new Set(['auth', 'validation']);
 /** A run on this computer: nothing is uploaded, and the engine reports the seconds of audio done (Phase 36). */
 const local = computed(() => job.runEngine === 'local');
 
+/** " part 2 of 4" for a recording that goes in parts (Phase 42, decision 15). */
+const partText = computed(() => (job.part ? ` part ${job.part.index} of ${job.part.of}` : ''));
+
 const phaseText = computed(() => {
   switch (job.status) {
+    case 'converting':
+      return 'Preparing the recording…';
     case 'uploading':
-      return 'Uploading';
+      return `Uploading${partText.value}`;
     case 'processing':
-      return local.value && !job.localProgress ? 'Preparing…' : 'Transcribing…';
+      return local.value && !job.audioProgress ? 'Preparing…' : `Transcribing${partText.value}…`;
     case 'error':
       return job.error?.userMessage ?? 'The transcription failed.';
     case 'cancelled':
@@ -41,14 +48,15 @@ const upload = computed(() => {
   return {
     loaded,
     total: p.total,
-    text: `${percent}% (${formatBytes(loaded)} of ${formatBytes(p.total)})`,
+    // "Uploading 44% (…)", but "Uploading part 2 of 4: 44% (…)".
+    text: `${job.part ? ':' : ''} ${percent}% (${formatBytes(loaded)} of ${formatBytes(p.total)})`,
   };
 });
 
-/** On this computer: the seconds of audio done, out of the total when it's known. */
+/** Transcribed on this computer, or converted for Foundry: the seconds of audio done, out of the total when it's known. */
 const audio = computed(() => {
-  const p = job.localProgress;
-  if (!local.value || job.status !== 'processing' || !p) return null;
+  const p = job.audioProgress;
+  if (!p || (job.status !== 'processing' && job.status !== 'converting')) return null;
   const total = p.totalSec !== null && p.totalSec > 0 ? p.totalSec : null;
   const done = total === null ? p.doneSec : Math.min(p.doneSec, total);
   return {
@@ -75,8 +83,21 @@ const retryOnProcessor = computed(
   () => desktop && job.status === 'error' && job.error?.opts.retryOn === 'processor',
 );
 
+/**
+ * Microsoft Foundry's refusals can end without a new request (Phase 42): a 403 once the user is on a network the resource
+ * accepts, and one fixed in Settings once it is set up, since Try again signs in as Settings is now.
+ */
+const foundryCanRetry = computed(
+  () =>
+    job.runEngine === 'foundry' &&
+    settings.foundry !== null &&
+    (fixInSettings.value || job.error?.opts.status === 403),
+);
+
 const canRetry = computed(
-  () => job.status === 'error' && !NEEDS_SETUP_CHANGE.has(job.error?.kind ?? ''),
+  () =>
+    job.status === 'error' &&
+    (!NEEDS_SETUP_CHANGE.has(job.error?.kind ?? '') || foundryCanRetry.value),
 );
 </script>
 
@@ -99,7 +120,7 @@ const canRetry = computed(
       <p class="text">
         <span role="status" aria-live="polite">{{ phaseText }}</span>
         <!-- Explicit spaces: the template compiler drops leading whitespace here. -->
-        <template v-if="job.status === 'uploading' && upload">{{ ` ${upload.text}` }}</template>
+        <template v-if="job.status === 'uploading' && upload">{{ upload.text }}</template>
         <span v-if="job.status === 'processing'" role="timer">{{
           ` ${formatTimestamp(job.elapsedSec)}`
         }}</span>
@@ -117,7 +138,9 @@ const canRetry = computed(
     <div v-if="audio" class="audio">
       <progress
         class="progress"
-        aria-label="Transcription progress"
+        :aria-label="
+          job.status === 'converting' ? 'Preparation progress' : 'Transcription progress'
+        "
         :value="audio.total === null ? undefined : audio.done"
         :max="audio.total ?? undefined"
       />
@@ -145,7 +168,13 @@ const canRetry = computed(
         Open Settings
       </button>
       <button v-if="job.isActive" type="button" class="button" @click="job.cancel()">Cancel</button>
-      <button v-if="canRetry" type="button" class="button button-primary" @click="job.retry()">
+      <button
+        v-if="canRetry"
+        type="button"
+        class="button"
+        :class="{ 'button-primary': !fixInSettings }"
+        @click="job.retry()"
+      >
         Try again
       </button>
       <button v-if="retryOnProcessor" type="button" class="button" @click="job.retryOnProcessor()">

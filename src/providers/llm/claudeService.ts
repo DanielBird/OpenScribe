@@ -19,10 +19,10 @@ export interface ClaudeService {
   toError(err: unknown): ProviderError;
 }
 
-/** What a test can change about a service's client. */
+/** What a test, or Verify, can change about a service's client. */
 export interface ClaudeClientOptions {
   /** Tests inject a fake; the browser's fetch otherwise. */
   fetch?: typeof globalThis.fetch;
-  /** Retries of 408/409/429/5xx and connection errors (SDK default 2). Tests set 0. */
+  /** Retries of 408/409/429/5xx and connection errors (SDK default 2). Tests and Foundry's Verify set 0. */
   maxRetries?: number;
 }

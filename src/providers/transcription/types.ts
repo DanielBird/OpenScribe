@@ -1,5 +1,7 @@
+import type { KeytermLimits } from '../../domain/glossary';
 import type { NormalizedToken, NormalizedTranscription } from '../../domain/tokens';
 import type { LanguageHint, TranscriptionProviderId } from '../../domain/transcript';
+import type { FoundryConnection } from '../foundry/types';
 
 export type { NormalizedToken, NormalizedTranscription, TranscriptionProviderId };
 
@@ -15,6 +17,8 @@ export interface TranscriptionInput {
   cleanUp: boolean;
   /** On this computer: the graphics card to run on; none is the processor (Phase 37). */
   device?: GpuChoice | null;
+  /** Microsoft Foundry: the resource and how to sign in to it (Phase 42, decision 12). Its key isn't in `apiKey`. */
+  foundry?: FoundryConnection;
 }
 
 /** A graphics card as saved and sent to Rust: its name, and which of the cards with that name it is (from 0). */
@@ -23,9 +27,18 @@ export interface GpuChoice {
   nth: number;
 }
 
+/** Which part of a long recording, from 1 (Phase 42, decision 15). `of` can grow during a run. */
+export interface PartProgress {
+  index: number;
+  of: number;
+}
+
 export type TranscriptionProgress =
-  | { phase: 'uploading'; loaded: number; total: number }
-  | { phase: 'processing' }
+  /** Microsoft Foundry: converting the recording on this computer, in seconds of audio. */
+  | { phase: 'converting'; doneSec: number; totalSec: number | null }
+  /** `part` only for a recording that goes in parts, each uploaded and processed in turn. */
+  | { phase: 'uploading'; loaded: number; total: number; part?: PartProgress }
+  | { phase: 'processing'; part?: PartProgress }
   /** On this computer: reading the recording and loading the models. */
   | { phase: 'preparing' }
   /** On this computer: seconds of audio done, out of the total if the file states it. */
@@ -74,8 +87,7 @@ export interface TranscriptionProvider {
     maxDurationSec: number;
     minDurationSec: number;
     maxSpeakers: number;
-    /** `forbiddenChars`: every character in this string is rejected by the provider inside a term. */
-    keyterms?: { maxTerms: number; maxChars: number; maxWords: number; forbiddenChars: string };
+    keyterms?: KeytermLimits;
   };
   /** The languages that can be chosen instead of Auto-detect, as `normalizeLanguage()` codes. */
   readonly languages: readonly string[];

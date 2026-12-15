@@ -252,6 +252,9 @@ r is the correlation of a 10 s excerpt at the best lag within ±100 ms.
 - **Ogg Opus** is the format ElevenLabs takes and Windows doesn't. Its message should name the format and suggest
   ElevenLabs or another format.
 - **symphonia** is faster but reads fewer formats, needs a resampler (`rubato`) and adds MPL-2.0 notices.
+- **Audio that starts later than the file** (a video's, often) loses its wait: the reader gives only the samples. `decode.rs`
+  puts silence there (Phase 42), so times match the page's player. WebM and MKV samples carry their time; for an MP4 the
+  reader says 0, so `mp4.rs` reads the audio track's edit list. Checked against Edge for both.
 - **Choice: Media Foundation.**
 
 ## From the page to Rust (Task 5)

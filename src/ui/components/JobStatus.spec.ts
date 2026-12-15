@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError, type ProviderErrorKind } from '../../providers/errors';
 import { useJobStore, type JobStatus as JobStatusValue } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
+import { useSettingsStore } from '../../stores/settings';
+import { setUpFoundry } from '../../testing/foundry';
 import JobStatus from './JobStatus.vue';
 
 describe('JobStatus', () => {
@@ -58,7 +60,7 @@ describe('JobStatus', () => {
     function mountLocal(progress: { doneSec: number; totalSec: number | null } | null) {
       const job = useJobStore();
       job.runEngine = 'local';
-      job.localProgress = progress;
+      job.audioProgress = progress;
       return mountIn({ status: 'processing', elapsedSec: 5 });
     }
 
@@ -73,7 +75,7 @@ describe('JobStatus', () => {
     it('shows the audio done out of the total on a bar, outside the live region', async () => {
       const job = mountLocal(null);
       const region = wrapper!.get('[role="status"]').element;
-      job.localProgress = { doneSec: 750, totalSec: 3490 };
+      job.audioProgress = { doneSec: 750, totalSec: 3490 };
       await wrapper!.vm.$nextTick();
       expect(status()).toBe('Transcribing…');
       expect(wrapper!.get('[role="status"]').element).toBe(region);
@@ -82,7 +84,7 @@ describe('JobStatus', () => {
       expect(bar.attributes('value')).toBe('750');
       expect(bar.attributes('max')).toBe('3490');
       expect(wrapper!.get('.audio').text()).toBe('00:12:30 of 00:58:10');
-      job.localProgress = { doneSec: 800, totalSec: 3490 };
+      job.audioProgress = { doneSec: 800, totalSec: 3490 };
       await wrapper!.vm.$nextTick();
       expect(status()).toBe('Transcribing…');
       expect(wrapper!.get('.audio').text()).toBe('00:13:20 of 00:58:10');
@@ -92,6 +94,96 @@ describe('JobStatus', () => {
       mountLocal({ doneSec: 61, totalSec: null });
       expect(wrapper!.get('.audio').text()).toBe('00:01:01');
       expect(wrapper!.get('progress').attributes('value')).toBeUndefined();
+    });
+  });
+
+  describe('with Microsoft Foundry (Phase 42)', () => {
+    it('shows the recording being prepared on a bar, outside the live region', () => {
+      useJobStore().audioProgress = { doneSec: 750, totalSec: 3720 };
+      mountIn({ status: 'converting' });
+      expect(status()).toBe('Preparing the recording…');
+      expect(wrapper!.get('progress').attributes('aria-label')).toBe('Preparation progress');
+      expect(wrapper!.get('progress').attributes('value')).toBe('750');
+      expect(wrapper!.get('.audio').text()).toBe('00:12:30 of 01:02:00');
+      expect(wrapper!.find('[role="timer"]').exists()).toBe(false);
+      expect(buttons()).toEqual(['Cancel']);
+    });
+
+    it('shows the seconds alone for a file that doesn’t state its length', () => {
+      useJobStore().audioProgress = { doneSec: 61, totalSec: null };
+      mountIn({ status: 'converting' });
+      expect(wrapper!.get('.audio').text()).toBe('00:01:01');
+      expect(wrapper!.get('progress').attributes('value')).toBeUndefined();
+    });
+
+    it('names the part while uploading and transcribing, in the same live region', async () => {
+      const job = mountIn({ status: 'converting' });
+      const region = wrapper!.get('[role="status"]').element;
+      job.status = 'uploading';
+      job.part = { index: 2, of: 4 };
+      job.progress = { loaded: 44, total: 100 };
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe('Uploading part 2 of 4');
+      expect(wrapper!.get('.text').text()).toBe('Uploading part 2 of 4: 44% (44 B of 100 B)');
+
+      job.status = 'processing';
+      job.elapsedSec = 72;
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe('Transcribing part 2 of 4…');
+      expect(wrapper!.get('.text').text()).toBe('Transcribing part 2 of 4… 00:01:12');
+      expect(wrapper!.find('progress').exists()).toBe(false);
+      expect(wrapper!.get('[role="status"]').element).toBe(region);
+    });
+
+    describe('a refusal that can end without a new request', () => {
+      beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
+      afterEach(() => vi.unstubAllGlobals());
+
+      async function mountFailed(
+        error: ProviderError,
+        engine: 'foundry' | 'elevenlabs' = 'foundry',
+      ) {
+        const settings = useSettingsStore();
+        setUpFoundry(settings);
+        const job = mountIn({ status: 'error' });
+        job.runEngine = engine;
+        job.error = error;
+        await wrapper!.vm.$nextTick();
+        return { job, settings };
+      }
+
+      it('offers Try again for a 403, which the network can cause, but not for ElevenLabs', async () => {
+        const refused = new ProviderError('auth', 'Refused.', { status: 403 });
+        const { job } = await mountFailed(refused);
+        expect(buttons()).toEqual(['Try again']);
+        job.runEngine = 'elevenlabs';
+        await wrapper!.vm.$nextTick();
+        expect(buttons()).toEqual([]);
+      });
+
+      it('offers Try again beside Settings once Foundry is set up, and not before', async () => {
+        const wrongKey = new ProviderError('auth', 'Wrong key.', {
+          status: 401,
+          fixIn: 'settings',
+        });
+        const { job, settings } = await mountFailed(wrongKey);
+        const retry = vi.spyOn(job, 'retry').mockResolvedValue();
+        expect(buttons()).toEqual(['Open Settings', 'Try again']);
+        expect(wrapper!.findAll('.button-primary').map((b) => b.text())).toEqual(['Open Settings']);
+
+        settings.foundryKey = '';
+        await wrapper!.vm.$nextTick();
+        expect(buttons()).toEqual(['Open Settings']);
+        settings.foundryKey = 'test-key-2';
+        await wrapper!.vm.$nextTick();
+        await wrapper!.findAll('button')[1]!.trigger('click');
+        expect(retry).toHaveBeenCalledOnce();
+      });
+
+      it('offers nothing for a refused recording, which would be refused again', async () => {
+        await mountFailed(new ProviderError('validation', 'Bad audio.', { status: 400 }));
+        expect(buttons()).toEqual([]);
+      });
     });
   });
 

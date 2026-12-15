@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import type { LlmProviderId } from '../../domain/transcript';
 import { BUDGET_LEVELS, readingHours, TOOL_CALL_LEVELS } from '../../features/agent/limits';
 import { AGENT_EFFORTS, PROJECT_MODELS, projectProviderOf } from '../../providers/llm/models';
 import type { AgentEffort } from '../../providers/llm/types';
 import { useLocalModelStore } from '../../stores/localModel';
 import { readingLevelsFor, useSettingsStore } from '../../stores/settings';
-import { PROVIDER_LIST } from '../providerNames';
 
-// The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, each provider's models together.
+// The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, in the order of PROJECT_MODELS.
 // Used by the Analyse header and the Add to project dialog; the parent supplies the label (via `id`) and the styling
 // (via `class`), which go on the select. `chatSettings` adds the chat's effort and budgets per question (D48), for the
-// header, where the chat is. In the desktop app Gemma comes last, disabled until it's downloaded (Phase 40, decision
-// 11). A saved Gemma stays chosen while it isn't ready, and is never swapped for a cloud model: what needs it says so.
-/** Desktop only, so the web build has none of its words. */
-const NOT_READY_LABEL = __DESKTOP__ ? 'Gemma 4 (download in Settings)' : '';
+// header, where the chat is. In the desktop app Claude in Foundry and Gemma come last, each disabled until it's set up
+// (Phase 42, decision 4) or downloaded (Phase 40, decision 11). A saved one stays chosen while it isn't ready, and is
+// never swapped for another provider's model: what needs it says so.
+/** Desktop only, so the web build has none of these words. */
+const NOT_READY_LABELS: Partial<Record<LlmProviderId, string>> = __DESKTOP__
+  ? { foundry: 'Claude in Foundry (set up in Settings)', local: 'Gemma 4 (download in Settings)' }
+  : {};
 /** Gemma costs nothing, so its budgets cost time instead. */
 const LOCAL_HINT = __DESKTOP__ ? 'Per question. Higher takes longer.' : '';
 defineOptions({ inheritAttrs: false });
@@ -23,14 +26,16 @@ const settings = useSettingsStore();
 const localModel = useLocalModelStore();
 const id = useId();
 
-const models = [
-  ...PROVIDER_LIST.flatMap((p) => PROJECT_MODELS.options.filter((m) => m.provider === p.id)),
-  ...PROJECT_MODELS.options.filter((m) => m.provider === 'local'),
-];
+/** Claude and Gemini ask for a missing key where the work starts, so they can always be chosen. */
+function isReady(provider: LlmProviderId): boolean {
+  if (provider === 'foundry') return settings.foundry !== null;
+  return provider !== 'local' || localModel.ready;
+}
 const options = computed(() =>
-  models.map((m) => {
-    const waits = m.provider === 'local' && !localModel.ready;
-    return { id: m.id, label: waits ? NOT_READY_LABEL : m.label, disabled: waits };
+  PROJECT_MODELS.options.map((m) => {
+    const ready = isReady(m.provider);
+    const label = ready ? m.label : (NOT_READY_LABELS[m.provider] ?? m.label);
+    return { id: m.id, label, disabled: !ready };
   }),
 );
 /** Gemma's reading levels are its own, and it costs nothing. */

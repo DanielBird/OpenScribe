@@ -6,7 +6,9 @@ import { z } from '../lib/zod';
 import { ProviderError } from '../providers/errors';
 import { getTranscriptionProvider } from '../providers/index';
 import type {
+  PartProgress,
   TranscriptionInput,
+  TranscriptionProgress,
   TranscriptionProvider,
   TranscriptionProviderId,
   TranscriptionTimings,
@@ -16,11 +18,21 @@ import { useGlossaryStore } from './glossary';
 import { usePlaybackStore } from './playback';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
+import { signInFor, transcriptionMissingError } from './transcriptionRequest';
 import { createUnloadGuard } from './unloadGuard';
 
-export type JobStatus = 'idle' | 'uploading' | 'processing' | 'done' | 'error' | 'cancelled';
+export type JobStatus =
+  | 'idle'
+  /** Microsoft Foundry: preparing the recording on this computer, before its upload. */
+  | 'converting'
+  | 'uploading'
+  | 'processing'
+  | 'done'
+  | 'error'
+  | 'cancelled';
 
-/** Everything a run needs, captured when it starts, so Try again repeats the same request (with the current key). */
+/** Everything a run needs, captured when it starts, so Try again repeats the same request (signed in as
+ * Settings is now). */
 interface RunSnapshot {
   provider: TranscriptionProvider;
   input: TranscriptionInput;
@@ -30,7 +42,6 @@ interface RunSnapshot {
 
 const MESSAGES = {
   noFile: 'Choose a recording on the Setup tab first.',
-  noKey: 'Add your ElevenLabs API key in Settings.',
   unexpected: 'Something went wrong while transcribing. Try again.',
 } as const;
 
@@ -81,18 +92,28 @@ function loadLastLocalRun(): LocalRunRecord | null {
 //                     │ cancel/error              │ cancel/error
 //                     ▼                           ▼
 //                   cancelled / error ──retry──▶ uploading
+//
+// On this computer a run is `processing` from the start. With Microsoft Foundry it is `converting` first, and a recording
+// in parts goes from `processing` back to `uploading` for each part after the first (Phase 42, decision 15).
 export const useJobStore = defineStore('job', () => {
   const status = ref<JobStatus>('idle');
   const progress = ref<{ loaded: number; total: number } | null>(null);
   const error = shallowRef<ProviderError | null>(null);
   const startedAt = ref<number | null>(null);
   const uploadDoneAt = ref<number | null>(null);
-  /** Seconds since the upload finished; ticks once a second while processing. */
+  /** The part being uploaded or processed, for a recording that goes in parts. */
+  const part = shallowRef<PartProgress | null>(null);
+  /** Seconds since the upload (of this part) finished; ticks once a second while processing. */
   const elapsedSec = ref(0);
 
-  const isActive = computed(() => status.value === 'uploading' || status.value === 'processing');
-  /** On this computer: seconds of audio done, out of the total if known. Phase 36 shows it. */
-  const localProgress = ref<{ doneSec: number; totalSec: number | null } | null>(null);
+  const isActive = computed(
+    () =>
+      status.value === 'converting' ||
+      status.value === 'uploading' ||
+      status.value === 'processing',
+  );
+  /** What this computer transcribes, or converts for Foundry: seconds of audio done, out of the total if known. */
+  const audioProgress = ref<{ doneSec: number; totalSec: number | null } | null>(null);
   const lastLocalRun = shallowRef<LocalRunRecord | null>(loadLastLocalRun());
   /** The engine of the current or last run, so Output can word its progress. */
   const runEngine = ref<TranscriptionProviderId | null>(null);
@@ -132,7 +153,7 @@ export const useJobStore = defineStore('job', () => {
       provider,
       input: {
         file,
-        apiKey: provider.needsKey ? settings.elevenLabsKey : '',
+        ...signInFor(settings, provider),
         languageHint: settings.languageHint,
         numSpeakers,
         zeroRetention,
@@ -162,6 +183,44 @@ export const useJobStore = defineStore('job', () => {
     };
   }
 
+  /** Enters `processing`, or stays in it: the timer starts when this file's or part's upload is done. */
+  function startProcessing(): void {
+    if (status.value === 'processing') return;
+    status.value = 'processing';
+    uploadDoneAt.value = Date.now();
+    elapsedSec.value = 0;
+    stopTicker();
+    ticker = setInterval(updateElapsed, 1000);
+  }
+
+  function follow(p: TranscriptionProgress): void {
+    switch (p.phase) {
+      case 'converting':
+        status.value = 'converting';
+        audioProgress.value = { doneSec: p.doneSec, totalSec: p.totalSec };
+        return;
+      case 'uploading':
+        status.value = 'uploading';
+        stopTicker();
+        audioProgress.value = null;
+        part.value = p.part ?? null;
+        progress.value = { loaded: p.loaded, total: p.total };
+        return;
+      case 'processing':
+        startProcessing();
+        part.value = p.part ?? null;
+        return;
+      // Nothing is uploaded on this computer: its first event ('preparing') arrives before start() returns, so a
+      // local run shows the processing state from the beginning.
+      case 'preparing':
+        startProcessing();
+        return;
+      case 'transcribing':
+        startProcessing();
+        audioProgress.value = { doneSec: p.doneSec, totalSec: p.totalSec };
+    }
+  }
+
   async function run(snap: RunSnapshot): Promise<void> {
     // Everything up to the first await runs synchronously: callers rely on `status` having left
     // `idle` when start() returns (the nav guard only opens Output then).
@@ -174,7 +233,8 @@ export const useJobStore = defineStore('job', () => {
     startedAt.value = Date.now();
     uploadDoneAt.value = null;
     elapsedSec.value = 0;
-    localProgress.value = null;
+    audioProgress.value = null;
+    part.value = null;
     runEngine.value = snap.provider.id;
     stopTicker();
     unloadGuard.hold();
@@ -186,21 +246,7 @@ export const useJobStore = defineStore('job', () => {
       const result = await snap.provider.transcribe(snap.input, {
         signal: ctrl.signal,
         onProgress: (p) => {
-          if (!isCurrent()) return;
-          if (p.phase === 'uploading') {
-            progress.value = { loaded: p.loaded, total: p.total };
-            return;
-          }
-          // Nothing is uploaded on this computer: its first event ('preparing') arrives before start() returns,
-          // so a local run shows the processing state from the beginning.
-          if (status.value === 'uploading') {
-            status.value = 'processing';
-            uploadDoneAt.value = Date.now();
-            ticker = setInterval(updateElapsed, 1000);
-          }
-          if (p.phase === 'transcribing') {
-            localProgress.value = { doneSec: p.doneSec, totalSec: p.totalSec };
-          }
+          if (isCurrent()) follow(p);
         },
       });
       if (!isCurrent()) return;
@@ -253,19 +299,20 @@ export const useJobStore = defineStore('job', () => {
     endRun();
   }
 
-  /** Repeats the last run with the same file, options and terms, and the key as it is now. */
+  /** Repeats the last run with the same file, options and terms, and the key or Foundry resource as it is now. */
   function retry(): Promise<void> {
     if (isActive.value) return Promise.resolve();
     if (!lastSnapshot) return start();
-    // Read the key now, not at start: after a quota or rate-limit error, a key changed in Settings is used.
-    if (!lastSnapshot.provider.needsKey) return run(lastSnapshot);
-    const apiKey = useSettingsStore().elevenLabsKey;
-    if (apiKey.trim() === '') {
-      error.value = new ProviderError('validation', MESSAGES.noKey);
+    // Read now, not at start: after a quota or rate-limit error, a key changed in Settings is used.
+    const settings = useSettingsStore();
+    const { provider, input } = lastSnapshot;
+    const missing = transcriptionMissingError(settings, provider);
+    if (missing) {
+      error.value = missing;
       status.value = 'error';
       return Promise.resolve();
     }
-    return run({ ...lastSnapshot, input: { ...lastSnapshot.input, apiKey } });
+    return run({ ...lastSnapshot, input: { ...input, ...signInFor(settings, provider) } });
   }
 
   /**
@@ -310,7 +357,8 @@ export const useJobStore = defineStore('job', () => {
     uploadDoneAt,
     elapsedSec,
     isActive,
-    localProgress,
+    audioProgress,
+    part,
     lastLocalRun,
     clearLastLocalRun,
     start,

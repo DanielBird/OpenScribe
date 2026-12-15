@@ -5,6 +5,7 @@ import { ProviderError, type ProviderErrorKind } from '../providers/errors';
 import { setTranscriptionProviderForTests } from '../providers/index';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
+import { FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
 import type {
   NormalizedTranscription,
   TranscriptionInput,
@@ -15,6 +16,7 @@ import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
 import { usePlaybackStore } from './playback';
+import { setUpFoundry } from '../testing/foundry';
 import { TEST_PACK } from '../testing/localBridge';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
@@ -616,7 +618,7 @@ describe('job store', () => {
       local.calls[0]!.onProgress({ phase: 'preparing' });
       expect(job.status).toBe('processing');
       local.calls[0]!.onProgress({ phase: 'transcribing', doneSec: 12, totalSec: 60 });
-      expect(job.localProgress).toEqual({ doneSec: 12, totalSec: 60 });
+      expect(job.audioProgress).toEqual({ doneSec: 12, totalSec: 60 });
     });
 
     it('records the engine and pack, and keeps the run’s timings outside the doc', async () => {
@@ -653,6 +655,168 @@ describe('job store', () => {
       void job.retry();
       expect(local.calls).toHaveLength(2);
       expect(job.status).not.toBe('error');
+    });
+  });
+
+  describe('with Microsoft Foundry (Phase 42)', () => {
+    let foundry: ReturnType<typeof fakeProvider>;
+
+    beforeEach(() => {
+      foundry = fakeProvider();
+      Object.assign(foundry.provider, {
+        id: 'foundry',
+        model: 'MAI-Transcribe-2.5',
+        needsKey: false,
+        supports: { keyterms: true, zeroRetention: false, numSpeakers: true, autoDetect: true },
+        limits: FOUNDRY_SPEECH_LIMITS,
+      });
+      setTranscriptionProviderForTests(foundry.provider, 'foundry');
+      vi.stubGlobal('__DESKTOP__', true);
+    });
+
+    afterEach(() => {
+      setTranscriptionProviderForTests(null, 'foundry');
+      vi.unstubAllGlobals();
+    });
+
+    function makeFoundryReady() {
+      const settings = makeReady();
+      setUpFoundry(settings);
+      settings.setTranscriptionEngine('foundry');
+      return settings;
+    }
+
+    const sent = (i = 0) => foundry.calls[i]!;
+
+    it('sends the connection, and never the ElevenLabs key', () => {
+      const settings = makeFoundryReady();
+      void useJobStore().start();
+      expect(fake.calls).toHaveLength(0);
+      expect(sent().input).toMatchObject({
+        apiKey: '',
+        foundry: settings.foundry,
+        languageHint: 'de',
+        numSpeakers: 2,
+        zeroRetention: false,
+        device: null,
+      });
+      expect(sent().input.foundry?.resource).toBe('contoso');
+    });
+
+    it('records the engine and what was sent, and nothing of the resource (decision 8)', async () => {
+      makeFoundryReady();
+      const done = useJobStore().start();
+      sent().resolve(RESULT);
+      await done;
+      const doc = useTranscriptStore().doc!;
+      expect(doc.request).toEqual({
+        provider: 'foundry',
+        model: 'MAI-Transcribe-2.5',
+        languageHint: 'de',
+        numSpeakers: 2,
+        zeroRetention: false,
+        keyterms: sent().input.keyterms,
+      });
+      expect(JSON.stringify(doc)).not.toMatch(/contoso|test-key/);
+    });
+
+    it('converts, then uploads and processes each part, timing each from its own upload', async () => {
+      vi.useFakeTimers({ now: 0 });
+      makeFoundryReady();
+      const job = useJobStore();
+      const done = job.start();
+      const { onProgress } = sent();
+
+      onProgress({ phase: 'converting', doneSec: 0, totalSec: null });
+      expect([job.status, job.isActive]).toEqual(['converting', true]);
+      onProgress({ phase: 'converting', doneSec: 30, totalSec: 9000 });
+      expect(job.audioProgress).toEqual({ doneSec: 30, totalSec: 9000 });
+
+      onProgress({ phase: 'uploading', loaded: 0, total: 100, part: { index: 1, of: 3 } });
+      expect(job.status).toBe('uploading');
+      expect(job.audioProgress).toBeNull();
+      expect(job.part).toEqual({ index: 1, of: 3 });
+      onProgress({ phase: 'processing', part: { index: 1, of: 3 } });
+      vi.advanceTimersByTime(4000);
+      expect([job.status, job.elapsedSec]).toEqual(['processing', 4]);
+
+      // The parts got shorter, so there are more of them.
+      onProgress({ phase: 'uploading', loaded: 5, total: 50, part: { index: 2, of: 5 } });
+      expect([job.status, job.part?.of]).toEqual(['uploading', 5]);
+      expect(job.progress).toEqual({ loaded: 5, total: 50 });
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(10_000);
+      onProgress({ phase: 'processing', part: { index: 2, of: 5 } });
+      expect(job.elapsedSec).toBe(0);
+      vi.advanceTimersByTime(2000);
+      expect(job.elapsedSec).toBe(2);
+
+      sent().resolve(RESULT);
+      await done;
+      expect(job.status).toBe('done');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('names no part for a recording that goes whole, and forgets the last run’s', () => {
+      makeFoundryReady();
+      const job = useJobStore();
+      void job.start();
+      sent().onProgress({ phase: 'processing', part: { index: 2, of: 2 } });
+      job.cancel();
+      void job.start();
+      expect(job.part).toBeNull();
+      sent(1).onProgress({ phase: 'uploading', loaded: 0, total: 10 });
+      expect(job.part).toBeNull();
+    });
+
+    it.each<TranscriptionProgress>([
+      { phase: 'converting', doneSec: 1, totalSec: 60 },
+      { phase: 'uploading', loaded: 1, total: 10, part: { index: 2, of: 3 } },
+      { phase: 'processing', part: { index: 2, of: 3 } },
+    ])('asks before the page is left while $phase, until the run is cancelled', (progress) => {
+      makeFoundryReady();
+      const job = useJobStore();
+      void job.start();
+      sent().onProgress(progress);
+      expect(job.status).toBe(progress.phase);
+      expect(beforeUnloadPrevented()).toBe(true);
+      job.cancel();
+      expect(sent().signal.aborted).toBe(true);
+      expect(beforeUnloadPrevented()).toBe(false);
+      sent().onProgress({ phase: 'uploading', loaded: 9, total: 10 });
+      expect(job.status).toBe('cancelled');
+    });
+
+    it('tries again with the resource and key as they are now, and the same options', async () => {
+      const settings = makeFoundryReady();
+      const job = useJobStore();
+      const done = job.start();
+      sent().reject(new ProviderError('quota', 'no hours left'));
+      await done;
+      settings.setFoundryEndpoint('fabrikam');
+      settings.foundryKey = 'other-key';
+      settings.languageHint = 'fr';
+      void job.retry();
+      expect(sent(1).input).toEqual({ ...sent().input, foundry: settings.foundry });
+      expect(sent(1).input.foundry).toMatchObject({
+        resource: 'fabrikam',
+        auth: { kind: 'key', key: 'other-key' },
+      });
+    });
+
+    it('sends nothing on Try again once Foundry isn’t set up, and points to Settings', async () => {
+      const settings = makeFoundryReady();
+      const job = useJobStore();
+      const done = job.start();
+      sent().reject(new ProviderError('network', 'offline'));
+      await done;
+      settings.foundryKey = '';
+      await job.retry();
+      expect(job.status).toBe('error');
+      expect(job.error?.userMessage).toBe('Set up Microsoft Foundry in Settings.');
+      expect(job.error?.opts.fixIn).toBe('settings');
+      expect(foundry.calls).toHaveLength(1);
+      expect(fake.calls).toHaveLength(0);
     });
   });
 });

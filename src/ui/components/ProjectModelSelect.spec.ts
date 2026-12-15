@@ -5,10 +5,11 @@ import { setLocalLlmBridgeForTests } from '../../providers';
 import { LOCAL_MODEL } from '../../providers/llm/models';
 import { useLocalModelStore } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
+import { setUpFoundry } from '../../testing/foundry';
 import { fakeLlmBridge, TEST_LLM_PACK, type FakeLlmBridge } from '../../testing/localLlmBridge';
 import ProjectModelSelect from './ProjectModelSelect.vue';
 
-// The desktop app's list (Phase 40, decision 11): `PROJECT_MODELS` is made when its module loads, so the whole file is
+// The desktop app's list (Phase 40, decision 11; Phase 42, decision 4): `PROJECT_MODELS` is made when its module loads, so the whole file is
 // the desktop build. ProjectHeader.spec and AddToProjectDialog.spec check the web build's list.
 vi.hoisted(() => vi.stubGlobal('__DESKTOP__', true));
 
@@ -50,12 +51,34 @@ describe('ProjectModelSelect in the desktop app', () => {
       { text: 'Opus 5.5', disabled: false },
       { text: 'Gemini 4 Hydrogen', disabled: false },
       { text: 'Gemini 4 Carbon', disabled: false },
+      { text: 'Claude in Foundry (set up in Settings)', disabled: true },
       { text: 'Gemma 4 (download in Settings)', disabled: true },
     ]);
     bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
     await useLocalModelStore().refresh();
     await flushPromises();
     expect(options().at(-1)).toEqual({ text: 'Gemma 4 (this computer)', disabled: false });
+  });
+
+  it('offers Claude in Foundry before Gemma once it is set up', async () => {
+    await mountSelect();
+    const settings = useSettingsStore();
+    setUpFoundry(settings);
+    await flushPromises();
+    expect(options().at(-2)).toEqual({ text: 'Claude in Foundry', disabled: false });
+    await wrapper!.get('select').setValue('foundry');
+    expect(settings.projectProvider).toBe('foundry');
+  });
+
+  it('keeps a saved Foundry chosen while it isn’t set up, as after a restart without its key', async () => {
+    const settings = useSettingsStore();
+    setUpFoundry(settings);
+    settings.projectModel = 'foundry';
+    settings.foundryKey = '';
+    await mountSelect();
+    expect(settings.projectModel).toBe('foundry');
+    expect(wrapper!.get<HTMLSelectElement>('select').element.value).toBe('foundry');
+    expect(options().at(-2)!.disabled).toBe(true);
   });
 
   it('keeps a saved Gemma chosen while it isn’t downloaded, never a cloud model', async () => {

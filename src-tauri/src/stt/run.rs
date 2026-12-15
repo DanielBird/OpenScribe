@@ -9,12 +9,18 @@
 //! `describe.exe --stt-worker --devices <dir>` instead lists the graphics cards the engine in `dir` finds, in one line,
 //! and exits. It is a process of its own so that a driver that crashes or hangs while listing can't take the app with
 //! it.
+//!
+//! `describe.exe --stt-worker --convert` converts a recording for Microsoft Foundry (`foundry/convert.rs`).
 
 use super::chunks::Chunker;
 use super::decode::DecodeError;
 use super::error::{SttErrorKind, without_path};
 use super::nemo::{Api, EngineError, Registry, Speakers, Words, gpu_index, gpus};
-use super::protocol::{DEVICES_FLAG, Device, Event, GpuDevice, Job, Segment, Timings, Word, WorkerResult};
+use super::protocol::{
+  CONVERT_FLAG, ConvertJob, DEVICES_FLAG, Device, Event, GpuDevice, Job, Segment, Timings, Word, WorkerResult,
+};
+use crate::foundry::convert::convert;
+use serde::de::DeserializeOwned;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
@@ -119,19 +125,19 @@ pub fn main() -> i32 {
     emitter.emit(&Event::Devices { devices: cards(&dir).unwrap_or_default() });
     return 0;
   }
-  // From the app, on stdin. For timing runs by hand (pinrun doesn't pass stdin on): `--stt-worker --job <file>`.
-  let mut line = String::new();
-  let read = match args.iter().skip_while(|a| *a != "--job").nth(1) {
-    Some(path) => std::fs::read_to_string(path).map(|text| line = text).is_ok(),
-    None => std::io::stdin().lock().read_line(&mut line).is_ok(),
-  };
-  let job: Job = match read.then(|| serde_json::from_str(&line).ok()).flatten() {
-    Some(job) => job,
-    None => {
-      emitter.emit(&Event::Failed { kind: SttErrorKind::Engine, detail: "the worker got no job".into() });
-      return 2;
-    }
-  };
+  if args.iter().any(|a| a == CONVERT_FLAG) {
+    let Some(job) = read_job::<ConvertJob>(&args) else { return no_job(&mut emitter) };
+    let (event, code) = match convert(&job.recording, &job.output, &mut |event| emitter.emit(&event)) {
+      Ok(converted) => (Event::Converted(converted), 0),
+      Err(error) => {
+        let detail = without_path(&error.detail, &job.recording, "<recording>");
+        (Event::Failed { kind: error.kind, detail: without_path(&detail, &job.output, "<converted recording>") }, 1)
+      }
+    };
+    emitter.emit(&event);
+    return code;
+  }
+  let Some(job) = read_job::<Job>(&args) else { return no_job(&mut emitter) };
   if let Some(script) = job.fake.clone().filter(|_| cfg!(debug_assertions)) {
     if let Some(reason) = fake_card_missing(&job, &super::fake::devices().unwrap_or_default()) {
       emitter.emit(&Event::DeviceMissing { reason });
@@ -166,6 +172,22 @@ pub fn main() -> i32 {
       1
     }
   }
+}
+
+/// The worker's job, from the app, on stdin. For timing runs by hand (pinrun doesn't pass stdin on): `--job <file>`.
+fn read_job<T: DeserializeOwned>(args: &[String]) -> Option<T> {
+  let mut line = String::new();
+  match args.iter().skip_while(|a| *a != "--job").nth(1) {
+    Some(path) => line = std::fs::read_to_string(path).ok()?,
+    None => _ = std::io::stdin().lock().read_line(&mut line).ok()?,
+  }
+  serde_json::from_str(&line).ok()
+}
+
+/// Says there was no job, and returns the exit code.
+fn no_job<W: Write>(emitter: &mut Emitter<W>) -> i32 {
+  emitter.emit(&Event::Failed { kind: SttErrorKind::Engine, detail: "the worker got no job".into() });
+  2
 }
 
 /// The graphics cards the engine in `dir` finds, or why it won't load (for the Vulkan engine, Windows without
@@ -219,8 +241,12 @@ fn engine_failure(error: &EngineError, gpu: i32) -> Msg {
 
 /// The decoder's failure, never the card's, whichever the run is on (audit GPU-1).
 fn decode_failure(error: &DecodeError) -> Msg {
-  let kind = if error.stage.starts_with("starting Media Foundation") { SttErrorKind::Engine } else { SttErrorKind::Unreadable };
-  Msg::Failed(kind, error.detail())
+  Msg::Failed(decode_error_kind(error), error.detail())
+}
+
+/// Whether the recording is at fault, or Windows.
+pub fn decode_error_kind(error: &DecodeError) -> SttErrorKind {
+  if error.stage.starts_with("starting Media Foundation") { SttErrorKind::Engine } else { SttErrorKind::Unreadable }
 }
 
 /// Where a run's models ran, for its timings.

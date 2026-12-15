@@ -1,0 +1,31 @@
+{
+  "durationMilliseconds": 9700,
+  "combinedPhrases": [{"text":"So, what did the doctor say? She said: \"Come back in two weeks (or sooner).\" That's good – isn't it?"}],
+  "phrases": [
+    {"speaker":0,"offsetMilliseconds":200,"durationMilliseconds":2300,"text":"So, what did the doctor say?","locale":"en-US","confidence":0,"words":[
+      {"text":"So","offsetMilliseconds":200,"durationMilliseconds":300},
+      {"text":"what","offsetMilliseconds":600,"durationMilliseconds":300},
+      {"text":"did","offsetMilliseconds":1000,"durationMilliseconds":300},
+      {"text":"the","offsetMilliseconds":1400,"durationMilliseconds":300},
+      {"text":"doctor","offsetMilliseconds":1800,"durationMilliseconds":300},
+      {"text":"say","offsetMilliseconds":2200,"durationMilliseconds":300}
+    ]},
+    {"speaker":1,"offsetMilliseconds":3100,"durationMilliseconds":3500,"text":"She said: \"Come back in two weeks (or sooner).\"","locale":"en-US","confidence":0,"words":[
+      {"text":"She","offsetMilliseconds":3100,"durationMilliseconds":300},
+      {"text":"said","offsetMilliseconds":3500,"durationMilliseconds":300},
+      {"text":"Come","offsetMilliseconds":3900,"durationMilliseconds":300},
+      {"text":"back","offsetMilliseconds":4300,"durationMilliseconds":300},
+      {"text":"in","offsetMilliseconds":4700,"durationMilliseconds":300},
+      {"text":"two","offsetMilliseconds":5100,"durationMilliseconds":300},
+      {"text":"weeks","offsetMilliseconds":5500,"durationMilliseconds":300},
+      {"text":"or","offsetMilliseconds":5900,"durationMilliseconds":300},
+      {"text":"sooner","offsetMilliseconds":6300,"durationMilliseconds":300}
+    ]},
+    {"speaker":0,"offsetMilliseconds":7200,"durationMilliseconds":1900,"text":"That's good – isn't it?","locale":"en-US","confidence":0,"words":[
+      {"text":"That's","offsetMilliseconds":7200,"durationMilliseconds":300},
+      {"text":"good","offsetMilliseconds":7600,"durationMilliseconds":300},
+      {"text":"isn't","offsetMilliseconds":8400,"durationMilliseconds":300},
+      {"text":"it","offsetMilliseconds":8800,"durationMilliseconds":300}
+    ]}
+  ]
+}

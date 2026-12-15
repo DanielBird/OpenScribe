@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useChatStore } from '../../stores/chat';
 import { gemmaWaitText } from '../../stores/localModel';
+import { useProjectStore } from '../../stores/project';
 import { useProjectUi } from '../composables/useProjectUi';
 import { isCloudLlmProvider } from '../../domain/transcript';
 import { PROVIDER_NAMES } from '../providerNames';
@@ -18,6 +19,8 @@ import SessionSearch from './SessionSearch.vue';
 // (ChatList); the pane keeps one only in the new-sessions notice. `/compact` in the box summarises the chat (D33).
 const chat = useChatStore();
 const ui = useProjectUi();
+const project = useProjectStore();
+const openId = computed(() => project.project?.id ?? null);
 /** The chat's cloud provider, or `null` for Gemma on this computer, which asks for no key. */
 const cloud = computed(() => (isCloudLlmProvider(chat.provider) ? chat.provider : null));
 /** "Loading Gemma…" or "Waiting for Gemma…" while the running answer or compaction waits (Phase 40), else ''. */
@@ -67,6 +70,14 @@ watch(searching, (now) => {
 });
 
 // --- Sending, with the key dialog when the key is missing -----------------------------------------------------
+
+/** The question typed but not sent, if it was typed in this project. */
+const draft = computed({
+  get: () => (ui.chatDraft.projectId === openId.value ? ui.chatDraft.text : ''),
+  set: (text) => {
+    ui.chatDraft = { projectId: openId.value, text };
+  },
+});
 
 const keyDialog = ref(false);
 let pending: (() => void) | null = null;
@@ -206,7 +217,7 @@ defineExpose({ focusInput });
 
       <ChatInput
         ref="input"
-        v-model="ui.chatDraft"
+        v-model="draft"
         :running="chat.running"
         :blocked="chat.modelGone"
         @send="send"

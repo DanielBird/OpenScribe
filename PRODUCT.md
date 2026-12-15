@@ -35,7 +35,8 @@ Confirmed reasons a researcher picks DeScribe over the transcription built into 
   10 hours.
 - **The researcher controls the data.** Their own API keys. The recording goes only to ElevenLabs. Transcript text
   goes to Anthropic or Google only when they translate, and only to the one they pick. A Content Security Policy
-  limits the page to those three API hosts. Zero retention is available on ElevenLabs Enterprise.
+  limits the page to those three API hosts. In the Windows app they can choose their own Microsoft Foundry resource
+  instead, or keep everything on the computer. Zero retention is available on ElevenLabs Enterprise.
 - **No install, no IT.** One HTML file from SharePoint, double-clicked, running from `file://` in Edge or Chrome.
 - **Domain accuracy.** A glossary of product names, people and jargon (`Oticon Intent`, `BTE`, `audiogram`) is
   sent to ElevenLabs as key terms and given to the translation.

@@ -131,6 +131,52 @@ n, each request kept, and builders for model turns, text, thought and function-c
 | `providers/llm/gemini`, `providers/llm/models` | The exclusive bounds of the agent's tool schemas written as inclusive ones; the Gemini prices. |
 | `stores/chat`, `ChatPane` | A Gemini model asks Gemini with the Gemini key; a chat keeps its provider when the model changes, until **New chat**; `needsKey` follows the provider; the key dialog with the Gemini label and naming Google. |
 
+### Claude in Foundry
+
+Phase 42, task 5: the desktop app's screens for it (`src/testing/foundry.ts` sets Foundry up). Every reply is faked.
+
+| Spec | Covers |
+|---|---|
+| `stores/foundryCheck` | Verify's result kept, cleared by any change to what it tested, a running check stopped and its late answer dropped, the newest of two checks. |
+| `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or the deployment's name is never saved; another model empties the deployment's name; no model presumed; when Verify is offered and what it shows. |
+| `TranslateDialog`, `ProjectModelSelect` | Disabled until it is set up, with the way to Settings; its one model, no key field (also after a refusal) and Microsoft named; a saved Foundry that isn't set up stays chosen. |
+| `SettingsView` | The band's place, and About's words and links in both builds: what goes to Microsoft, the temporary copy, where the key is. |
+| `foundry-web` (e2e) | The HTML file offers Foundry nowhere, also with one saved in its storage. It opens a transcript and a summary made with Foundry, and names them. |
+
+Task 6, the recording converted for it, is all in `npm run desktop:test` (`src-tauri/src/foundry/`): the WAV and its header, reading a
+range of it, a stereo recording at another rate, Ogg Opus, a full disk, releasing, the start-up sweep, cancelling, an unknown
+token and the command lists. `stt/decode.rs` and `stt/mp4.rs` cover audio that starts late (`fixtures/audio/late-2s.*`). `src-tauri/tests/convert_worker.rs` converts and cancels with the real `describe.exe`.
+
+Task 7, the transcription provider (`src/providers/transcription/foundry/`). Nothing has run against MAI. The replies are
+`fixtures/foundry/` (written from Microsoft's documentation) and conversations from `src/testing/foundrySpeech.ts`.
+
+| Spec | Covers |
+|---|---|
+| `request`, `languages`, `limits` | What is sent for each choice in Setup, the neutral file name, MAI's 65 codes, `no` ↔ `nb`. |
+| `mapper` | Words with and without punctuation, Japanese, a reply without speakers or phrases, the main language. |
+| `parts`, `stitch` | Equal parts inside 1 h and 250 MB, clips of quiet speakers, the WAV's bytes; the cut, matching speakers, doubt giving a new speaker; a 3-hour conversation cut, relabelled, shifted and joined again. |
+| `bridge`, `transport`, `send`, `errors` | Reading in 16 MiB pieces, a cancel at each moment, releasing; progress; which failures are sent again and when; each error's words, without the key. |
+| `provider` | The phases in order, the copy released after success, failure and cancel, halving down to 10 min, Ogg Opus sent whole. |
+
+Task 8, the run from Setup to the transcript, with a fake provider:
+
+| Spec | Covers |
+|---|---|
+| `stores/transcriptionRequest`, `stores/settings` | What each engine needs before it can run, and how it signs in; Next waits for Foundry's setup and never asks for the ElevenLabs key. |
+| `stores/job` | The connection sent and never saved; converting, then each part uploaded and processed, with its own timer; cancelling and the leave-page question in each phase; **Try again** with the key and resource as they are now. |
+| `JobStatus`, `SetupView` | The line of each phase, with its part, in one live region; **Try again** after a 403, and after an error fixed in Settings once Foundry is set up; Foundry disabled, offered, and chosen without its key; the options it takes. |
+| `stores/glossary`, `GlossaryEditor` | Limits that follow the engine, and the limit on the list's words. |
+
+Task 9, Verify's speech half, with fake replies:
+
+| Spec | Covers |
+|---|---|
+| `verify` | The request and its second of silence; any 200 passes; each failure's words, after one request and without the key; a cancel. |
+| `providers/index` | Both halves checked, whatever the other one finds, and each ended after 30 s without an answer. `stores/foundryCheck` and `FoundrySection` (above) show the two. |
+
+`npm run verify:single-file` fails if the HTML file contains Foundry's hosts, SDK, transcription, Settings band or Verify, or if the
+desktop CSP isn't the web list plus the two Azure wildcards.
+
 ### Project chat
 
 Phase 17's specs run the chat store against a fake `AgentProvider` (`setAgentProviderFactoryForTests`), with
@@ -314,8 +360,12 @@ on_the_real_file --test-threads 1` (the default card; `DESCRIBE_LLM_TEST_GPU=<n>
 (transcribing on this computer), S1–S10 (the speech models' download, [reference/local-stt.md](reference/local-stt.md#the-download-as-built-phase-35)),
 L1–L10 (the choice on Setup, [reference/desktop.md](reference/desktop.md#transcribe-on-this-computer-the-choice-phase-36)),
 G1–G10 (the graphics card, [reference/desktop.md](reference/desktop.md#on-the-graphics-card-phase-37)),
-LM1–LM13 (Gemma, [reference/desktop.md](reference/desktop.md#gemma-on-this-computer-phase-40))
+LM1–LM13 (Gemma, [reference/desktop.md](reference/desktop.md#gemma-on-this-computer-phase-40)),
+MF1–MF8 (Microsoft Foundry, [reference/desktop.md](reference/desktop.md#microsoft-foundry-phase-42))
 and W1–W15 in [reference/desktop.md](reference/desktop.md#checklist), on the maintainer's PC and on the work laptop.
+
+**Before the first desktop release with Microsoft Foundry,** live checks FY1–FY4 must pass with a real resource
+([reference/foundry.md](reference/foundry.md#live-checks)).
 
 ### Results for 1.0.0
 

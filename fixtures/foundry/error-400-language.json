@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "InvalidArgument",
+    "message": "The request is invalid.",
+    "innerError": {
+      "code": "NoLanguageIdentified",
+      "message": "No language was identified in the audio."
+    }
+  }
+}

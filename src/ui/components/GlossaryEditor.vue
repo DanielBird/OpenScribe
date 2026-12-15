@@ -39,22 +39,37 @@ function announce(text: string, { visible = true } = {}): void {
 
 // --- Skipped terms ------------------------------------------------------------------------------
 
-const limits = glossary.limits;
-const forbiddenChars = [...limits.forbiddenChars];
-const ISSUE_TEXT: Record<TermIssue, string> = {
-  too_long: `${limits.maxChars + 1} characters or more`,
-  too_many_words: `more than ${limits.maxWords} words`,
-  unsupported_chars: `contains ${forbiddenChars.slice(0, -1).join(' ')} or ${forbiddenChars.at(-1)}`,
-};
+/** Why a term is skipped, with the limits of the engine chosen on Setup. */
+function issueText(issue: TermIssue): string {
+  const { maxChars, maxWords, forbiddenChars } = glossary.limits;
+  switch (issue) {
+    case 'too_long':
+      return `${maxChars + 1} characters or more`;
+    case 'too_many_words':
+      return `more than ${maxWords} words`;
+    case 'unsupported_chars': {
+      const chars = [...forbiddenChars];
+      return `contains ${chars.slice(0, -1).join(' ')} or ${chars.at(-1)}`;
+    }
+  }
+}
+
+/** Where the list was cut. An engine that limits the list's words reaches that first: a term has at least one. */
+const overLimitText = computed(() => {
+  const { maxTerms, maxTotalWords } = glossary.limits;
+  return maxTotalWords === undefined
+    ? `over the limit of ${maxTerms} terms`
+    : `over the limit of ${maxTotalWords.toLocaleString('en')} words`;
+});
 
 /** Why each skipped term is skipped. Terms are unique, so they can be the keys. */
 const skipReasons = computed(() => {
   const reasons = new Map<string, string>();
   const { invalid, overLimit } = glossary.validation;
   for (const { term, issues } of invalid) {
-    reasons.set(term, issues.map((issue) => ISSUE_TEXT[issue]).join('; '));
+    reasons.set(term, issues.map(issueText).join('; '));
   }
-  for (const term of overLimit) reasons.set(term, `over the limit of ${limits.maxTerms} terms`);
+  for (const term of overLimit) reasons.set(term, overLimitText.value);
   return reasons;
 });
 

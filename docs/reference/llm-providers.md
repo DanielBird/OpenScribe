@@ -486,6 +486,24 @@ and the engine to the page's provider, is [local-llm.md](local-llm.md).
   `too-long`, `gpu`, `engine`). `engine` is new: "Gemma had a problem on this computer. Try again." The messages
   are in [local-llm.md](local-llm.md#the-pages-provider-task-6) and the User Guide's troubleshooting.
 
+## Claude in Foundry (Phase 42)
+
+In the desktop app, the provider `foundry` is Claude deployed in the user's own Microsoft Foundry resource (DECISIONS.md
+D66). It is the same Messages API, so `claude.ts` and `claudeAgent.ts` make its requests as they do Anthropic's, and the
+prompts, schemas, thinking and caching above apply. Facts about the service are in
+[foundry.md](foundry.md#claude-in-foundry). Verify's `countTokens` works on a real resource (2026-12-15); the rest is
+in its live checks FY1 and FY4.
+
+- **What differs** is in a `ClaudeService` (`llm/claudeService.ts`; Foundry's is `llm/foundry/service.ts`):
+  - the client, from `@anthropic-ai/foundry-sdk`;
+  - the request's `model`, which is the deployment's name;
+  - no `betas` and no `fallbacks`, so a refusal ends as `refused`;
+  - the errors' words (`llm/foundry/errors.ts`).
+- **Ids:** work records the provider `foundry` and the Claude model (`claude-sonnet-5-5` or `claude-opus-5-5`), never the
+  deployment's name. The project model's id is `foundry`, and a chat keeps `foundry:<model>` from its start.
+- **Prices** are `MODEL_PRICES` of that model. A US Data Zone deployment costs 1.1 times as much.
+- **The factories** take `{ foundry: settings.foundry }` in their fourth argument, and throw in the web build.
+
 ## Data-flow statement (shown to users)
 
 > DeScribe runs in your browser. Nothing is sent anywhere except as described below.
@@ -503,16 +521,22 @@ and the engine to the page's provider, is [local-llm.md](local-llm.md).
 > **In this browser.** Your API keys, glossary, settings and last transcript, links to your recent project folders,
 > and a copy of the projects' transcript text so they open quickly.
 
-**The desktop app** shows three more clauses, and calls the last part **On this computer**. Each clause is a
-`__DESKTOP__` constant in `SettingsView.vue`:
-- in Transcribe: "or, if you choose **This computer** on Setup, the recording is transcribed here and isn't sent
-  anywhere" (Phase 36);
+**The desktop app** says more, and calls the last part **On this computer**. What it adds on Foundry and Gemma is in
+`__DESKTOP__` constants in `SettingsView.vue`, so the HTML file has none of it:
+- Transcribe starts: "Your recording and glossary are sent to the service you choose on Setup, ElevenLabs or Microsoft
+  (your own Foundry resource). With **This computer**, the recording is transcribed here and isn't sent anywhere. For
+  Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends."
+  (Phases 36 and 42);
+- the providers for text are "Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry)" (Phase 42);
 - after the provider for translation: "or, with **This computer**, translated here by Gemma and not sent anywhere"
   (Phase 40);
+- in Analyse: "Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates
+  under its own data terms." (Phase 42);
 - in Analyse, before the sentence on chats: "With Gemma (this computer) as the project's model, nothing is sent: it
   all happens here." (Phase 40).
 
-Its links list Hugging Face as "Hugging Face (speech models and Gemma)".
+Its links also list "Microsoft (Foundry)" and "Hugging Face (speech models and Gemma)", and **Getting API keys** says where
+the Foundry endpoint and key are.
 
 The chat's sentence (PROJECTS.md §5.8) came with the chat, in Phase 17. The project sentence names either provider
 from Phase 19 (D26), and the chat's sentence refers to it from Phase 20, when the chat works with either. On

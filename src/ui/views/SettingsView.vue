@@ -9,6 +9,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import ApiKeyField from '../components/ApiKeyField.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import FoundrySectionImpl from '../components/FoundrySection.vue';
 import GemmaCreditImpl from '../components/GemmaCredit.vue';
 import LocalModelSectionImpl from '../components/LocalModelSection.vue';
 import SpeechModelsCreditImpl from '../components/SpeechModelsCredit.vue';
@@ -35,6 +36,8 @@ const buildDate = __BUILD_DATE__;
 /** The desktop app (D35) keeps its data in its own storage, not a browser's. */
 const desktop = __DESKTOP__;
 const keysEl = useTemplateRef<HTMLElement>('keys');
+/** Microsoft Foundry's band (D66): desktop only, in the same way as the bands below. */
+const FoundrySection = __DESKTOP__ ? FoundrySectionImpl : null;
 /** The speech models' band (D54): only in the desktop app. A literal `false` in the web build, which drops it. */
 const SpeechPackSection = __DESKTOP__ ? SpeechPackSectionImpl : null;
 /** About's credit for the speech models (Phase 36), desktop only in the same way. */
@@ -42,6 +45,22 @@ const SpeechModelsCredit = __DESKTOP__ ? SpeechModelsCreditImpl : null;
 /** Gemma's band and credit (Phase 40, decision 12), desktop only in the same way. */
 const LocalModelSection = __DESKTOP__ ? LocalModelSectionImpl : null;
 const GemmaCredit = __DESKTOP__ ? GemmaCreditImpl : null;
+/** Who can receive text, for About. Claude in Foundry is only in the desktop app (D66). */
+const LLM_PROVIDERS = __DESKTOP__
+  ? 'Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry)'
+  : 'Anthropic (Claude) or Google (Gemini)';
+/** About's words for Microsoft Foundry, constants so the web build, which can't use it, has none of them. */
+const ABOUT_FOUNDRY = __DESKTOP__
+  ? {
+      key: "Microsoft Foundry: copy the endpoint and a key from your resource's Keys and Endpoint page in the",
+      portal: { label: 'Azure portal', href: 'https://portal.azure.com' },
+      transcribe: 'ElevenLabs or Microsoft (your own Foundry resource)',
+      copy: 'For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends.',
+      // Not only the company LLM_PROVIDERS names.
+      analyse:
+        'Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates under its own data terms.',
+    }
+  : null;
 /** About's words for Gemma, constants so the web build, which can't run it, has none of them. */
 const ABOUT_GEMMA = __DESKTOP__
   ? {
@@ -87,7 +106,13 @@ const LINKS = [
     terms: 'https://ai.google.dev/gemini-api/terms',
   },
 ] as const;
-const links = desktop ? [...LINKS, HUGGING_FACE] : LINKS;
+/** Azure's legal page leads to the terms and the data protection addendum, whichever agreement the user has. */
+const MICROSOFT = {
+  name: 'Microsoft (Foundry)',
+  privacy: 'https://privacy.microsoft.com/privacystatement',
+  terms: 'https://azure.microsoft.com/support/legal/',
+} as const;
+const links = __DESKTOP__ ? [...LINKS, MICROSOFT, HUGGING_FACE] : LINKS;
 
 /** For screen readers only: results that aren't visible where focus is. */
 const announcement = ref('');
@@ -156,6 +181,7 @@ async function clearSavedData(): Promise<void> {
         </div>
       </section>
 
+      <component :is="FoundrySection" v-if="FoundrySection" />
       <component :is="SpeechPackSection" v-if="SpeechPackSection" />
       <component :is="LocalModelSection" v-if="LocalModelSection" />
 
@@ -233,22 +259,29 @@ async function clearSavedData(): Promise<void> {
                   >Google AI Studio</a
                 >.
               </li>
+              <li v-if="ABOUT_FOUNDRY">
+                {{ ABOUT_FOUNDRY.key }}
+                <a :href="ABOUT_FOUNDRY.portal.href" target="_blank" rel="noopener noreferrer">{{
+                  ABOUT_FOUNDRY.portal.label
+                }}</a
+                >.
+              </li>
             </ul>
           </div>
           <div class="part">
             <h3>Transcribe</h3>
             <p>
-              <template v-if="desktop">
-                Your recording and glossary are sent to ElevenLabs for transcription, or, if you
-                choose <strong>This computer</strong> on Setup, the recording is transcribed here
-                and isn't sent anywhere.
+              <template v-if="ABOUT_FOUNDRY">
+                Your recording and glossary are sent to the service you choose on Setup,
+                {{ ABOUT_FOUNDRY.transcribe }}. With <strong>This computer</strong>, the recording
+                is transcribed here and isn't sent anywhere. {{ ABOUT_FOUNDRY.copy }}
               </template>
               <template v-else>
                 Your recording and glossary are sent to ElevenLabs for transcription.
               </template>
               If you choose
               <strong>Translate to English</strong>, the transcript text and glossary (not the
-              audio) are sent to the provider you pick, Anthropic (Claude) or Google (Gemini), for
+              audio) are sent to the provider you pick, {{ LLM_PROVIDERS }}, for
               translation<template v-if="ABOUT_GEMMA"
                 >, or, with <strong>This computer</strong>, {{ ABOUT_GEMMA.translate }}</template
               >.
@@ -260,10 +293,13 @@ async function clearSavedData(): Promise<void> {
             <p>
               If you add a session to a project, its transcript is saved in the project folder you
               chose. To translate and summarise a session, its text and the project brief are sent
-              to the provider chosen for the project, Anthropic (Claude) or Google (Gemini). When
-              you ask about a project, your question, the brief, the summaries and the transcript
-              passages the model reads are sent to the same provider.
-              <template v-if="ABOUT_GEMMA">{{ ABOUT_GEMMA.analyse }}</template>
+              to the provider chosen for the project, {{ LLM_PROVIDERS }}. When you ask about a
+              project, your question, the brief, the summaries and the transcript passages the model
+              reads are sent to the same provider.
+              <!-- In one block: Vue drops the line break between two, and with it the space. -->
+              <template v-if="ABOUT_FOUNDRY && ABOUT_GEMMA"
+                >{{ ABOUT_FOUNDRY.analyse }} {{ ABOUT_GEMMA.analyse }}</template
+              >
               Chats are saved in the project folder, where everyone who can open it can read them.
             </p>
           </div>

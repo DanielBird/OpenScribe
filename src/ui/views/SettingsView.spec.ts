@@ -309,6 +309,19 @@ describe('SettingsView', () => {
     expect(text).not.toContain('Gemma');
   });
 
+  it('says nothing of Microsoft Foundry in the web build (Phase 42)', () => {
+    mountView();
+    const text = wrapper!.text().replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'are sent to the provider you pick, Anthropic (Claude) or Google (Gemini), for translation.',
+    );
+    expect(text).toContain(
+      'to the provider chosen for the project, Anthropic (Claude) or Google (Gemini). When you ask',
+    );
+    expect(text).toContain('are sent to the same provider. Chats are saved');
+    expect(text).not.toMatch(/Foundry|Microsoft/);
+  });
+
   // Vitest exposes Vite's defines as globals, so the desktop build's texts can be checked here (D35).
   describe('in the desktop app', () => {
     beforeEach(() => {
@@ -324,10 +337,11 @@ describe('SettingsView', () => {
       setLocalLlmBridgeForTests(null);
     });
 
-    it('adds the speech models and Gemma after the keys', () => {
+    it('adds Microsoft Foundry, the speech models and Gemma after the keys', () => {
       mountView();
       expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
         'API keys',
+        'Microsoft Foundry',
         'Transcribe on this computer',
         'Gemma on this computer',
         'Chats',
@@ -356,7 +370,7 @@ describe('SettingsView', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        "Your recording and glossary are sent to ElevenLabs for transcription, or, if you choose This computer on Setup, the recording is transcribed here and isn't sent anywhere.",
+        "Your recording and glossary are sent to the service you choose on Setup, ElevenLabs or Microsoft (your own Foundry resource). With This computer, the recording is transcribed here and isn't sent anywhere.",
       );
       expect(text).toContain('ElevenLabs, for cloud transcription:');
       expect(text).toContain(
@@ -374,14 +388,47 @@ describe('SettingsView', () => {
       expect(text).toContain('Hugging Face (speech models and Gemma): privacy · terms');
     });
 
+    it('says that Claude in Foundry sends text to Microsoft, and who runs it (Phase 42)', () => {
+      mountView();
+      const text = wrapper!.text().replace(/\s+/g, ' ');
+      expect(text).toContain(
+        'to the provider chosen for the project, Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry). When you ask',
+      );
+      expect(text).toContain(
+        'Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates under its own data terms.',
+      );
+    });
+
+    it('says where the Foundry key is, that the audio is copied for it, and links to Microsoft’s pages (Phase 42)', () => {
+      mountView();
+      const text = wrapper!.text().replace(/\s+/g, ' ');
+      expect(text).toContain(
+        "Microsoft Foundry: copy the endpoint and a key from your resource's Keys and Endpoint page in the Azure portal.",
+      );
+      expect(text).toContain(
+        'For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends.',
+      );
+      expect(text).toContain('Microsoft (Foundry): privacy · terms');
+
+      const links = wrapper!.findAll('a');
+      const hrefs = links.map((a) => a.attributes('href'));
+      expect(hrefs).toContain('https://portal.azure.com');
+      expect(hrefs).toContain('https://privacy.microsoft.com/privacystatement');
+      expect(hrefs).toContain('https://azure.microsoft.com/support/legal/');
+      for (const a of links) {
+        expect(a.attributes('target')).toBe('_blank');
+        expect(a.attributes('rel')).toBe('noopener noreferrer');
+      }
+    });
+
     it('says the text stays here with Gemma, and credits it (Phase 40)', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        'Anthropic (Claude) or Google (Gemini), for translation, or, with This computer, translated here by Gemma and not sent anywhere.',
+        'Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry), for translation, or, with This computer, translated here by Gemma and not sent anywhere.',
       );
       expect(text).toContain(
-        "With Gemma (this computer) as the project's model, nothing is sent: it all happens here.",
+        "under its own data terms. With Gemma (this computer) as the project's model, nothing is sent: it all happens here. Chats are saved",
       );
       expect(text).toContain(
         'Translating, summarising and the chat on this computer use Google Gemma 4 26B A4B (instruction-tuned, QAT Q4_0) (Apache 2.0), © Google LLC. DeScribe downloads it from Hugging Face when you click Download Gemma, and sends nothing about you or your recordings. DeScribe is not affiliated with or endorsed by Google.',

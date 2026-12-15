@@ -9,6 +9,8 @@ use std::path::PathBuf;
 pub const WORKER_FLAG: &str = "--stt-worker";
 /// After `WORKER_FLAG`, with the Vulkan engine's folder: list the graphics cards and exit (Phase 37, decision 2).
 pub const DEVICES_FLAG: &str = "--devices";
+/// After `WORKER_FLAG`: convert a recording instead (Phase 42), with a `ConvertJob` on stdin.
+pub const CONVERT_FLAG: &str = "--convert";
 
 /// What to transcribe, and with what.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,6 +27,23 @@ pub struct Job {
   /// The graphics card to run both models on; none is the processor. `runtime_dir` is then the Vulkan engine's.
   #[serde(default)]
   pub device: Option<Device>,
+}
+
+/// A recording to convert for Microsoft Foundry (`foundry/convert.rs`), and the empty file to write it to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertJob {
+  pub recording: PathBuf,
+  pub output: PathBuf,
+}
+
+/// The converted file: its length, and its 16-bit mono samples' rate and start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Converted {
+  pub bytes: u64,
+  pub sample_rate: u32,
+  pub data_start: u32,
 }
 
 /// A graphics card as the page saves it (Phase 37, decision 3): ggml's description, and which of the cards with that
@@ -109,10 +128,12 @@ pub enum Event {
   /// The recording is open: its length if the file states it.
   #[serde(rename_all = "camelCase")]
   Started { duration_sec: Option<f64> },
-  /// Seconds of audio both models are done with.
+  /// Seconds of audio both models are done with, or that are converted.
   #[serde(rename_all = "camelCase")]
   Progress { done_sec: f64 },
   Done(WorkerResult),
+  /// A conversion's end, in place of `Done`.
+  Converted(Converted),
   Failed { kind: SttErrorKind, detail: String },
   /// The job's card isn't among the Vulkan engine's devices, or that engine won't load. Said before any work, so the
   /// app can run the job on the processor instead (Phase 37, decision 5). `reason` says which, for the run's record
@@ -161,6 +182,7 @@ mod tests {
       Event::Failed { kind: SttErrorKind::Unreadable, detail: "x".into() },
       Event::DeviceMissing { reason: "the Vulkan engine found no graphics card".into() },
       Event::DeviceFound,
+      Event::Converted(Converted { bytes: 144, sample_rate: 16_000, data_start: 44 }),
       Event::Devices {
         devices: vec![
           GpuDevice { name: "NVIDIA GeForce RTX 2070 SUPER".into(), kind: GpuKind::Gpu, memory_bytes: 8 << 30 },

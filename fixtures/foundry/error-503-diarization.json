@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "ServiceUnavailable",
+    "message": "MAI service returned an error: ServiceUnavailable - {\"error\":{\"code\":\"diarization_unavailable\",\"message\":\"Speaker diarization is temporarily unavailable.\"}}"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "QuotaViolation",
+    "message": "The daily audio limit for MAI-Transcribe-2.5 was reached for this resource."
+  }
+}

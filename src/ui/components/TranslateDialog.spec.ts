@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../../providers';
 import { ProviderError } from '../../providers/errors';
 import { useLocalModelStore } from '../../stores/localModel';
+import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
+import { setUpFoundry } from '../../testing/foundry';
 import { fakeLlmBridge, TEST_LLM_PACK, type FakeLlmBridge } from '../../testing/localLlmBridge';
 import { useTranslationStore } from '../../stores/translation';
 import ApiKeyField from './ApiKeyField.vue';
@@ -175,6 +177,7 @@ describe('TranslateDialog', () => {
     await open();
     expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(2);
     expect(dialog().text()).not.toContain('This computer');
+    expect(dialog().text()).not.toContain('Foundry');
   });
 
   describe('in the desktop app: This computer (Phase 40)', () => {
@@ -199,14 +202,17 @@ describe('TranslateDialog', () => {
       return open();
     }
 
-    it('is a third radio, disabled with a visible note until Gemma is downloaded', async () => {
+    it('is the last radio, disabled with a way to Settings until Gemma is downloaded', async () => {
       await openWith('missing');
       const local = radio('This computer');
-      expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(3);
+      expect(wrapper!.findAll('input[type="radio"]').at(-1)!.element).toBe(local.element);
       expect(local.element.disabled).toBe(true);
       const note = wrapper!.get(`#${local.attributes('aria-describedby')}`);
       expect(note.text()).toBe('Download Gemma in Settings');
       expect(note.isVisible()).toBe(true);
+      await note.trigger('click');
+      expect(useNavStore().mode).toBe('settings');
+      expect(wrapper!.emitted('cancel')).toHaveLength(1);
     });
 
     it('once ready, has Gemma alone, no key field and no data notice', async () => {
@@ -248,19 +254,6 @@ describe('TranslateDialog', () => {
       expect(dialog().text()).toContain('Only the transcript text goes to Anthropic (Claude)');
     });
 
-    it('opens a saved Claude in Foundry on Claude, also once Gemma’s status arrives (Phase 42)', async () => {
-      const settings = useSettingsStore();
-      settings.translationProvider = 'foundry';
-      settings.translationModel = 'claude-sonnet-5-5';
-      await open();
-      expect(radio('Claude').element.checked).toBe(true);
-      expect(wrapper!.text()).not.toContain('Foundry');
-      bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
-      await useLocalModelStore().refresh();
-      await flushPromises();
-      expect(radio('Claude').element.checked).toBe(true);
-    });
-
     it('goes back to a saved This computer when Gemma’s status arrives after it opened', async () => {
       const settings = useSettingsStore();
       settings.translationProvider = 'local';
@@ -294,6 +287,87 @@ describe('TranslateDialog', () => {
       await useLocalModelStore().refresh();
       await flushPromises();
       expect(radio('Claude').element.checked).toBe(true);
+    });
+  });
+
+  describe('in the desktop app: Claude in Foundry (Phase 42)', () => {
+    const NAME = 'Claude in Foundry';
+
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      useSettingsStore().claudeKey = 'test-key';
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is disabled with a way to Settings until it is set up', async () => {
+      await open();
+      expect(radio(NAME).element.disabled).toBe(true);
+      const note = wrapper!.get(`#${radio(NAME).attributes('aria-describedby')}`);
+      expect(note.text()).toBe('Set up in Settings');
+      await note.trigger('click');
+      expect(useNavStore().mode).toBe('settings');
+      expect(wrapper!.emitted('cancel')).toHaveLength(1);
+      expect(wrapper!.emitted('translate')).toBeUndefined();
+    });
+
+    it('once set up, has its deployment’s model alone, no key field, and names Microsoft', async () => {
+      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      await open();
+      expect(radio('Claude').element.checked).toBe(true);
+      expect(radio(NAME).attributes('aria-describedby')).toBeUndefined();
+      expect(dialog().text()).not.toContain('Set up in Settings');
+      await radio(NAME).setValue(true);
+      expect(
+        modelSelect()
+          .findAll('option')
+          .map((o) => o.text()),
+      ).toEqual(['Opus 5.5']);
+      expect(keyField().exists()).toBe(false);
+      expect(dialog().text()).toContain(
+        'Only the transcript text goes to Microsoft (Claude in Foundry), not the audio.',
+      );
+      await confirm().trigger('click');
+      expect(wrapper!.emitted('translate')).toEqual([['foundry', 'claude-opus-5-5']]);
+    });
+
+    it('opens on a saved Foundry', async () => {
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      settings.translationProvider = 'foundry';
+      await open();
+      expect(radio(NAME).element.checked).toBe(true);
+      expect(modelSelect().element.value).toBe('claude-sonnet-5-5');
+      expect(confirm().attributes('disabled')).toBeUndefined();
+    });
+
+    it('keeps a saved Foundry that isn’t set up, and translates only once another is chosen', async () => {
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      settings.translationProvider = 'foundry';
+      settings.foundryKey = ''; // a restart without Remember keys
+      await open();
+      expect(radio(NAME).element.checked).toBe(true);
+      expect(radio(NAME).element.disabled).toBe(true);
+      expect(wrapper!.find('select').exists()).toBe(false);
+      expect(keyField().exists()).toBe(false);
+      expect(confirm().attributes('disabled')).toBeDefined();
+
+      await radio('Claude').setValue(true);
+      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(confirm().attributes('disabled')).toBeUndefined();
+    });
+
+    it('asks for no key after Foundry refused: it may be the resource’s network rules', async () => {
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      settings.translationProvider = 'foundry';
+      const translation = useTranslationStore();
+      translation.error = new ProviderError('auth', 'Refused.', { status: 403 });
+      translation.target = { docId: 'd', providerId: 'foundry', model: 'claude-sonnet-5-5' };
+      await open();
+      expect(keyField().exists()).toBe(false);
+      expect(confirm().attributes('disabled')).toBeUndefined();
     });
   });
 

@@ -13,7 +13,11 @@ import {
 } from '../features/agent/limits';
 import { z } from '../lib/zod';
 import { probeDuration } from '../media/probeDuration';
-import { isFoundryResourceName, parseFoundryResource } from '../providers/foundry/resource';
+import {
+  isFoundryResourceName,
+  parseFoundryDeployment,
+  parseFoundryResource,
+} from '../providers/foundry/resource';
 import {
   FOUNDRY_CLAUDE_MODELS,
   type FoundryClaudeModel,
@@ -21,7 +25,11 @@ import {
 } from '../providers/foundry/types';
 import { getLocalSttBridge, getTranscriptionProvider, verifyLlmKey } from '../providers/index';
 import type { GpuDevice } from '../providers/transcription/local/bridge';
-import type { GpuChoice, TranscriptionProviderId } from '../providers/transcription/types';
+import type {
+  GpuChoice,
+  TranscriptionProvider,
+  TranscriptionProviderId,
+} from '../providers/transcription/types';
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
@@ -42,6 +50,7 @@ import { readJson, removeKey, writeJson } from '../storage/local';
 import * as secrets from '../storage/secrets';
 import { KEY_PROVIDERS, type KeyProvider } from '../storage/secrets';
 import { useSpeechPackStore } from './speechPack';
+import { TRANSCRIPTION_MISSING_MESSAGES } from './transcriptionRequest';
 
 export type { KeyProvider };
 
@@ -340,8 +349,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const transcription = computed(() => getTranscriptionProvider(transcriptionEngine.value));
   const limits = computed(() => transcription.value.limits);
-  /** Whether transcribing needs the ElevenLabs key. */
-  const keyRequired = computed(() => transcription.value.needsKey);
 
   // Providers whose keys can be tested. The ElevenLabs key is tested whichever engine transcribes.
   const verifiers: Partial<Record<KeyProvider, KeyVerifier>> = {
@@ -445,7 +452,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** The resource's name, from the endpoint the user pasted; '' for none. */
   const foundryResource = ref(prefs.foundry?.resource ?? '');
-  /** As typed; empty means the deployment is named after its model, Foundry's default. */
+  /** Empty means the deployment is named after its model, Foundry's default. */
   const foundryDeployment = ref(prefs.foundry?.deployment ?? '');
   /** What the deployment runs. No default: prices, labels and saved work trust the user's choice. */
   const foundryModel = ref<FoundryClaudeModel | undefined>(prefs.foundry?.model);
@@ -461,6 +468,22 @@ export const useSettingsStore = defineStore('settings', () => {
     if (resource === null) return false;
     foundryResource.value = resource;
     return true;
+  }
+  /** Keeps the deployment's name. Empty means the model's id. A key is refused (`false`) and changes nothing. */
+  function setFoundryDeployment(text: string): boolean {
+    const name = parseFoundryDeployment(text);
+    if (name === null || (name !== '' && name === foundryKey.value.trim())) return false;
+    foundryDeployment.value = name;
+    return true;
+  }
+  /**
+   * The user says what the deployment runs. Another model is taken to mean another deployment: the old one's name goes,
+   * or work that still runs on it would be recorded, and priced, as the new model's.
+   */
+  function chooseFoundryModel(model: FoundryClaudeModel): void {
+    if (foundryModel.value === model) return;
+    if (foundryModel.value !== undefined) foundryDeployment.value = '';
+    foundryModel.value = model;
   }
   /** Foundry once it is set up: the endpoint, the key and the model are saved (decision 4). Desktop only. */
   const foundry = computed<FoundrySetup | null>(() => {
@@ -482,6 +505,14 @@ export const useSettingsStore = defineStore('settings', () => {
   function llmMissing(provider: LlmProviderId): 'key' | 'setup' | null {
     if (provider === 'foundry') return foundry.value ? null : 'setup';
     return isCatalogProvider(provider) && keyFor(provider).trim() === '' ? 'key' : null;
+  }
+  /**
+   * What `provider` still needs before it can transcribe: ElevenLabs its key, Foundry its setup (decision 4). `null` for
+   * this computer, which is offered only while its speech models are ready.
+   */
+  function transcriptionMissing(provider: TranscriptionProvider): 'key' | 'setup' | null {
+    if (provider.id === 'foundry') return foundry.value ? null : 'setup';
+    return provider.needsKey && elevenLabsKey.value.trim() === '' ? 'key' : null;
   }
   /** The model that work on `provider` runs on and records: Foundry's is whatever its deployment runs now. */
   function currentModel(provider: LlmProviderId, model: string): string {
@@ -747,8 +778,9 @@ export const useSettingsStore = defineStore('settings', () => {
       missing.push('Choose a recording that meets the limits shown above.');
     }
     if (engineChecking.value) missing.push('Wait while the speech models are checked.');
-    else if (keyRequired.value && elevenLabsKey.value.trim() === '') {
-      missing.push('Add your ElevenLabs API key in Settings.');
+    else {
+      const needs = transcriptionMissing(transcription.value);
+      if (needs) missing.push(TRANSCRIPTION_MISSING_MESSAGES[needs]);
     }
     if (!speakersValid.value) {
       missing.push(
@@ -769,8 +801,11 @@ export const useSettingsStore = defineStore('settings', () => {
     foundryDeployment,
     foundryModel,
     setFoundryEndpoint,
+    setFoundryDeployment,
+    chooseFoundryModel,
     foundry,
     llmMissing,
+    transcriptionMissing,
     currentModel,
     rememberKeys,
     keyLocations,
@@ -792,7 +827,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setLlmDevice,
     llmDeviceOptions,
     checkedLlmDevice,
-    keyRequired,
     languageHint,
     numSpeakers,
     zeroRetention,

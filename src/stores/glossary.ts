@@ -10,6 +10,7 @@ import {
 } from '../domain/glossary';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { readJson, writeJson } from '../storage/local';
+import { useSettingsStore } from './settings';
 
 const GLOSSARY_KEY = 'glossary';
 
@@ -27,9 +28,13 @@ function loadTerms(): string[] {
 
 export type UpdateResult = { ok: true } | { ok: false; reason: 'empty' | 'duplicate' };
 
-// One list of project terms, sent as ElevenLabs keyterms (DECISIONS.md D6). Saved after every change.
+// One list of project terms, sent with the recording to an engine that takes them (DECISIONS.md D6). Saved after every change.
 export const useGlossaryStore = defineStore('glossary', () => {
-  const limits: KeytermLimits = ELEVENLABS_LIMITS.keyterms;
+  const settings = useSettingsStore();
+  /** The limits of the engine chosen on Setup. This computer takes no terms, so there the list is held to ElevenLabs'. */
+  const limits = computed<KeytermLimits>(
+    () => settings.limits.keyterms ?? ELEVENLABS_LIMITS.keyterms,
+  );
   const terms = ref<string[]>(loadTerms());
   /** True when the last save failed (storage unavailable or full): the list lasts only for this tab. */
   const saveFailed = ref(false);
@@ -43,8 +48,8 @@ export const useGlossaryStore = defineStore('glossary', () => {
     { flush: 'sync' },
   );
 
-  const validation = computed(() => validateList(terms.value, limits));
-  /** What is sent to ElevenLabs: terms that break the limits are left out (one would fail the run). */
+  const validation = computed(() => validateList(terms.value, limits.value));
+  /** What is sent: terms that break the engine's limits are left out (with ElevenLabs, one would fail the run). */
   const validTerms = computed(() => validation.value.valid);
   const count = computed(() => terms.value.length);
 

@@ -8,7 +8,8 @@ DeScribe is one HTML file. It runs in your browser, with nothing to install. It 
 recording to ElevenLabs, which does the transcription. DeScribe is also a Windows app from the Microsoft Store, which
 can transcribe on your computer instead: see [Transcribe on this computer](#transcribe-on-this-computer-windows-app).
 It can also translate, summarise and answer questions on your computer, with Google's Gemma: see
-[Gemma on this computer](#gemma-on-this-computer-windows-app).
+[Gemma on this computer](#gemma-on-this-computer-windows-app). If your organisation uses Microsoft Foundry, the Windows
+app can do all of this with its models instead: see [Microsoft Foundry](#microsoft-foundry-windows-app).
 
 ## 1. Get the file
 
@@ -20,7 +21,7 @@ Use Edge or Chrome. Firefox isn't supported.
 
 ## 2. Get your API keys
 
-### ElevenLabs (required, unless the Windows app transcribes on your computer)
+### ElevenLabs (required, unless the Windows app transcribes another way)
 
 Your keys are on **Settings**: the link at the bottom of every page.
 
@@ -35,13 +36,42 @@ ElevenLabs bills per hour of audio. A glossary adds about 20% to the cost.
 ### Claude or Gemini (optional, for translation and projects)
 
 You need one of these only if you want English translations, or work with projects, and don't use
-[Gemma](#gemma-on-this-computer-windows-app) in the Windows app. Add the key on Settings, or
-when you first translate. A project uses the key of the model chosen in Analyse mode, and asks
-for it when it's missing.
+[Gemma](#gemma-on-this-computer-windows-app) or [Microsoft Foundry](#microsoft-foundry-windows-app) in the Windows app.
+Add the key on Settings, or when you first translate. A project uses the key of the model chosen in Analyse mode, and
+asks for it when it's missing.
 
 - **Claude:** create a key in the Claude Console ([console.anthropic.com](https://console.anthropic.com)). Spending
   limits are set in the Console.
 - **Gemini:** create a key in Google AI Studio ([aistudio.google.com](https://aistudio.google.com)).
+
+### Microsoft Foundry (Windows app)
+
+Microsoft Foundry is where an organisation runs AI models in its own Azure subscription. With a Foundry resource, the
+Windows app can transcribe with Microsoft's MAI-Transcribe-2.5, and translate, summarise and answer questions with
+Claude, without an ElevenLabs, Claude or Gemini key. You can also use it only to transcribe, or only for the rest.
+
+**The resource.** Whoever manages Azure in your organisation may have to set it up:
+- **One resource for both.** Claude must be deployed in the same resource that transcribes.
+- **The region** needs both models. In Europe, only **Sweden Central** has both. In the United States, East US, Central US
+  and West US do. Microsoft's pages disagree on where Sonnet 5.5 is offered, so check that the model you want is there.
+- **Claude:** deploy **Sonnet 5.5** or **Opus 5.5** from the model catalog at [ai.azure.com](https://ai.azure.com). Keep
+  **Hosted on Azure**, the default: see [Privacy](#9-privacy). It needs a paid subscription, not a free trial.
+- **MAI-Transcribe-2.5** needs no deployment. Microsoft lists it as a preview.
+
+**In DeScribe,** on **Settings → Microsoft Foundry**:
+1. In the [Azure portal](https://portal.azure.com), open the resource and its **Keys and Endpoint** page. Copy the endpoint
+   into **Endpoint** (DeScribe keeps only the resource's name) and one of the keys into **API key**.
+2. Choose the **Claude model** you deployed. DeScribe can't check it, and uses it for the costs it shows and to name the
+   model in your work. It's needed even if you only transcribe: choose either, and ignore what **Verify** says of Claude.
+3. If the deployment has a name of its own, type it in **Deployment name**. Leave it empty if it's named after the model.
+   Choosing another Claude model empties it.
+4. Click **Verify**. It checks **Transcription** and **Claude** separately, and costs next to nothing.
+
+You can then choose **Microsoft Foundry** on Setup, and **Claude in Foundry** in the Translate dialog and as a project's
+model. Without **Remember keys on this computer**, enter the key again each time you start DeScribe: your choice stays, and
+DeScribe never sends your work to another provider instead.
+
+Everything is billed to the Azure subscription.
 
 ### Remember keys on this computer
 
@@ -61,7 +91,9 @@ translation carries on, and **Transcribe** returns you to where you were. The br
 move between pages.
 
 **Setup**
-1. Add your ElevenLabs key on Settings, if you haven't yet.
+1. Add your ElevenLabs key on Settings, if you haven't yet. In the Windows app, choose who transcribes under
+   **Transcribe with**: ElevenLabs, [Microsoft Foundry](#transcribe-with-microsoft-foundry-windows-app) or, once its models
+   are downloaded, [this computer](#transcribe-on-this-computer-windows-app).
 2. Choose the recording, or drop it on the page. Audio and video files work, up to 3 GB and 10 hours.
 3. Options:
    - **Language:** pick it if you know it. Auto-detect works for most recordings. The list has the 36 languages
@@ -83,16 +115,34 @@ move between pages.
 DeScribe keeps your **latest** transcript in the browser. After a reload, Setup offers it under **Last transcript**:
 click **Open**. A new run replaces it, and DeScribe asks first.
 
+### Transcribe with Microsoft Foundry (Windows app)
+
+Once [Microsoft Foundry is set up](#microsoft-foundry-windows-app), choose **Microsoft Foundry** under **Transcribe with** on
+Setup. Until then it's greyed out, with **Set up in Settings** beside it. DeScribe remembers your choice.
+
+What's different from ElevenLabs:
+- **DeScribe prepares the recording first.** It converts the audio on your computer, which takes a few seconds for each
+  hour, and then uploads it. It needs about 115 MB of free space for each hour while it works.
+- **Recordings over 1 hour go in parts,** one after the other: "Transcribing part 2 of 4…". Each part repeats a few minutes
+  of the one before, so that DeScribe can recognise the speakers, and those minutes are billed too. If it isn't sure who
+  someone is, they become a new speaker. Give both the same name under **Speakers**.
+- **Up to 10 hours,** and no limit on the file's size.
+- **65 languages,** with Auto-detect. Belarusian isn't one of them.
+- **Up to 35 speakers.**
+- **No Zero retention.** See [Privacy](#9-privacy).
+- **100 hours of audio a day** for each resource, shared by everyone who uses it. The count starts again at midnight UTC.
+  Whoever manages the resource can ask Microsoft for more.
+- **Ogg Opus files** are sent whole, so a long one may fail. Convert it to MP3 or M4A.
+
 ### Transcribe on this computer (Windows app)
 
-The Windows app can transcribe without ElevenLabs, using NVIDIA's speech models on your computer. The recording isn't
-sent anywhere, and you don't need an ElevenLabs key.
+The Windows app can transcribe without sending the recording anywhere, using NVIDIA's speech models on your computer. You don't need a key.
 
 1. **Download the models once:** on **Settings → Transcribe on this computer**, click **Download speech models**
    (about 0.8 GB from Hugging Face). You can leave Settings while it downloads. If it's interrupted, click it again:
    it carries on where it stopped.
-2. **Choose it on Setup:** under **Transcribe with**, choose **This computer**. DeScribe remembers your choice.
-   **ElevenLabs** is still there whenever you want it.
+2. **Choose it on Setup:** under **Transcribe with**, choose **This computer**, which is there once the models are
+   downloaded. DeScribe remembers your choice. The others are still there whenever you want them.
 3. Click **Next**, then **Run**. Output shows how much of the recording is done. Keep DeScribe open; you can use
    other apps meanwhile.
 
@@ -103,7 +153,7 @@ What's different on this computer:
   the 25 European languages the models know.
 - **No glossary for transcribing.** The terms are still used when you translate.
 - **Up to 8 speakers.** Number of speakers and Zero retention aren't offered.
-- **Ogg Opus files can't be read.** Convert them to MP3, or transcribe them with ElevenLabs.
+- **Ogg Opus files can't be read.** Convert them to MP3, or transcribe them with ElevenLabs or Microsoft Foundry.
 
 **On the graphics card:** if your computer has a graphics card, Settings → **Transcribe on this computer** shows
 **Run on**, with **Processor** and each card by name. **Processor** is the default. A card may be faster or slower than
@@ -149,7 +199,7 @@ audio keep the name: rename speakers in the speaker panel.
 
 ## 5. Glossary tips
 
-The glossary helps ElevenLabs spell names and terms correctly. Add words that are spoken in the recording and are
+The glossary helps ElevenLabs or Microsoft Foundry spell names and terms correctly. Add words that are spoken in the recording and are
 easy to get wrong:
 - product and project names (`Oticon Intent`, `MoreSound`)
 - people's names and places
@@ -158,7 +208,8 @@ easy to get wrong:
 Paste one term per line, or separate them with commas.
 
 ElevenLabs only accepts terms that are under 50 characters, have at most 5 words, and don't contain
-`< > { } [ ] \`. Terms that break these rules are marked **skipped** and aren't sent.
+`< > { } [ ] \`. Terms that break these rules are marked **skipped** and aren't sent. Microsoft Foundry has none of these
+rules, but takes at most 10,000 words in all.
 
 The glossary is saved in this browser. To share it, use **Copy list**, and your colleague pastes it.
 
@@ -167,8 +218,8 @@ The glossary is saved in this browser. To share it, use **Copy list**, and your 
 Use **Translate to English** on the Output step when the recording isn't in English and you need an English version.
 The button doesn't appear for English recordings.
 
-1. Choose Claude or Gemini, and the model. The default is fine. In the Windows app, **This computer** uses Gemma
-   (below).
+1. Choose Claude or Gemini, and the model. The default is fine. In the Windows app, **Claude in Foundry** uses the Claude
+   model in your [Foundry resource](#microsoft-foundry-windows-app), and **This computer** uses Gemma (below).
 2. Click **Translate**. You can keep reading and renaming speakers while it runs.
 3. When it's done, switch between **Original** and **English** above the transcript.
 
@@ -241,6 +292,7 @@ use it. If a colleague changed the brief while you were editing it, DeScribe say
 
 **Model** (at the top): the model for project work. Claude: **Sonnet 5.5** or **Opus 5.5**, which costs about twice
 as much. Gemini: **Gemini 4 Hydrogen** or **Gemini 4 Carbon**, which costs about 2.7 times as much. In the Windows app,
+**Claude in Foundry** is the model in your [Foundry resource](#microsoft-foundry-windows-app), and
 **Gemma 4 (this computer)** runs on your computer, with no key and nothing sent
 ([Gemma on this computer](#gemma-on-this-computer-windows-app)). Translations and summaries for the project, and the
 chat, go to that model's provider, with its key. The choice is saved on this
@@ -338,7 +390,7 @@ A summary is out of date (⟳) when its transcript or the project's brief has ch
 shown, with **Regenerate**. If you corrected a translated transcript, Regenerate first translates the turns you
 changed, so the summary and its quotes use the corrected English. **Summarise all (N)** at the foot of the list makes every missing, out-of-date or failed
 summary, one session at a time; it asks first, with the number of sessions and hours. A missing or wrong key, or
-an exhausted quota, stops it, and so does a rate limit with a Gemini model; any other failure is marked on that
+an exhausted quota, stops it, and so does a rate limit with a Gemini model or Claude in Foundry; any other failure is marked on that
 session and the rest carry on.
 
 ### Ask about a project
@@ -355,7 +407,8 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   quote shows its turn on the Output step.
 - **Costs and limits:** the line under an answer gives its approximate cost, usually well under a dollar with Sonnet
   5.5. For each question the model reads at most about 20 hours of transcript and about 30 summaries, and makes at
-  most 30 searches or reads, then answers from what it has. An answer that hit a limit says so.
+  most 30 searches or reads, then answers from what it has. An answer that hit a limit says so. With Claude in Foundry,
+  the cost is at Anthropic's standard prices. A **US Data Zone** deployment costs 10% more.
 - **Stop** ends an answer at once and keeps what was written. Your next question carries on from before it.
 - **Follow-up questions** carry on the conversation. Selecting a session shows its summary; **Esc** returns.
 - **Chats are saved in the project folder,** after each answer. The **Chats** tab, next to **Sessions**, lists them,
@@ -365,14 +418,15 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   theirs stays as it was. **New chat**, at the top of the Chats tab, starts afresh. Your name on your chats is set in **Settings → Chats**; until
   you set one, DeScribe uses a made-up name such as "Amber Heron".
 - A chat uses the sessions, the brief and the model as they were when it started or was opened: DeScribe says when
-  sessions were added since, or the model changed, and when the chat is getting long.
+  sessions were added since, or the model changed, and when the chat is getting long. If you choose another Claude model
+  for Microsoft Foundry in Settings, a chat with the old one can't go on: start a **New chat**, or change it back.
 - **Compact a long chat:** type `/compact` and press **Enter**. The model summarises the chat so far and carries on
   from the summary, so later questions are quicker and cheaper. Add what matters after it, e.g. `/compact keep the
   quotes about charging`. The earlier messages stay on screen; the summary is under **Earlier messages summarised**.
 
 ## 9. Privacy
 
-- Your recording and glossary go **only to ElevenLabs**. The transcript text and glossary go to Anthropic (Claude)
+- Your recording and glossary go **only to ElevenLabs** (in the Windows app, only to the one you choose on Setup). The transcript text and glossary go to Anthropic (Claude)
   or Google (Gemini) only when you translate. If you add a session to a project, its transcript is saved in the
   project folder you chose. To translate and summarise a session, its text and the project brief are sent to the
   provider chosen for the project, Anthropic (Claude) or Google (Gemini). When you ask about a project, your
@@ -380,7 +434,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   Chats are saved in the project folder, where everyone who can open it can read them. Nothing is sent anywhere
   else. The About section on Settings says the same and links to each
   provider's privacy and terms pages.
-- **Names:** to keep people's names from Anthropic and Google, [replace them](#replace-a-name) **before** you
+- **Names:** to keep people's names from Anthropic, Google and Microsoft, [replace them](#replace-a-name) **before** you
   translate or add the session to a project, since both send the text. The speaker names and the glossary are sent
   too, so rename the speakers and leave names out of the glossary. The audio and the recording's file name still
   have the names.
@@ -392,6 +446,12 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   copy of the transcripts' text (so the project opens quickly), and which project file the last transcript belongs
   to. **Clear saved data** removes them, never the files in the folder.
 - See [Remember keys on this computer](#remember-keys-on-this-computer) before you save a key on a shared computer.
+- **Microsoft Foundry** (Windows app): the recording's audio and the glossary go to Microsoft, in your own resource.
+  Microsoft says it keeps neither the audio nor the transcript once it has replied. Claude in Foundry gets what Claude would.
+  Anthropic operates it, also in your resource, and its data terms apply. Deployed as **Hosted on Azure**, it processes your
+  text on Azure, though not always in the resource's region. Deployed as hosted on Anthropic's infrastructure, it doesn't,
+  and DeScribe can't tell which you have. While Foundry transcribes, a copy of the audio is on your computer; DeScribe
+  deletes it afterwards.
 - **On this computer** (Windows app): the recording isn't sent anywhere. With Gemma, the transcript, glossary, brief,
   summaries, questions and chats aren't sent anywhere either. Downloading the speech models or Gemma connects to
   Hugging Face, which receives the request and your computer's address, as any website does, and none of your data.
@@ -422,6 +482,20 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, start a **New chat**, or choose Claude or Gemini. |
 | "The graphics card (…) stopped while Gemma was working" | Try again (**Try again** in the chat, **Resume** or **Regenerate** for a summary). If it keeps happening, update the card's driver, or choose another card under **Run on**. |
 | "Gemma sent a reply that DeScribe couldn't read" or "Gemma had a problem on this computer" | Try again, as above. |
+| "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude model is missing. Without **Remember keys on this computer**, the key is gone each time you start DeScribe: enter it again. |
+| "Paste the endpoint from your resource's Keys and Endpoint page" | **Endpoint** takes an address like `https://<name>.cognitiveservices.azure.com/` or `https://<name>.services.ai.azure.com/`, or just the name. It doesn't take the key. |
+| "Couldn't reach your Foundry resource" or "Microsoft Foundry didn't answer in time" | Check the endpoint in Settings and your connection. On a company network, ask IT to allow `<name>.cognitiveservices.azure.com` and `<name>.services.ai.azure.com`, with your resource's name. |
+| "Microsoft Foundry doesn't accept this key" or "couldn't find this resource" | Copy the key and the endpoint again from the resource's **Keys and Endpoint** page. Both must be the same resource's. Then click **Try again**. |
+| "Microsoft Foundry has no deployment named …" | Type the deployment's name in Settings as it is in Foundry. If it's right, check that Claude is deployed in this resource and not in another one. |
+| "Your Foundry resource refused the request" | The resource may accept only some networks, such as your office's or its VPN. Connect to it and click **Try again**, or ask whoever manages the resource. |
+| Verify says "Microsoft Foundry couldn't run MAI-Transcribe-2.5" | Open the resource in the Azure portal and check that its region has MAI-Transcribe-2.5 ([the regions](#microsoft-foundry-windows-app)). |
+| "Microsoft Foundry is busy or your resource's limit was reached" | Wait a minute and try again. Claude's limits are shared by the whole Azure subscription, and low on a pay-as-you-go one: whoever manages it can ask Microsoft for more. |
+| "This resource has used today's transcription hours" | Wait until the time in the message, or choose another way to transcribe on Setup. |
+| "Microsoft Foundry couldn't bill your Azure subscription for Claude" | Ask whoever manages the subscription. |
+| "Microsoft Foundry couldn't transcribe the recording. Try again later." | Microsoft's service failed several times, also with shorter parts. **Try again** starts from the beginning, or choose another way to transcribe on Setup. |
+| "Microsoft Foundry couldn't transcribe this file in one piece" | The file is Ogg Opus, which DeScribe can't cut into parts. Convert it to MP3 or M4A. |
+| "This computer doesn't have enough free space to prepare the recording" | Free about 115 MB for each hour of the recording, then click **Try again**. |
+| "The Foundry model changed. Start a new chat to go on." | Click **New chat**, or choose the chat's Claude model again under **Settings → Microsoft Foundry**. |
 | "This browser can't open project folders" | Open DeScribe in Edge or Chrome. |
 | "This folder isn't a DeScribe project" | Choose the folder that has `describe-project.json` in it, or use **New project…**. |
 | "This file is only in OneDrive and the computer is offline" | Connect to the internet, or set the project folder to **Always keep on this device**. |
