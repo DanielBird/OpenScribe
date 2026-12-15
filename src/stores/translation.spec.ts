@@ -36,9 +36,9 @@ function fakeProviders() {
   const created: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   /** Each provider's Gemma options: the card and the activity callback. */
   const locals: (LocalLlmOptions | undefined)[] = [];
-  setLlmProviderFactoryForTests((id, apiKey, model, local): LlmProvider => {
+  setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
     created.push({ id, apiKey, model });
-    locals.push(local);
+    locals.push(options?.local);
     return {
       id,
       model,

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
 import {
   estimateCostUsd,
+  FOUNDRY_MODEL_ID,
+  foundryChatModel,
   isKnownModel,
   isProjectModel,
   LLM_MODELS,
@@ -80,6 +82,43 @@ describe('project models', () => {
     expect(isProjectModel('gemini-9-ultra')).toBe(false);
     expect(projectProviderOf('gemini-9-ultra')).toBe('claude');
     expect(projectModelLabel('gemini-9-ultra')).toBe('gemini-9-ultra');
+  });
+});
+
+describe('Claude in Foundry (Phase 42)', () => {
+  const CHAT_MODEL = foundryChatModel('claude-opus-5-5');
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('names and prices a chat by the Claude model it started on, in both builds', () => {
+    expect(CHAT_MODEL).toBe('foundry:claude-opus-5-5');
+    expect(projectProviderOf(CHAT_MODEL)).toBe('foundry');
+    expect(projectModelLabel(CHAT_MODEL)).toBe('Opus 5.5');
+    expect(estimateCostUsd(CHAT_MODEL, usage)).toBe(estimateCostUsd('claude-opus-5-5', usage));
+    expect(isProjectModel(CHAT_MODEL)).toBe(false);
+  });
+
+  it('is offered only in the desktop app, between Gemini and Gemma', async () => {
+    expect(projectProviderOf(FOUNDRY_MODEL_ID)).toBe('foundry');
+    expect(isProjectModel(FOUNDRY_MODEL_ID)).toBe(false);
+
+    vi.stubGlobal('__DESKTOP__', true);
+    vi.resetModules();
+    const desktop = await import('./models');
+    expect(desktop.PROJECT_MODELS.options.map((o) => o.provider)).toEqual([
+      'claude',
+      'claude',
+      'gemini',
+      'gemini',
+      'foundry',
+      'local',
+    ]);
+    expect(desktop.projectModelLabel(FOUNDRY_MODEL_ID)).toBe('Claude in Foundry');
+    // Its price depends on the model in Settings.
+    expect(desktop.estimateCostUsd(FOUNDRY_MODEL_ID, usage)).toBeNull();
   });
 });
 

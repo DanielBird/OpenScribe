@@ -1,6 +1,6 @@
 // What the speech API and Claude in Foundry have in common when a request fails (Phase 42, decision 13). Each half
 // checks its own cases first (a missing deployment, the daily audio hours, a refused recording), then comes here.
-import { ProviderError, redactSecret, withoutSecret } from '../errors';
+import { ProviderError, redactSecret, withoutSecret, type ProviderErrorKind } from '../errors';
 
 const MAX_DETAIL_CHARS = 300;
 
@@ -100,13 +100,36 @@ export interface FoundryFailure extends FoundryErrorBody {
 }
 
 /** "<code>: <message> (request <id>)", for Technical details. */
-function technicalDetail({ code, message, requestId }: FoundryFailure): string | undefined {
+function technicalDetail({
+  code,
+  message,
+  requestId,
+}: Omit<FoundryFailure, 'status'>): string | undefined {
   const summary = [code, message].filter(Boolean).join(': ');
   const short =
     summary.length > MAX_DETAIL_CHARS ? `${summary.slice(0, MAX_DETAIL_CHARS - 1)}…` : summary;
   const request = requestId ? `request ${requestId}` : '';
   if (short && request) return `${short} (${request})`;
   return short || request || undefined;
+}
+
+/**
+ * An error in a half's own words, with the technical detail every Foundry error has. A stream that fails part-way has no
+ * status.
+ */
+export function foundryErrorAs(
+  kind: ProviderErrorKind,
+  userMessage: string,
+  failure: Partial<FoundryFailure>,
+  secret: string,
+): ProviderError {
+  // The detail is shortened after the key is gone, so half a key can't be left at the cut.
+  const message = failure.message && redactSecret(failure.message, secret);
+  const detail = technicalDetail({ ...failure, message });
+  return withoutSecret(
+    new ProviderError(kind, userMessage, { status: failure.status, detail }),
+    secret,
+  );
 }
 
 /**

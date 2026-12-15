@@ -1,0 +1,47 @@
+// Claude on the user's Foundry deployment, and the check for Settings' Verify (Phase 42, decisions 3 and 9).
+import type { FoundryConnection, FoundryDeployment, FoundrySetup } from '../../foundry/types';
+import type { KeyCheckResult } from '../../transcription/types';
+import { CLAUDE_MESSAGES } from '../claude';
+import type { ClaudeClientOptions, ClaudeService } from '../claudeService';
+import { foundryClient } from './client';
+import { toFoundryClaudeError } from './errors';
+
+export const FOUNDRY_CLAUDE_OK = 'The key and the deployment work.';
+
+/** Foundry has no server-side fallback, so a refusal ends as `refused`. */
+export function foundryService(setup: FoundrySetup, opts?: ClaudeClientOptions): ClaudeService {
+  const { auth, deployment } = setup;
+  return {
+    id: 'foundry',
+    client: foundryClient(setup, opts),
+    requestModel: deployment.name,
+    serverFallback: false,
+    toError: (err) =>
+      toFoundryClaudeError(err, { deployment: deployment.name, secret: auth.key.trim() }),
+  };
+}
+
+/**
+ * Checks the key and the deployment's name by counting the tokens of one word, which is free and generates nothing. It
+ * can't tell which model the deployment runs. Rejects only when `signal` aborts.
+ */
+export async function verifyFoundryClaude(
+  connection: FoundryConnection,
+  deployment: FoundryDeployment,
+  signal: AbortSignal,
+  opts?: ClaudeClientOptions,
+): Promise<KeyCheckResult> {
+  const secret = connection.auth.key.trim();
+  if (secret === '') return { ok: false, message: CLAUDE_MESSAGES.keyEmpty };
+  try {
+    await foundryClient(connection, opts).messages.countTokens(
+      { model: deployment.name, messages: [{ role: 'user', content: 'Hi' }] },
+      { signal },
+    );
+    return { ok: true, message: FOUNDRY_CLAUDE_OK };
+  } catch (err) {
+    const error = toFoundryClaudeError(err, { deployment: deployment.name, secret });
+    if (error.kind === 'aborted') throw error;
+    return { ok: false, message: error.userMessage };
+  }
+}

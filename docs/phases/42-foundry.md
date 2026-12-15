@@ -497,18 +497,22 @@ export interface FoundrySetup extends FoundryConnection {
   deployment: FoundryDeployment;
 }
 
-// src/providers/llm/claude.ts (and ClaudeAgentOptions likewise)
-/** The first-party client, or `AnthropicFoundry`, which extends it from the same copy of the SDK (decision 11). */
-export type ClaudeClient = Anthropic;
-export interface ClaudeProviderOptions {
-  apiKey: string; // the key; with `client`, used only to remove it from errors (decision 9)
-  model: string; // the Claude model id: recorded, priced, labelled
-  deployment?: string; // sent as `model` instead (Foundry)
-  client?: ClaudeClient; // Foundry's; a first-party client otherwise
-  serverFallback?: boolean; // default true; Foundry has none (decision 9)
-  fetch?: typeof globalThis.fetch;
-  maxRetries?: number;
+// src/providers/llm/claudeService.ts (as built in task 3; Handoff)
+/** The one call DeScribe makes: `AnthropicFoundry` can't be assigned to `Anthropic`. */
+export interface ClaudeClient {
+  readonly beta: { readonly messages: Pick<Anthropic['beta']['messages'], 'stream'> };
 }
+/** Where Claude runs. `anthropicService` (claude.ts) and `foundryService` (foundry/service.ts) make one. */
+export interface ClaudeService {
+  readonly id: 'claude' | 'foundry';
+  readonly client: ClaudeClient;
+  readonly requestModel: string; // sent as `model`: the model's id, or the deployment's name
+  readonly serverFallback: boolean; // Foundry has none (decision 9)
+  toError(err: unknown): ProviderError; // in the service's words, without the key
+}
+// claude.ts and claudeAgent.ts: `model` is what work records, or the chat's `foundry:<model>`
+export function claudeProviderOn(service: ClaudeService, model: string): LlmProvider;
+export function claudeAgentOn(service: ClaudeService, model: string): AgentProvider;
 
 // src/providers/index.ts
 export interface LlmProviderOptions {
@@ -521,7 +525,7 @@ export function verifyFoundry(
   connection: FoundryConnection,
   deployment: FoundryDeployment,
   signal: AbortSignal,
-): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>;
+): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>; // `claude` alone until task 9
 
 // src/providers/transcription/types.ts (additions)
 export interface TranscriptionInput {
@@ -836,3 +840,32 @@ whole suite runs with the default workers on the maintainer's PC, with and witho
   network rules, so don't ask for a key.
 - **Task 7 before task 8:** until the provider exists, a saved `foundry` engine makes the settings store throw when the desktop
   app starts. Setup must not offer it earlier.
+
+**2026-12-15, task 3 (Claude in Foundry):** the client, its errors, Verify's Claude half, the project model and the factories.
+Nothing offers it yet, and it has run only against faked replies. FY1 and FY4 are still pending.
+
+*Changed from the plan:*
+- **`ClaudeService` replaces `client`, `deployment` and `serverFallback`** (Contracts). `ClaudeClient = Anthropic` doesn't
+  compile with `AnthropicFoundry`, and errors differ by service too. `claude.ts` and `claudeAgent.ts` don't know about Foundry:
+  `llm/foundry/` has `client.ts`, `errors.ts` and `service.ts`. Their specs for Anthropic's API pass unchanged.
+- **The factories refuse a model the deployment doesn't run** (they throw `Error`), so no work is recorded under the wrong
+  model. `getLlmProvider` takes the Claude model's id, and `getAgentProvider` takes `foundryChatModel(…)`. Both ignore `apiKey`.
+- **`verifyFoundry` returns `{ claude }`** until task 9 adds `speech`.
+- A 413 or 422 is `validation` with the API's reason, as a 400 is.
+
+*For later tasks:*
+- **Task 4:** the project model's id is `foundry`, so the pipeline has to pass `settings.foundry.deployment.model`, not
+  `settings.projectModel`.
+- **Task 4, to decide:** when the Claude model changes in Settings during a chat, the chat keeps its model, but the old
+  deployment's name is gone and the factory throws. Suggested: ask the user to start a new chat. The same goes for
+  **Resume** of a translation.
+- **Task 5:** the packaged app's CSP blocks the Azure hosts until task 9, so Verify can't work there. Move task 9's `connect-src`
+  and `verify-single-file.mjs` changes into task 5. `ProjectModelSelect` doesn't list the `foundry` entry yet.
+- **Task 7:** `foundryErrorAs(kind, message, failure, secret)` makes an error in the provider's own words with the same Technical
+  details as `foundryError`: use it for 400, 413, 415 and the daily hours' 429.
+
+*Also changed:* `make-notices.mjs` lists the Foundry SDK as a desktop-only package, so only the desktop notices name it (task 1
+expected no `@opentelemetry/api` there, and there is none).
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The HTML file contains no Foundry host or SDK (searched
+by hand until task 9).

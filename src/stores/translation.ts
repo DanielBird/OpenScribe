@@ -89,11 +89,8 @@ export const useTranslationStore = defineStore('translation', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const provider = getLlmProvider(
-        next.providerId,
-        apiKey,
-        next.model,
-        cloud
+      const provider = getLlmProvider(next.providerId, apiKey, next.model, {
+        local: cloud
           ? undefined
           : {
               device: settings.llmDevice ?? null,
@@ -101,7 +98,7 @@ export const useTranslationStore = defineStore('translation', () => {
                 if (isCurrent()) gemma.value = gemmaWaitOf(activity);
               },
             },
-      );
+      });
       const result = await translateTranscript(toRaw(doc), provider, {
         signal: ctrl.signal,
         resumeFrom,

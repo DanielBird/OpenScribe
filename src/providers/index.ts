@@ -1,13 +1,15 @@
 // Which provider the app uses for each job. One place to change, and one place for tests to swap.
 import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
-import { createClaudeProvider, verifyClaudeKey } from './llm/claude';
-import { createClaudeAgent } from './llm/claudeAgent';
+import type { FoundryConnection, FoundryDeployment, FoundrySetup } from './foundry/types';
+import { claudeProviderOn, createClaudeProvider, verifyClaudeKey } from './llm/claude';
+import { claudeAgentOn, createClaudeAgent } from './llm/claudeAgent';
+import { foundryService, verifyFoundryClaude } from './llm/foundry/service';
 import { createGeminiProvider, verifyGeminiKey } from './llm/gemini';
 import { createGeminiAgent } from './llm/geminiAgent';
 import { createLocalAgent } from './llm/local/agent';
 import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
 import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
-import type { CatalogProviderId } from './llm/models';
+import { foundryChatModel, type CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
@@ -34,7 +36,7 @@ export function setLocalSttBridgeForTests(bridge: LocalSttBridge | null): void {
   localBridgeOverride = bridge;
 }
 
-/** Nothing offers Foundry until its providers are built (Phase 42, tasks 3 and 7), and the web build never does. */
+/** Nothing offers Foundry's transcription until its provider is built (Phase 42, task 7), and the web build never does. */
 const FOUNDRY_UNAVAILABLE = 'Microsoft Foundry is not available in this build';
 
 /**
@@ -88,29 +90,53 @@ export function setLocalLlmBridgeForTests(bridge: LocalLlmBridge | null): void {
  */
 const GEMMA_IS_DESKTOP_ONLY = 'Gemma on this computer is only in the desktop app';
 
+const FOUNDRY_IS_DESKTOP_ONLY = 'Claude in Foundry is only in the desktop app';
+
+/** What one provider needs beyond a key and a model. The others ignore it. */
+export interface LlmProviderOptions {
+  /** Gemma on this computer (Phase 40): the card to run on and what the request is doing. */
+  local?: LocalLlmOptions;
+  /** Claude in Foundry (Phase 42): the resource, how to sign in to it, and the deployment. Its key isn't in `apiKey`. */
+  foundry?: FoundrySetup;
+}
+
 /**
- * `local` is for Gemma on this computer (Phase 40): the card to run on and what the request is doing. The cloud
- * providers ignore it.
+ * The Foundry setup a request for `model` goes to. Work records `model`, so a deployment that runs another one (the user
+ * changed it in Settings) is a programming error: the caller decides what that means before it asks.
  */
+function foundryFor(
+  model: string,
+  setup: FoundrySetup | undefined,
+  nameOf: (model: string) => string = (m) => m,
+): FoundrySetup {
+  if (!setup) throw new Error('Claude in Foundry needs its setup');
+  const runs = nameOf(setup.deployment.model);
+  if (runs !== model) throw new Error(`The Foundry deployment runs ${runs}, not ${model}`);
+  return setup;
+}
+
 export type LlmProviderFactory = (
   id: LlmProviderId,
   apiKey: string,
   model: string,
-  local?: LocalLlmOptions,
+  options?: LlmProviderOptions,
 ) => LlmProvider;
 
-const createLlmProvider: LlmProviderFactory = (id, apiKey, model, local = {}) => {
+const createLlmProvider: LlmProviderFactory = (id, apiKey, model, options = {}) => {
   switch (id) {
     case 'claude':
       return createClaudeProvider({ apiKey, model });
     case 'gemini':
       return createGeminiProvider({ apiKey, model });
     case 'foundry':
-      throw new Error(FOUNDRY_UNAVAILABLE);
+      if (__DESKTOP__) {
+        return claudeProviderOn(foundryService(foundryFor(model, options.foundry)), model);
+      }
+      throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
     case 'local':
       if (__DESKTOP__) {
         const bridge = getLocalLlmBridge();
-        if (bridge) return createLocalLlmProvider({ ...local, bridge, model });
+        if (bridge) return createLocalLlmProvider({ ...options.local, bridge, model });
       }
       throw new Error(GEMMA_IS_DESKTOP_ONLY);
   }
@@ -118,14 +144,17 @@ const createLlmProvider: LlmProviderFactory = (id, apiKey, model, local = {}) =>
 
 let llmFactoryOverride: LlmProviderFactory | null = null;
 
-/** Claude or Gemini (DECISIONS.md D7, D11), with the user's key, or Gemma on this computer (D63), with none. */
+/**
+ * Claude or Gemini (DECISIONS.md D7, D11), with the user's key; Claude in the user's Foundry resource (D66); or Gemma on
+ * this computer (D63), with no key. `model` is the model that work records.
+ */
 export function getLlmProvider(
   id: LlmProviderId,
   apiKey: string,
   model: string,
-  local?: LocalLlmOptions,
+  options?: LlmProviderOptions,
 ): LlmProvider {
-  return (llmFactoryOverride ?? createLlmProvider)(id, apiKey, model, local);
+  return (llmFactoryOverride ?? createLlmProvider)(id, apiKey, model, options);
 }
 
 /** Replaces the provider factory in tests; `null` restores the real one. */
@@ -137,21 +166,25 @@ export type AgentProviderFactory = (
   id: LlmProviderId,
   apiKey: string,
   model: string,
-  local?: LocalLlmOptions,
+  options?: LlmProviderOptions,
 ) => AgentProvider;
 
-const createAgentProvider: AgentProviderFactory = (id, apiKey, model, local = {}) => {
+const createAgentProvider: AgentProviderFactory = (id, apiKey, model, options = {}) => {
   switch (id) {
     case 'claude':
       return createClaudeAgent({ apiKey, model });
     case 'gemini':
       return createGeminiAgent({ apiKey, model });
     case 'foundry':
-      throw new Error(FOUNDRY_UNAVAILABLE);
+      if (__DESKTOP__) {
+        const setup = foundryFor(model, options.foundry, foundryChatModel);
+        return claudeAgentOn(foundryService(setup), model);
+      }
+      throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
     case 'local':
       if (__DESKTOP__) {
         const bridge = getLocalLlmBridge();
-        if (bridge) return createLocalAgent({ ...local, bridge, model });
+        if (bridge) return createLocalAgent({ ...options.local, bridge, model });
       }
       throw new Error(GEMMA_IS_DESKTOP_ONLY);
   }
@@ -166,19 +199,33 @@ export function verifyLlmKey(
   return id === 'claude' ? verifyClaudeKey(apiKey, signal) : verifyGeminiKey(apiKey, signal);
 }
 
+/**
+ * Checks the user's Foundry resource for Settings' Verify (Phase 42, decision 3). Task 9 adds the speech half. Rejects
+ * only when `signal` aborts.
+ */
+export async function verifyFoundry(
+  connection: FoundryConnection,
+  deployment: FoundryDeployment,
+  signal: AbortSignal,
+): Promise<{ claude: KeyCheckResult }> {
+  if (__DESKTOP__) return { claude: await verifyFoundryClaude(connection, deployment, signal) };
+  throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+}
+
 let agentFactoryOverride: AgentProviderFactory | null = null;
 
 /**
- * The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key, or Gemma on this
- * computer (D63), with none.
+ * The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key; Claude in the
+ * user's Foundry resource (D66), where `model` is the chat's `foundryChatModel(…)`; or Gemma on this computer (D63), with
+ * no key.
  */
 export function getAgentProvider(
   id: LlmProviderId,
   apiKey: string,
   model: string,
-  local?: LocalLlmOptions,
+  options?: LlmProviderOptions,
 ): AgentProvider {
-  return (agentFactoryOverride ?? createAgentProvider)(id, apiKey, model, local);
+  return (agentFactoryOverride ?? createAgentProvider)(id, apiKey, model, options);
 }
 
 /** Replaces the agent factory in tests; `null` restores the real one. */

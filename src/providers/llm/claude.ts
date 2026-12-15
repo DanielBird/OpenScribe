@@ -15,6 +15,7 @@ import Anthropic, {
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { ProviderError, withoutSecret } from '../errors';
 import type { KeyCheckResult } from '../transcription/types';
+import type { ClaudeClientOptions, ClaudeService } from './claudeService';
 import { CLAUDE_EFFORT } from './models';
 import { DEFAULT_MAX_OUTPUT_TOKENS, type LlmProvider, type StructuredRequest } from './types';
 
@@ -44,27 +45,48 @@ export const CLAUDE_MESSAGES = {
   keyInvalid: "Claude doesn't recognise this key. Check that you copied all of it.",
 } as const;
 
-export interface ClaudeProviderOptions {
+export interface ClaudeProviderOptions extends ClaudeClientOptions {
   apiKey: string;
   model: string;
-  /** Tests inject a fake; the browser's fetch otherwise. */
-  fetch?: typeof globalThis.fetch;
-  /** Retries of 408/409/429/5xx and connection errors (SDK default 2). Tests set 0. */
-  maxRetries?: number;
 }
 
-export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
-  const apiKey = opts.apiKey.trim();
-  const client = new Anthropic({
+function anthropicClient(apiKey: string, opts: ClaudeClientOptions): Anthropic {
+  return new Anthropic({
     apiKey,
     dangerouslyAllowBrowser: true,
     maxRetries: opts.maxRetries ?? 2,
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
   });
+}
 
+/** Anthropic's own API, with the user's key. */
+export function anthropicService(opts: ClaudeProviderOptions): ClaudeService {
+  const apiKey = opts.apiKey.trim();
   return {
     id: 'claude',
-    model: opts.model,
+    client: anthropicClient(apiKey, opts),
+    requestModel: opts.model,
+    serverFallback: true,
+    toError: (err) => withoutSecret(toProviderError(err, opts.model), apiKey),
+  };
+}
+
+/** The refusal fallback's part of a request: nothing on a service without it, which would reject the request. */
+export function fallbackParams(service: ClaudeService) {
+  return service.serverFallback
+    ? { betas: [CLAUDE_FALLBACK_BETA], fallbacks: 'default' as const }
+    : {};
+}
+
+export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
+  return claudeProviderOn(anthropicService(opts), opts.model);
+}
+
+/** Claude on any service. `model` is the Claude model, as work records it. */
+export function claudeProviderOn(service: ClaudeService, model: string): LlmProvider {
+  return {
+    id: service.id,
+    model,
 
     async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
       const format = betaZodOutputFormat(req.schema);
@@ -72,9 +94,9 @@ export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
         // Streamed, so long replies don't hit HTTP timeouts (the SDK refuses large `max_tokens` without it).
         // The format goes without its `parse`: given one, the stream parses every text block when it ends and
         // throws before a refusal or a cut-off reply can be told apart. The text is parsed below instead.
-        const stream = client.beta.messages.stream(
+        const stream = service.client.beta.messages.stream(
           {
-            model: opts.model,
+            model: service.requestModel,
             max_tokens: req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
             system: req.system,
             messages: [{ role: 'user', content: req.input }],
@@ -82,8 +104,7 @@ export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
               effort: CLAUDE_EFFORT,
               format: { type: format.type, schema: format.schema },
             },
-            betas: [CLAUDE_FALLBACK_BETA],
-            fallbacks: 'default',
+            ...fallbackParams(service),
           },
           { signal: req.signal },
         );
@@ -114,7 +135,7 @@ export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
           });
         }
       } catch (err) {
-        throw withoutSecret(toProviderError(err, opts.model), apiKey);
+        throw service.toError(err);
       }
     },
   };
@@ -127,18 +148,12 @@ export function createClaudeProvider(opts: ClaudeProviderOptions): LlmProvider {
 export async function verifyClaudeKey(
   rawKey: string,
   signal: AbortSignal,
-  opts: Pick<ClaudeProviderOptions, 'fetch' | 'maxRetries'> = {},
+  opts: ClaudeClientOptions = {},
 ): Promise<KeyCheckResult> {
   const apiKey = rawKey.trim();
   if (apiKey === '') return { ok: false, message: CLAUDE_MESSAGES.keyEmpty };
-  const client = new Anthropic({
-    apiKey,
-    dangerouslyAllowBrowser: true,
-    maxRetries: opts.maxRetries ?? 2,
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
-  });
   try {
-    await client.models.list({ limit: 1 }, { signal });
+    await anthropicClient(apiKey, opts).models.list({ limit: 1 }, { signal });
     return { ok: true, message: CLAUDE_MESSAGES.keyOk };
   } catch (err) {
     if (err instanceof APIUserAbortError) throw toProviderError(err, '');
@@ -159,7 +174,8 @@ function apiReason(err: APIError): string | undefined {
     : undefined;
 }
 
-const withReason = (prefix: string, reason: string | undefined, fallback: string) =>
+/** `prefix` with the API's reason after it, or `fallback` without one. */
+export const withReason = (prefix: string, reason: string | undefined, fallback: string) =>
   reason ? `${prefix}: ${reason.slice(0, MAX_REASON_CHARS).replace(/[.\s]+$/, '')}.` : fallback;
 
 /** Maps what the SDK throws to a ProviderError, most specific class first. Never matches on message text. */

@@ -71,9 +71,9 @@ function fakeAgent(runs: Run[]) {
   const made: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   const resumed: (readonly AgentExchange[])[] = [];
   const locals: (LocalLlmOptions | undefined)[] = [];
-  setAgentProviderFactoryForTests((id, apiKey, model, local) => {
+  setAgentProviderFactoryForTests((id, apiKey, model, options) => {
     made.push({ id, apiKey, model });
-    locals.push(local);
+    locals.push(options?.local);
     return {
       model,
       run: (req) => {

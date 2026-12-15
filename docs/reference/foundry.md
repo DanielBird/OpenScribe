@@ -240,6 +240,9 @@ Tried on 2026-12-15 in a scratch copy of the app. `package.json` is unchanged un
   methods add `?beta=true`, so e2e mocks and URL checks must allow a query.
 - **Errors match DeScribe's classes.** `toProviderError` sorted 400, 401, 403, 404, 429, 500, an abort and a network failure
   correctly, and read the message from an Azure-shaped body (`{"error":{"code","message"}}`).
+- **Types:** `AnthropicFoundry` extends `Anthropic` but can't be assigned to it: its `models` is `undefined`, and its
+  `messages` and `beta.messages` have no `batches`. Code that takes either client asks for the part it uses
+  (`ClaudeClient` in `claudeService.ts`).
 - **Size:** 3.1 kB more in the desktop bundle (0.9 kB gzipped). Behind `__DESKTOP__`, the web build contains none of it:
   no `AnthropicFoundry`, no `services.ai.azure.com`.
 - **Licence:** MIT.

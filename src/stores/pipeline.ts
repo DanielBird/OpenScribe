@@ -311,7 +311,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
               if (isCurrent()) gemma.value = gemmaWaitOf(activity);
             },
           };
-      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, local) : null;
+      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, { local }) : null;
       const first = job.current ? job.steps.indexOf(job.current) : 0;
 
       for (const step of job.steps.slice(Math.max(first, 0))) {

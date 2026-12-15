@@ -490,7 +490,7 @@ const llmEngineEntries = () =>
  * leaves them empty there, which verify:single-file checks), so the web file leaves them out and the desktop one
  * lists them.
  */
-const DESKTOP_ONLY_NPM = ['@tauri-apps/api'];
+const DESKTOP_ONLY_NPM = ['@tauri-apps/api', '@anthropic-ai/foundry-sdk'];
 
 async function desktopOnlyNpmEntries() {
   return (await npmEntries('desktop')).filter((e) => DESKTOP_ONLY_NPM.includes(e.name));

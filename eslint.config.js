@@ -15,6 +15,13 @@ const ZOD_MESSAGE = "Import { z } from 'src/lib/zod' instead (DECISIONS.md T8)."
 const NO_DIRECT_ZOD = { name: 'zod', message: ZOD_MESSAGE };
 const NO_ZOD_SUBPATHS = { group: ['zod/*'], message: ZOD_MESSAGE };
 
+// Only the Foundry client imports the Foundry SDK (Phase 42, decision 11), so the web build can leave it out. Every
+// no-restricted-imports block repeats this too.
+const NO_FOUNDRY_SDK = {
+  group: ['@anthropic-ai/foundry-sdk', '@anthropic-ai/foundry-sdk/*'],
+  message: 'Use src/providers/llm/foundry/client.ts (DECISIONS.md D66).',
+};
+
 // Only src/storage/folder.ts calls the File System Access API (AGENTS.md rule 4).
 const FOLDER_ACCESS = 'Use src/storage/folder.ts (AGENTS.md rule 4).';
 const NO_FOLDER_PICKER = { name: 'showDirectoryPicker', message: FOLDER_ACCESS };
@@ -79,7 +86,7 @@ export default withVueTs(
     rules: {
       'no-restricted-imports': [
         'error',
-        { paths: [NO_DIRECT_ZOD], patterns: [NO_ZOD_SUBPATHS, NO_TAURI] },
+        { paths: [NO_DIRECT_ZOD], patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK] },
       ],
     },
   },
@@ -106,6 +113,7 @@ export default withVueTs(
               message: `src/domain is pure TypeScript. ${LAYERING}`,
             },
             NO_ZOD_SUBPATHS,
+            NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
         },
@@ -145,6 +153,7 @@ export default withVueTs(
               message: LAYERING,
             },
             NO_ZOD_SUBPATHS,
+            NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
         },
@@ -162,6 +171,7 @@ export default withVueTs(
           patterns: [
             { group: ['**/ui/**', '*.vue'], message: `Stores don't import the UI. ${LAYERING}` },
             NO_ZOD_SUBPATHS,
+            NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
         },
@@ -199,10 +209,32 @@ export default withVueTs(
               message: LAYERING,
             },
             NO_ZOD_SUBPATHS,
+            NO_FOUNDRY_SDK,
           ],
         },
       ],
       'no-restricted-globals': ['error', NO_FOLDER_PICKER, NO_SAVE_PICKER],
+    },
+  },
+  {
+    // The one module that may import the Foundry SDK. Everything else the providers block restricts still is.
+    name: 'describe/foundry-client',
+    files: ['src/providers/llm/foundry/client.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...NO_VUE_OR_PINIA, NO_DIRECT_ZOD],
+          patterns: [
+            {
+              group: ['@vue/*', '**/stores/**', '**/storage/**', '**/ui/**', '*.vue'],
+              message: LAYERING,
+            },
+            NO_ZOD_SUBPATHS,
+            NO_TAURI,
+          ],
+        },
+      ],
     },
   },
   {

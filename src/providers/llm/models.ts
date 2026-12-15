@@ -77,6 +77,20 @@ export const LOCAL_THINKING_FOR = {
   high: true,
 } as const satisfies Record<AgentEffort, boolean>;
 
+/**
+ * Claude in Foundry as a project model (Phase 42). Settings says which Claude model it is, and that can change, so a chat
+ * keeps `foundryChatModel(…)` of the one it started on instead (decision 9).
+ */
+export const FOUNDRY_MODEL_ID = 'foundry';
+const FOUNDRY_PREFIX = `${FOUNDRY_MODEL_ID}:`;
+
+/** A chat's model when it runs on Foundry: "foundry:claude-sonnet-5-5". Never the deployment's name. */
+export const foundryChatModel = (model: string): string => `${FOUNDRY_PREFIX}${model}`;
+
+/** The Claude model in a Foundry chat's model; any other id as it is. */
+const withoutFoundry = (id: string): string =>
+  id.startsWith(FOUNDRY_PREFIX) ? id.slice(FOUNDRY_PREFIX.length) : id;
+
 export interface ProjectModel {
   id: string;
   provider: LlmProviderId;
@@ -86,8 +100,8 @@ export interface ProjectModel {
 /**
  * The model for project work: the pipeline's translation, summaries and chat (DECISIONS.md D23, D26). Sonnet 5.5 by
  * default, for cost. Claude models use `CLAUDE_EFFORT`, Gemini models `GEMINI_THINKING`, except in the chat, which
- * uses the effort the user set (D48). The Translate dialog keeps `LLM_MODELS`. Gemma comes last, in the desktop app
- * only (Phase 40, decision 11).
+ * uses the effort the user set (D48). The Translate dialog keeps `LLM_MODELS`. Claude in Foundry (Phase 42) and Gemma
+ * (Phase 40, decision 11) come last, in the desktop app only.
  */
 export const PROJECT_MODELS: {
   readonly default: string;
@@ -100,7 +114,10 @@ export const PROJECT_MODELS: {
     { id: 'gemini-4-hydrogen', provider: 'gemini', label: 'Gemini 4 Hydrogen' },
     { id: 'gemini-4-carbon', provider: 'gemini', label: 'Gemini 4 Carbon' },
     ...(__DESKTOP__
-      ? [{ id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' } as const]
+      ? ([
+          { id: FOUNDRY_MODEL_ID, provider: 'foundry', label: 'Claude in Foundry' },
+          { id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' },
+        ] as const)
       : []),
   ],
 };
@@ -128,16 +145,19 @@ export function replacementOf(id: string): string {
   return retired(id)?.replacedBy ?? id;
 }
 
-/** The provider of a project model. Claude for an unknown id, which can't be selected anyway. */
+/** The provider of a project model or a chat's. Claude for an unknown id, which can't be selected anyway. */
 export function projectProviderOf(model: string): LlmProviderId {
+  if (model === FOUNDRY_MODEL_ID || model.startsWith(FOUNDRY_PREFIX)) return 'foundry';
   return PROJECT_MODELS.options.find((o) => o.id === model)?.provider ?? 'claude';
 }
 
 /**
  * A project model's label ("Sonnet 5.5"), a retired model's (D65), or the id itself for any other model. Gemma is
- * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
+ * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10). So
+ * is the Claude model of a Foundry chat.
  */
-export function projectModelLabel(model: string): string {
+export function projectModelLabel(id: string): string {
+  const model = withoutFoundry(id);
   if (model === LOCAL_MODEL.id) return LOCAL_MODEL.label;
   return (
     PROJECT_MODELS.options.find((o) => o.id === model)?.label ?? retired(model)?.label ?? model
@@ -168,9 +188,12 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPrices>> = {
   'gemini-4-carbon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },
 };
 
-/** The approximate cost of `usage` on `model`, or `null` for a model without prices. */
+/**
+ * The approximate cost of `usage` on `model`, or `null` for a model without prices. Claude in Foundry costs what Claude
+ * does, except 1.1 times as much for a US Data Zone deployment, which DeScribe can't recognise (D66).
+ */
 export function estimateCostUsd(model: string, usage: AgentUsage): number | null {
-  const prices = MODEL_PRICES[model];
+  const prices = MODEL_PRICES[withoutFoundry(model)];
   if (!prices) return null;
   return (
     (usage.inputTokens * prices.input +

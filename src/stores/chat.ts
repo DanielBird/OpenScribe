@@ -303,7 +303,7 @@ export const useChatStore = defineStore('chat', () => {
             if (isCurrent()) gemma.value = gemmaWaitOf(activity);
           },
         };
-    return getAgentProvider(id, keyOf(id), frozenModel, local);
+    return getAgentProvider(id, keyOf(id), frozenModel, { local });
   }
 
   /** `fixedKeys`: an opened chat's session keys, which its answers' quote refs use. */

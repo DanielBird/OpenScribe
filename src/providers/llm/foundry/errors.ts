@@ -1,0 +1,77 @@
+// What the SDK throws for Claude in Foundry, as a ProviderError (Phase 42, decision 13).
+import { APIConnectionError, APIError, APIUserAbortError } from '@anthropic-ai/sdk';
+import { ProviderError, redactSecret, withoutSecret } from '../../errors';
+import {
+  FOUNDRY_MESSAGES,
+  foundryError,
+  foundryErrorAs,
+  parseFoundryError,
+  type FoundryErrorBody,
+} from '../../foundry/errors';
+import { CLAUDE_MESSAGES, withReason } from '../claude';
+
+const COULD_NOT_PROCESS = "Microsoft Foundry couldn't process the request";
+
+/** The request itself was refused: bad, too large, or well formed but not acceptable. */
+const REFUSED_REQUEST: readonly number[] = [400, 413, 422];
+
+export const noDeployment = (name: string) =>
+  `Microsoft Foundry has no deployment named "${name}". Check it in Settings.`;
+
+/** The SDK parses a JSON body into `error`. Any other body is in its message, after the status. */
+function bodyOf(err: APIError): FoundryErrorBody {
+  const body: unknown = err.error;
+  const text =
+    body === undefined || body === null
+      ? err.message.replace(/^\d{3} /, '')
+      : typeof body === 'string'
+        ? body
+        : JSON.stringify(body);
+  const { code, message } = parseFoundryError(text);
+  // Claude's errors have a `type` where Azure's have a `code`.
+  return { code: err.type ?? code, message };
+}
+
+export function toFoundryClaudeError(
+  err: unknown,
+  { deployment, secret }: { deployment: string; secret: string },
+): ProviderError {
+  if (err instanceof ProviderError) return withoutSecret(err, secret);
+  if (err instanceof APIUserAbortError) {
+    return new ProviderError('aborted', CLAUDE_MESSAGES.aborted);
+  }
+  const context = { notFound: noDeployment(deployment), secret };
+  if (err instanceof APIConnectionError) {
+    return foundryError({ status: 0, message: err.message }, context);
+  }
+  if (!(err instanceof APIError)) {
+    const message = err instanceof Error ? err.message : undefined;
+    return foundryErrorAs('unknown', FOUNDRY_MESSAGES.unexpected, { message }, secret);
+  }
+
+  const { status } = err;
+  const failure = {
+    ...bodyOf(err),
+    requestId: err.headers?.get('apim-request-id') ?? err.requestID,
+  };
+  if (status === undefined) {
+    // A stream that fails part-way ends with an `error` event: no HTTP status, only the error's type.
+    switch (err.type) {
+      case 'overloaded_error':
+      case 'api_error':
+      case 'timeout_error':
+        return foundryErrorAs('server', FOUNDRY_MESSAGES.server, failure, secret);
+      case 'rate_limit_error':
+        return foundryErrorAs('rate_limit', FOUNDRY_MESSAGES.rateLimit, failure, secret);
+      default:
+        return foundryErrorAs('unknown', FOUNDRY_MESSAGES.unexpected, failure, secret);
+    }
+  }
+  if (REFUSED_REQUEST.includes(status)) {
+    // The reason is shortened after the key is gone, so half a key can't be left at the cut.
+    const reason = failure.message && redactSecret(failure.message, secret);
+    const message = withReason(COULD_NOT_PROCESS, reason, `${COULD_NOT_PROCESS}.`);
+    return foundryErrorAs('validation', message, { ...failure, status }, secret);
+  }
+  return foundryError({ ...failure, status }, context);
+}

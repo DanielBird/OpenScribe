@@ -62,8 +62,8 @@ function fakeClaude(folder: MemoryFolder | null = null) {
     respond: null,
     local: undefined,
   };
-  setLlmProviderFactoryForTests((id, apiKey, model, local): LlmProvider => {
-    state.local = local;
+  setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
+    state.local = options?.local;
     return {
       id,
       model,

@@ -3,7 +3,7 @@
 // turn back drops blocks that the runner would echo (and would run): see `echoContent`. The loop itself is shared
 // with Gemini (`agentLoop.ts`); this file makes one request and reads its reply. No SDK type leaves this file
 // (DECISIONS.md D26).
-import Anthropic, { AnthropicError, APIError } from '@anthropic-ai/sdk';
+import { AnthropicError, APIError } from '@anthropic-ai/sdk';
 import type {
   BetaContentBlock,
   BetaContentBlockParam,
@@ -15,9 +15,15 @@ import type {
   BetaToolUseBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from '../../lib/zod';
-import { ProviderError, withoutSecret } from '../errors';
+import { ProviderError } from '../errors';
 import { createConversations, runAgentLoop, shortMessage, type AgentAttempt } from './agentLoop';
-import { CLAUDE_FALLBACK_BETA, CLAUDE_MESSAGES, toProviderError } from './claude';
+import {
+  anthropicService,
+  CLAUDE_MESSAGES,
+  fallbackParams,
+  type ClaudeProviderOptions,
+} from './claude';
+import type { ClaudeService } from './claudeService';
 import {
   AGENT_MAX_OUTPUT_TOKENS,
   type AgentConversation,
@@ -31,15 +37,6 @@ import {
 
 /** Re-sends of a request whose tool input wasn't valid JSON (possible with eager input streaming), in a row. */
 const JSON_RETRIES = 2;
-
-export interface ClaudeAgentOptions {
-  apiKey: string;
-  model: string;
-  /** Tests inject a fake; the browser's fetch otherwise. */
-  fetch?: typeof globalThis.fetch;
-  /** Retries of 408/409/429/5xx and connection errors (SDK default 2). Tests set 0. */
-  maxRetries?: number;
-}
 
 /** The messages behind each conversation this module made. Anything else passed in is a programming error. */
 const conversations = createConversations<BetaMessageParam>('claudeAgent');
@@ -133,21 +130,21 @@ function readReply(message: BetaMessage): AgentAttempt<BetaMessageParam, BetaToo
   return { turn: { role: 'assistant', content }, text: textOf(content), calls, next };
 }
 
-export function createClaudeAgent(opts: ClaudeAgentOptions): AgentProvider {
-  const apiKey = opts.apiKey.trim();
-  const client = new Anthropic({
-    apiKey,
-    dangerouslyAllowBrowser: true,
-    maxRetries: opts.maxRetries ?? 2,
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
-  });
+export function createClaudeAgent(opts: ClaudeProviderOptions): AgentProvider {
+  return claudeAgentOn(anthropicService(opts), opts.model);
+}
 
+/**
+ * The agent on any service. `model` is what its conversations belong to: one started on another model, or on the same
+ * model elsewhere, can't go on here.
+ */
+export function claudeAgentOn(service: ClaudeService, model: string): AgentProvider {
   async function run(req: AgentRunRequest): Promise<AgentRunResult> {
     const tools = toolDefinitions(req.tools);
     const system = systemBlocks(req);
 
     return runAgentLoop<BetaMessageParam, BetaToolUseBlockParam, BetaToolResultBlockParam>(req, {
-      model: opts.model,
+      model,
       conversations,
       resends: JSON_RETRIES,
       messages: CLAUDE_MESSAGES,
@@ -155,9 +152,9 @@ export function createClaudeAgent(opts: ClaudeAgentOptions): AgentProvider {
 
       /** One request, streamed. A tool input the stream couldn't parse sends it again, with its usage so far. */
       async send(messages, output) {
-        const stream = client.beta.messages.stream(
+        const stream = service.client.beta.messages.stream(
           {
-            model: opts.model,
+            model: service.requestModel,
             max_tokens: AGENT_MAX_OUTPUT_TOKENS,
             system,
             tools,
@@ -166,8 +163,7 @@ export function createClaudeAgent(opts: ClaudeAgentOptions): AgentProvider {
             output_config: { effort: req.effort },
             // Automatic caching: a breakpoint at the end of the conversation, moved on with every request.
             cache_control: { type: 'ephemeral' },
-            betas: [CLAUDE_FALLBACK_BETA],
-            fallbacks: 'default',
+            ...fallbackParams(service),
           },
           { signal: req.signal },
         );
@@ -197,7 +193,7 @@ export function createClaudeAgent(opts: ClaudeAgentOptions): AgentProvider {
         ...(isError ? { is_error: true } : {}),
       }),
       resultsTurn: (results) => ({ role: 'user', content: results }),
-      toError: (err) => withoutSecret(toProviderError(err, opts.model), apiKey),
+      toError: (err) => service.toError(err),
     });
   }
 
@@ -210,8 +206,8 @@ export function createClaudeAgent(opts: ClaudeAgentOptions): AgentProvider {
       { role: 'user' as const, content: question },
       { role: 'assistant' as const, content: [{ type: 'text' as const, text: answer }] },
     ]);
-    return conversations.make(opts.model, messages);
+    return conversations.make(model, messages);
   }
 
-  return { model: opts.model, run, resume };
+  return { model, run, resume };
 }
