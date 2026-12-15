@@ -1467,8 +1467,10 @@ summarise them.
   - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of the desktop build. Its 1.x needs
     `@anthropic-ai/sdk` 1.x; moving both is a phase of its own.
   - Microsoft's catalog lists MAI-Transcribe-2.5 as a **preview** (2026-12-15). Its published length limits disagree,
-    and none is given for diarization. DeScribe starts at the strictest, 2 hours and 250 MB, until live check FY3 shows
-    that longer recordings work (reference/foundry.md).
+    and none is given for diarization. The strictest is 2 hours and 250 MB a request (reference/foundry.md).
+  - Recordings over 1 hour go in parts (maintainer, 2026-12-15), up to 10 hours in all. MAI numbers the speakers of each
+    part from scratch, so each part repeats some audio from before it, and DeScribe matches the speakers on that. A wrong
+    match can't be undone by the user, so a doubtful one becomes a new speaker. Live check FY3 sets the lengths.
   - Claude in Foundry runs by default on a service Anthropic operates on Azure, as a Global or US Data Zone
     deployment, not in the resource's region. The user can deploy the version hosted on Anthropic's infrastructure
     instead, and DeScribe can't tell which it is using. PRIVACY.md says so.

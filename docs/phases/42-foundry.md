@@ -56,6 +56,8 @@ Build them in order and commit after each task.
 9. **Foundry is one more choice.** Nothing else is hidden once Foundry is set up.
 10. **No Foundry resource for testing yet.** The live checks are pending, and the phase builds on what Microsoft and
     Anthropic document. Colleagues don't get Foundry until FY1–FY4 pass (*Live checks*).
+11. **Recordings over 2 hours must work** (2026-12-15, after task 1 found the 2-hour limit). Cutting them into parts for
+    Microsoft's limit is fine (decision 15).
 
 ## What Microsoft and Anthropic document (read 2026-12-14)
 
@@ -167,22 +169,25 @@ tables here, where they differ.
    `stt/decode.rs` (16 kHz mono 16-bit, as for local transcription) and writes it to a file in the app's folder (T17),
    under `foundry-uploads/`. The job runs in the speech worker process (`describe.exe --stt-worker`), not in the app, so
    a codec that crashes can't take the window down (D53's reason).
-   - **Format: FLAC** if Windows' FLAC encoder (Media Foundation's FLAC encoder MFT) writes it (task 6 decides), as
-     lossless audio is best for accuracy and about half a WAV's size. **WAV otherwise**, which is 115 MB an hour, so
-     `maxDurationSec` becomes 4 h 15 min to stay under 500 MB. No new Rust crate without a line in DECISIONS.md.
-   - **Ogg Opus**, which Media Foundation can't read (`decode.rs`), is uploaded as it is if it is under 500 MB: MAI
-     takes it. A stereo one may come back with one speaker; the Handoff records it if FY3 shows that.
+   - **Format: one 16-bit mono WAV** for the whole recording, 115 MB an hour at 16 kHz. It is uncompressed, so the page
+     can cut a long recording into parts itself (decision 15), and no encoder is needed. If Windows can't resample a file
+     to 16 kHz, `decode.rs` gives the file's own rate, and the WAV keeps it.
+   - **Ogg Opus**, which Media Foundation can't read (`decode.rs`), is uploaded as it is, whole: MAI takes it, but DeScribe
+     can't cut it into parts. One that is too long fails with decision 13's message. A stereo one may come back with one
+     speaker; the Handoff records it if FY3 shows that.
    - The converted file reaches the page as a `File` through the recordings handover (`desktop/recordings.ts`, D53),
-     and the page uploads it with upload progress, as for ElevenLabs. Rust makes no Foundry request (decision 10).
+     and the page uploads it, or its parts, with upload progress, as for ElevenLabs. Rust makes no Foundry request
+     (decision 10).
    - The file is deleted when the run ends however it ends (done, failed, cancelled), and any left in
      `foundry-uploads/` are deleted when the app starts. PRIVACY.md says a temporary copy is written. WebView2 may
      still hold the handed-over file open when the run ends, and Windows then refuses the delete: `foundry_release`
      counts that as done and leaves the file to the start-up sweep (task 6's spike checks whether it happens).
 7. **Progress:** a new `converting` phase (seconds done of the total), then `uploading` (bytes), then `processing`.
-   JobStatus: "Preparing the recording 12:30 of 1:02:00", then the existing upload and processing lines.
+   JobStatus: "Preparing the recording 12:30 of 1:02:00", then the existing upload and processing lines. With parts
+   (decision 15), both name the part: "Uploading part 2 of 4". The number of parts can grow during a run.
 8. **What a transcript records:** `request.provider: 'foundry'`, `request.model: 'MAI-Transcribe-2.5'`,
    `zeroRetention: false`, `keyterms` as sent. `result.languageCode` is the locale that covers the most audio across
-   the phrases, `languageProbability` null, `audioDurationSec` from `durationMilliseconds`, `providerTranscriptId`
+   the phrases, `languageProbability` null, `audioDurationSec` the converted file's length (a reply knows only its part), `providerTranscriptId`
    null. The HTML file already reads a transcript from any engine (D52). It names it "Microsoft Foundry
    MAI-Transcribe-2.5" once `TRANSCRIPTION_PROVIDER_NAMES` has the id and `transcriptionEngineName()` a branch for it;
    without the branch it shows "foundry MAI-Transcribe-2.5" (both builds).
@@ -239,6 +244,10 @@ tables here, where they differ.
     - 429 with the daily audio limit: `quota`, "This resource has used today's transcription hours. They reset at
       <time>.", where `<time>` is midnight UTC in the computer's time zone; other 429s `rate_limit`;
     - 400: `validation`, with the API's message after "Microsoft Foundry couldn't process the recording:";
+    - an Ogg Opus file refused for its length, or failing with 408 or a 5xx: "Microsoft Foundry couldn't transcribe this
+      file in one piece, and DeScribe can't split Ogg Opus. Use an MP3 or M4A.";
+    - a part that still fails at 10 min (decision 15): "Microsoft Foundry couldn't transcribe the recording. Try again
+      later." Technical details name the part and its length;
     - 413 or 415: the prepared file was refused. That is a bug (decision 6), so the message asks the user to report it;
     - a network failure, which is also how a refused preflight looks: "Couldn't reach your Foundry resource. Check the
       endpoint and your connection."
@@ -246,6 +255,37 @@ tables here, where they differ.
     until FY1–FY4 pass with a real resource. If FY1 fails (no CORS), the page can't call Foundry. Then a follow-up
     phase moves the requests to Rust (rule 2 changes: Rust gets the resource name, never a URL, and builds the address
     itself), and the Handoff says so.
+15. **Long recordings go in parts** (maintainer, 2026-12-15). MAI's limit for one request is 2 h, and possibly less with
+    speakers (reference/foundry.md), so it never limits the recording. `maxDurationSec` is 10 h, as for ElevenLabs.
+    - **Cutting.** A recording of up to 1 h goes whole. A longer one is cut into equal parts of at most 50 min of new
+      audio: 3 h is 4 parts of 45 min. The page builds each part as a `Blob`: a WAV header and slices of the converted
+      `File`, so no part is written to disk or read into memory. A part also stays under 250 MB, so a WAV above
+      16 kHz gets shorter parts.
+    - **Speakers.** Each reply numbers its speakers from scratch. So every part after the first starts with audio that is
+      already transcribed, its *lead-in*:
+      - the last 3 min before the part (the *overlap*);
+      - before that, one clip of up to 11 s of every known speaker who says less than 11 s in the overlap, with 1 s of
+        silence between clips. Without the clips, someone quiet around a cut would come back as a new speaker.
+
+      The lead-in shows which of the new labels is which known speaker: the pair that agrees for the most seconds is
+      matched first, one label to one speaker. A label that matches nobody is a new speaker. If Setup's number of speakers
+      is already reached and exactly one known speaker is unmatched, the label is that speaker.
+    - **When in doubt, a new speaker.** The user can give two speakers the same name, but can't separate two people who
+      were joined (reassigning a turn is F3 in `future.md`).
+    - **Words.** The two transcripts meet inside the overlap, at the longest pause that isn't within 30 s of its ends. The
+      earlier part keeps the words whose middle is before it and the later part the rest, so no word is cut, lost or
+      doubled. Nothing else from the lead-in reaches the transcript.
+    - **One part at a time.** A lead-in needs the speakers of the parts before it.
+    - **Failures.** A part is sent again up to twice, after a wait, for a 429 that isn't the daily limit, a 500, 502, 503 or
+      504, a 408 or a network failure. If a 408, a 5xx or `AudioLengthLimitExceeded` remains, MAI probably can't identify
+      speakers over that length: the new audio per part is halved, down to 10 min, for the rest of the run. Any other error,
+      or a failure at 10 min, ends the run. **Try again** starts from the beginning.
+    - **Cost.** Lead-ins are billed and count towards the daily 100 hours: 3 to 10 min for each part after the first (10 only with 35 speakers).
+    - The lengths (1 h, 50 min, 10 min, 3 min, 11 s) are constants in `limits.ts`. They are the planner's estimates; FY3
+      sets them. Longer parts mean fewer cuts, so they rise if MAI allows it.
+    - Not chosen: the overlap alone (loses quiet speakers), matching voices on the computer with the speech pack's
+      speaker model (needs its download, and finds 8 speakers at most), and Azure's batch transcription (needs the audio
+      in Azure storage; its support for MAI wasn't checked).
 
 ## Tasks
 
@@ -265,6 +305,8 @@ tables here, where they differ.
    - Check Anthropic's *Claude in Microsoft Foundry pricing* (Claude Consumption Units, US Data Zone) against
      `MODEL_PRICES` (decision 9's prices).
    - `docs/DECISIONS.md`: add D66 (below). `docs/ROADMAP.md`: Phase 42 to ◐.
+
+   The first draft, for the record. What was decided is in `DECISIONS.md`.
 
    ```md
    ### D66 — Microsoft Foundry in the desktop app: MAI-Transcribe-2.5 and Claude, with the user's resource (2026-12-14; Phase 42)
@@ -341,16 +383,16 @@ tables here, where they differ.
      link to Settings until Foundry is set up (decision 4).
    - The data-flow text names Microsoft wherever the provider is Foundry; About says who runs Claude there (task 10).
 6. **Rust: the recording, converted** (`src-tauri/src/foundry/`, the speech worker)
-   - Spike first: can Media Foundation's FLAC encoder write a `.flac` file through the sink writer on Windows 11
-     (and on the oldest Windows the MSIX supports)? And can Rust delete the converted file while the page still holds
-     the `File` it was handed (decision 6)? Write the answers and the encoding speed for the test recording and an hour
-     of audio in the Handoff, then follow decision 6.
-   - The speech worker gets a `convert` request: decode with `decode.rs`, encode, report progress (seconds of audio
+   - Spike first: can Rust delete the converted file while the page still holds the `File` it was handed (decision 6)?
+     And does a `Blob` made of slices of that `File` upload correctly, without the page's memory growing by the file's
+     size (decision 15)? Write the answers and the conversion speed for an hour of audio in the Handoff.
+   - The speech worker gets a `convert` request: decode with `decode.rs`, write the WAV, report progress (seconds of audio
      done, and the total if the file states it), stop on cancel. It sends no audio over its pipe: it writes the file
      itself, and Rust then hands that file to the page.
    - Commands, each in `build.rs` (`AppManifest::commands`) and `capabilities/default.json`:
      - `foundry_prepare(token)` starts the conversion of the recording that `token` names (D53), with progress events,
-       and resolves when the converted file has been handed to the page. It returns a job id and the file's bytes.
+       and resolves when the converted file has been handed to the page. It returns a job id, the file's bytes, its
+       sample rate and where its samples start.
      - `foundry_cancel(job)` stops it.
      - `foundry_release(job)` deletes the file; a missing file is fine.
      - No command takes a path, a URL or a host. The file's name is the job id, which Rust makes.
@@ -361,13 +403,16 @@ tables here, where they differ.
    - `bridge.ts` (the three commands, with zod schemas made on first use, as `local/bridge.ts`), `languages.ts`
      (DeScribe's language codes ↔ MAI's codes, from task 1), `limits.ts` (`FOUNDRY_SPEECH_MODEL`,
      `FOUNDRY_SPEECH_API_VERSION`, the limits: `maxFileBytes` unlimited for the original, since it is converted;
-     `maxDurationSec` MAI's diarization limit from task 1 less a minute, since every request has diarization on, and
-     never above 5 h less a minute (or 4 h 15 min with WAV); `maxSpeakers` and the glossary's limits from task 1),
+     `maxDurationSec` 10 h; decision 15's lengths; `maxSpeakers` and the glossary's limits from task 1),
+     `parts.ts` (decision 15: the plan of parts, the clips, each part's `Blob`, and part time ↔ recording time),
+     `stitch.ts` (decision 15: the cut, the speakers, the joined words; pure, no I/O),
      `request.ts` (the `definition` and the form), `transport.ts` (XHR with upload progress and abort, as ElevenLabs'),
      `mapper.ts`, `errors.ts`, `provider.ts`.
-   - The run: `foundry_prepare` → `converting` progress → the `File` arrives → check it is under 500 MB → upload →
-     `processing` → map. `foundry_release` runs in a `finally`.
-   - `mapper.ts`: phrases sorted by `offsetMilliseconds`; each word becomes a `word` token (seconds, `speaker_<n>` from
+   - The run: `foundry_prepare` → `converting` progress → the `File` arrives → for each part: build it, upload,
+     `processing`, read the reply, stitch → tokens. A recording of one part takes the same path. `foundry_release` runs in
+     a `finally`.
+   - `mapper.ts`: one function reads a reply into words (with the phrase's speaker and locale), and another turns the
+     stitched words into tokens. Phrases are sorted by `offsetMilliseconds`; each word becomes a `word` token (seconds, `speaker_<n>` from
      the phrase's `speaker`, or `null` without one), with `spacing` tokens between words, joined the way
      `local/mapper.ts` joins them, so T19's scripts without spaces work. If FY2 shows `words[].text` without
      punctuation, the mapper takes the punctuation from the phrase's `text`. Write both shapes as fixtures now.
@@ -482,13 +527,46 @@ export interface TranscriptionInput {
 export type TranscriptionProgress =
   /** Microsoft Foundry: converting the recording on this computer, in seconds of audio. */
   | { phase: 'converting'; doneSec: number; totalSec: number | null };
+// `uploading` and `processing` gain `part?: { index: number; of: number }`, from 1; only for a recording in parts.
 
 // src/providers/transcription/foundry/limits.ts
 export const FOUNDRY_SPEECH_MODEL = 'MAI-Transcribe-2.5';
 export const FOUNDRY_SPEECH_API_VERSION = '2025-10-15';
+/** Decision 15. FY3 sets these. */
+export const PARTS = { wholeSec: 3600, newSec: 3000, minNewSec: 600, overlapSec: 180, clipSec: 11, gapSec: 1 } as const;
+
+// src/providers/transcription/foundry/parts.ts
+/** The converted WAV: 16-bit mono samples from `dataStart` on. */
+export interface ConvertedAudio {
+  file: File;
+  sampleRate: number;
+  dataStart: number;
+}
+/** A stretch of the recording inside a part; silence when `recordingStart` is null. */
+export interface Span {
+  partStart: number;
+  recordingStart: number | null;
+  length: number;
+}
+/** Clips, then the overlap and the new audio as the last span. */
+export interface Part {
+  spans: Span[];
+  newFrom: number; // where the new audio starts in the recording; 0 for the first part
+}
+export function planPart(from: number, newSec: number, durationSec: number, known: readonly StitchedWord[]): Part;
+export function partBlob(audio: ConvertedAudio, part: Part): Blob;
+
+// src/providers/transcription/foundry/stitch.ts
+/** Adds a part's words to those before it: cut in the overlap, speakers matched on the lead-in. */
+export function stitch(
+  soFar: readonly StitchedWord[],
+  part: Part,
+  words: readonly ReplyWord[],
+  numSpeakers: number | null,
+): StitchedWord[];
 ```
 
-Rust commands (all in `build.rs` and the capability): `foundry_prepare(token: String) -> { job: String, bytes: u64 }`
+Rust commands (all in `build.rs` and the capability): `foundry_prepare(token: String) -> { job: String, bytes: u64, sample_rate: u32, data_start: u32 }`
 (progress as events, the file handed over as a recording is), `foundry_cancel(job: String)`, `foundry_release(job:
 String)`.
 
@@ -500,6 +578,9 @@ String)`.
       `.m4a`): it is converted, uploaded with progress and transcribed. The request has decision 5's definition, the
       transcript has speakers, turns and word timings, and it records decision 8. The converted file is gone afterwards,
       also after a cancel and after a failure.
+- [ ] A 3-hour recording goes in parts, each within MAI's limit, and comes back as one transcript: times that match the
+      recording, no word lost or doubled at a cut, and one label per person, also for someone who is silent around a cut.
+      If MAI refuses a part's length, the run goes on with shorter parts.
 - [ ] The Translate dialog, a summary and a chat question with **Claude in Foundry** go to
       `https://<resource>.services.ai.azure.com/anthropic/v1/messages` with the deployment name as `model`, with no
       `betas` and no `fallbacks`, and record provider `foundry` with the chosen Claude model.
@@ -526,7 +607,17 @@ String)`.
     that covers most audio; no `speaker`.
   - `transport.spec.ts`: upload progress, abort, a network error.
   - `provider.spec.ts` with a fake bridge: the three phases in order; release after done, failure and cancel (during
-    conversion and during upload); Ogg Opus uploaded as it is; a file over 500 MB refused before the upload.
+    conversion and during upload); Ogg Opus uploaded as it is; a long recording in parts, in order, each with the
+    definition and the glossary; a part sent again after a 503; halving after repeated 503s, and giving up at 10 min; no
+    halving after a 401 or the daily limit; a cancel between parts.
+  - `parts.spec.ts`: 1 h is one part, a second more is two; equal parts; the last part ends at the recording's end; clips
+    only for speakers who are quiet in the overlap; no part over 1 h or 250 MB, with 35 speakers and at 48 kHz; a part's
+    bytes are a valid WAV with the right samples; time conversion both ways.
+  - `stitch.spec.ts`: labels swapped between parts; a speaker heard only in a clip; a new speaker in a later part; two
+    labels that claim one speaker; a reply without `speaker`; the rule for Setup's number of speakers; every word kept
+    exactly once at a cut, with times that differ slightly between the two replies; an overlap with no pause or no words;
+    clip words never in the result. Also a generated 3-hour conversation, cut, relabelled at random and stitched back to
+    the original.
   - `languages.spec.ts`: every MAI language code maps to a code `normalizeLanguage` keeps, and back.
   - `claude.spec.ts`, `claudeAgent.spec.ts`: the Foundry route's URL, header, `model`, no `betas` or `fallbacks`; a
     refusal is `refused`; an error whose body names the key comes back without it; an aborted request is `aborted`
@@ -545,7 +636,7 @@ String)`.
 - **E2E** (the HTML file): `foundry-web.e2e.ts`, as `gemma-web.e2e.ts`: no Foundry in Settings, Setup, the Translate
   dialog or the project model; a saved transcript with `request.provider: 'foundry'` opens and shows "Microsoft
   Foundry"; a session summary with `provider: 'foundry'` reads "Made with Sonnet 5.5".
-- **Rust (`cargo test`):** the test recording converted to mono 16 kHz FLAC (or WAV) of the right length; cancel stops
+- **Rust (`cargo test`):** the test recording converted to mono 16 kHz WAV of the right length, with the rate and data start it reports; cancel stops
   it and leaves no file; release deletes it; the start-up sweep; a token that names no recording is refused; Ogg Opus
   reported as unreadable; the command list matches the capability.
 - **`verify-single-file.mjs`:** a check that a planted Foundry host in the web build fails it.
@@ -559,15 +650,15 @@ Run with the maintainer's Foundry resource and key, given at the time (AGENTS.md
 |---|---|---|
 | FY1 | CORS: a preflight from `Origin: http://tauri.localhost` to the speech URL and to `/anthropic/v1/messages`, asking for every header the app's real requests send (copied from the debug build's Network panel: for speech `ocp-apim-subscription-key`; for Claude `x-api-key`, `anthropic-version`, `anthropic-dangerous-direct-browser-access`, `content-type` and the SDK's `x-stainless-*`), is allowed; then both real requests from the app | *Pending*, and colleagues don't get Foundry. If refused: decision 14. |
 | FY2 | A Foundry resource's key works for fast transcription on `<name>.cognitiveservices.azure.com` with MAI-Transcribe-2.5 and decision 5's definition; MAI accepts `diarization.maxSpeakers` and `profanityFilterMode: "None"` and honours them; the reply's shape (`speaker`, punctuation in `words`, the form of `locale`) | *Pending*. Built on the documented shape, with fixtures for both punctuation shapes. If MAI ignores `maxSpeakers` or rejects the filter mode: decision 5. |
-| FY3 | An hour and a 4-hour stereo `.m4a`, converted: accepted, speakers found, how long the request takes, and the diarization length limit | *Pending*. `maxDurationSec` is task 1's diarization limit, or 5 h less a minute if task 1 finds none. |
+| FY3 | Long recordings (decision 15). (a) How long a part can be with speakers: 30 min, 1 h, then just under 2 h in one request; accepted, speakers found, how long it takes. (b) A 3-hour stereo `.m4a` with at least four people, one of them quiet, in parts: one label per person, and nothing lost or doubled at the cuts, compared with the same recording from ElevenLabs. (c) The same without the clips, to see whether they help | *Pending*. Decision 15's lengths are estimates. If clips confuse MAI, they go and the overlap grows. |
 | FY4 | Claude in Foundry from the app through `AnthropicFoundry`: structured output (a translation batch and a summary), effort, adaptive thinking, automatic caching (`cache_read_input_tokens` above 0 on the second chat request), streaming, tool use; `countTokens` for Verify; whether a reply's `model` names the model or the deployment (if the model, Verify can check the user's choice) | *Pending*. Assumed to work, per the skill's platform table. |
 | FY5 | One resource, in a region with MAI-Transcribe-2.5, serves a Claude deployment hosted on Azure (try Sweden Central, then East US) | *Pending*. If none does, decision 5 (one resource only) can't be kept: ask the maintainer. |
 | FY6 | Verify's speech check: one second of silence costs about nothing and passes | *Pending*. |
 | FY7 | A wrong key, a wrong endpoint, a wrong deployment name and a resource limited to some networks give decision 13's messages | *Pending*. |
 | FY8 | A glossary of many terms (towards the limit from task 1) is accepted, and its terms are spelled right in the transcript | *Pending*. |
 
-**Manual checks** (`reference/desktop.md`, rows MF1–MF8): set up Foundry and Verify; transcribe a 1-hour `.m4a` and a
-stereo `.wav`; cancel while converting and while uploading (no file left in `foundry-uploads/`); close the window while
+**Manual checks** (`reference/desktop.md`, rows MF1–MF8): set up Foundry and Verify; transcribe a 3-hour `.m4a` (in
+parts) and a stereo `.wav`; cancel while converting and while uploading (no file left in `foundry-uploads/`); close the window while
 uploading (the close guard asks); translate, summarise and ask a question with Claude in Foundry; Narrator reads the
 converting line; the Windows App Certification Kit still passes.
 
@@ -581,7 +672,8 @@ converting line; the Windows App Certification Kit still passes.
 - Separate resources for speech and Claude (decision 5); sovereign clouds (`*.azure.us`, `*.azure.cn`); custom
   domains.
 - Azure's other speech models (its default Transcribe model, LLM Speech), the `clean` style, speech translation, and
-  batch transcription for recordings over 5 hours.
+  batch transcription.
+- Keeping the finished parts of a failed run for **Try again**, and cutting Ogg Opus into parts (decision 15).
 - Hiding the other providers once Foundry is set up.
 - Making Foundry requests from Rust (decision 14's fallback, a phase of its own if FY1 fails).
 
@@ -592,20 +684,20 @@ converting line; the Windows App Certification Kit still passes.
   the Claude client) stays.
 - **No shared region (FY5).** MAI-Transcribe-2.5 is in nine regions. If none of them hosts Claude, decision 5 can't
   be kept.
-- **Long synchronous requests (FY3).** A 4-hour file is one HTTP request with no job to poll. If a gateway cuts long
-  requests off, the length limit drops to what works, and the Handoff says so.
+- **Speakers across parts (FY3).** Microsoft documents nothing about joining replies. The matching rests on MAI telling
+  voices apart in a lead-in as it does elsewhere. If it doesn't, a long recording shows one person as two speakers.
+- **Long synchronous requests (FY3).** Each part is one HTTP request with no job to poll. If a gateway cuts long
+  requests off, the parts get shorter (decision 15).
 - **The daily quota:** 100 audio hours a day per resource for MAI-Transcribe-2.5, shared by everyone on the resource.
 - **MAI's parameters (FY2):** MAI's table lists neither `maxSpeakers` nor `profanityFilterMode`. If MAI ignores the
   first, Foundry loses Setup's number of speakers; if it rejects the second, its default may mask words.
 - **The handed-over file:** if WebView2 keeps it open after the run, Windows refuses the delete, and the copy stays
   until the next start (decision 6, task 6's spike).
-- **Encoding:** if Windows' FLAC encoder doesn't work through the sink writer, WAV caps recordings at about 4 h 15 min.
 - **The SDK:** `@anthropic-ai/foundry-sdk` in WebView2, in Vite's desktop bundle, and with the installed
   `@anthropic-ai/sdk` (task 1). It stays on 0.6.x until DeScribe moves to `@anthropic-ai/sdk` 1.x (decision 11).
 - **Model churn:** Microsoft retires MAI-Transcribe versions on a schedule; the model name is one constant, and a
   transcript records the version that made it.
-- **Disk:** the converted copy of a 5-hour recording is about 300 MB in FLAC; in WAV, the 4 h 15 min cap keeps it under
-  490 MB.
+- **Disk and upload:** the converted copy is 115 MB an hour, so 1.2 GB for 10 hours, and all of it is uploaded.
 
 ## Sources (read 2026-12-14)
 
@@ -630,7 +722,7 @@ converting line; the Windows App Certification Kit still passes.
 
 ## Handoff
 
-*(What changed from the decisions above, the task 1 reading, the FLAC spike, any live check run with a key, and the
+*(What changed from the decisions above, the task 1 reading, task 6's spike, any live check run with a key, and the
 Definition of Done run.)*
 
 **2026-12-14, planning:** the maintainer answered ten questions (above). In them, the planner had recommended a second
@@ -669,10 +761,8 @@ code and no change to `package.json`. The SDK was tried in a scratch copy of the
   needs a cautious rule.
 - **Task 3 and 5, rate limits:** a pay-as-you-go subscription gets 40,000 uncached input tokens and 8,000 output tokens a minute
   for Claude, shared by the whole subscription. Summaries and the chat can exceed that.
-- **Task 6, the format:** at 2 h, WAV is 230 MB and fits the strictest size limit, so FLAC is no longer needed to fit. It
-  still halves the upload. WAV's 4 h 15 min cap (decision 6) doesn't apply while the limit is 2 h.
-- **Task 7, `limits.ts`:** no diarization limit is published. Use 2 h less a minute and 250 MB, not 5 h and 500 MB, until FY3.
-  The glossary's limit is a total of 10,000 words (`maxTotalWords`), with none per phrase.
+- **Task 7, `limits.ts`:** no diarization limit is published. One request can take 2 h and 250 MB, not 5 h and 500 MB
+  (decision 15 cuts longer recordings into parts). The glossary's limit is a total of 10,000 words (`maxTotalWords`), with none per phrase.
 - **Task 9 and e2e:** the SDK calls `/anthropic/v1/messages?beta=true`.
 - **Task 10, docs:** the notices won't gain `@opentelemetry/api`, which isn't bundled. The user can deploy Claude *hosted on
   Anthropic*, and DeScribe can't tell, so PRIVACY, About and USER_GUIDE shouldn't promise Azure hosting outright.
@@ -685,7 +775,13 @@ recordings may be up to 5 hours.
 audio) show that they allow the app's origin, so FY1's speech half looks likely. Claude's host is still unknown. FY5 is
 likely for Opus 5.5; Microsoft's pages disagree on Sonnet 5.5 hosted on Azure as a Global deployment.
 
-*For the maintainer:* whether a 2-hour limit and a preview model are acceptable for a release.
+*For the maintainer:* whether a preview model is acceptable for a release. (The 2-hour limit was answered the same day,
+below.)
 
 *Outside this phase:* Sonnet 5.5's cache reads cost $0.10 a million tokens (Anthropic's pricing page, 2026-12-15), and
 `MODEL_PRICES` has $0.20. The chat overstates its cost in both builds. It is one number in `models.ts`, and any test that uses it.
+
+**2026-12-15, long recordings:** the maintainer needs recordings over 2 hours and accepts cutting them into parts. New:
+decision 15, and changes to decisions 6 (always WAV, so the FLAC spike is gone), 7, 8 and 13, tasks 6 and 7, the contracts,
+the tests, FY3 and D66. Nothing is built or tried: the lengths, and whether MAI recognises speakers from a lead-in, wait for
+FY3. `stitch.ts` and `parts.ts` are pure, so they can be built and tested without a resource.

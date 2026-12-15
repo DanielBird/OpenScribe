@@ -80,8 +80,9 @@ version with a reference page.
   failed from 15 minutes for one user and above about 32 minutes for another, while the same files worked without it. The
   second user's 47-minute file worked ten days later. On 2026-12-14 someone reported a 3-hour file working with
   diarization on **2.5**.
-- **Until FY3, use 2 h and 250 MB** (task 7's `maxDurationSec` and the size check before the upload). 2 h of 16 kHz mono
-  16-bit WAV is 230 MB, so WAV fits too.
+- **DeScribe sends at most 1 h per request** (except Ogg Opus, which goes whole) and cuts longer recordings into parts (the phase file's decision 15), well
+  inside 2 h and 250 MB: 1 h of 16 kHz mono 16-bit WAV is 115 MB. Each reply numbers its speakers on its own, and
+  Microsoft documents no way to carry speakers from one request to the next.
 - **Quota per resource:** 600 requests a minute, shared with fast and batch transcription. For 2.5 also **100 hours of
   audio a day, reset at 00:00 UTC**. Both can be raised on request. The free tier (F0) has no fast transcription.
 - **Glossary:** 10,000 words in total. No limit per phrase and no forbidden characters are published.
@@ -267,7 +268,7 @@ With the maintainer's resource and key, given at the time (AGENTS.md *External A
 |---|---|---|
 | FY1 | CORS on both hosts, then both real requests from the app | *Pending*. Speech: the regional hosts allow it ([CORS](#cors)). Claude: nothing known. |
 | FY2 | The resource's key on the speech host; `maxSpeakers` and `profanityFilterMode` with MAI; the reply's `speaker`, `locale` and punctuation in `words` | *Pending*. The key half is likely: a Q&A user with a Foundry resource (`AIServices`) made MAI requests on `<resource>.cognitiveservices.azure.com`. |
-| FY3 | An hour, 2 h, then longer, with diarization: accepted, speakers found, and how long it takes | *Pending*. It decides whether the 2 h limit can rise. |
+| FY3 | 30 min, 1 h and just under 2 h in one request, with diarization; then a 3-hour recording in parts, with and without speaker clips | *Pending*. It sets the length of the parts, and shows whether speakers match across them. |
 | FY4 | Claude through `AnthropicFoundry`: structured output, effort, thinking, caching, streaming, tools, `countTokens`; what a reply's `model` names | *Pending* |
 | FY5 | One resource serves both, with Claude hosted on Azure: Sweden Central, then East US. Try Sonnet 5.5 as a Global deployment | *Pending*. On paper yes for Opus 5.5 ([Regions for both](#regions-for-both)). |
 | FY6 | Verify's one second of silence passes and costs about nothing | *Pending* |
