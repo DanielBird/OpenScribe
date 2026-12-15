@@ -13,7 +13,12 @@ const text = computed(() => {
   const details = technicalDetails(props.error);
   if (details === null) return null;
   // Providers redact the key they used; wrappers in stores copy raw messages, so every saved key goes here too.
-  const keys = [settings.elevenLabsKey, settings.claudeKey, settings.geminiKey];
+  const keys = [
+    settings.elevenLabsKey,
+    settings.claudeKey,
+    settings.geminiKey,
+    settings.foundryKey,
+  ];
   return keys.reduce(redactSecret, `DeScribe v${__APP_VERSION__} · ${details}`);
 });
 </script>

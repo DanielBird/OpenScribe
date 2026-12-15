@@ -785,3 +785,32 @@ below.)
 decision 15, and changes to decisions 6 (always WAV, so the FLAC spike is gone), 7, 8 and 13, tasks 6 and 7, the contracts,
 the tests, FY3 and D66. Nothing is built or tried: the lengths, and whether MAI recognises speakers from a lead-in, wait for
 FY3. `stitch.ts` and `parts.ts` are pure, so they can be built and tested without a resource.
+
+**2026-12-15, task 2 (the connection):** `src/providers/foundry/`, the key, the prefs and the id `foundry` in the types. It
+sends nothing and shows nothing: no build offers Foundry yet. The HTML file contains none of the Azure hosts (searched by
+hand; the script checks it from task 9).
+
+*Decided here:*
+- **A chosen Foundry engine stays chosen while Foundry isn't set up**, unlike This computer, which falls back to ElevenLabs.
+  Without *Remember*, the key is gone after a restart, and a recording meant for the user's own resource must not go to
+  ElevenLabs. So task 8's `missingRequirements` has to ask for Foundry, and Setup has to show the choice as it is.
+- `getTranscriptionProvider('foundry')` and the LLM factories throw in both builds. Tasks 3 and 7 put the desktop case before
+  the throw.
+- The Claude model has no default (`foundryModel` is undefined until chosen): decision 4 counts it as something the user saves.
+- `FOUNDRY_SPEECH_API_VERSION` is in `foundry/resource.ts`, where `speechUrl` uses it, not in task 7's `limits.ts`.
+
+*For later tasks:*
+- **Task 3:** `foundryError(failure, { notFound, secret })` takes the status, code, message and request id, and removes the key
+  itself. The SDK has already parsed the body, so `parseFoundryError` is needed only for a message passed on from elsewhere.
+- **Task 5:** `PROVIDER_LIST` leaves Foundry out of the desktop build too, since a radio there couldn't work yet. The Translate
+  dialog opens on Claude for a saved Foundry until then, and its `modelOptions` and `modelFor` need a Foundry case.
+  `settings.setFoundryEndpoint(text)` returns `false` for text it refuses, and keeps the name saved before.
+- **Task 7:** `foundryError` has no case for 400, 413, 415 or the daily hours' 429: check those first. A 408 is `server`.
+- `isCatalogProvider` (`models.ts`) tells Claude and Gemini, which have models to choose from, from Foundry and Gemma.
+  `isCloudLlmProvider` is now true for Foundry.
+
+*Also changed:* `ErrorDetails.vue` removes the Foundry key from Technical details. It lists the keys by name, so any new key has
+to be added there.
+
+*Outside this phase:* `a11y.e2e.ts` "Project: every state, search results and the Brief dialog" hits its 30 s timeout when the
+whole suite runs with the default workers on the maintainer's PC, with and without task 2. With `--workers=4` the suite passes.

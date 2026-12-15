@@ -6,17 +6,23 @@ export const TRANSCRIPT_SCHEMA_VERSION = 1 as const;
 /** `'auto'`, or the language chosen on Setup as `normalizeLanguage()` returns it, e.g. `'de'`. */
 export type LanguageHint = string;
 export type TranscriptVersion = 'original' | 'en';
-/** The language models in the cloud, each used with the user's key. */
-export type CloudLlmProviderId = 'claude' | 'gemini';
+/**
+ * The language models in the cloud, each used with the user's key. `foundry` is Claude in the user's own Microsoft
+ * Foundry resource, in the desktop app (DECISIONS.md D66).
+ */
+export type CloudLlmProviderId = 'claude' | 'gemini' | 'foundry';
 /** A cloud model, or Gemma on this computer in the desktop app (DECISIONS.md D63). */
 export type LlmProviderId = CloudLlmProviderId | 'local';
 
-/** A provider that needs the user's key and sends text to a company: Claude or Gemini, not Gemma. */
+/** A provider that needs the user's key and sends text to a company: any but Gemma. */
 export function isCloudLlmProvider(p: LlmProviderId): p is CloudLlmProviderId {
   return p !== 'local';
 }
-/** The transcription engines this build knows: ElevenLabs, or the speech models on this computer (D50). */
-export type TranscriptionProviderId = 'elevenlabs' | 'local';
+/**
+ * The transcription engines this build knows: ElevenLabs, the speech models on this computer (D50), or MAI-Transcribe in
+ * the user's Microsoft Foundry resource (D66).
+ */
+export type TranscriptionProviderId = 'elevenlabs' | 'local' | 'foundry';
 
 export interface SourceInfo {
   fileName: string;
@@ -166,6 +172,7 @@ export function languageOrUnknown(code: string): string {
 const TRANSCRIPTION_PROVIDER_NAMES: Record<TranscriptionProviderId, string> = {
   elevenlabs: 'ElevenLabs',
   local: 'On this computer',
+  foundry: 'Microsoft Foundry',
 };
 
 /**
@@ -178,7 +185,7 @@ const SPEECH_PACK_NAMES: Readonly<Record<string, string>> = {
 
 /**
  * The engine that made a transcript, for its details and the export: 'ElevenLabs scribe_v2', 'On this computer
- * (NVIDIA Parakeet, Nemotron Diarization)'. An engine or pack this build doesn't know is shown as it was saved.
+ * (NVIDIA Parakeet, Nemotron Diarization)', 'Microsoft Foundry MAI-Transcribe-2.5'. An engine or pack this build doesn't know is shown as it was saved.
  */
 export function transcriptionEngineName(
   request: Pick<TranscriptionRequestInfo, 'provider' | 'model'>,
@@ -186,6 +193,7 @@ export function transcriptionEngineName(
   const { provider, model } = request;
   if (provider === 'elevenlabs')
     return `${TRANSCRIPTION_PROVIDER_NAMES.elevenlabs} ${model}`.trim();
+  if (provider === 'foundry') return `${TRANSCRIPTION_PROVIDER_NAMES.foundry} ${model}`.trim();
   if (provider === 'local') {
     const name = TRANSCRIPTION_PROVIDER_NAMES.local;
     return model ? `${name} (${SPEECH_PACK_NAMES[model] ?? model})` : name;

@@ -1,5 +1,5 @@
 // The selectable translation models and the defaults (DECISIONS.md T7). Changing a model is a one-line edit.
-import type { CloudLlmProviderId, LlmProviderId } from '../../domain/transcript';
+import type { LlmProviderId } from '../../domain/transcript';
 import type { AgentEffort, AgentUsage } from './types';
 
 export const LLM_MODELS = {
@@ -22,8 +22,15 @@ export const LLM_MODELS = {
  */
 export const CLAUDE_EFFORT = 'medium' as const;
 
+/** The providers with models to choose from: not Gemma, or Foundry, where the user's deployment sets the model. */
+export type CatalogProviderId = keyof typeof LLM_MODELS;
+
+export function isCatalogProvider(p: LlmProviderId): p is CatalogProviderId {
+  return Object.hasOwn(LLM_MODELS, p);
+}
+
 /** Whether `id` is one of the selectable models for `provider`. */
-export function isKnownModel(provider: CloudLlmProviderId, id: string): boolean {
+export function isKnownModel(provider: CatalogProviderId, id: string): boolean {
   return LLM_MODELS[provider].options.some((o) => o.id === id);
 }
 

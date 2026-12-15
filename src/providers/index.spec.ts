@@ -4,6 +4,7 @@ import {
   getAgentProvider,
   getLlmProvider,
   getLocalLlmBridge,
+  getTranscriptionProvider,
   setLocalLlmBridgeForTests,
 } from './index';
 import { LOCAL_MODEL } from './llm/models';
@@ -11,6 +12,22 @@ import { LOCAL_MODEL } from './llm/models';
 afterEach(() => {
   setLocalLlmBridgeForTests(null);
   vi.unstubAllGlobals();
+});
+
+describe('Microsoft Foundry in the provider factories (D66)', () => {
+  it.each([false, true])(
+    'throws until its providers are built, never another provider (desktop: %s)',
+    (desktop) => {
+      vi.stubGlobal('__DESKTOP__', desktop);
+      expect(() => getTranscriptionProvider('foundry')).toThrow(/not available/);
+      expect(() => getLlmProvider('foundry', 'test-key', 'claude-sonnet-5-5')).toThrow(
+        /not available/,
+      );
+      expect(() => getAgentProvider('foundry', 'test-key', 'claude-sonnet-5-5')).toThrow(
+        /not available/,
+      );
+    },
+  );
 });
 
 describe('Gemma in the provider factories', () => {

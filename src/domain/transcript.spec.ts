@@ -145,6 +145,9 @@ describe('transcriptionEngineName', () => {
     ).toBe('On this computer (NVIDIA Parakeet, Nemotron Diarization)');
     expect(transcriptionEngineName({ provider: 'local', model: pack.id })).not.toContain(pack.id);
     expect(transcriptionEngineName({ provider: 'local', model: '' })).toBe('On this computer');
+    expect(transcriptionEngineName({ provider: 'foundry', model: 'MAI-Transcribe-2.5' })).toBe(
+      'Microsoft Foundry MAI-Transcribe-2.5',
+    );
   });
 
   it('shows a speech pack it does not know by its id', () => {

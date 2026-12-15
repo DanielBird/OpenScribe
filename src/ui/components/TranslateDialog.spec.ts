@@ -248,6 +248,19 @@ describe('TranslateDialog', () => {
       expect(dialog().text()).toContain('Only the transcript text goes to Anthropic (Claude)');
     });
 
+    it('opens a saved Claude in Foundry on Claude, also once Gemma’s status arrives (Phase 42)', async () => {
+      const settings = useSettingsStore();
+      settings.translationProvider = 'foundry';
+      settings.translationModel = 'claude-sonnet-5-5';
+      await open();
+      expect(radio('Claude').element.checked).toBe(true);
+      expect(wrapper!.text()).not.toContain('Foundry');
+      bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
+      await useLocalModelStore().refresh();
+      await flushPromises();
+      expect(radio('Claude').element.checked).toBe(true);
+    });
+
     it('goes back to a saved This computer when Gemma’s status arrives after it opened', async () => {
       const settings = useSettingsStore();
       settings.translationProvider = 'local';

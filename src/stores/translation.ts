@@ -30,6 +30,7 @@ interface RunTarget {
 const KEY_MISSING: Record<CloudLlmProviderId, string> = {
   claude: 'Enter your Claude API key first.',
   gemini: 'Enter your Gemini API key first.',
+  foundry: 'Set up Microsoft Foundry in Settings first.',
 };
 
 /** Asks before the page is left or reloaded while a translation would be lost. */

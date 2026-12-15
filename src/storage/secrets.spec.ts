@@ -99,6 +99,13 @@ describe('storage/secrets', () => {
     expect(loadKey('gemini')).toBe('');
   });
 
+  it('keeps the Microsoft Foundry key as it keeps the others (D66)', () => {
+    expect(KEY_PROVIDERS).toContain('foundry');
+    saveKey('foundry', 'test-key', true);
+    expect(local('foundry')).toBe('"test-key"');
+    expect(loadKey('foundry')).toBe('test-key');
+  });
+
   it('does not throw when storage is unavailable', () => {
     const denied = () => {
       throw new DOMException('Access denied', 'SecurityError');

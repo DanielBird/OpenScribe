@@ -5,7 +5,12 @@ import {
   type CloudLlmProviderId,
   type LlmProviderId,
 } from '../../domain/transcript';
-import { isKnownModel, LLM_MODELS, LOCAL_MODEL } from '../../providers/llm/models';
+import {
+  isCatalogProvider,
+  isKnownModel,
+  LLM_MODELS,
+  LOCAL_MODEL,
+} from '../../providers/llm/models';
 import { useLocalModelStore } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranslationStore } from '../../stores/translation';
@@ -49,8 +54,8 @@ const cloud = computed<CloudLlmProviderId | null>(() =>
 );
 const localReady = computed(() => LOCAL_RADIO !== null && localModel.ready);
 const modelOptions = computed(() =>
-  cloud.value
-    ? LLM_MODELS[cloud.value].options
+  isCatalogProvider(provider.value)
+    ? LLM_MODELS[provider.value].options
     : [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }],
 );
 /** Decided when the dialog opens or the provider changes, so the field stays while the key is typed. */
@@ -79,7 +84,7 @@ function needsKey(p: LlmProviderId): boolean {
 
 /** The last model used with `p`, or its default. Gemma has one. */
 function modelFor(p: LlmProviderId): string {
-  if (!isCloudLlmProvider(p)) return LOCAL_MODEL.id;
+  if (!isCatalogProvider(p)) return LOCAL_MODEL.id;
   const last = settings.translationModel;
   return settings.translationProvider === p && isKnownModel(p, last) ? last : LLM_MODELS[p].default;
 }
@@ -102,10 +107,12 @@ watch(
     awaitingLocal.value = false;
     if (!open) return;
     // A saved This computer that can't run now opens on Claude, with its notice: nothing is sent before Translate.
+    // So does Claude in Foundry, which the dialog doesn't offer yet (Phase 42, task 5).
     const saved = settings.translationProvider;
-    const usable = isCloudLlmProvider(saved) || localReady.value;
+    const usable = isCatalogProvider(saved) || (saved === 'local' && localReady.value);
     choose(usable ? saved : 'claude');
-    awaitingLocal.value = !usable && LOCAL_RADIO !== null && !localModel.checked;
+    awaitingLocal.value =
+      saved === 'local' && !usable && LOCAL_RADIO !== null && !localModel.checked;
     dontShowAgain.value = false;
   },
   { immediate: true },

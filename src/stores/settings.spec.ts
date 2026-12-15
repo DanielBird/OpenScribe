@@ -132,16 +132,27 @@ describe('settings store', () => {
 
     it('reports where each key is kept', () => {
       const settings = useSettingsStore();
-      expect(settings.keyLocations).toEqual({ elevenlabs: null, claude: null, gemini: null });
+      expect(settings.keyLocations).toEqual({
+        elevenlabs: null,
+        claude: null,
+        gemini: null,
+        foundry: null,
+      });
       settings.setKey('elevenlabs', 'test-key');
       settings.setKey('claude', '   ');
-      expect(settings.keyLocations).toEqual({ elevenlabs: 'session', claude: null, gemini: null });
+      expect(settings.keyLocations).toEqual({
+        elevenlabs: 'session',
+        claude: null,
+        gemini: null,
+        foundry: null,
+      });
       settings.setRememberKeys(true);
       settings.setKey('gemini', 'test-key');
       expect(settings.keyLocations).toEqual({
         elevenlabs: 'local',
         claude: null,
         gemini: 'local',
+        foundry: null,
       });
     });
 
@@ -151,14 +162,20 @@ describe('settings store', () => {
       settings.setRememberKeys(true);
       settings.setKey('claude', 'test-key');
       settings.setKey('gemini', 'test-key');
+      settings.setKey('foundry', 'test-key');
       settings.forgetAllKeys();
       expect(settings.rememberKeys).toBe(false);
-      for (const p of ['elevenlabs', 'claude', 'gemini'] as const) {
+      for (const p of ['elevenlabs', 'claude', 'gemini', 'foundry'] as const) {
         expect(settings.keyFor(p)).toBe('');
         expect(localKey(p)).toBeNull();
         expect(sessionKey(p)).toBeNull();
       }
-      expect(settings.keyLocations).toEqual({ elevenlabs: null, claude: null, gemini: null });
+      expect(settings.keyLocations).toEqual({
+        elevenlabs: null,
+        claude: null,
+        gemini: null,
+        foundry: null,
+      });
     });
   });
 
@@ -975,6 +992,123 @@ describe('settings store', () => {
       setActivePinia(createPinia());
       localStorage.setItem('describe.v1.prefs', JSON.stringify({ localTextCleanUp: false }));
       expect(useSettingsStore().localTextCleanUp).toBe(false);
+    });
+  });
+
+  describe('Microsoft Foundry (D66, Phase 42)', () => {
+    const SAVED = { resource: 'contoso', deployment: 'my-claude', model: 'claude-opus-5-5' };
+    const save = (prefs: Record<string, unknown>) =>
+      localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
+
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
+    afterEach(() => {
+      setTranscriptionProviderForTests(null, 'foundry');
+      vi.unstubAllGlobals();
+    });
+
+    it('is set up once the endpoint, the key and the model are saved (decision 4)', () => {
+      const settings = useSettingsStore();
+      expect(settings.foundry).toBeNull();
+      expect(settings.setFoundryEndpoint('https://Contoso.openai.azure.com/')).toBe(true);
+      expect(settings.foundry).toBeNull();
+      settings.foundryKey = ' test-key ';
+      expect(settings.foundryModel).toBeUndefined(); // the user says what the deployment runs
+      expect(settings.foundry).toBeNull();
+      settings.foundryModel = 'claude-sonnet-5-5';
+      expect(settings.foundry).toEqual({
+        resource: 'contoso',
+        auth: { kind: 'key', key: 'test-key' },
+        deployment: { name: 'claude-sonnet-5-5', model: 'claude-sonnet-5-5' },
+      });
+      settings.foundryDeployment = ' my-claude ';
+      expect(settings.foundry?.deployment).toEqual({
+        name: 'my-claude',
+        model: 'claude-sonnet-5-5',
+      });
+      settings.foundryKey = '  ';
+      expect(settings.foundry).toBeNull();
+    });
+
+    it('saves the resource, deployment and model, and never the key with them', () => {
+      const settings = useSettingsStore();
+      settings.setFoundryEndpoint('contoso');
+      settings.foundryDeployment = 'my-claude';
+      settings.foundryModel = 'claude-opus-5-5';
+      settings.foundryKey = 'test-key';
+      expect(storedPrefs()).toEqual({ foundry: SAVED });
+
+      setActivePinia(createPinia());
+      expect(useSettingsStore().foundry).toEqual({
+        resource: 'contoso',
+        auth: { kind: 'key', key: 'test-key' },
+        deployment: { name: 'my-claude', model: 'claude-opus-5-5' },
+      });
+    });
+
+    it('refuses anything that is not an endpoint, keeping the saved one, and clears on empty', () => {
+      const settings = useSettingsStore();
+      settings.setFoundryEndpoint('contoso');
+      expect(settings.setFoundryEndpoint('https://contoso.example.com/')).toBe(false);
+      expect(settings.foundryResource).toBe('contoso');
+      expect(settings.setFoundryEndpoint(' ')).toBe(true);
+      expect(settings.foundryResource).toBe('');
+    });
+
+    it('drops a saved resource that is not a name, and keeps the other fields', () => {
+      save({ foundry: { ...SAVED, resource: 'example.com/' } });
+      const settings = useSettingsStore();
+      expect(settings.foundryResource).toBe('');
+      expect(settings.foundryDeployment).toBe('my-claude');
+      expect(settings.foundryModel).toBe('claude-opus-5-5');
+    });
+
+    it('reads an unknown saved model as none', () => {
+      save({ foundry: { ...SAVED, model: 'claude-haiku-5-5' } });
+      const settings = useSettingsStore();
+      expect(settings.foundryModel).toBeUndefined();
+      expect(settings.foundryResource).toBe('contoso');
+    });
+
+    it('stays the engine without its key: a recording never goes to ElevenLabs instead', () => {
+      setTranscriptionProviderForTests(
+        { ...createElevenLabsProvider(), id: 'foundry', needsKey: false },
+        'foundry',
+      );
+      save({ transcriptionEngine: 'foundry', foundry: SAVED });
+      const settings = useSettingsStore();
+      expect(settings.foundry).toBeNull();
+      expect(settings.transcriptionEngine).toBe('foundry');
+      expect(settings.transcription.id).toBe('foundry');
+    });
+
+    it('keeps Foundry for the Translate dialog, with its deployment’s model', () => {
+      save({ translationProvider: 'foundry', translationModel: 'anything', foundry: SAVED });
+      const settings = useSettingsStore();
+      expect(settings.translationProvider).toBe('foundry');
+      expect(settings.translationModel).toBe('claude-opus-5-5');
+
+      setActivePinia(createPinia());
+      save({ translationProvider: 'foundry' });
+      expect(useSettingsStore().translationModel).toBe('claude-sonnet-5-5');
+    });
+
+    it('is nowhere in the web build, which leaves the saved values alone', () => {
+      vi.stubGlobal('__DESKTOP__', false);
+      const saved = {
+        transcriptionEngine: 'foundry',
+        translationProvider: 'foundry',
+        foundry: SAVED,
+      };
+      save(saved);
+      sessionStorage.setItem('describe.v1.key.foundry', '"test-key"');
+      const settings = useSettingsStore();
+      expect(settings.foundry).toBeNull();
+      expect(settings.setFoundryEndpoint('fabrikam')).toBe(false);
+      expect(settings.transcriptionEngine).toBe('elevenlabs');
+      expect(settings.translationProvider).toBe('claude');
+      expect(settings.translationModel).toBe('claude-opus-5-5');
+      settings.zeroRetention = true;
+      expect(storedPrefs()).toMatchObject(saved);
     });
   });
 

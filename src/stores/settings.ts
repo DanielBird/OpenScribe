@@ -13,12 +13,19 @@ import {
 } from '../features/agent/limits';
 import { z } from '../lib/zod';
 import { probeDuration } from '../media/probeDuration';
+import { isFoundryResourceName, parseFoundryResource } from '../providers/foundry/resource';
+import {
+  FOUNDRY_CLAUDE_MODELS,
+  type FoundryClaudeModel,
+  type FoundrySetup,
+} from '../providers/foundry/types';
 import { getLocalSttBridge, getTranscriptionProvider, verifyLlmKey } from '../providers/index';
 import type { GpuDevice } from '../providers/transcription/local/bridge';
 import type { GpuChoice, TranscriptionProviderId } from '../providers/transcription/types';
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
+  isCatalogProvider,
   isKnownModel,
   isProjectModel,
   LLM_MODELS,
@@ -54,9 +61,9 @@ const PrefsSchema = z.object({
   zeroRetention: z.boolean().catch(false),
   /**
    * The provider and model of the last translation, offered first next time. `'local'` is Gemma, in the desktop app
-   * only (Phase 40, decision 10); the web build reads it as Claude.
+   * only (Phase 40, decision 10), as `'foundry'` is (D66); the web build reads both as Claude.
    */
-  translationProvider: z.enum(['claude', 'gemini', 'local']).catch('claude'),
+  translationProvider: z.enum(['claude', 'gemini', 'local', 'foundry']).catch('claude'),
   translationModel: z.string().optional().catch(undefined),
   /** "Don't show again" on the translation data notice. */
   hideTranslationNotice: z.boolean().catch(false),
@@ -71,10 +78,10 @@ const PrefsSchema = z.object({
   /** The name saved with your chats (D29); empty for the one made up for this browser. */
   userName: z.string().catch(''),
   /**
-   * Where the desktop app transcribes, as chosen on Setup (DECISIONS.md D53, Phase 36). Used only while the speech
-   * models are ready; the web build always uses ElevenLabs.
+   * Where the desktop app transcribes, as chosen on Setup (DECISIONS.md D53, Phase 36). `'local'` is used only while
+   * the speech models are ready; the web build always uses ElevenLabs.
    */
-  transcriptionEngine: z.enum(['elevenlabs', 'local']).catch('elevenlabs'),
+  transcriptionEngine: z.enum(['elevenlabs', 'local', 'foundry']).catch('elevenlabs'),
   /** Drop fillers and doubled words from a local transcript (the maintainer, 2026-11-15). No UI yet. */
   localTextCleanUp: z.boolean().catch(true),
   /**
@@ -93,6 +100,18 @@ const PrefsSchema = z.object({
    */
   llmDevice: z
     .object({ name: z.string().min(1), nth: z.number().int().nonnegative() })
+    .optional()
+    .catch(undefined),
+  /**
+   * The user's Microsoft Foundry resource in the desktop app (Phase 42, decisions 2 and 3); its key is in secrets.ts.
+   * The resource becomes part of a host, so a saved one is checked again. The web build ignores all of it.
+   */
+  foundry: z
+    .object({
+      resource: z.string().refine(isFoundryResourceName).catch(''),
+      deployment: z.string().catch(''),
+      model: z.enum(FOUNDRY_CLAUDE_MODELS).optional().catch(undefined),
+    })
     .optional()
     .catch(undefined),
 });
@@ -159,10 +178,15 @@ export function readingLevelsFor(model: string): Readonly<Record<BudgetLevel, nu
 
 /**
  * The translation model offered for `provider`: the saved one if it's still offered, else the default. A retired one
- * moves to its replacement first (D65).
+ * moves to its replacement first (D65). Foundry's is the one its deployment runs.
  */
-function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
+function translationModelFor(
+  provider: LlmProviderId,
+  saved: string | undefined,
+  foundryModel?: FoundryClaudeModel,
+): string {
   if (provider === 'local') return LOCAL_MODEL.id;
+  if (provider === 'foundry') return foundryModel ?? FOUNDRY_CLAUDE_MODELS[0];
   const model = saved === undefined ? undefined : replacementOf(saved);
   return model && isKnownModel(provider, model) ? model : LLM_MODELS[provider].default;
 }
@@ -188,7 +212,12 @@ function loadChatAuthor(): ChatAuthorIdentity {
 }
 
 function perProvider<T>(make: (p: KeyProvider) => T): Record<KeyProvider, T> {
-  return { elevenlabs: make('elevenlabs'), claude: make('claude'), gemini: make('gemini') };
+  return {
+    elevenlabs: make('elevenlabs'),
+    claude: make('claude'),
+    gemini: make('gemini'),
+    foundry: make('foundry'),
+  };
 }
 
 const CHECK_FAILED: KeyCheckResult = {
@@ -211,10 +240,15 @@ export const useSettingsStore = defineStore('settings', () => {
   /** The engine chosen on Setup, kept while the models are gone, so downloading them again brings it back. */
   const preferredEngine = ref<TranscriptionProviderId>(prefs.transcriptionEngine);
   watch(preferredEngine, (engine) => savePrefs({ transcriptionEngine: engine }), { flush: 'sync' });
-  /** The engine that transcribes: ElevenLabs unless This computer is chosen and can run (decision 3). */
-  const transcriptionEngine = computed<TranscriptionProviderId>(() =>
-    localAvailable.value && preferredEngine.value === 'local' ? 'local' : 'elevenlabs',
-  );
+  /**
+   * The engine that transcribes: ElevenLabs unless This computer is chosen and can run (decision 3). Microsoft Foundry
+   * stays chosen while it isn't set up, as after a restart without its key: a recording meant for the user's own
+   * resource must not go to ElevenLabs instead (D66).
+   */
+  const transcriptionEngine = computed<TranscriptionProviderId>(() => {
+    if (__DESKTOP__ && preferredEngine.value === 'foundry') return 'foundry';
+    return localAvailable.value && preferredEngine.value === 'local' ? 'local' : 'elevenlabs';
+  });
   function setTranscriptionEngine(engine: TranscriptionProviderId): void {
     preferredEngine.value = engine;
   }
@@ -320,10 +354,12 @@ export const useSettingsStore = defineStore('settings', () => {
   const elevenLabsKey = ref(secrets.loadKey('elevenlabs'));
   const claudeKey = ref(secrets.loadKey('claude'));
   const geminiKey = ref(secrets.loadKey('gemini'));
+  const foundryKey = ref(secrets.loadKey('foundry'));
   const keyRefs: Record<KeyProvider, Ref<string>> = {
     elevenlabs: elevenLabsKey,
     claude: claudeKey,
     gemini: geminiKey,
+    foundry: foundryKey,
   };
   // One setting for all keys. On if any key is already remembered; the rest then join it, so every
   // stored key is in the same place.
@@ -403,6 +439,40 @@ export const useSettingsStore = defineStore('settings', () => {
     keyChecks.value[p] = { status: 'done', result };
   }
 
+  // --- Microsoft Foundry (D66; Phase 42, decisions 2–4) --------------------------------------------
+
+  /** The resource's name, from the endpoint the user pasted; '' for none. */
+  const foundryResource = ref(prefs.foundry?.resource ?? '');
+  /** As typed; empty means the deployment is named after its model, Foundry's default. */
+  const foundryDeployment = ref(prefs.foundry?.deployment ?? '');
+  /** What the deployment runs. No default: prices, labels and saved work trust the user's choice. */
+  const foundryModel = ref<FoundryClaudeModel | undefined>(prefs.foundry?.model);
+  watch(
+    [foundryResource, foundryDeployment, foundryModel],
+    ([resource, deployment, model]) => savePrefs({ foundry: { resource, deployment, model } }),
+    { flush: 'sync' },
+  );
+  /** Keeps the resource's name from `text`. Empty removes it; anything else is refused (`false`) and changes nothing. */
+  function setFoundryEndpoint(text: string): boolean {
+    if (!__DESKTOP__) return false;
+    const resource = text.trim() === '' ? '' : parseFoundryResource(text);
+    if (resource === null) return false;
+    foundryResource.value = resource;
+    return true;
+  }
+  /** Foundry once it is set up: the endpoint, the key and the model are saved (decision 4). Desktop only. */
+  const foundry = computed<FoundrySetup | null>(() => {
+    const resource = foundryResource.value;
+    const key = foundryKey.value.trim();
+    const model = foundryModel.value;
+    if (!__DESKTOP__ || resource === '' || key === '' || model === undefined) return null;
+    return {
+      resource,
+      auth: { kind: 'key', key },
+      deployment: { name: foundryDeployment.value.trim() || model, model },
+    };
+  });
+
   // --- Options ------------------------------------------------------------------------------------
 
   /** What can be chosen besides Auto-detect, A–Z by name (DECISIONS.md D37). */
@@ -462,13 +532,18 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // --- Translation choices -----------------------------------------------------------------------
 
-  /** Gemma only in the desktop app: the web build's storage is another browser's, but a saved one reads as Claude. */
+  /**
+   * Gemma and Foundry only in the desktop app: the web build's storage is another browser's, but a saved one reads as
+   * Claude.
+   */
   const savedTranslationProvider: LlmProviderId =
-    prefs.translationProvider === 'local' && !__DESKTOP__ ? 'claude' : prefs.translationProvider;
+    __DESKTOP__ || isCatalogProvider(prefs.translationProvider)
+      ? prefs.translationProvider
+      : 'claude';
   const translationProvider = ref<LlmProviderId>(savedTranslationProvider);
   /** Always one of the provider's models: an unknown or outdated saved model falls back to the default. */
   const translationModel = ref<string>(
-    translationModelFor(savedTranslationProvider, prefs.translationModel),
+    translationModelFor(savedTranslationProvider, prefs.translationModel, prefs.foundry?.model),
   );
   const hideTranslationNotice = ref(prefs.hideTranslationNotice);
   watch(
@@ -559,6 +634,9 @@ export const useSettingsStore = defineStore('settings', () => {
     localTextCleanUp.value = defaults.localTextCleanUp;
     localDevice.value = defaults.localDevice;
     llmDevice.value = defaults.llmDevice;
+    foundryResource.value = '';
+    foundryDeployment.value = '';
+    foundryModel.value = undefined;
     // The watchers above have just saved the defaults (flush: 'sync'); remove them instead.
     removeKey('local', PREFS_KEY);
     // A new chat identity: chats saved before read as someone else's (D29).
@@ -651,6 +729,12 @@ export const useSettingsStore = defineStore('settings', () => {
     elevenLabsKey,
     claudeKey,
     geminiKey,
+    foundryKey,
+    foundryResource,
+    foundryDeployment,
+    foundryModel,
+    setFoundryEndpoint,
+    foundry,
     rememberKeys,
     keyLocations,
     keyChecks,

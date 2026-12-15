@@ -54,6 +54,22 @@ describe('savedData store', () => {
     expect(stored('key.elevenlabs')).toBe('"test-key"');
   });
 
+  it('forgets the Microsoft Foundry resource and keeps its key (D66)', async () => {
+    const { settings } = await withEverythingSaved();
+    settings.foundryKey = 'test-key-f';
+    settings.foundryResource = 'contoso';
+    settings.foundryDeployment = 'my-claude';
+    settings.foundryModel = 'claude-opus-5-5';
+    await useSavedDataStore().clearSavedData();
+
+    expect(settings.foundryResource).toBe('');
+    expect(settings.foundryDeployment).toBe('');
+    expect(settings.foundryModel).toBeUndefined();
+    expect(stored('prefs')).toBeNull();
+    expect(settings.foundryKey).toBe('test-key-f');
+    expect(stored('key.foundry')).toBe('"test-key-f"');
+  });
+
   it('goes back to Setup when Output has nothing left to show', async () => {
     const { nav } = await withEverythingSaved();
     await useSavedDataStore().clearSavedData();

@@ -1,4 +1,5 @@
 import type { CloudLlmProviderId } from '../domain/transcript';
+import type { CatalogProviderId } from '../providers/llm/models';
 
 export interface ProviderNames {
   /** The product: "Claude". */
@@ -13,9 +14,19 @@ export interface ProviderNames {
 export const PROVIDER_NAMES: Readonly<Record<CloudLlmProviderId, ProviderNames>> = {
   claude: { label: 'Claude', company: 'Anthropic', keyLabel: 'Claude (Anthropic) API key' },
   gemini: { label: 'Gemini', company: 'Google', keyLabel: 'Gemini (Google) API key' },
+  foundry: {
+    label: 'Claude in Foundry',
+    company: 'Microsoft',
+    keyLabel: 'Microsoft Foundry API key',
+  },
 };
 
-/** The providers in the order the UI lists them: the order of `PROVIDER_NAMES`. */
-export const PROVIDER_LIST: readonly ({ id: CloudLlmProviderId } & ProviderNames)[] = (
-  Object.keys(PROVIDER_NAMES) as CloudLlmProviderId[]
-).map((id) => ({ id, ...PROVIDER_NAMES[id] }));
+const LISTED = ['claude', 'gemini'] as const satisfies readonly CatalogProviderId[];
+
+/**
+ * The providers in the order the UI lists them. Claude in Foundry joins them in the desktop app with its own controls
+ * (Phase 42, task 5).
+ */
+export const PROVIDER_LIST: readonly ({ id: CatalogProviderId } & ProviderNames)[] = LISTED.map(
+  (id) => ({ id, ...PROVIDER_NAMES[id] }),
+);

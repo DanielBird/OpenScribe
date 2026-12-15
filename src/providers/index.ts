@@ -1,9 +1,5 @@
 // Which provider the app uses for each job. One place to change, and one place for tests to swap.
-import type {
-  CloudLlmProviderId,
-  LlmProviderId,
-  TranscriptionProviderId,
-} from '../domain/transcript';
+import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
 import { createClaudeProvider, verifyClaudeKey } from './llm/claude';
 import { createClaudeAgent } from './llm/claudeAgent';
 import { createGeminiProvider, verifyGeminiKey } from './llm/gemini';
@@ -11,6 +7,7 @@ import { createGeminiAgent } from './llm/geminiAgent';
 import { createLocalAgent } from './llm/local/agent';
 import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
 import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
+import type { CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
@@ -37,9 +34,13 @@ export function setLocalSttBridgeForTests(bridge: LocalSttBridge | null): void {
   localBridgeOverride = bridge;
 }
 
+/** Nothing offers Foundry until its providers are built (Phase 42, tasks 3 and 7), and the web build never does. */
+const FOUNDRY_UNAVAILABLE = 'Microsoft Foundry is not available in this build';
+
 /**
  * ElevenLabs, or this computer's speech models in the desktop app (DECISIONS.md D11, D50). The web build has only
  * ElevenLabs: `__DESKTOP__` is false there, so the local provider and its Tauri code are left out of the bundle.
+ * Foundry throws rather than fall back: a recording meant for the user's own resource must not go to ElevenLabs.
  */
 export function getTranscriptionProvider(
   id: TranscriptionProviderId = 'elevenlabs',
@@ -50,6 +51,7 @@ export function getTranscriptionProvider(
     const bridge = getLocalSttBridge();
     if (bridge) return (transcription.local ??= createLocalProvider(bridge));
   }
+  if (id === 'foundry') throw new Error(FOUNDRY_UNAVAILABLE);
   return (transcription.elevenlabs ??= createElevenLabsProvider());
 }
 
@@ -103,6 +105,8 @@ const createLlmProvider: LlmProviderFactory = (id, apiKey, model, local = {}) =>
       return createClaudeProvider({ apiKey, model });
     case 'gemini':
       return createGeminiProvider({ apiKey, model });
+    case 'foundry':
+      throw new Error(FOUNDRY_UNAVAILABLE);
     case 'local':
       if (__DESKTOP__) {
         const bridge = getLocalLlmBridge();
@@ -142,6 +146,8 @@ const createAgentProvider: AgentProviderFactory = (id, apiKey, model, local = {}
       return createClaudeAgent({ apiKey, model });
     case 'gemini':
       return createGeminiAgent({ apiKey, model });
+    case 'foundry':
+      throw new Error(FOUNDRY_UNAVAILABLE);
     case 'local':
       if (__DESKTOP__) {
         const bridge = getLocalLlmBridge();
@@ -153,7 +159,7 @@ const createAgentProvider: AgentProviderFactory = (id, apiKey, model, local = {}
 
 /** Checks a Claude or Gemini key without sending any text. Rejects only when `signal` aborts. */
 export function verifyLlmKey(
-  id: CloudLlmProviderId,
+  id: CatalogProviderId,
   apiKey: string,
   signal: AbortSignal,
 ): Promise<KeyCheckResult> {

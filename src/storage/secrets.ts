@@ -3,9 +3,10 @@
 // cleared when the tab closes). Never log a key or put it in an error message.
 import { readJson, removeKey, writeJson } from './local';
 
-export type KeyProvider = 'elevenlabs' | 'claude' | 'gemini';
+/** `foundry` is the key of the user's Microsoft Foundry resource, in the desktop app (D66). */
+export type KeyProvider = 'elevenlabs' | 'claude' | 'gemini' | 'foundry';
 
-export const KEY_PROVIDERS: readonly KeyProvider[] = ['elevenlabs', 'claude', 'gemini'];
+export const KEY_PROVIDERS: readonly KeyProvider[] = ['elevenlabs', 'claude', 'gemini', 'foundry'];
 
 const storageKey = (p: KeyProvider) => `key.${p}`;
 const isString = (v: unknown): v is string => typeof v === 'string';

@@ -232,6 +232,19 @@ describe('buildDocModel', () => {
     );
   });
 
+  it('names a translation made with Claude in Foundry (D66)', () => {
+    const doc = withTranslation(makeDoc());
+    const foundry = {
+      ...doc,
+      translations: {
+        en: { ...doc.translations.en!, provider: 'foundry', model: 'claude-sonnet-5-5' },
+      },
+    };
+    expect(metaOf(foundry, { version: 'en' }).Language).toBe(
+      'English (translated from German with Claude in Foundry, claude-sonnet-5-5)',
+    );
+  });
+
   it('shows a provider this build does not know as it was saved (D63)', () => {
     const doc = withTranslation(makeDoc());
     const by = (provider: string) => ({

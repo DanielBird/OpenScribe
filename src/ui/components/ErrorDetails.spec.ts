@@ -40,12 +40,13 @@ describe('ErrorDetails', () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key-claude-0123';
     settings.geminiKey = 'test-key-gemini-4567';
+    settings.foundryKey = 'test-key-foundry-89ab';
     const wrapper = show(
       new ProviderError('unknown', 'Something went wrong. Try again.', {
-        detail: 'sent test-key-claude-0123 and test-key-gemini-4567',
+        detail: 'sent test-key-claude-0123, test-key-gemini-4567 and test-key-foundry-89ab',
       }),
     );
-    expect(wrapper.get('pre').text()).toContain('sent [redacted] and [redacted]');
+    expect(wrapper.get('pre').text()).toContain('sent [redacted], [redacted] and [redacted]');
     expect(wrapper.get('pre').text()).not.toContain('test-key');
   });
 });

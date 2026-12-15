@@ -70,6 +70,7 @@ export const PIPELINE_MESSAGES = {
   keyMissing: {
     claude: 'Enter your Claude API key first.',
     gemini: 'Enter your Gemini API key first.',
+    foundry: 'Set up Microsoft Foundry in Settings first.',
   } satisfies Record<CloudLlmProviderId, string>,
   notOpen: "This transcript isn't open any more. Open it again, then try again.",
   unexpected: 'Something went wrong. Try again.',
