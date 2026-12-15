@@ -4,6 +4,7 @@ import {
   agentMessage,
   apiError,
   brokenToolUseBlock,
+  droppedReply,
   fallbackBlock,
   heldReply,
   scriptedFetch,
@@ -14,7 +15,7 @@ import {
   type ScriptedReply,
 } from '../../testing/agent';
 import { ProviderError } from '../errors';
-import { CLAUDE_FALLBACK_BETA } from './claude';
+import { CLAUDE_FALLBACK_BETA, CLAUDE_MESSAGES } from './claude';
 import { createClaudeAgent } from './claudeAgent';
 import {
   AGENT_MAX_OUTPUT_TOKENS,
@@ -631,5 +632,30 @@ describe('createClaudeAgent', () => {
       },
     ]).agent;
     expect((await errorOf(broken.run(request()))).kind).toBe('server');
+  });
+
+  it('ends with `network` when the connection drops part-way, without asking again', async () => {
+    const reply = agentMessage([textBlock('Partial')], { usage: usage(1200, 80) });
+    const { agent, requests } = setup([droppedReply(reply)]);
+    const req = request();
+    const err = await errorOf(agent.run(req));
+    expect([err.kind, err.userMessage]).toEqual(['network', CLAUDE_MESSAGES.network]);
+    expect(requests).toHaveLength(1);
+    expect(req.events.some((e) => e.type === 'retry')).toBe(false);
+    // What was read is still billed, so it still counts.
+    expect(req.events).toContainEqual(
+      expect.objectContaining({
+        type: 'usage',
+        usage: expect.objectContaining({ inputTokens: 1200 }),
+      }),
+    );
+  });
+
+  it("doesn't ask again when a reply ends before it starts", async () => {
+    const { agent, requests } = setup([
+      () => new Response('', { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    ]);
+    expect((await errorOf(agent.run(request()))).kind).toBe('unknown');
+    expect(requests).toHaveLength(1);
   });
 });

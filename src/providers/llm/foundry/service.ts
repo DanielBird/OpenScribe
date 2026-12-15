@@ -1,4 +1,5 @@
 // Claude on the user's Foundry deployment, and the check for Settings' Verify (Phase 42, decisions 3 and 9).
+import { claudeSignIn } from '../../foundry/auth';
 import type { FoundryConnection, FoundryDeployment, FoundrySetup } from '../../foundry/types';
 import type { KeyCheckResult } from '../../transcription/types';
 import { CLAUDE_MESSAGES } from '../claude';
@@ -10,14 +11,15 @@ export const FOUNDRY_CLAUDE_OK = 'The key and the deployment work.';
 
 /** Foundry has no server-side fallback, so a refusal ends as `refused`. */
 export function foundryService(setup: FoundrySetup, opts?: ClaudeClientOptions): ClaudeService {
-  const { auth, deployment } = setup;
+  const { resource, auth, deployment } = setup;
+  const signIn = claudeSignIn(auth);
   return {
     id: 'foundry',
-    client: foundryClient(setup, opts),
+    client: foundryClient(resource, signIn, opts),
     requestModel: deployment.name,
     serverFallback: false,
     toError: (err) =>
-      toFoundryClaudeError(err, { deployment: deployment.name, secret: auth.key.trim() }),
+      toFoundryClaudeError(err, { deployment: deployment.name, secret: signIn.secret() }),
   };
 }
 
@@ -31,16 +33,19 @@ export async function verifyFoundryClaude(
   signal: AbortSignal,
   opts?: ClaudeClientOptions,
 ): Promise<KeyCheckResult> {
-  const secret = connection.auth.key.trim();
-  if (secret === '') return { ok: false, message: CLAUDE_MESSAGES.keyEmpty };
+  const signIn = claudeSignIn(connection.auth);
+  if (signIn.empty) return { ok: false, message: CLAUDE_MESSAGES.keyEmpty };
   try {
-    await foundryClient(connection, opts).messages.countTokens(
+    await foundryClient(connection.resource, signIn, opts).messages.countTokens(
       { model: deployment.name, messages: [{ role: 'user', content: 'Hi' }] },
       { signal },
     );
     return { ok: true, message: FOUNDRY_CLAUDE_OK };
   } catch (err) {
-    const error = toFoundryClaudeError(err, { deployment: deployment.name, secret });
+    const error = toFoundryClaudeError(err, {
+      deployment: deployment.name,
+      secret: signIn.secret(),
+    });
     if (error.kind === 'aborted') throw error;
     return { ok: false, message: error.userMessage };
   }

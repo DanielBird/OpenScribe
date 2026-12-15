@@ -178,6 +178,13 @@ function apiReason(err: APIError): string | undefined {
 export const withReason = (prefix: string, reason: string | undefined, fallback: string) =>
   reason ? `${prefix}: ${reason.slice(0, MAX_REASON_CHARS).replace(/[.\s]+$/, '')}.` : fallback;
 
+/**
+ * Whether the connection dropped part-way through a reply. The SDK's stream throws the browser's `TypeError` as the
+ * `cause` of a plain `AnthropicError`, not as the `APIConnectionError` of a request that never got a reply.
+ */
+export const connectionDropped = (err: unknown): boolean =>
+  err instanceof AnthropicError && !(err instanceof APIError) && err.cause instanceof TypeError;
+
 /** Maps what the SDK throws to a ProviderError, most specific class first. Never matches on message text. */
 export function toProviderError(err: unknown, model: string): ProviderError {
   if (err instanceof ProviderError) return err;
@@ -185,7 +192,7 @@ export function toProviderError(err: unknown, model: string): ProviderError {
   if (err instanceof APIUserAbortError) {
     return new ProviderError('aborted', CLAUDE_MESSAGES.aborted);
   }
-  if (err instanceof APIConnectionError) {
+  if (err instanceof APIConnectionError || (err instanceof Error && connectionDropped(err))) {
     // Includes APIConnectionTimeoutError.
     return new ProviderError('network', CLAUDE_MESSAGES.network, { detail: err.message });
   }

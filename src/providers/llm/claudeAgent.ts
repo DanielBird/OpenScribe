@@ -20,6 +20,7 @@ import { createConversations, runAgentLoop, shortMessage, type AgentAttempt } fr
 import {
   anthropicService,
   CLAUDE_MESSAGES,
+  connectionDropped,
   fallbackParams,
   type ClaudeProviderOptions,
 } from './claude';
@@ -172,13 +173,14 @@ export function claudeAgentOn(service: ClaudeService, model: string): AgentProvi
         try {
           message = await stream.finalMessage();
         } catch (err) {
-          // The stream's own error for tool JSON it can't parse; API errors and aborts are APIErrors.
-          const badJson = err instanceof AnthropicError && !(err instanceof APIError);
-          if (!badJson) throw err;
-          // The error comes at the end of the tool block, before `message_delta`: the snapshot has the input and
-          // cache tokens, and only the output tokens `message_start` reported.
+          // API errors and aborts are APIErrors. Without a message, the reply never started.
           const partial = stream.currentMessage;
-          if (partial) output.usage(usageOf(partial));
+          if (!(err instanceof AnthropicError) || err instanceof APIError || !partial) throw err;
+          // The error comes before `message_delta`: the snapshot has the input and cache tokens, and only the output
+          // tokens `message_start` reported.
+          output.usage(usageOf(partial));
+          if (connectionDropped(err)) throw err;
+          // What is left is the stream's own error for tool JSON it can't parse, at the end of the tool block.
           return { resend: shortMessage(err) };
         }
         output.usage(usageOf(message));

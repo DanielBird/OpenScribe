@@ -3,6 +3,7 @@ import { z } from '../../../lib/zod';
 import {
   agentMessage,
   apiError,
+  droppedReply,
   heldReply,
   scriptedFetch,
   textBlock,
@@ -17,7 +18,7 @@ import { CLAUDE_MESSAGES, claudeProviderOn, createClaudeProvider } from '../clau
 import { claudeAgentOn, createClaudeAgent } from '../claudeAgent';
 import { foundryChatModel } from '../models';
 import type { AgentProvider, AgentRunRequest, AgentTool } from '../types';
-import { noDeployment } from './errors';
+import { FOUNDRY_CLAUDE_BILLING, noDeployment } from './errors';
 import { FOUNDRY_CLAUDE_OK, foundryService, verifyFoundryClaude } from './service';
 
 const KEY = 'test-key-foundry-123';
@@ -218,6 +219,39 @@ describe('Claude in Foundry: failures', () => {
     expect([err.kind, err.userMessage]).toEqual([kind, message]);
     expect(err.opts).toMatchObject({ detail: `${type}: Stopped.` });
     expect(err.opts.status).toBeUndefined();
+  });
+
+  it.each([400, 413, 422, 502])('says nothing of a missing body for a %i', async (status) => {
+    const err = await errorFor(reply(status, ''));
+    expect(err.userMessage).toBe(
+      status === 502 ? FOUNDRY_MESSAGES.server : "Microsoft Foundry couldn't process the request.",
+    );
+    expect(err.opts.detail).toBeUndefined();
+  });
+
+  it('maps a billing failure to `quota`, whatever its status', async () => {
+    const type = 'billing_error';
+    const replies: ScriptedReply[] = [
+      { status: 400, body: apiError(type, 'Unpaid.') },
+      { status: 402, body: apiError('api_error', 'Unpaid.') },
+      { message: OUTPUT, error: { type, message: 'Unpaid.' } },
+    ];
+    for (const scripted of replies) {
+      const err = await errorFor(scripted);
+      expect([err.kind, err.userMessage]).toEqual(['quota', FOUNDRY_CLAUDE_BILLING]);
+      expect(err.opts.detail).toContain('Unpaid.');
+    }
+  });
+
+  it('says the resource can’t be reached when the connection drops part-way', async () => {
+    const expected = ['network', FOUNDRY_MESSAGES.network];
+    const err = await errorFor(droppedReply(OUTPUT));
+    expect([err.kind, err.userMessage]).toEqual(expected);
+
+    const { agent, requests } = setup(droppedReply(OUTPUT));
+    const agentErr = await errorOf(agent.run(question()));
+    expect([agentErr.kind, agentErr.userMessage]).toEqual(expected);
+    expect(requests).toHaveLength(1);
   });
 
   it('ends a refusal as `refused`', async () => {

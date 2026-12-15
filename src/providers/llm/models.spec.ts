@@ -25,8 +25,8 @@ const usage = {
 
 describe('estimateCostUsd', () => {
   it('prices Sonnet 5.5 and Opus 5.5 usage', () => {
-    // 0.1 × $2 + 0.01 × $10 + 1 × $0.20 + 0.05 × $2.50
-    expect(estimateCostUsd('claude-sonnet-5-5', usage)).toBeCloseTo(0.625, 10);
+    // 0.1 × $2 + 0.01 × $10 + 1 × $0.10 + 0.05 × $2.50
+    expect(estimateCostUsd('claude-sonnet-5-5', usage)).toBeCloseTo(0.525, 10);
     // 0.1 × $4 + 0.01 × $20 + 1 × $0.20 + 0.05 × $5
     expect(estimateCostUsd('claude-opus-5-5', usage)).toBeCloseTo(1.05, 10);
   });

@@ -64,6 +64,22 @@ export function heldReply(message: Json, onWaiting: () => void): ScriptedReply {
     );
 }
 
+/** A reply whose connection drops after its first events, as Chromium reports it. */
+export function droppedReply(message: Json): ScriptedReply {
+  const firstEvents = claudeSse(message).split('event: content_block_stop')[0] ?? '';
+  let sent = false;
+  return () =>
+    sseResponse(
+      new ReadableStream<Uint8Array>({
+        pull(stream) {
+          if (sent) stream.error(new TypeError('network error'));
+          else stream.enqueue(new TextEncoder().encode(firstEvents));
+          sent = true;
+        },
+      }),
+    );
+}
+
 export const apiError = (type: string, message: string) => ({
   type: 'error',
   error: { type, message },

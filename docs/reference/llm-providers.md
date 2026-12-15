@@ -295,7 +295,7 @@ its reply (`AgentAdapter`).
   `safeParse`s each one: a rejected input, an unknown tool or a tool that throws becomes a `tool_result` with
   `is_error: true` and a short message. The calls of one turn run with `Promise.all`, and all their results go back
   in one user message, in the model's order. A tool's input JSON that the stream can't parse (an `AnthropicError`
-  that isn't an `APIError`) re-sends the request, at most twice in a row, then `bad_output`. Before each re-send, a
+  that isn't an `APIError` or a dropped connection) re-sends the request, at most twice in a row, then `bad_output`. Before each re-send, a
   `retry` event's `discard` takes back the text that attempt streamed, its line break included, so **Stop** doesn't
   save it twice. The attempt's usage counts too, from `stream.currentMessage`. SDK 0.133 raises the error at the tool
   block's `content_block_stop`, before `message_delta`, so that usage has the input and cache tokens but only the
@@ -323,9 +323,10 @@ its reply (`AgentAdapter`).
   returns the summed usage. After a fallback the top-level usage covers the attempt that produced the message
   (`usage.iterations` isn't read).
 - **Errors:** `toProviderError` from `claude.ts`, then `withoutSecret`. An abort is `aborted`, also between tool
-  calls.
+  calls. A connection that drops part-way through a reply is `network`, and the request isn't sent again: the SDK's
+  stream throws it as a plain `AnthropicError` whose `cause` is the browser's `TypeError` (`connectionDropped`).
 - **Cost:** `estimateCostUsd(model, usage)` in `models.ts`, from `MODEL_PRICES` (per million tokens): Sonnet 5.5
-  $2 in, $10 out, $0.20 cache read, $2.50 cache write; Opus 5.5 $4, $20, $0.20, $5. Unknown models give `null`.
+  $2 in, $10 out, $0.10 cache read, $2.50 cache write; Opus 5.5 $4, $20, $0.20, $5. Unknown models give `null`.
 
 ## Project agent with Gemini (Phase 20)
 

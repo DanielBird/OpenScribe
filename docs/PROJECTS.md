@@ -50,8 +50,9 @@ session is useful as soon as it has been added.
 | Text kept in memory for search | ~100 KB an hour | ~30 MB for 300 hours. Scanning every turn is fast enough (§5.4). |
 
 **Rough cost** with the default, Claude Sonnet 5.5: $2 per million input tokens, $10 per million output tokens,
-and $0.20 per million cached reads. Opus 5.5 costs twice as much for input and output ($4 / $20), and the same for
-cached reads. These are estimates; the live checks (§6) measure them.
+and $0.10 per million cached reads. Opus 5.5 costs twice as much for all three ($4 / $20 / $0.20). These are estimates;
+the live checks (§6) measure them. The question costs for Sonnet 5.5 still count cached reads at $0.20, so they are a
+little high.
 
 | Work | Sonnet 5.5 | Opus 5.5 |
 |---|---|---|

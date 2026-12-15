@@ -233,7 +233,8 @@ tables here, where they differ.
 12. **Ready for Azure CLI sign-in later, without building it.** Every Foundry request takes a `FoundryAuth`, which has
     one kind now, `{ kind: 'key', key }`. Both providers get the whole `FoundryConnection` (the transcription provider
     as `TranscriptionInput.foundry`, not as a key in `apiKey`). The speech request gets its header, and the secret to
-    remove from errors, from one asynchronous function (`speechSignIn`), and the Claude client into `apiKey` (`foundryClient`). A later phase adds
+    remove from errors, from one asynchronous function (`speechSignIn`), and the Claude client gets its options and secret from another
+    (`claudeSignIn`). A later phase adds
     `{ kind: 'entra', token(scope) }`, where Rust runs `az account get-access-token`: the speech request then sends
     `Authorization: Bearer`, the Claude client gets `azureADTokenProvider`, and no request code changes. Being desktop-only is what makes this possible: the HTML
     file can't run `az`. D66 records it.
@@ -487,6 +488,13 @@ export interface SpeechSignIn {
   secret: string;
 }
 export function speechSignIn(auth: FoundryAuth): Promise<SpeechSignIn>;
+/** What Claude's client needs: the SDK's options, and what to remove from an error now (a token changes). */
+export interface ClaudeSignIn {
+  credentials: { apiKey: string };
+  empty: boolean;
+  secret(): string;
+}
+export function claudeSignIn(auth: FoundryAuth): ClaudeSignIn;
 
 // src/providers/foundry/types.ts
 export const FOUNDRY_CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'] as const;
@@ -876,3 +884,14 @@ expected no `@opentelemetry/api` there, and there is none).
 
 *Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The HTML file contains no Foundry host or SDK (searched
 by hand until task 9).
+
+**2026-12-15, audit of task 3:** five fixes. The first and the last also change Claude on Anthropic's API, in both builds.
+- **A connection that drops part-way through a reply is `network`.** The agent took it for tool JSON it couldn't read, sent the
+  question three times and ended with `bad_output`; translation and summaries said "Something went wrong". The agent also no
+  longer asks again when a reply ends before it starts (`unknown`).
+- **An error without a body** no longer shows the SDK's "status code (no body)" as Foundry's reason.
+- **A `billing_error`, or any 402, is `quota`,** which stops the pipeline's queue. Whether Foundry sends either is unknown.
+- **`claudeSignIn(auth)`** (`foundry/auth.ts`) is the only place that reads `auth` for Claude (decision 12). With a token,
+  the SDK throws a failed fetch as an `AnthropicError`; no reply has started then, so the agent doesn't ask again.
+- **Sonnet 5.5's cache reads cost $0.10** in `MODEL_PRICES`, not $0.20. `PROJECTS.md`'s costs per question weren't worked out
+  again. Saved chats keep the cost they were saved with.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from '../../lib/zod';
+import { droppedReply } from '../../testing/agent';
 import { claudeSse, type ClaudeSseOptions } from '../../testing/claudeSse';
 import { ProviderError } from '../errors';
 import {
@@ -253,6 +254,15 @@ describe('createClaudeProvider', () => {
     const err = await errorOf(provider.generateStructured(request()));
     expect(err.kind).toBe('network');
     expect(err.userMessage).toBe(CLAUDE_MESSAGES.network);
+  });
+
+  it('maps a connection that drops part-way through the reply to `network`', async () => {
+    const dropped = droppedReply(message()) as () => Response;
+    const { provider, seen } = setup(dropped);
+    const err = await errorOf(provider.generateStructured(request()));
+    expect([err.kind, err.userMessage]).toEqual(['network', CLAUDE_MESSAGES.network]);
+    expect(err.opts.detail).toBe('network error');
+    expect(seen).toHaveLength(1);
   });
 
   it('maps an abort before the reply to `aborted`', async () => {

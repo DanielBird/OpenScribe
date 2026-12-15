@@ -177,12 +177,12 @@ export interface ModelPrices {
 
 /**
  * List prices for an answer's approximate cost (PROJECTS.md §5.5), keyed by model id (DECISIONS.md D26).
- * - Claude: from the `claude-api` skill (2026-10-06).
+ * - Claude: from the `claude-api` skill (2026-11-03) and Anthropic's pricing page (2026-12-15).
  * - Gemini: Google's pricing page, standard paid tier (2026-12-02). Neither model costs more above some prompt size.
  *   Output includes thinking.
  */
 export const MODEL_PRICES: Readonly<Record<string, ModelPrices>> = {
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'gemini-4-hydrogen': { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
   'gemini-4-carbon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },

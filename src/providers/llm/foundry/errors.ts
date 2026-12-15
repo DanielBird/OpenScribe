@@ -8,7 +8,11 @@ import {
   parseFoundryError,
   type FoundryErrorBody,
 } from '../../foundry/errors';
-import { CLAUDE_MESSAGES, withReason } from '../claude';
+import { CLAUDE_MESSAGES, connectionDropped, withReason } from '../claude';
+
+/** Foundry bills Claude through the Azure subscription, so `CLAUDE_MESSAGES.quota` doesn't fit. */
+export const FOUNDRY_CLAUDE_BILLING =
+  "Microsoft Foundry couldn't bill your Azure subscription for Claude. Ask whoever manages it.";
 
 const COULD_NOT_PROCESS = "Microsoft Foundry couldn't process the request";
 
@@ -18,9 +22,13 @@ const REFUSED_REQUEST: readonly number[] = [400, 413, 422];
 export const noDeployment = (name: string) =>
   `Microsoft Foundry has no deployment named "${name}". Check it in Settings.`;
 
-/** The SDK parses a JSON body into `error`. Any other body is in its message, after the status. */
+/**
+ * The SDK parses a JSON body into `error`. Any other body is in its message, after the status; without a body, the
+ * message is the SDK's own.
+ */
 function bodyOf(err: APIError): FoundryErrorBody {
   const body: unknown = err.error;
+  if (!body && err.message === `${err.status} status code (no body)`) return {};
   const text =
     body === undefined || body === null
       ? err.message.replace(/^\d{3} /, '')
@@ -41,7 +49,7 @@ export function toFoundryClaudeError(
     return new ProviderError('aborted', CLAUDE_MESSAGES.aborted);
   }
   const context = { notFound: noDeployment(deployment), secret };
-  if (err instanceof APIConnectionError) {
+  if (err instanceof APIConnectionError || (err instanceof Error && connectionDropped(err))) {
     return foundryError({ status: 0, message: err.message }, context);
   }
   if (!(err instanceof APIError)) {
@@ -54,6 +62,9 @@ export function toFoundryClaudeError(
     ...bodyOf(err),
     requestId: err.headers?.get('apim-request-id') ?? err.requestID,
   };
+  if (err.type === 'billing_error' || status === 402) {
+    return foundryErrorAs('quota', FOUNDRY_CLAUDE_BILLING, { ...failure, status }, secret);
+  }
   if (status === undefined) {
     // A stream that fails part-way ends with an `error` event: no HTTP status, only the error's type.
     switch (err.type) {

@@ -6,6 +6,13 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A lost connection during a chat answer with Claude** now says so at once. DeScribe used to ask the question up to three
+  times, which could cost more, and then said that it couldn't read the reply.
+- **The chat's cost with Sonnet 5.5** was shown too high: text that Claude reads from its cache costs half of what DeScribe
+  counted.
+
 ## [1.5.1] - 2026-12-05
 
 ### Changed
