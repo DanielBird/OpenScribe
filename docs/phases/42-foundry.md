@@ -212,6 +212,8 @@ tables here, where they differ.
      (it throws, `agentLoop.ts`). `modelChanged` compares it with the project model resolved the same way, so a change
      in Settings is a model change, as choosing another project model is. The agent's conversations and the chat's
      saved answers carry the same value. The deployment name is read at each request and never saved.
+   - A Foundry chat goes on only while the deployment runs the chat's model. If the Claude model changes in Settings
+     during a chat, the chat asks for a new one (maintainer, 2026-12-15): DeScribe no longer has the old deployment's name.
 10. **Hosts: two wildcards, in the desktop app only.** `connect-src` in `src-tauri/tauri.conf.json` gains
     `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. The web build's CSP keeps its three
     hosts. `verify-single-file.mjs` checks the desktop list is the web list plus exactly those two, and fails if the web
@@ -373,6 +375,11 @@ tables here, where they differ.
    - Pass `{ foundry: settings.foundry }` when the provider is `'foundry'`, and record decision 9's provider and model.
    - `chat.ts` freezes `foundry:<model>` when a chat starts, and `modelChanged` compares it with the project model
      resolved the same way (decision 9).
+   - A Foundry chat whose model the deployment no longer runs sends nothing, for a question, `/compact` or **Try again**.
+     The notice "The model change applies to your next chat." becomes "The Foundry model changed. Start a new chat to go
+     on." with **New chat**, as the new-sessions notice has (D13: one notice, not both). A question already typed stays in
+     the box. Setting the model back lets the chat go on. Choosing another project model, or a new name for a deployment
+     of the same model, doesn't stop it. Specs for each.
    - Where a missing key opens `KeyDialog`, Foundry opens Settings instead: it needs more than a key.
    - The chat's cost uses the deployment's model's prices.
 5. **UI for Claude in Foundry** (desktop only)
@@ -856,9 +863,9 @@ Nothing offers it yet, and it has run only against faked replies. FY1 and FY4 ar
 *For later tasks:*
 - **Task 4:** the project model's id is `foundry`, so the pipeline has to pass `settings.foundry.deployment.model`, not
   `settings.projectModel`.
-- **Task 4, to decide:** when the Claude model changes in Settings during a chat, the chat keeps its model, but the old
-  deployment's name is gone and the factory throws. Suggested: ask the user to start a new chat. The same goes for
-  **Resume** of a translation.
+- **Task 4:** when the Claude model changes in Settings during a chat, the factory throws, since the old deployment's name is
+  gone. The maintainer decided the same day that the chat asks for a new one (decision 9, task 4).
+- **Task 4, to decide:** **Resume** of a translation has the same problem: its finished batches are the old model's.
 - **Task 5:** the packaged app's CSP blocks the Azure hosts until task 9, so Verify can't work there. Move task 9's `connect-src`
   and `verify-single-file.mjs` changes into task 5. `ProjectModelSelect` doesn't list the `foundry` entry yet.
 - **Task 7:** `foundryErrorAs(kind, message, failure, secret)` makes an error in the provider's own words with the same Technical
