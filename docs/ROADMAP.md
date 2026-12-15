@@ -404,7 +404,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 39 | [Edit a summary by hand](phases/39-edit-summaries.md) | 14, 15, 21 | – | ☑ Done (2026-11-22, D60; manual row 24 open, not yet committed) |
 | 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ◐ Built (2026-11-29, D63, D64); the maintainer's checks open (LM3, LM4, LM5's questions, LM6 near the full context, LM7 in the app, LM8, LM9, the certification kit for LM12, and LM13 on the work laptop from the Store). The MSIX is 37.7 MB with Gemma's engine |
 | 41 | [Gemini 4 Hydrogen and Carbon in place of Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite and Argon](phases/41-gemini-hydrogen.md) | 19, 20, 40 | – | ☑ Done (2026-12-02, D65; live checks HY1 and CB1, and G2, A1–A4, H2 and C1 with Hydrogen and Carbon, open) |
-| 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ In progress (tasks 1–3 done 2026-12-15, D66; colleagues get it once live checks FY1–FY4 pass) |
+| 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ In progress (tasks 1–4 done 2026-12-15, D66; colleagues get it once live checks FY1–FY4 pass) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

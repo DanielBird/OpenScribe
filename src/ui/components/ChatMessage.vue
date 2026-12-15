@@ -9,10 +9,12 @@ import OpenSettingsButton from './OpenSettingsButton.vue';
 // One message of the project chat: a question as plain text, or an answer with its quotes and what the agent did.
 // A compaction is a ChatCompaction.
 // `note`: what the running answer waits for ("Loading Gemma…", Phase 40), shown beside its spinner.
+// `noRetry`: the chat can't go on, so **Try again** would do nothing.
 defineProps<{
   message: ChatUserMessage | ChatAssistantMessage;
   corpus: CorpusReader | null;
   note?: string;
+  noRetry?: boolean;
 }>();
 const emit = defineEmits<{ retry: [] }>();
 </script>
@@ -31,7 +33,7 @@ const emit = defineEmits<{ retry: [] }>();
     </p>
     <div v-else-if="message.status === 'error' && message.error" class="error">
       <p>{{ message.error.userMessage }}</p>
-      <button type="button" class="button" @click="emit('retry')">Try again</button>
+      <button v-if="!noRetry" type="button" class="button" @click="emit('retry')">Try again</button>
       <OpenSettingsButton :error="message.error" />
       <ErrorDetails :error="message.error" />
     </div>

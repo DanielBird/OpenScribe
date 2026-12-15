@@ -16,6 +16,7 @@ import {
   rememberFolder,
   resetFolderMocks,
 } from '../../testing/folderMocks';
+import { setUpFoundry } from '../../testing/foundry';
 import { memoryFolder } from '../../testing/memoryFolder';
 import { projectFiles } from '../../testing/projectSeed';
 import { makeDoc } from '../../testing/transcriptDoc';
@@ -53,6 +54,7 @@ describe('AddToProjectDialog', () => {
     wrapper?.unmount();
     wrapper = null;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   async function open(status: ProjectStatus, doc: TranscriptDoc = makeDoc()) {
@@ -110,6 +112,31 @@ describe('AddToProjectDialog', () => {
     expect(add().attributes('disabled')).toBeUndefined();
     await add().trigger('click');
     expect(wrapper!.emitted('add')).toEqual([[{ summarise: false }]]);
+  });
+
+  it('with Foundry, starts ticked only once it is set up, and asks for no key', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    const settings = useSettingsStore();
+    settings.projectModel = 'foundry';
+    settings.foundryKey = 'test-key'; // not the endpoint or the model
+    await open('ready');
+    expect(summariseBox().element.checked).toBe(false);
+    setUpFoundry(settings);
+    await wrapper!.setProps({ open: false });
+    await wrapper!.setProps({ open: true });
+    expect(summariseBox().element.checked).toBe(true);
+    expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
+    expect(add().attributes('disabled')).toBeUndefined();
+  });
+
+  it('takes the Claude key’s field away after a switch to Foundry', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    await open('ready');
+    await summariseBox().setValue(true);
+    expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
+    useSettingsStore().projectModel = 'foundry';
+    await flushPromises();
+    expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
   });
 
   it('asks for the Claude key when Summarise is ticked without one', async () => {

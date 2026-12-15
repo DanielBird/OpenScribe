@@ -352,6 +352,7 @@ describe('SessionSummary', () => {
         status: 500,
         detail: 'api_error: Internal server error',
       }),
+      provider: 'claude',
       reconnect: false,
       partial: null,
     };

@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROVIDER_NAMES } from '../providerNames';
 import { useSettingsStore } from '../../stores/settings';
 import ApiKeyField from './ApiKeyField.vue';
 import SummariseDialog from './SummariseDialog.vue';
@@ -17,6 +18,7 @@ describe('SummariseDialog', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    vi.unstubAllGlobals();
   });
 
   async function open(translates = false) {
@@ -59,6 +61,15 @@ describe('SummariseDialog', () => {
     expect(confirm().attributes('disabled')).toBeUndefined();
     // The field stays while the key is typed.
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
+  });
+
+  it('asks for no key with a Foundry that isn’t set up: the summary says where to set it up', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    useSettingsStore().projectModel = 'foundry';
+    await open();
+    expect(wrapper!.text()).not.toContain(PROVIDER_NAMES.foundry.keyLabel);
+    expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
+    expect(confirm().attributes('disabled')).toBeUndefined();
   });
 
   it('with a Gemini model, asks for the Gemini key and says the text goes to Google', async () => {

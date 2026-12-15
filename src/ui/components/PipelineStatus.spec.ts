@@ -29,6 +29,7 @@ const failure = (patch: Partial<PipelineFailure> = {}): PipelineFailure => ({
   steps: ['save', 'summarise'],
   step: 'summarise',
   error: new ProviderError('server', 'Claude is busy. Try again.'),
+  provider: 'claude',
   reconnect: false,
   partial: null,
   ...patch,

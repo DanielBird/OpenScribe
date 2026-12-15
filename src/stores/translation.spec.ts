@@ -5,10 +5,12 @@ import type { LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
 import { LOCAL_LLM_MESSAGES } from '../providers/llm/local/errors';
+import type { FoundrySetup } from '../providers/foundry/types';
 import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { saveLastTranscript } from '../storage/idb';
 import { staleTurnIds, turnSourceHashes } from '../domain/translation';
+import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { makeDoc, makeLargeDoc, withSourceHashes, withTranslation } from '../testing/transcriptDoc';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
@@ -36,9 +38,11 @@ function fakeProviders() {
   const created: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   /** Each provider's Gemma options: the card and the activity callback. */
   const locals: (LocalLlmOptions | undefined)[] = [];
+  const setups: (FoundrySetup | undefined)[] = [];
   setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
     created.push({ id, apiKey, model });
     locals.push(options?.local);
+    setups.push(options?.foundry);
     return {
       id,
       model,
@@ -62,7 +66,7 @@ function fakeProviders() {
       },
     };
   });
-  return { calls, created, locals };
+  return { calls, created, locals, setups };
 }
 
 /** Answers every request as it arrives until the run ends. */
@@ -233,6 +237,71 @@ describe('translation store', () => {
       expect(store.status).toBe('error');
       expect(store.error?.opts.fixIn).toBe('settings');
       expect(created.map((c) => c.id)).toEqual(['local']);
+    });
+  });
+
+  describe('with Claude in Foundry (Phase 42)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      useSettingsStore().claudeKey = '';
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('sends the setup and records the Claude model, never the deployment', async () => {
+      const { calls, created, setups } = fakeProviders();
+      const settings = useSettingsStore();
+      setUpFoundry(settings, 'claude-opus-5-5');
+      await withDoc();
+      const store = useTranslationStore();
+      const running = store.start('foundry', 'claude-opus-5-5');
+      await answerAll(calls);
+      await running;
+
+      expect(created).toEqual([{ id: 'foundry', apiKey: '', model: 'claude-opus-5-5' }]);
+      expect(setups).toEqual([settings.foundry]);
+      const doc = useTranscriptStore().doc!;
+      expect(doc.translations.en).toMatchObject({ provider: 'foundry', model: 'claude-opus-5-5' });
+      expect(JSON.stringify(doc)).not.toContain(TEST_DEPLOYMENT);
+    });
+
+    it('offers Settings while Foundry isn’t set up, and Resume goes on once it is', async () => {
+      const { calls, created } = fakeProviders();
+      await withDoc();
+      const store = useTranslationStore();
+      await store.start('foundry', 'claude-sonnet-5-5');
+      expect(created).toEqual([]);
+      expect(store.error?.userMessage).toBe('Set up Microsoft Foundry in Settings first.');
+      expect(store.error?.opts.fixIn).toBe('settings');
+
+      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      const resumed = store.resume();
+      await answerAll(calls);
+      await resumed;
+      expect(useTranscriptStore().doc?.translations.en?.model).toBe('claude-opus-5-5');
+    });
+
+    it('Resume after a model change keeps the finished batches and records the new model', async () => {
+      const { calls, created } = fakeProviders();
+      const settings = useSettingsStore();
+      setUpFoundry(settings, 'claude-sonnet-5-5');
+      await withDoc(makeLargeDoc(130));
+      const store = useTranslationStore();
+      const running = store.start('foundry', 'claude-sonnet-5-5');
+      await flushPromises();
+      calls[0]!.answer();
+      await flushPromises();
+      calls[1]!.fail(new ProviderError('server', 'Busy.'));
+      await running;
+
+      settings.foundryModel = 'claude-opus-5-5';
+      const resumed = store.resume();
+      await answerAll(calls, 2);
+      await resumed;
+      expect(created.map((c) => c.model)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5']);
+      expect(calls.map((c) => c.segments[0])).toEqual(['t1', 't61', 't61', 't121']);
+      const en = useTranscriptStore().doc?.translations.en;
+      expect(en).toMatchObject({ provider: 'foundry', model: 'claude-opus-5-5' });
+      expect(Object.keys(en?.texts ?? {})).toHaveLength(130);
     });
   });
 

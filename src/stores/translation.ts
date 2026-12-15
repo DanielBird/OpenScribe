@@ -1,10 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
-import {
-  isCloudLlmProvider,
-  type CloudLlmProviderId,
-  type LlmProviderId,
-} from '../domain/transcript';
+import type { LlmProviderId } from '../domain/transcript';
 import { staleTurnIds, type TranslationTexts } from '../domain/translation';
 import {
   TranslationError,
@@ -13,7 +9,8 @@ import {
 } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
-import { gemmaWaitOf, type GemmaWait } from './localModel';
+import { llmRequestFor, missingError } from './llmRequest';
+import type { GemmaWait } from './localModel';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
 import { createUnloadGuard } from './unloadGuard';
@@ -26,12 +23,6 @@ interface RunTarget {
   providerId: LlmProviderId;
   model: string;
 }
-
-const KEY_MISSING: Record<CloudLlmProviderId, string> = {
-  claude: 'Enter your Claude API key first.',
-  gemini: 'Enter your Gemini API key first.',
-  foundry: 'Set up Microsoft Foundry in Settings first.',
-};
 
 /** Asks before the page is left or reloaded while a translation would be lost. */
 const unloadGuard = createUnloadGuard();
@@ -64,19 +55,21 @@ export const useTranslationStore = defineStore('translation', () => {
     unloadGuard.release();
   }
 
-  async function run(next: RunTarget, resumeFrom: TranslationTexts | undefined) {
+  async function run(wanted: RunTarget, resumeFrom: TranslationTexts | undefined) {
     const doc = transcript.doc;
-    if (!doc || doc.id !== next.docId) return;
+    if (!doc || doc.id !== wanted.docId) return;
+    // Foundry's model is the one its deployment runs now: after a change in Settings, Resume goes on with it and records
+    // it, as Update English does with another model (Phase 42, task 4).
+    const next = { ...wanted, model: settings.currentModel(wanted.providerId, wanted.model) };
     target.value = next;
     error.value = null;
     progress.value = null;
     gemma.value = null;
 
-    // Read the key now, not at start: Resume after an auth error uses the corrected key. Gemma has none.
-    const cloud = isCloudLlmProvider(next.providerId) ? next.providerId : null;
-    const apiKey = cloud ? settings.keyFor(cloud).trim() : '';
-    if (cloud && apiKey === '') {
-      error.value = new ProviderError('validation', KEY_MISSING[cloud]);
+    // Read Settings now, not at start: Resume after an auth error uses the corrected key.
+    const missing = missingError(settings, next.providerId, 'validation');
+    if (missing) {
+      error.value = missing;
       status.value = 'error';
       return;
     }
@@ -89,16 +82,10 @@ export const useTranslationStore = defineStore('translation', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const provider = getLlmProvider(next.providerId, apiKey, next.model, {
-        local: cloud
-          ? undefined
-          : {
-              device: settings.llmDevice ?? null,
-              onActivity: (activity) => {
-                if (isCurrent()) gemma.value = gemmaWaitOf(activity);
-              },
-            },
+      const { apiKey, options } = llmRequestFor(settings, next.providerId, (wait) => {
+        if (isCurrent()) gemma.value = wait;
       });
+      const provider = getLlmProvider(next.providerId, apiKey, next.model, options);
       const result = await translateTranscript(toRaw(doc), provider, {
         signal: ctrl.signal,
         resumeFrom,

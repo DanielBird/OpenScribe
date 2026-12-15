@@ -1081,6 +1081,36 @@ describe('settings store', () => {
       expect(settings.transcription.id).toBe('foundry');
     });
 
+    it('says what each provider still needs', () => {
+      const settings = useSettingsStore();
+      expect(settings.llmMissing('claude')).toBe('key');
+      settings.claudeKey = 'test-key';
+      expect(settings.llmMissing('claude')).toBeNull();
+      expect(settings.llmMissing('gemini')).toBe('key');
+      expect(settings.llmMissing('local')).toBeNull();
+      settings.foundryKey = 'test-key';
+      settings.setFoundryEndpoint('contoso');
+      expect(settings.llmMissing('foundry')).toBe('setup'); // the model isn't chosen
+      settings.foundryModel = 'claude-opus-5-5';
+      expect(settings.llmMissing('foundry')).toBeNull();
+      vi.stubGlobal('__DESKTOP__', false);
+      settings.foundryDeployment = 'my-claude';
+      expect(settings.llmMissing('foundry')).toBe('setup'); // never in the web build
+    });
+
+    it('names the Claude model of Foundry work and chats, never the deployment', () => {
+      save({ foundry: SAVED });
+      const settings = useSettingsStore();
+      expect(settings.projectChatModel).toBe('claude-sonnet-5-5');
+      settings.projectModel = 'foundry';
+      expect(settings.projectProvider).toBe('foundry');
+      expect(settings.projectChatModel).toBeNull(); // no key
+      settings.foundryKey = 'test-key';
+      expect(settings.projectChatModel).toBe('foundry:claude-opus-5-5');
+      expect(settings.currentModel('foundry', 'foundry')).toBe('claude-opus-5-5');
+      expect(settings.currentModel('gemini', 'gemini-4-carbon')).toBe('gemini-4-carbon');
+    });
+
     it('keeps Foundry for the Translate dialog, with its deployment’s model', () => {
       save({ translationProvider: 'foundry', translationModel: 'anything', foundry: SAVED });
       const settings = useSettingsStore();

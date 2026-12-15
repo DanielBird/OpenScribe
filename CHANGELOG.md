@@ -10,6 +10,8 @@ All notable changes to DeScribe are recorded here. The format follows
 
 - **A lost connection during a chat answer with Claude** now says so at once. DeScribe used to ask the question up to three
   times, which could cost more, and then said that it couldn't read the reply.
+- **A question typed in the project chat** is kept when you open another page, such as Settings, before sending it.
+- **A refused API key** no longer makes DeScribe ask for another provider's key after you switch the project's model.
 - **The chat's cost with Sonnet 5.5** was shown too high: text that Claude reads from its cache costs half of what DeScribe
   counted.
 

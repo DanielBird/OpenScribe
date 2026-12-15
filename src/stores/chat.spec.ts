@@ -7,6 +7,7 @@ import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer } from '../features/agent/answer';
 import { COMPACTED_LEAD, compactedHistory, compactPrompt } from '../features/agent/compact';
 import { AGENT_LIMITS, agentBudgetLimits } from '../features/agent/limits';
+import type { FoundrySetup } from '../providers/foundry/types';
 import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import { LOCAL_MODEL } from '../providers/llm/models';
 import { ProviderError } from '../providers/errors';
@@ -20,6 +21,7 @@ import type {
 } from '../providers/llm/types';
 import { chatTitle, type ChatFile, type ChatFileAnswer } from '../domain/chat';
 import { FolderError, type FileStat } from '../storage/folder';
+import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import {
   COLLEAGUE,
   FUTURE_FIELD,
@@ -71,9 +73,11 @@ function fakeAgent(runs: Run[]) {
   const made: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   const resumed: (readonly AgentExchange[])[] = [];
   const locals: (LocalLlmOptions | undefined)[] = [];
+  const setups: (FoundrySetup | undefined)[] = [];
   setAgentProviderFactoryForTests((id, apiKey, model, options) => {
     made.push({ id, apiKey, model });
     locals.push(options?.local);
+    setups.push(options?.foundry);
     return {
       model,
       run: (req) => {
@@ -88,7 +92,7 @@ function fakeAgent(runs: Run[]) {
       },
     };
   });
-  return { requests, made, resumed, locals };
+  return { requests, made, resumed, locals, setups };
 }
 
 /** The history a request's conversation was resumed from (`fakeAgent`), or `undefined`. */
@@ -562,6 +566,157 @@ describe('chat store', () => {
       await chat.ask('Two');
       expect(chat.isLong).toBe(true);
       expect(settings.agentLimitsFor(LOCAL_MODEL.id).transcriptTokens).toBe(local.transcriptTokens);
+    });
+  });
+
+  describe('with Claude in Foundry (Phase 42)', () => {
+    const SONNET = 'foundry:claude-sonnet-5-5';
+
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      const settings = useSettingsStore();
+      settings.claudeKey = '';
+      settings.projectModel = 'foundry';
+    });
+
+    /** A chat on Sonnet with one answer. `runs` are what follows it. */
+    async function started(...runs: Run[]) {
+      seedProject();
+      const agent = fakeAgent([answers('First.'), ...runs]);
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      const chat = useChatStore();
+      await chat.ask('One');
+      return { ...agent, chat, settings };
+    }
+
+    it('keeps the Claude model, reads the deployment at each question, and costs what Claude does', async () => {
+      const { chat, settings, made, setups } = await started(answers('Second.'));
+      expect(chat.needsKey).toBe(false);
+      expect(made[0]).toEqual({ id: 'foundry', apiKey: '', model: SONNET });
+      expect(chat.model).toBe(SONNET);
+      expect(answer(chat).model).toBe(SONNET);
+      expect(answer(chat).costUsd).toBeCloseTo((1000 * 2 + 200 * 10) / 1e6);
+
+      // The same model under a new name.
+      settings.foundryDeployment = 'renamed';
+      expect(chat.modelChanged).toBe(false);
+      expect(chat.modelGone).toBe(false);
+      await chat.ask('Two');
+      expect(setups.map((s) => s?.deployment.name)).toEqual([TEST_DEPLOYMENT, 'renamed']);
+    });
+
+    it('saves the Claude model in the chat, never the deployment', async () => {
+      const save = vi.spyOn(useProjectStore(), 'saveChat').mockImplementation(async (file) => ({
+        file,
+        name: 'chat.chat.json',
+        stat: { size: 1, lastModified: 1 },
+      }));
+      await started();
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+      const file = JSON.stringify(save.mock.calls[0]![0]);
+      expect(file).toContain(`"model":"${SONNET}"`);
+      expect(file).not.toContain(TEST_DEPLOYMENT);
+    });
+
+    it('sends nothing once the deployment runs another model, until it runs the chat’s again', async () => {
+      const { chat, settings, requests } = await started(answers('Second.'));
+      settings.foundryModel = 'claude-opus-5-5';
+      expect(chat.modelGone).toBe(true);
+      const before = chat.messages;
+      await chat.submit('Two');
+      await chat.submit('/compact');
+      expect(chat.messages).toBe(before);
+      expect(requests).toHaveLength(1);
+
+      settings.foundryModel = 'claude-sonnet-5-5';
+      expect(chat.modelGone).toBe(false);
+      await chat.ask('Two');
+      expect(answer(chat).text).toBe('Second.');
+    });
+
+    it('Try again sends nothing then either, and New chat starts on the new model', async () => {
+      const { chat, settings, requests, made } = await started(
+        fails(new ProviderError('server', 'Busy.')),
+        answers('New.'),
+      );
+      await chat.ask('Two');
+      settings.foundryModel = 'claude-opus-5-5';
+      const before = chat.messages;
+      await chat.retry();
+      expect(chat.messages).toBe(before);
+      expect(requests).toHaveLength(2);
+
+      chat.newChat();
+      expect(chat.modelGone).toBe(false);
+      await chat.ask('Three');
+      expect(made.at(-1)?.model).toBe('foundry:claude-opus-5-5');
+    });
+
+    it('goes on when another project model is chosen, as any chat does', async () => {
+      const { chat, settings, made } = await started(answers('Second.'));
+      settings.projectModel = 'claude-opus-5-5';
+      expect(chat.modelChanged).toBe(true);
+      expect(chat.modelGone).toBe(false);
+      await chat.ask('Two');
+      expect(made[1]?.model).toBe(SONNET);
+    });
+
+    it('compacts on the chat’s model', async () => {
+      const { chat, requests, made } = await started(answers('A summary.'));
+      await chat.compact();
+      expect(requests).toHaveLength(2);
+      expect(made[1]?.model).toBe(SONNET);
+      expect(chat.messages.at(-1)).toMatchObject({ role: 'compaction', status: 'done' });
+    });
+
+    it('offers Settings while Foundry isn’t set up; Try again then takes the model chosen there', async () => {
+      seedProject();
+      const { made } = fakeAgent([answers('First.')]);
+      const chat = useChatStore();
+      await chat.ask('One');
+      expect(made).toEqual([]);
+      expect(chat.needsKey).toBe(false);
+      expect(chat.model).toBeNull();
+      expect(answer(chat).error).toMatchObject({
+        userMessage: 'Set up Microsoft Foundry in Settings first.',
+        opts: { fixIn: 'settings' },
+      });
+
+      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      await chat.retry();
+      expect(made[0]?.model).toBe('foundry:claude-opus-5-5');
+      expect(answer(chat).text).toBe('First.');
+    });
+
+    it('says the same, not that the model changed, when the setup goes during a chat', async () => {
+      const { chat, settings, requests } = await started();
+      settings.foundryKey = '';
+      expect(chat.modelChanged).toBe(false);
+      expect(chat.modelGone).toBe(false);
+      await chat.ask('Two');
+      expect(requests).toHaveLength(1);
+      expect(answer(chat).error?.opts.fixIn).toBe('settings');
+    });
+
+    it('a Claude chat notices a switch to a Foundry that isn’t set up', async () => {
+      seedProject();
+      fakeAgent([answers('First.')]);
+      const settings = useSettingsStore();
+      settings.claudeKey = 'test-key';
+      settings.projectModel = 'claude-sonnet-5-5';
+      const chat = useChatStore();
+      await chat.ask('One');
+      settings.projectModel = 'foundry';
+      expect(chat.modelChanged).toBe(true);
+      expect(chat.modelGone).toBe(false);
+    });
+
+    it('a refused request doesn’t ask for a key', async () => {
+      const { chat } = await started(fails(new ProviderError('auth', 'No.', { status: 403 })));
+      await chat.ask('Two');
+      expect(answer(chat).status).toBe('error');
+      expect(chat.needsKey).toBe(false);
     });
   });
 

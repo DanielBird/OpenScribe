@@ -8,22 +8,17 @@ import {
 } from '../domain/corpus/sessionText';
 import { briefHash } from '../domain/project';
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
-import {
-  isCloudLlmProvider,
-  normalizeLanguage,
-  type CloudLlmProviderId,
-  type LlmProviderId,
-  type TranscriptDoc,
-} from '../domain/transcript';
+import { normalizeLanguage, type LlmProviderId, type TranscriptDoc } from '../domain/transcript';
 import { staleTurnIds, type TranslationTexts } from '../domain/translation';
 import { summariseSession } from '../features/summary/summarise';
 import { TranslationError, translateTranscript } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
-import type { LocalLlmActivity } from '../providers/llm/local/provider';
+import { isCatalogProvider } from '../providers/llm/models';
 import type { LlmProvider } from '../providers/llm/types';
 import { FOLDER_MESSAGES, FolderError } from '../storage/folder';
-import { gemmaWaitOf, type GemmaWait } from './localModel';
+import { LLM_MISSING_MESSAGES, llmRequestFor, missingError } from './llmRequest';
+import type { GemmaWait } from './localModel';
 import { useProjectStore, type FileSummaryStatus } from './project';
 import { useSettingsStore } from './settings';
 import { useSummaryEditStore } from './summaryEdit';
@@ -57,6 +52,8 @@ export interface PipelineFailure {
   steps: PipelineStep[];
   step: PipelineStep;
   error: PipelineError;
+  /** The project model's provider then: its refused key says nothing about another provider's. */
+  provider: LlmProviderId;
   /** Access to the project folder ended: **Reconnect** before Resume. */
   reconnect: boolean;
   /**
@@ -67,11 +64,7 @@ export interface PipelineFailure {
 }
 
 export const PIPELINE_MESSAGES = {
-  keyMissing: {
-    claude: 'Enter your Claude API key first.',
-    gemini: 'Enter your Gemini API key first.',
-    foundry: 'Set up Microsoft Foundry in Settings first.',
-  } satisfies Record<CloudLlmProviderId, string>,
+  keyMissing: LLM_MISSING_MESSAGES,
   notOpen: "This transcript isn't open any more. Open it again, then try again.",
   unexpected: 'Something went wrong. Try again.',
 } as const;
@@ -105,9 +98,15 @@ export function usesModel(
 const GEMMA_STOPS = ['not-ready', 'no-card', 'memory', 'gpu'] as const;
 
 /**
- * Errors that would fail every session after this one too: stop the queue. Google doesn't document how to tell a spent
- * daily quota from a rate limit, so a Gemini rate limit stops it too (DECISIONS.md T15); the SDK has already retried.
- * Gemma's `too-long` fails only its session.
+ * Providers whose rate limit stops the queue; the SDK has already retried. Google doesn't document how to tell a spent
+ * daily quota from a rate limit (DECISIONS.md T15). A pay-as-you-go Foundry allows so few tokens a minute that the next
+ * sessions would meet the limit too (reference/foundry.md).
+ */
+const RATE_LIMIT_STOPS: readonly LlmProviderId[] = ['gemini', 'foundry'];
+
+/**
+ * Errors that would fail every session after this one too: stop the queue. One of them is whatever is fixed in Settings,
+ * such as the name of a Foundry deployment. Gemma's `too-long` fails only its session.
  */
 function stopsQueue(error: PipelineError, provider: LlmProviderId): boolean {
   if (!(error instanceof ProviderError)) return error.kind === 'permission';
@@ -115,7 +114,8 @@ function stopsQueue(error: PipelineError, provider: LlmProviderId): boolean {
   return (
     error.kind === 'auth' ||
     error.kind === 'quota' ||
-    (provider === 'gemini' && error.kind === 'rate_limit') ||
+    error.opts.fixIn === 'settings' ||
+    (error.kind === 'rate_limit' && RATE_LIMIT_STOPS.includes(provider)) ||
     (local !== undefined && (GEMMA_STOPS as readonly string[]).includes(local))
   );
 }
@@ -161,14 +161,18 @@ export const usePipelineStore = defineStore('pipeline', () => {
   );
   const isBusy = computed(() => jobs.value.length > 0);
 
-  /** The project provider's key is missing, or the last attempt said it doesn't work. Gemma has no key. */
+  /**
+   * The project provider's key is missing, or the last attempt said it doesn't work. Gemma has no key. Foundry needs more
+   * than one, and its resource can refuse a good key (its network rules), so its failures lead to Settings instead.
+   */
   const needsKey = computed(() => {
     const provider = settings.projectProvider;
-    if (!isCloudLlmProvider(provider)) return false;
+    if (!isCatalogProvider(provider)) return false;
     return (
-      settings.keyFor(provider).trim() === '' ||
+      settings.llmMissing(provider) === 'key' ||
       [...failures.value.values()].some(
-        (f) => f.error instanceof ProviderError && f.error.kind === 'auth',
+        (f) =>
+          f.provider === provider && f.error instanceof ProviderError && f.error.kind === 'auth',
       )
     );
   });
@@ -291,27 +295,18 @@ export const usePipelineStore = defineStore('pipeline', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      // Only a job that translates or summarises needs the model and the key (D62). Gemma has no key.
+      // Only a job that translates or summarises needs the model and the key (D62).
       const needsModel = usesModel(job.steps, job.current);
-      const cloud = isCloudLlmProvider(providerId) ? providerId : null;
-      const apiKey = needsModel && cloud ? settings.keyFor(cloud).trim() : '';
-      if (needsModel && cloud && apiKey === '') {
-        throw new ProviderError('auth', PIPELINE_MESSAGES.keyMissing[cloud]);
-      }
+      const missing = needsModel ? missingError(settings, providerId, 'auth') : null;
+      if (missing) throw missing;
       if (project.status !== 'ready' || !project.project) {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
       }
-      const model = settings.projectModel;
-      // Gemma runs on the saved card, and says when it waits to load or for another request (decision 13).
-      const local = cloud
-        ? undefined
-        : {
-            device: settings.llmDevice ?? null,
-            onActivity: (activity: LocalLlmActivity) => {
-              if (isCurrent()) gemma.value = gemmaWaitOf(activity);
-            },
-          };
-      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, { local }) : null;
+      const model = settings.currentModel(providerId, settings.projectModel);
+      const { apiKey, options } = llmRequestFor(settings, providerId, (wait) => {
+        if (isCurrent()) gemma.value = wait;
+      });
+      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, options) : null;
       const first = job.current ? job.steps.indexOf(job.current) : 0;
 
       for (const step of job.steps.slice(Math.max(first, 0))) {
@@ -347,6 +342,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
         steps: job.steps,
         step: latest.current ?? job.steps[0] ?? 'summarise',
         error,
+        provider: providerId,
         reconnect: error instanceof FolderError && error.kind === 'permission',
         partial: err instanceof TranslationError ? err.completed : latest.partial,
       });

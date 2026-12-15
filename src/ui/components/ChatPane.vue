@@ -165,21 +165,36 @@ defineExpose({ focusInput });
             :message="m"
             :corpus="chat.corpus"
             :note="gemmaLine"
+            :no-retry="chat.modelGone"
             @retry="retry"
           />
-          <ChatMessage v-else :message="m" :corpus="chat.corpus" :note="gemmaLine" @retry="retry" />
+          <ChatMessage
+            v-else
+            :message="m"
+            :corpus="chat.corpus"
+            :note="gemmaLine"
+            :no-retry="chat.modelGone"
+            @retry="retry"
+          />
         </template>
       </div>
 
-      <div v-if="chat.newSessionCount > 0" class="notice">
-        <p>{{ newSessions }}</p>
+      <!-- The chat can't go on (Phase 42): the other notices are about going on with it, so only this one shows. -->
+      <div v-if="chat.modelGone" class="notice">
+        <p>The Foundry model changed. Start a new chat to go on.</p>
         <button type="button" class="button" @click="newChat">New chat</button>
       </div>
-      <p v-if="chat.modelChanged" class="notice">The model change applies to your next chat.</p>
-      <!-- The sentence in its own p: a notice is a flex row, which would pull it apart around the kbd. -->
-      <div v-if="chat.isLong" class="notice">
-        <p>This chat is long. Type <kbd>/compact</kbd> to summarise it, or start a new chat.</p>
-      </div>
+      <template v-else>
+        <div v-if="chat.newSessionCount > 0" class="notice">
+          <p>{{ newSessions }}</p>
+          <button type="button" class="button" @click="newChat">New chat</button>
+        </div>
+        <p v-if="chat.modelChanged" class="notice">The model change applies to your next chat.</p>
+        <!-- The sentence in its own p: a notice is a flex row, which would pull it apart around the kbd. -->
+        <div v-if="chat.isLong" class="notice">
+          <p>This chat is long. Type <kbd>/compact</kbd> to summarise it, or start a new chat.</p>
+        </div>
+      </template>
       <div v-if="chat.saveError" class="notice" role="alert">
         <p>{{ chat.saveError }}</p>
         <button type="button" class="button" @click="chat.saveAgain()">Try again</button>
@@ -189,7 +204,14 @@ defineExpose({ focusInput });
       </p>
       <p v-if="chat.commandNote" class="note">{{ chat.commandNote }}</p>
 
-      <ChatInput ref="input" :running="chat.running" @send="send" @stop="chat.stop()" />
+      <ChatInput
+        ref="input"
+        v-model="ui.chatDraft"
+        :running="chat.running"
+        :blocked="chat.modelGone"
+        @send="send"
+        @stop="chat.stop()"
+      />
     </div>
     <!-- Outside the panel, so an answer that ends during a search is still announced. -->
     <p class="visually-hidden" role="status">{{ status }}</p>

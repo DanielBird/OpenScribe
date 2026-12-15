@@ -69,6 +69,15 @@ describe('ChatInput', () => {
     expect(wrapper!.emitted('send')).toEqual([['Next question']]);
   });
 
+  it('while the chat is blocked, sends nothing and keeps the text', async () => {
+    wrapper = mount(ChatInput, { props: { running: false, blocked: true } });
+    await box().setValue('Who charges?');
+    await box().trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('send')).toBeUndefined();
+    expect(box().element.value).toBe('Who charges?');
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined();
+  });
+
   it('focus() puts focus in the box', () => {
     show();
     (wrapper!.vm as unknown as { focus(): void }).focus();

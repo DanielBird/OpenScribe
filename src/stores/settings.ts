@@ -25,6 +25,8 @@ import type { GpuChoice, TranscriptionProviderId } from '../providers/transcript
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
+  FOUNDRY_MODEL_ID,
+  foundryChatModel,
   isCatalogProvider,
   isKnownModel,
   isProjectModel,
@@ -473,6 +475,19 @@ export const useSettingsStore = defineStore('settings', () => {
     };
   });
 
+  /**
+   * What `provider` still needs before a request: its key, or for Foundry its setup, which is more than a key. `null` for
+   * Gemma, whose own errors say that it isn't downloaded.
+   */
+  function llmMissing(provider: LlmProviderId): 'key' | 'setup' | null {
+    if (provider === 'foundry') return foundry.value ? null : 'setup';
+    return isCatalogProvider(provider) && keyFor(provider).trim() === '' ? 'key' : null;
+  }
+  /** The model that work on `provider` runs on and records: Foundry's is whatever its deployment runs now. */
+  function currentModel(provider: LlmProviderId, model: string): string {
+    return provider === 'foundry' ? (foundry.value?.deployment.model ?? model) : model;
+  }
+
   // --- Options ------------------------------------------------------------------------------------
 
   /** What can be chosen besides Auto-detect, A–Z by name (DECISIONS.md D37). */
@@ -586,6 +601,14 @@ export const useSettingsStore = defineStore('settings', () => {
   if (wasRetired(prefs.projectModel)) savePrefs({ projectModel: projectModel.value });
   /** Whose key the pipeline and the summaries use (DECISIONS.md D26). */
   const projectProvider = computed<LlmProviderId>(() => projectProviderOf(projectModel.value));
+  /**
+   * What a chat started now keeps as its model (Phase 42, decision 9): the project model, with Foundry's Claude model
+   * named. `null` while Foundry is chosen but not set up.
+   */
+  const projectChatModel = computed<string | null>(() => {
+    if (projectModel.value !== FOUNDRY_MODEL_ID) return projectModel.value;
+    return foundry.value && foundryChatModel(foundry.value.deployment.model);
+  });
 
   // --- Chat settings (D48) ------------------------------------------------------------------------
 
@@ -747,6 +770,8 @@ export const useSettingsStore = defineStore('settings', () => {
     foundryModel,
     setFoundryEndpoint,
     foundry,
+    llmMissing,
+    currentModel,
     rememberKeys,
     keyLocations,
     keyChecks,
@@ -777,6 +802,7 @@ export const useSettingsStore = defineStore('settings', () => {
     followPlayback,
     projectModel,
     projectProvider,
+    projectChatModel,
     agentEffort,
     agentToolBudget,
     agentReadingBudget,

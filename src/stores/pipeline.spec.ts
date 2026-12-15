@@ -9,10 +9,12 @@ import type { TranscriptDoc } from '../domain/transcript';
 import { staleTurnIds } from '../domain/translation';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
+import type { FoundrySetup } from '../providers/foundry/types';
 import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { clearCorpusCache } from '../storage/corpusCache';
 import { clearLastTranscript, saveTranscriptLink } from '../storage/idb';
+import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
@@ -58,12 +60,14 @@ type Respond = (req: StructuredRequest<unknown>, n: number) => unknown;
 function fakeClaude(folder: MemoryFolder | null = null) {
   const requests: Request[] = [];
   const writesAt: number[] = [];
-  const state: { respond: Respond | null; local: LocalLlmOptions | undefined } = {
-    respond: null,
-    local: undefined,
-  };
+  const state: {
+    respond: Respond | null;
+    local: LocalLlmOptions | undefined;
+    foundry: FoundrySetup | undefined;
+  } = { respond: null, local: undefined, foundry: undefined };
   setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
     state.local = options?.local;
+    state.foundry = options?.foundry;
     return {
       id,
       model,
@@ -801,6 +805,104 @@ describe('Summarise in Project mode', () => {
       await pipeline.summarise(docs.map((d) => d.id));
       expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'ok']);
       expect(pipeline.stopped).toBeNull();
+    });
+  });
+
+  describe('with Claude in Foundry (Phase 42)', () => {
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** The project on Foundry, with no Claude key. */
+    function useFoundry() {
+      const settings = useSettingsStore();
+      settings.claudeKey = '';
+      settings.projectModel = 'foundry';
+      return settings;
+    }
+
+    it('translates and summarises on the deployment, and records the Claude model', async () => {
+      const doc = german('s1');
+      const folder = memoryFolder('P', projectFiles([doc]));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      const settings = useFoundry();
+      setUpFoundry(settings, 'claude-opus-5-5');
+      const pipeline = usePipelineStore();
+      expect(pipeline.needsKey).toBe(false);
+      await pipeline.summarise([doc.id]);
+
+      expect(llm.requests.map((r) => [r.provider, r.model, r.apiKey])).toEqual([
+        ['foundry', 'claude-opus-5-5', ''],
+        ['foundry', 'claude-opus-5-5', ''],
+      ]);
+      expect(llm.state.foundry).toEqual(settings.foundry);
+      const made = { provider: 'foundry', model: 'claude-opus-5-5' };
+      expect(docOf(folder, doc).translations.en).toMatchObject(made);
+      expect(summaryOf(folder, doc)).toMatchObject(made);
+      for (const path of [transcriptPath(doc), summaryPath(doc)]) {
+        expect(folder.text(path)).not.toContain(TEST_DEPLOYMENT);
+      }
+    });
+
+    it('offers Settings while Foundry isn’t set up, asks for no key, and Resume goes on once it is', async () => {
+      const docs = [1, 2].map((n) => withTranslation(german(`s${n}`, n)));
+      const folder = memoryFolder('P', projectFiles(docs));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      const settings = useFoundry();
+      const pipeline = usePipelineStore();
+      await pipeline.summarise(docs.map((d) => d.id));
+      expect(llm.requests).toEqual([]);
+      expect(pipeline.needsKey).toBe(false);
+      expect(pipeline.stopped).toMatchObject({
+        userMessage: PIPELINE_MESSAGES.keyMissing.foundry,
+        opts: { fixIn: 'settings' },
+      });
+
+      setUpFoundry(settings);
+      await pipeline.resume();
+      expect(pipeline.statusOf('s1')).toBe('ok');
+    });
+
+    it.each([
+      ['a deployment that isn’t there', 'validation', { fixIn: 'settings' }],
+      ['a resource that refuses the request', 'auth', { status: 403 }],
+      ['a rate limit', 'rate_limit', { status: 429 }],
+    ] as const)('stops the queue on %s, and asks for no key', async (_case, kind, opts) => {
+      const docs = [1, 2, 3].map((n) => withTranslation(german(`s${n}`, n)));
+      const folder = memoryFolder('P', projectFiles(docs));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      const settings = useFoundry();
+      setUpFoundry(settings);
+      llm.state.respond = () => {
+        throw new ProviderError(kind, 'No.', opts);
+      };
+      const pipeline = usePipelineStore();
+      await pipeline.summarise(docs.map((d) => d.id));
+      expect(llm.requests).toHaveLength(1);
+      expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'none', 'none']);
+      expect(pipeline.stopped).toMatchObject({ kind });
+      expect(pipeline.needsKey).toBe(false);
+      // Nor does it say anything about Claude's key after a switch to Claude.
+      settings.claudeKey = 'test-key';
+      settings.projectModel = 'claude-sonnet-5-5';
+      expect(pipeline.needsKey).toBe(false);
+    });
+
+    it('goes on past a bad request, which is only that session’s', async () => {
+      const docs = [1, 2].map((n) => withTranslation(german(`s${n}`, n)));
+      const folder = memoryFolder('P', projectFiles(docs));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      setUpFoundry(useFoundry());
+      llm.state.respond = (_req, n) => {
+        if (n === 0) throw new ProviderError('validation', 'Too long.', { status: 413 });
+        return undefined;
+      };
+      const pipeline = usePipelineStore();
+      await pipeline.summarise(docs.map((d) => d.id));
+      expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'ok']);
     });
   });
 

@@ -9,7 +9,7 @@ from the colleague's own Azure resource. Foundry is one more choice beside Eleve
 
 The HTML file doesn't change.
 
-**Coding best practices:** Implementation should aim to follow the SOLID programming principles.  
+**Coding best practices:** Implementation should aim to follow the SOLID programming principles. Don't commit changes - leave that to the maintainer.   
 
 **Status of the plan:** planned on 2026-12-14 from the maintainer's request ("add support for Azure AI Foundry … bring
 your own keys … the endpoint and API key … at least two different models, one for transcription and one for everything
@@ -381,7 +381,11 @@ tables here, where they differ.
      on." with **New chat**, as the new-sessions notice has (D13: one notice, not both). A question already typed stays in
      the box. Setting the model back lets the chat go on. Choosing another project model, or a new name for a deployment
      of the same model, doesn't stop it. Specs for each.
-   - Where a missing key opens `KeyDialog`, Foundry opens Settings instead: it needs more than a key.
+   - Where a missing key opens `KeyDialog`, a Foundry that isn't set up fails at once with **Open Settings**, as Gemma does
+     before its download (maintainer, 2026-12-15): it needs more than a key.
+   - **Resume** of a translation after the Claude model changed in Settings keeps the finished batches, goes on with the
+     new model and records it (maintainer, 2026-12-15), as **Update English** does.
+   - A rate limit stops the pipeline's queue, as Gemini's does (maintainer, 2026-12-15).
    - The chat's cost uses the deployment's model's prices.
 5. **UI for Claude in Foundry** (desktop only)
    - `FoundrySection.vue` in Settings (decision 3). Its Verify shows two lines, speech first: Claude's check runs in
@@ -895,3 +899,34 @@ by hand until task 9).
   the SDK throws a failed fetch as an `AnthropicError`; no reply has started then, so the agent doesn't ask again.
 - **Sonnet 5.5's cache reads cost $0.10** in `MODEL_PRICES`, not $0.20. `PROJECTS.md`'s costs per question weren't worked out
   again. Saved chats keep the cost they were saved with.
+
+**2026-12-15, task 4 (the stores):** translation, the pipeline and the chat run on Claude in Foundry and record decision 9's
+provider and model. Nothing offers it yet, and it has run only against faked providers.
+
+*Built:*
+- **`stores/llmRequest.ts`** is the one place that tells the providers apart by what they need: `missingError` (what to say
+  before a request can be made) and `llmRequestFor` (the key and the options). The three stores had a copy each.
+- **`settings.ts`:** `llmMissing(provider)` is `'key'`, `'setup'` or `null`. `currentModel(provider, model)` and
+  `projectChatModel` turn `foundry` into the deployment's Claude model.
+- **`chat.modelGone`** is true while Settings names another Claude model than the chat's. The store then sends nothing, the
+  pane shows one notice in place of the other three, and **Send** and **Try again** are off.
+
+*Decided here:*
+- **A chat started while Foundry isn't set up has no model yet.** Its first question fails with **Open Settings**, and **Try
+  again** takes whichever model was chosen there.
+- **Any error with `fixIn: 'settings'` stops the queue,** not only Foundry's 404: the next sessions would meet it too.
+- **A refused key counts only for the provider that refused it** (`PipelineFailure.provider`). Before, any provider's refused
+  key made the pipeline ask for the current provider's, in both builds.
+
+*Also changed, in both builds:* a question typed but not sent is kept while another page is open (`useProjectUi().chatDraft`).
+The chat's box was emptied by going to Settings, which is where a Foundry model is changed.
+
+*For task 5:*
+- `TranslateDialog` still works out its missing key itself. Use `settings.llmMissing`, and no key field for Foundry, also after
+  a 401 or 403. `AddToProjectDialog` and `SummariseDialog` do so already.
+- `ProjectModelSelect` doesn't list `foundry`. A saved one that isn't set up should stay chosen, as Gemma does.
+- **Add to project** with **Summarise** ticked and Foundry not set up fails before the save, and **Resume** does both. The box
+  starts unticked then.
+
+*Definition of Done:* all checks pass, with the e2e suite at `--workers=4`. The chat was also tried in the dev server's desktop
+mode with a fake agent. The HTML file contains no Foundry host or SDK (searched by hand until task 9).

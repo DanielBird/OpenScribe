@@ -10,6 +10,7 @@ import { FolderError } from '../../storage/folder';
 import { CHAT_MESSAGES, useChatStore } from '../../stores/chat';
 import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
+import { setUpFoundry } from '../../testing/foundry';
 import { COLLEAGUE, makeChatFile, makeProjectFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
@@ -315,6 +316,61 @@ describe('ChatPane', () => {
     await flushPromises();
     expect(wrapper!.find('.notice').exists()).toBe(false);
     expect(useChatStore().messages).toHaveLength(0);
+  });
+
+  it('keeps a question that isn’t sent yet while another page is open', async () => {
+    show();
+    await box().setValue('Who charges at night?');
+    wrapper!.unmount();
+    show();
+    expect(box().element.value).toBe('Who charges at night?');
+  });
+
+  describe('when the Foundry deployment runs another model (Phase 42)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      settings.projectModel = 'foundry';
+    });
+
+    it('shows one notice, keeps the typed question, and New chat sends it', async () => {
+      runs = [done('One.'), done('Two.')];
+      show();
+      await ask('Who charges?');
+      const project = useProjectStore();
+      project.sessions = [...project.sessions, makeProjectSession(makeSessionText(3))];
+      await box().setValue('And by day?');
+      useSettingsStore().foundryModel = 'claude-opus-5-5';
+      await flushPromises();
+
+      expect(wrapper!.findAll('.notice')).toHaveLength(1);
+      expect(wrapper!.get('.notice p').text()).toBe(
+        'The Foundry model changed. Start a new chat to go on.',
+      );
+      await box().trigger('keydown', { key: 'Enter' });
+      await flushPromises();
+      expect(made).toHaveLength(1);
+      expect(box().element.value).toBe('And by day?');
+
+      await wrapper!.get('.notice button').trigger('click');
+      expect(wrapper!.find('.notice').exists()).toBe(false);
+      expect(box().element.value).toBe('And by day?');
+      await box().trigger('keydown', { key: 'Enter' });
+      await flushPromises();
+      expect(made.at(-1)).toEqual({ id: 'foundry', model: 'foundry:claude-opus-5-5' });
+      expect(box().element.value).toBe('');
+    });
+
+    it('has no Try again beside an answer that failed', async () => {
+      runs = [() => Promise.reject(new ProviderError('server', 'Busy.'))];
+      show();
+      await ask('Who charges?');
+      expect(button('Try again')).toBeDefined();
+      useSettingsStore().foundryModel = 'claude-opus-5-5';
+      await flushPromises();
+      expect(button('Try again')).toBeUndefined();
+    });
   });
 
   it('says a session in the singular, and notices a long chat', async () => {

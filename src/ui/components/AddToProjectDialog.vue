@@ -7,6 +7,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useProjectUi } from '../composables/useProjectUi';
 import { isCloudLlmProvider } from '../../domain/transcript';
+import { isCatalogProvider } from '../../providers/llm/models';
 import { PROVIDER_NAMES } from '../providerNames';
 import ApiKeyField from './ApiKeyField.vue';
 import BriefDialog from './BriefDialog.vue';
@@ -16,7 +17,7 @@ import ProjectModelSelect from './ProjectModelSelect.vue';
 // The choices for **Add to project** (Phase 15): which project (a recent one, D49, or open, create or reconnect one
 // here), whether to summarise now (D62), and for a summary the project model (the setting the Analyse header shows),
 // its provider's key if it's missing (Claude or Gemini, D26), and where the text goes. The work runs after the dialog
-// closes, in the actions row.
+// closes, in the actions row. A Foundry that isn't set up is said there too, with **Open Settings** (Phase 42).
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ add: [options: { summarise: boolean }]; cancel: [] }>();
 
@@ -37,9 +38,10 @@ const keyNeeded = ref(false);
 const cloud = computed(() =>
   isCloudLlmProvider(settings.projectProvider) ? settings.projectProvider : null,
 );
-const keyMissing = computed(
-  () => cloud.value !== null && settings.keyFor(cloud.value).trim() === '',
-);
+/** The provider whose key can be asked for here: Foundry needs more than one. */
+const keyed = computed(() => (isCatalogProvider(settings.projectProvider) ? cloud.value : null));
+const missing = computed(() => settings.llmMissing(settings.projectProvider));
+const keyMissing = computed(() => missing.value === 'key');
 const names = computed(() => (cloud.value ? PROVIDER_NAMES[cloud.value] : null));
 const ready = computed(() => project.status === 'ready');
 const loading = computed(() => project.status === 'loading');
@@ -60,7 +62,7 @@ const canChoose = computed(() => {
 const locked = computed(() => pipeline.isBusy || chat.running);
 const showSelect = computed(() => canChoose.value && project.recentProjects.length > 1);
 /**
- * **Summarise** (D62): ticked when the dialog opens if the key is saved. Offered only for a new add: when the dialog is
+ * **Summarise** (D62): ticked when the dialog opens if the model can be used. Offered only for a new add: when the dialog is
  * here only for the key, the job it resumes makes a summary.
  */
 const summarise = ref(true);
@@ -86,7 +88,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    summarise.value = !keyMissing.value;
+    summarise.value = missing.value === null;
     keyNeeded.value = pipeline.needsKey;
     project.notice = null;
     announcement.value = '';
@@ -257,9 +259,9 @@ async function onConfirm(): Promise<void> {
         </div>
 
         <ApiKeyField
-          v-if="keyNeeded && cloud && names"
-          :key="cloud"
-          :provider="cloud"
+          v-if="keyNeeded && keyed && names"
+          :key="keyed"
+          :provider="keyed"
           :label="names.keyLabel"
         />
 
