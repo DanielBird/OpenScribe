@@ -39,12 +39,54 @@ describe('parseFoundryError', () => {
   const PROSE =
     'MAI service returned an error: ServiceUnavailable - ' +
     '{"error":{"code":"diarization_unavailable","message":"Diarization is unavailable."}}';
-  const FROM_MAI = { code: 'diarization_unavailable', message: 'Diarization is unavailable.' };
+  const FROM_MAI = {
+    code: 'diarization_unavailable',
+    message: 'MAI service returned an error: ServiceUnavailable - Diarization is unavailable.',
+  };
 
   it('reads MAI’s prose around JSON, as the body or as the message', () => {
     expect(parseFoundryError(PROSE)).toEqual(FROM_MAI);
     const wrapped = JSON.stringify({ error: { code: 'ServiceUnavailable', message: PROSE } });
     expect(parseFoundryError(wrapped)).toEqual(FROM_MAI);
+  });
+
+  it('reads the deepest of several nested errors, which Microsoft allows', () => {
+    const body = {
+      error: {
+        code: 'InvalidRequest',
+        message: 'Invalid request.',
+        innerError: {
+          code: 'InvalidRequest',
+          message: 'Invalid audio.',
+          innerError: { code: 'AudioLengthLimitExceeded' },
+        },
+      },
+    };
+    expect(parseFoundryError(JSON.stringify(body))).toEqual({
+      code: 'AudioLengthLimitExceeded',
+      message: 'Invalid audio.',
+    });
+  });
+
+  it('keeps the words around the JSON', () => {
+    const message = 'Daily audio limit: {"error":{"code":"429","message":"Too many."}} Wait.';
+    expect(parseFoundryError(JSON.stringify({ error: { code: 'x', message } }))).toEqual({
+      code: '429',
+      message: 'Daily audio limit: Too many. Wait.',
+    });
+  });
+
+  it('keeps plain text, and prose whose JSON has no message', () => {
+    expect(parseFoundryError(' Bad gateway\n')).toEqual({ message: 'Bad gateway' });
+    const prose = 'MAI failed: {"error":{"code":"busy"}}';
+    expect(parseFoundryError(prose)).toEqual({ code: 'busy', message: prose });
+  });
+
+  it('does not take JSON quoted in a message for an error', () => {
+    const message = 'Invalid phrase {"code":"x"}.';
+    expect(
+      parseFoundryError(JSON.stringify({ error: { code: 'InvalidArgument', message } })),
+    ).toEqual({ code: 'InvalidArgument', message });
   });
 
   it('keeps a message that has braces but no JSON', () => {
@@ -53,7 +95,7 @@ describe('parseFoundryError', () => {
     });
   });
 
-  it.each(['', 'Bad gateway', '<html>{}</html>', '[1]', '{"error":', '{"error":null}', '{}'])(
+  it.each(['', '<html>{}</html>', '[1]', '{"error":', '{"error":null}', '{}'])(
     'gives nothing for %j',
     (body) => {
       expect(parseFoundryError(body)).toEqual({});

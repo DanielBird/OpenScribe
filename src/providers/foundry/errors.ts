@@ -32,36 +32,64 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-/** The JSON object in `text`, which may have prose around it. */
-function objectIn(text: string): Record<string, unknown> | null {
-  const start = text.indexOf('{');
-  if (start === -1) return null;
+function parseObject(text: string): Record<string, unknown> | null {
   try {
-    const json: unknown = JSON.parse(text.slice(start, text.lastIndexOf('}') + 1));
+    const json: unknown = JSON.parse(text);
     return isRecord(json) ? json : null;
   } catch {
     return null;
   }
 }
 
+/** The error in `json`, with or without an `error` around it. Each nested `innerError` is more specific. */
+function errorIn(json: Record<string, unknown>): FoundryErrorBody {
+  const result: FoundryErrorBody = {};
+  let level: unknown = isRecord(json.error) ? json.error : json;
+  while (isRecord(level)) {
+    const code = textOf(level.code);
+    const message = textOf(level.message);
+    if (code !== undefined) result.code = code;
+    if (message !== undefined) result.message = message;
+    level = level.innerError;
+  }
+  return result;
+}
+
 /**
- * The code and message of an error body (docs/reference/foundry.md, "Errors"). Azure sends JSON, sometimes with a more
- * specific error nested in it. An error passed on from MAI is prose around JSON, as the body or as Azure's message.
- * Anything else yields nothing.
+ * Reads prose that may have an error's JSON in it. The JSON becomes its own message and the words around it stay, since
+ * they can say what the JSON doesn't. JSON that isn't an error, such as a quoted part of the request, is only text.
+ */
+function readProse(text: string): FoundryErrorBody {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}') + 1;
+  const json = start === -1 ? null : parseObject(text.slice(start, end));
+  if (!json) return { message: text };
+  const { code, message } = errorIn(json);
+  if (!isRecord(json.error) && (code === undefined || message === undefined)) {
+    return { message: text };
+  }
+  const inner = message === undefined ? {} : readProse(message);
+  const result: FoundryErrorBody = {
+    message:
+      inner.message === undefined ? text : text.slice(0, start) + inner.message + text.slice(end),
+  };
+  const specific = inner.code ?? code;
+  if (specific !== undefined) result.code = specific;
+  return result;
+}
+
+/**
+ * The code and message of an error body (docs/reference/foundry.md, "Errors"). Azure sends JSON, sometimes with more
+ * specific errors nested in it. An error passed on from MAI is prose around JSON, as the body or as Azure's message.
+ * Other plain text is the message. A web page, broken JSON or an empty body yields nothing.
  */
 export function parseFoundryError(bodyText: string): FoundryErrorBody {
-  const json = objectIn(bodyText);
-  if (!json) return {};
-  const error = isRecord(json.error) ? json.error : json;
-  const nested = isRecord(error.innerError) ? error.innerError : {};
-  const message = textOf(nested.message) ?? textOf(error.message);
-  const passedOn = message === undefined ? {} : parseFoundryError(message);
-  const result: FoundryErrorBody = {};
-  const code = passedOn.code ?? textOf(nested.code) ?? textOf(error.code);
-  if (code !== undefined) result.code = code;
-  const reason = passedOn.message ?? message;
-  if (reason !== undefined) result.message = reason;
-  return result;
+  const text = bodyText.trim();
+  const json = parseObject(text);
+  if (!json) return text === '' || /^[<[{]/.test(text) ? {} : readProse(text);
+  const error = errorIn(json);
+  // What the message passes on is more specific than the code beside it.
+  return error.message === undefined ? error : { ...error, ...readProse(error.message) };
 }
 
 export interface FoundryFailure extends FoundryErrorBody {

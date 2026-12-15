@@ -1092,6 +1092,25 @@ describe('settings store', () => {
       expect(useSettingsStore().translationModel).toBe('claude-sonnet-5-5');
     });
 
+    it('follows a change of the deployment’s model', () => {
+      save({ translationProvider: 'foundry', foundry: SAVED });
+      const settings = useSettingsStore();
+      settings.foundryModel = 'claude-sonnet-5-5';
+      expect(settings.translationModel).toBe('claude-sonnet-5-5');
+      expect(storedPrefs()).toMatchObject({ translationModel: 'claude-sonnet-5-5' });
+
+      settings.translationProvider = 'gemini';
+      settings.translationModel = 'gemini-4-carbon';
+      settings.foundryModel = 'claude-opus-5-5';
+      expect(settings.translationModel).toBe('gemini-4-carbon');
+    });
+
+    it('refuses a key pasted as the endpoint, and saves nothing', () => {
+      const settings = useSettingsStore();
+      expect(settings.setFoundryEndpoint('0123456789abcdef0123456789abcdef')).toBe(false);
+      expect(localStorage.getItem('describe.v1.prefs')).toBeNull();
+    });
+
     it('is nowhere in the web build, which leaves the saved values alone', () => {
       vi.stubGlobal('__DESKTOP__', false);
       const saved = {

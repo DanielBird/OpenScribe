@@ -541,10 +541,22 @@ export const useSettingsStore = defineStore('settings', () => {
       ? prefs.translationProvider
       : 'claude';
   const translationProvider = ref<LlmProviderId>(savedTranslationProvider);
-  /** Always one of the provider's models: an unknown or outdated saved model falls back to the default. */
-  const translationModel = ref<string>(
+  const chosenTranslationModel = ref<string>(
     translationModelFor(savedTranslationProvider, prefs.translationModel, prefs.foundry?.model),
   );
+  /**
+   * Always one of the provider's models: an unknown or outdated saved model falls back to the default. Foundry's is
+   * always the one its deployment runs now, so a change in Settings can't leave an old one here.
+   */
+  const translationModel = computed<string>({
+    get: () =>
+      translationProvider.value === 'foundry'
+        ? translationModelFor('foundry', undefined, foundryModel.value)
+        : chosenTranslationModel.value,
+    set: (model) => {
+      chosenTranslationModel.value = model;
+    },
+  });
   const hideTranslationNotice = ref(prefs.hideTranslationNotice);
   watch(
     [translationProvider, translationModel],

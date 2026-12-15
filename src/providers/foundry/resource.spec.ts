@@ -46,6 +46,7 @@ describe('parseFoundryResource', () => {
     ['a hyphen first in a host', 'https://-contoso.services.ai.azure.com/'],
     ['a path after the name', 'contoso/evil'],
     ['a space in the name', 'con toso'],
+    ['a key of 32 hex digits', '0123456789abcdef0123456789ABCDEF'],
   ])('refuses %s', (_, input) => {
     expect(parseFoundryResource(input)).toBeNull();
   });

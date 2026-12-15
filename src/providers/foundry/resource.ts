@@ -16,9 +16,13 @@ export function isFoundryResourceName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/.test(name);
 }
 
+/** One form of Azure's keys. As a name it would be saved outside secrets.ts and become part of a host. */
+const looksLikeKey = (text: string) => /^[0-9a-f]{32}$/.test(text);
+
 /** The resource's name from an endpoint of the resource or the bare name; null for anything else (decision 2). */
 export function parseFoundryResource(input: string): string | null {
   const text = input.trim().toLowerCase();
+  if (looksLikeKey(text)) return null;
   if (isFoundryResourceName(text)) return text;
   let url: URL;
   try {

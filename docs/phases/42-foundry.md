@@ -230,8 +230,8 @@ tables here, where they differ.
     (`npm run notices`), which gain `@opentelemetry/api`.
 12. **Ready for Azure CLI sign-in later, without building it.** Every Foundry request takes a `FoundryAuth`, which has
     one kind now, `{ kind: 'key', key }`. Both providers get the whole `FoundryConnection` (the transcription provider
-    as `TranscriptionInput.foundry`, not as a key in `apiKey`). The speech request turns its auth into a header in
-    one function (`authHeaders`), and the Claude client into `apiKey` (`foundryClient`). A later phase adds
+    as `TranscriptionInput.foundry`, not as a key in `apiKey`). The speech request gets its header, and the secret to
+    remove from errors, from one asynchronous function (`speechSignIn`), and the Claude client into `apiKey` (`foundryClient`). A later phase adds
     `{ kind: 'entra', token(scope) }`, where Rust runs `az account get-access-token`: the speech request then sends
     `Authorization: Bearer`, the Claude client gets `azureADTokenProvider`, and no request code changes. Being desktop-only is what makes this possible: the HTML
     file can't run `az`. D66 records it.
@@ -335,7 +335,7 @@ tables here, where they differ.
 
 2. **The connection** (`src/providers/foundry/`, `src/storage/secrets.ts`, `src/stores/settings.ts`)
    - `resource.ts`: `parseFoundryResource`, `speechUrl`, `claudeBaseUrl` (Contracts). `auth.ts`: `FoundryAuth`,
-     `authHeaders`. `types.ts`: `FoundryConnection`, `FoundryDeployment`, `FoundrySetup`, `FOUNDRY_CLAUDE_MODELS`.
+     `speechSignIn`. `types.ts`: `FoundryConnection`, `FoundryDeployment`, `FoundrySetup`, `FOUNDRY_CLAUDE_MODELS`.
      `errors.ts`: the status mapping of decision 13 that both halves share.
    - `secrets.ts`: `KeyProvider` gains `'foundry'`, and `KEY_PROVIDERS` lists it.
    - `settings.ts`: prefs gain `foundry: { resource, deployment, model }` (optional, `.catch(undefined)`), and computed
@@ -474,8 +474,12 @@ export function claudeBaseUrl(resource: string): string;
 // src/providers/foundry/auth.ts
 /** How DeScribe signs in to Foundry: a key now; an Entra token from the Azure CLI later (decision 12). */
 export type FoundryAuth = { kind: 'key'; key: string };
-/** The speech request's auth header. */
-export function authHeaders(auth: FoundryAuth): Record<string, string>;
+/** What one speech request needs: its headers, and what to remove from its errors. A promise, since a token is fetched. */
+export interface SpeechSignIn {
+  headers: Record<string, string>;
+  secret: string;
+}
+export function speechSignIn(auth: FoundryAuth): Promise<SpeechSignIn>;
 
 // src/providers/foundry/types.ts
 export const FOUNDRY_CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'] as const;
@@ -814,3 +818,21 @@ to be added there.
 
 *Outside this phase:* `a11y.e2e.ts` "Project: every state, search results and the Brief dialog" hits its 30 s timeout when the
 whole suite runs with the default workers on the maintainer's PC, with and without task 2. With `--workers=4` the suite passes.
+
+**2026-12-15, audit of task 2:** four fixes, none of them visible yet.
+- **A key pasted as the endpoint is refused.** Azure's 32-digit hex keys have the form of a resource name, so one would have
+  been saved with the prefs and used as a host. A resource really named like that can still be given by its full endpoint.
+- **`settings.translationModel` follows `foundryModel`** while the provider is Foundry. It was worked out once, at start.
+- **`authHeaders` is now `speechSignIn(auth)`,** a promise of the headers and the secret, since a token has to be fetched.
+- **`parseFoundryError`** reads every level of `innerError`, keeps plain text and the words around MAI's JSON (so a message can
+  start "MAI service returned an error: …"), and takes JSON in a message for an error only if it has the form of one.
+
+*For later tasks:*
+- **Task 4:** a run's model is fixed when it starts, but the deployment is read at each request. **Resume** after a change in
+  Settings must not record the old model.
+- **Task 4:** a 404 is `validation`, which doesn't stop the pipeline's queue, so a wrong deployment name fails every queued
+  session in turn. `stopsQueue` needs a Foundry case.
+- **Tasks 4 and 5:** a 403 is `auth`, which the stores and dialogs read as a wrong key. For Foundry it may be the resource's
+  network rules, so don't ask for a key.
+- **Task 7 before task 8:** until the provider exists, a saved `foundry` engine makes the settings store throw when the desktop
+  app starts. Setup must not offer it earlier.
