@@ -9,12 +9,10 @@ import OpenSettingsButton from './OpenSettingsButton.vue';
 // A `/compact` in the project chat (Phase 22, D33): a divider, since the agent now remembers only its summary of the
 // messages above it. The summary and its cost open under it; opening moves nothing already shown.
 // `note`: what the running compaction waits for ("Loading Gemma…", Phase 40), in place of "Compacting…".
-// `noRetry`: the chat can't go on, so **Try again** would do nothing.
 defineProps<{
   message: ChatCompactionMessage;
   corpus: CorpusReader | null;
   note?: string;
-  noRetry?: boolean;
 }>();
 const emit = defineEmits<{ retry: [] }>();
 </script>
@@ -34,7 +32,7 @@ const emit = defineEmits<{ retry: [] }>();
     </p>
     <div v-else-if="message.error" class="error">
       <p>{{ message.error.userMessage }}</p>
-      <button v-if="!noRetry" type="button" class="button" @click="emit('retry')">Try again</button>
+      <button type="button" class="button" @click="emit('retry')">Try again</button>
       <OpenSettingsButton :error="message.error" />
       <ErrorDetails :error="message.error" />
     </div>

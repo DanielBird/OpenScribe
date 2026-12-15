@@ -28,7 +28,7 @@ test('Settings has no Microsoft Foundry band, and About says nothing of it', asy
 
 test('the Translate dialog offers Claude and Gemini only', async ({ page }) => {
   await page.addInitScript(() => {
-    const foundry = { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' };
+    const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
     localStorage.setItem(
       'describe.v1.prefs',
       JSON.stringify({ translationProvider: 'foundry', foundry }),
@@ -47,13 +47,19 @@ test('the Translate dialog offers Claude and Gemini only', async ({ page }) => {
   await expect(dialog).not.toContainText('Foundry');
 });
 
-test('the project model list has no Claude in Foundry', async ({ page }) => {
+test('the project model list has no Foundry models, not even a saved one', async ({ page }) => {
+  await page.addInitScript(() => {
+    const prefs = { projectModel: 'foundry:claude-opus-5-5' };
+    localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
+  });
   await useProjectFolder(page, { 'Hearing at home': projectFiles([]) });
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
   await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
-  const options = page.getByRole('combobox', { name: 'Model' }).locator('option');
+  const model = page.getByRole('combobox', { name: 'Model' });
+  await expect(model).toHaveValue('claude-sonnet-5-5');
+  const options = model.locator('option');
   await expect(options).toHaveText([
     'Sonnet 5.5',
     'Opus 5.5',
@@ -64,7 +70,7 @@ test('the project model list has no Claude in Foundry', async ({ page }) => {
 
 test('Setup offers no engine, and asks for the ElevenLabs key', async ({ page }) => {
   await page.addInitScript(() => {
-    const foundry = { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' };
+    const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
     localStorage.setItem(
       'describe.v1.prefs',
       JSON.stringify({ transcriptionEngine: 'foundry', foundry }),

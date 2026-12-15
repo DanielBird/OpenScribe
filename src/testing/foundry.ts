@@ -6,12 +6,12 @@ import type { useSettingsStore } from '../stores/settings';
 /** A name that says nothing about the model, so a spec can check that no file has it. */
 export const TEST_DEPLOYMENT = 'contoso-deployment-7';
 
+/** Foundry with a deployment of `model` alone. */
 export function setUpFoundry(
   settings: ReturnType<typeof useSettingsStore>,
   model: FoundryClaudeModel = 'claude-sonnet-5-5',
 ): void {
   settings.foundryResource = 'contoso';
   settings.foundryKey = 'test-key-foundry';
-  settings.foundryDeployment = TEST_DEPLOYMENT;
-  settings.foundryModel = model;
+  settings.foundryDeployments = { [model]: TEST_DEPLOYMENT };
 }

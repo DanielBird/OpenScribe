@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { verifyFoundry } from '../../providers';
+import type { FoundryCheckResults, verifyFoundry } from '../../providers';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../../testing/foundry';
 import FoundrySection from './FoundrySection.vue';
@@ -13,6 +13,8 @@ vi.mock('../../providers', async (original) => ({
 }));
 
 const WORKS = { ok: true, message: 'It works.' };
+const SONNET_NAME = 'Sonnet 5.5 deployment name';
+const OPUS_NAME = 'Opus 5.5 deployment name';
 const REFUSED = "Paste the endpoint from your resource's Keys and Endpoint page.";
 
 describe('FoundrySection (Phase 42)', () => {
@@ -41,7 +43,8 @@ describe('FoundrySection (Phase 42)', () => {
     const found = wrapper!.findAll('label').find((l) => l.text() === label)!;
     return wrapper!.get<HTMLInputElement>(`#${found.attributes('for')}`);
   };
-  const radio = (label: string) =>
+  const labels = () => wrapper!.findAll('label').map((l) => l.text());
+  const tickBox = (label: string) =>
     wrapper!
       .findAll('label')
       .find((l) => l.text() === label)!
@@ -59,19 +62,16 @@ describe('FoundrySection (Phase 42)', () => {
     await field('Endpoint').trigger('change');
   }
 
-  it('has a labelled control for each part, and presumes no model', () => {
+  it('has a labelled control for each part, and presumes no deployment', () => {
     mountSection();
     expect(wrapper!.get('h2').text()).toBe('Microsoft Foundry');
-    expect(wrapper!.findAll('label').map((l) => l.text())).toEqual([
-      'Endpoint',
-      'API key',
-      'Sonnet 5.5',
-      'Opus 5.5',
-      'Deployment name',
-    ]);
-    expect(wrapper!.get('legend').text()).toBe('Claude model');
-    expect(radio('Sonnet 5.5').element.checked).toBe(false);
-    expect(radio('Opus 5.5').element.checked).toBe(false);
+    expect(labels()).toEqual(['Endpoint', 'API key', 'Sonnet 5.5', 'Opus 5.5']);
+    const group = wrapper!.get('[role="group"]');
+    expect(wrapper!.get(`#${group.attributes('aria-labelledby')}`).text()).toBe(
+      'Claude deployments',
+    );
+    expect(tickBox('Sonnet 5.5').element.checked).toBe(false);
+    expect(tickBox('Opus 5.5').element.checked).toBe(false);
   });
 
   it('keeps the resource’s name from a pasted address, and shows it', async () => {
@@ -111,52 +111,47 @@ describe('FoundrySection (Phase 42)', () => {
     expect(wrapper!.text()).toContain(REFUSED);
   });
 
-  it('sets Foundry up, with the model’s id as the deployment’s usual name', async () => {
+  it('sets up a deployment for each model ticked, with the model’s id as its usual name', async () => {
     const settings = mountSection();
     await enterEndpoint('contoso');
     await field('API key').setValue('test-key');
-    expect(field('Deployment name').attributes('placeholder')).toBeUndefined();
-    await radio('Opus 5.5').setValue(true);
-    expect(field('Deployment name').attributes('placeholder')).toBe('claude-opus-5-5');
-    expect(settings.foundry?.deployment).toEqual({
-      name: 'claude-opus-5-5',
-      model: 'claude-opus-5-5',
-    });
-    await field('Deployment name').setValue('team-claude');
-    expect(settings.foundry?.deployment.name).toBe('team-claude');
-  });
+    expect(labels()).not.toContain(OPUS_NAME);
+    await tickBox('Opus 5.5').setValue(true);
+    expect(field(OPUS_NAME).attributes('placeholder')).toBe('claude-opus-5-5');
+    expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
 
-  it('forgets the deployment’s name when the model changes, not when it is first chosen', async () => {
-    const settings = mountSection();
-    await enterEndpoint('contoso');
-    await field('API key').setValue('test-key');
-    await field('Deployment name').setValue('my-sonnet');
-    await radio('Sonnet 5.5').setValue(true);
-    expect(settings.foundry?.deployment).toEqual({ name: 'my-sonnet', model: 'claude-sonnet-5-5' });
-
-    await radio('Opus 5.5').setValue(true);
-    expect(field('Deployment name').element.value).toBe('');
-    expect(settings.foundry?.deployment).toEqual({
-      name: 'claude-opus-5-5',
-      model: 'claude-opus-5-5',
+    await tickBox('Sonnet 5.5').setValue(true);
+    await field(SONNET_NAME).setValue('team-sonnet');
+    expect(settings.foundry?.deployments).toEqual({
+      'claude-sonnet-5-5': 'team-sonnet',
+      'claude-opus-5-5': 'claude-opus-5-5',
     });
+
+    await tickBox('Sonnet 5.5').setValue(false);
+    expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
   });
 
   it('never saves a key pasted as the deployment’s name, and Verify goes to it', async () => {
     const settings = useSettingsStore();
     setUpFoundry(settings);
     mountSection();
-    const box = field('Deployment name');
+    const box = field(SONNET_NAME);
     await box.setValue('0123456789abcdef0123456789abcdef');
-    expect(settings.foundryDeployment).toBe(TEST_DEPLOYMENT);
+    expect(settings.foundryDeployments['claude-sonnet-5-5']).toBe(TEST_DEPLOYMENT);
     expect(localStorage.getItem('describe.v1.prefs')).not.toContain('0123');
     expect(box.attributes('aria-invalid')).toBe('true');
     expect(wrapper!.get(`#${box.attributes('aria-describedby')}`).text()).toBe(
-      "This looks like an API key. Enter the deployment's name.",
+      "Sonnet 5.5: this looks like an API key. Enter the deployment's name.",
     );
     await verify().trigger('click');
     expect(mocks.verifyFoundry).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(box.element);
+
+    // Once unticked, the refused text is gone with its box.
+    await tickBox('Sonnet 5.5').setValue(false);
+    await tickBox('Sonnet 5.5').setValue(true);
+    expect(field(SONNET_NAME).element.value).toBe('');
+    expect(field(SONNET_NAME).attributes('aria-invalid')).toBe('false');
   });
 
   it('shows what is saved, and empties with Clear saved data', async () => {
@@ -164,27 +159,30 @@ describe('FoundrySection (Phase 42)', () => {
     setUpFoundry(settings);
     mountSection();
     expect(field('Endpoint').element.value).toBe('contoso');
-    expect(field('Deployment name').element.value).toBe(TEST_DEPLOYMENT);
-    expect(radio('Sonnet 5.5').element.checked).toBe(true);
+    expect(field(SONNET_NAME).element.value).toBe(TEST_DEPLOYMENT);
+    expect(tickBox('Sonnet 5.5').element.checked).toBe(true);
     settings.resetPrefs();
     await flushPromises();
     expect(field('Endpoint').element.value).toBe('');
-    expect(field('Deployment name').element.value).toBe('');
-    expect(radio('Sonnet 5.5').element.checked).toBe(false);
+    expect(labels()).not.toContain(SONNET_NAME);
+    expect(tickBox('Sonnet 5.5').element.checked).toBe(false);
   });
 
-  it('offers Verify once there is an endpoint, a key and a model, also before the endpoint is saved', async () => {
+  it('offers Verify once there is an endpoint, a key and a deployment, also before the endpoint is saved', async () => {
     const settings = mountSection();
     const disabled = () => verify().attributes('disabled') !== undefined;
     expect(disabled()).toBe(true);
     await field('API key').setValue('test-key');
-    await radio('Sonnet 5.5').setValue(true);
+    await tickBox('Sonnet 5.5').setValue(true);
     expect(disabled()).toBe(true);
     await typeEndpoint('https://contoso.services.ai.azure.com/api/projects/x');
     expect(settings.foundryResource).toBe('');
     expect(disabled()).toBe(false);
 
-    mocks.verifyFoundry.mockResolvedValueOnce({ speech: WORKS, claude: WORKS });
+    mocks.verifyFoundry.mockResolvedValueOnce({
+      speech: WORKS,
+      claude: [{ model: 'claude-sonnet-5-5', result: WORKS }],
+    });
     await verify().trigger('click');
     await flushPromises();
     expect(settings.foundryResource).toBe('contoso');
@@ -201,10 +199,12 @@ describe('FoundrySection (Phase 42)', () => {
     expect(document.activeElement).toBe(field('Endpoint').element);
   });
 
-  it('shows a result for each half, until something changes', async () => {
-    setUpFoundry(useSettingsStore());
+  it('shows a result for transcription and each deployment, until something changes', async () => {
+    const settings = useSettingsStore();
+    setUpFoundry(settings);
+    settings.setFoundryDeployed('claude-opus-5-5', true);
     mountSection();
-    let answer!: (r: Awaited<ReturnType<typeof verifyFoundry>>) => void;
+    let answer!: (r: FoundryCheckResults) => void;
     mocks.verifyFoundry.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await verify().trigger('click');
     expect(wrapper!.get('[role="status"]').text()).toBe('Checking…');
@@ -213,17 +213,27 @@ describe('FoundrySection (Phase 42)', () => {
     expect(verify().attributes('aria-disabled')).toBe('true');
     await verify().trigger('click');
     expect(mocks.verifyFoundry).toHaveBeenCalledTimes(1);
-    answer({ speech: WORKS, claude: { ok: false, message: 'No such deployment.' } });
+    answer({
+      speech: WORKS,
+      claude: [
+        { model: 'claude-sonnet-5-5', result: WORKS },
+        { model: 'claude-opus-5-5', result: { ok: false, message: 'No such deployment.' } },
+      ],
+    });
     await flushPromises();
-    expect(checks()).toEqual(['✓ Transcription: It works.', '✗ Claude: No such deployment.']);
+    expect(checks()).toEqual([
+      '✓ Transcription: It works.',
+      '✓ Sonnet 5.5: It works.',
+      '✗ Opus 5.5: No such deployment.',
+    ]);
 
     mocks.verifyFoundry.mockResolvedValueOnce({
       speech: { ok: false, message: 'No such resource.' },
-      claude: WORKS,
+      claude: [{ model: 'claude-sonnet-5-5', result: WORKS }],
     });
     await verify().trigger('click');
     await flushPromises();
-    expect(checks()).toEqual(['✗ Transcription: No such resource.', '✓ Claude: It works.']);
+    expect(checks()).toEqual(['✗ Transcription: No such resource.', '✓ Sonnet 5.5: It works.']);
     expect(wrapper!.text()).not.toContain('test-key-foundry');
 
     await typeEndpoint('fabrika');

@@ -2,7 +2,7 @@
 
 **Goal:** a colleague whose organisation runs its AI models in Microsoft Foundry (formerly Azure AI Foundry) can use
 that resource in the desktop app instead of ElevenLabs, Anthropic or Google. They enter the resource's endpoint and API
-key in Settings, plus the name of their Claude deployment. Setup then offers **Microsoft Foundry** as a transcription
+key in Settings, plus their Claude deployments. Setup then offers **Microsoft Foundry** as a transcription
 engine, which sends the recording to Microsoft's **MAI-Transcribe-2.5** through Azure Speech's fast transcription API.
 Translation, summaries and the project chat can run on **Claude in Foundry**: the same Anthropic Messages API, served
 from the colleague's own Azure resource. Foundry is one more choice beside ElevenLabs, Claude, Gemini and Gemma, in the desktop app. 
@@ -52,7 +52,9 @@ Build them in order and commit after each task.
 6. **The desktop app only.** The HTML file stays as it is.
 7. **Convert on this computer.** MAI-Transcribe takes only WAV, MP3, FLAC and Ogg-Opus, and identifies speakers only in
    mono audio. The desktop app converts any recording it can read to mono audio before the upload.
-8. **One Claude deployment**, plus which Claude model it is (Sonnet 5.5 or Opus 5.5).
+8. **One Claude deployment for each model,** Sonnet 5.5 and Opus 5.5, and every model menu offers both. One without a
+   deployment is greyed out, with no "(set up in Settings)" (2026-12-15; until then, one deployment in all, whose model was
+   chosen in Settings).
 9. **Foundry is one more choice.** Nothing else is hidden once Foundry is set up.
 10. **No Foundry resource for testing yet.** The live checks are pending, and the phase builds on what Microsoft and
     Anthropic document. Colleagues don't get Foundry until FY1–FY4 pass (*Live checks*).
@@ -135,11 +137,12 @@ tables here, where they differ.
    host, so the page only ever calls the user's own resource, though the CSP has to allow any (decision 10). Anything
    else is refused with "Paste the endpoint from your resource's Keys and Endpoint page."
 3. **Settings has a Microsoft Foundry band** (desktop only): **Endpoint**, **API key** (with **Remember**, as the
-   other keys), **Claude model** (Sonnet 5.5 or Opus 5.5) and **Deployment name** (empty means the model's id, which
-   is Foundry's default name). **Verify** checks both halves and reports each:
+   other keys) and **Claude deployments**: a tick box for Sonnet 5.5 and one for Opus 5.5, with a box for the deployment's
+   name beside each ticked one (empty means the model's id, which is Foundry's default name). **Verify** checks
+   transcription and each ticked model, and reports each:
    - speech: a fast transcription of one second of silence (a WAV made in the page) with MAI-Transcribe-2.5. It costs
      one second of audio. It checks the key, the address and that the region has MAI;
-   - Claude: `messages.countTokens` on the deployment. Token counting is free and generates nothing, and it checks the
+   - Claude: `messages.countTokens` on each deployment. Token counting is free and generates nothing, and it checks the
      key and the deployment name. It can't check which model the deployment runs: labels, prices and what work
      records trust the user's choice (FY4 looks for a way to check it).
 
@@ -148,9 +151,9 @@ tables here, where they differ.
    operational data outside Azure, its data terms apply, and a Global deployment isn't tied to the resource's region
    (*Data* above; PRIVACY.md, task 10). Sonnet 5.5 and Opus 5.5 are DeScribe's Claude models today; Haiku and others
    are out of scope.
-4. **Foundry is set up** when the endpoint, the key and the model are saved. Until then, Setup, the Translate dialog
-   and the project model list Foundry disabled, with a link to Settings (`OpenSettingsButton`), as Gemma before its
-   download.
+4. **Foundry is set up** when the endpoint, the key and at least one deployment are saved. Until then, Setup and the Translate
+   dialog list Foundry disabled, with a link to Settings (`OpenSettingsButton`), as Gemma before its download. In the model
+   menus, each Claude model in Foundry is disabled until Foundry is set up with a deployment of it.
 5. **Transcription request.** `definition` is
    `{ locales?, diarization: { enabled: true, maxSpeakers? }, phraseList?, profanityFilterMode: "None", enhancedMode:
    { enabled: true, model: "MAI-Transcribe-2.5", modelOptions: { timestamps: "word", transcribeStyle: "verbatim" } } }`:
@@ -196,7 +199,7 @@ tables here, where they differ.
    - `claude.ts` and `claudeAgent.ts` take the client they use (first-party by default, Foundry's from
      `llm/foundry/client.ts`) and whether to send the server-side fallback (`betas` and `fallbacks: 'default'`). Foundry
      sends neither. A refusal there ends as `refused`, as Gemini's does (D26). The client-side fallback middleware
-     would need a second deployment (decision 8), so it is out of scope.
+     would need a deployment of the fallback model, so it is out of scope.
    - `toProviderError` sorts errors with `instanceof` against `@anthropic-ai/sdk`'s classes, so the Foundry client
      must be built on DeScribe's copy of the SDK (decision 11). Errors are still cleaned of the key: the provider is
      given the key for `withoutSecret` even when it gets a client (`redactSecret` skips anything shorter than 4
@@ -207,14 +210,11 @@ tables here, where they differ.
    - Effort, thinking, caching, streaming and structured output are as for Claude (`CLAUDE_EFFORT`, D48's efforts,
      automatic caching). DeScribe uses none of what Foundry lacks (grep found no mid-conversation system messages).
    - Prices: `MODEL_PRICES` of the chosen model, since Foundry bills Claude at Anthropic's rates.
-   - A chat freezes its model when it starts (`chat.ts`). For Foundry that is `foundry:<model>`, resolved from
-     Settings then, not the bare id `foundry`: the model behind `foundry` can change in Settings mid-chat, and
-     `/compact` continues the last question's conversation, which the conversation registry refuses on another model
-     (it throws, `agentLoop.ts`). `modelChanged` compares it with the project model resolved the same way, so a change
-     in Settings is a model change, as choosing another project model is. The agent's conversations and the chat's
-     saved answers carry the same value. The deployment name is read at each request and never saved.
-   - A Foundry chat goes on only while the deployment runs the chat's model. If the Claude model changes in Settings
-     during a chat, the chat asks for a new one (maintainer, 2026-12-15): DeScribe no longer has the old deployment's name.
+   - The project model's id is `foundry:<model>`, and a chat freezes it when it starts (`chat.ts`), as any other. The agent's
+     conversations and the chat's saved answers carry the same value. The deployment name is read at each request and never
+     saved.
+   - Choosing the other model in Foundry during a chat applies to the next one, as with any model. If the chat's own model
+     loses its deployment, its next question fails with **Open Settings**.
 10. **Hosts: two wildcards, in the desktop app only.** `connect-src` in `src-tauri/tauri.conf.json` gains
     `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. The web build's CSP keeps its three
     hosts. `verify-single-file.mjs` checks the desktop list is the web list plus exactly those two, and fails if the web
@@ -321,7 +321,7 @@ tables here, where they differ.
    - **Decision** (maintainer, 2026-12-14): the desktop app can transcribe with Microsoft's MAI-Transcribe-2.5 (Azure
      Speech's fast transcription) and run translation, summaries and the chat on Claude deployed in Foundry, both in one
      Foundry resource whose endpoint and key the user enters. The app converts every recording to mono audio on the
-     computer first. One Claude deployment, Sonnet 5.5 or Opus 5.5. Foundry is one more choice; the HTML file has none.
+     computer first. A Claude deployment for each of Sonnet 5.5 and Opus 5.5. Foundry is one more choice; the HTML file has none.
    - **Why:** organisations that keep AI work in their Azure tenant can use DeScribe under their Microsoft agreement
      (for Claude, Anthropic's data terms as well), with their own keys, as with the other providers.
      MAI-Transcribe-2.5 gives speakers and word timings, as ElevenLabs does, for recordings up to its diarization
@@ -346,7 +346,7 @@ tables here, where they differ.
      `speechSignIn`. `types.ts`: `FoundryConnection`, `FoundryDeployment`, `FoundrySetup`, `FOUNDRY_CLAUDE_MODELS`.
      `errors.ts`: the status mapping of decision 13 that both halves share.
    - `secrets.ts`: `KeyProvider` gains `'foundry'`, and `KEY_PROVIDERS` lists it.
-   - `settings.ts`: prefs gain `foundry: { resource, deployment, model }` (optional, `.catch(undefined)`), and computed
+   - `settings.ts`: prefs gain `foundry: { resource, deployments }` (optional, `.catch(undefined)`), and computed
      `foundry: FoundrySetup | null`, which is non-null when decision 4's fields are set: the shape
      `LlmProviderOptions.foundry` takes. The web build ignores a saved value. `transcriptionEngine` and
      `translationProvider` accept `'foundry'`, which the web build reads as its default, as it does `'local'` today.
@@ -373,31 +373,26 @@ tables here, where they differ.
    - `providers/index.ts`: the factories' fourth argument becomes `LlmProviderOptions` (`local` and `foundry`, Contracts).
      `'foundry'` is behind `__DESKTOP__` and throws in the web build, as `'local'` does. `verifyFoundry(...)` runs both
      checks.
-   - `models.ts`: `PROJECT_MODELS` gains, in the desktop build, `{ id: 'foundry', provider: 'foundry', label: 'Claude in
-     Foundry' }` after the Gemini models and before Gemma. The stores turn the id `foundry` into the configured
-     deployment's model for requests, labels and prices. `projectProviderOf` gives `'foundry'` for `foundry` and for a
-     chat's `foundry:<model>` (decision 9), and prices and labels read the model after the prefix.
+   - `models.ts`: `PROJECT_MODELS` gains, in the desktop build, `foundry:claude-sonnet-5-5` ("Sonnet 5.5 in Foundry") and
+     `foundry:claude-opus-5-5` ("Opus 5.5 in Foundry") after the Gemini models and before Gemma. `projectProviderOf` gives
+     `'foundry'` for both, prices read the model after the prefix, and `recordedModel` gives it to what work records.
 4. **The stores that call a language model** (`translation.ts`, `pipeline.ts`, `chat.ts`; `summaryEdit.ts` calls none)
    - Pass `{ foundry: settings.foundry }` when the provider is `'foundry'`, and record decision 9's provider and model.
-   - `chat.ts` freezes `foundry:<model>` when a chat starts, and `modelChanged` compares it with the project model
-     resolved the same way (decision 9).
-   - A Foundry chat whose model the deployment no longer runs sends nothing, for a question, `/compact` or **Try again**.
-     The notice "The model change applies to your next chat." becomes "The Foundry model changed. Start a new chat to go
-     on." with **New chat**, as the new-sessions notice has (D13: one notice, not both). A question already typed stays in
-     the box. Setting the model back lets the chat go on. Choosing another project model, or a new name for a deployment
-     of the same model, doesn't stop it. Specs for each.
+   - `chat.ts` freezes `foundry:<model>` when a chat starts (decision 9). A chat goes on when the other model is chosen, or its
+     deployment gets a new name.
+   - A model without a deployment, for a question, a summary or a translation: "This model has no deployment. Add it under
+     Microsoft Foundry in Settings.", with **Open Settings**.
    - Where a missing key opens `KeyDialog`, a Foundry that isn't set up fails at once with **Open Settings**, as Gemma does
      before its download (maintainer, 2026-12-15): it needs more than a key.
-   - **Resume** of a translation after the Claude model changed in Settings keeps the finished batches, goes on with the
-     new model and records it (maintainer, 2026-12-15), as **Update English** does.
+   - **Resume** of a translation goes on with the model it started on, as for the other providers.
    - A rate limit stops the pipeline's queue, as Gemini's does (maintainer, 2026-12-15).
-   - The chat's cost uses the deployment's model's prices.
+   - The chat's cost uses its Claude model's prices.
 5. **UI for Claude in Foundry** (desktop only)
-   - `FoundrySection.vue` in Settings (decision 3). Its Verify shows two lines, speech first: Claude's check runs in
-     this task, and the speech check joins in task 9.
-   - The Translate dialog's provider select gains **Claude in Foundry**, whose model select has one option, the
-     deployment's model (as Gemma's). `ProjectModelSelect` lists **Claude in Foundry**. Both are disabled with the
-     link to Settings until Foundry is set up (decision 4).
+   - `FoundrySection.vue` in Settings (decision 3). Its Verify shows a line for speech, then one for each ticked model:
+     Claude's check runs in this task, and the speech check joins in task 9.
+   - The Translate dialog gains the provider **Claude in Foundry**, disabled with the link to Settings until Foundry is set
+     up. Its model select and `ProjectModelSelect` list **Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry**, each disabled
+     until it has a deployment (decision 4).
    - The data-flow text names Microsoft wherever the provider is Foundry; About says who runs Claude there (task 10).
 6. **Rust: the recording, converted** (`src-tauri/src/foundry/`, the speech worker)
    - Spike first: can Rust delete the converted file while the page still holds the `File` it was handed (decision 6)?
@@ -517,9 +512,11 @@ export interface FoundryDeployment {
   name: string; // sent as `model`
   model: FoundryClaudeModel; // effort, prices, labels, and what work records
 }
+/** The deployment's name for each deployed model. */
+export type FoundryDeployments = Readonly<Partial<Record<FoundryClaudeModel, string>>>;
 /** A Foundry set up in Settings (decision 4): `settings.foundry`, and what the LLM factories take. */
 export interface FoundrySetup extends FoundryConnection {
-  deployment: FoundryDeployment;
+  deployments: FoundryDeployments;
 }
 
 // src/providers/llm/claudeService.ts (as built in task 3; Handoff)
@@ -546,11 +543,11 @@ export interface LlmProviderOptions {
 }
 export function getLlmProvider(id: LlmProviderId, apiKey: string, model: string, options?: LlmProviderOptions): LlmProvider;
 export function getAgentProvider(id: LlmProviderId, apiKey: string, model: string, options?: LlmProviderOptions): AgentProvider;
-export function verifyFoundry(
-  connection: FoundryConnection,
-  deployment: FoundryDeployment,
-  signal: AbortSignal,
-): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>;
+export interface FoundryCheckResults {
+  speech: KeyCheckResult;
+  claude: readonly { model: FoundryClaudeModel; result: KeyCheckResult }[]; // one for each deployment
+}
+export function verifyFoundry(setup: FoundrySetup, signal: AbortSignal): Promise<FoundryCheckResults>;
 
 // src/providers/transcription/types.ts (additions)
 export interface TranscriptionInput {
@@ -664,7 +661,7 @@ Ticked against faked replies and specs (2026-12-15), before any request had reac
 real speech (FY3), and the Definition of Done for the commit.
 
 - [x] In the desktop app, Settings' Microsoft Foundry band takes any of decision 2's endpoint forms and keeps the
-      name. Verify reports the speech and the Claude check separately, against mocked replies.
+      name. Verify reports speech and each Claude deployment separately, against mocked replies.
 - [x] With Foundry set up, Setup's **Microsoft Foundry** transcribes a recording in a format MAI doesn't take (an
       `.m4a`): it is converted, uploaded with progress and transcribed. The request has decision 5's definition, the
       transcript has speakers, turns and word timings, and it records decision 8. The converted file is gone afterwards,
@@ -675,7 +672,8 @@ real speech (FY3), and the Definition of Done for the commit.
 - [x] The Translate dialog, a summary and a chat question with **Claude in Foundry** go to
       `https://<resource>.services.ai.azure.com/anthropic/v1/messages` with the deployment name as `model`, with no
       `betas` and no `fallbacks`, and record provider `foundry` with the chosen Claude model.
-- [x] Until Foundry is set up, every Foundry choice is disabled and links to Settings.
+- [x] Until Foundry is set up, every Foundry choice is disabled, and Setup and the Translate dialog link to Settings. A Claude
+      model without a deployment is greyed out in every model menu.
 - [x] Decision 13's errors show their messages, and no message or Technical details contain the key.
 - [x] The HTML file offers Foundry nowhere. It opens a transcript, a translation and a summary that the desktop app
       made with Foundry, and names them. `verify:single-file` passes, and fails if the web build contains a Foundry
@@ -716,14 +714,14 @@ real speech (FY3), and the Definition of Done for the commit.
     refusal is `refused`; an error whose body names the key comes back without it; an aborted request is `aborted`
     (the SDK's error classes match); the first-party route unchanged; `verifyFoundryClaude`'s outcomes.
   - `providers/index.spec.ts`: Foundry in the desktop build, and a throw in the web build.
-  - `models.spec.ts`: `PROJECT_MODELS` has `foundry` in the desktop build only; `projectProviderOf`, labels, prices.
+  - `models.spec.ts`: `PROJECT_MODELS` has both Foundry models in the desktop build only; `projectProviderOf`, labels, prices.
   - `settings.spec.ts`, `secrets.spec.ts`, `savedData.spec.ts`: the prefs and key saved and read; **Clear saved
     data** resets the prefs and keeps the key, **Forget all keys** forgets it; a saved `foundry` engine or provider in
     the web build falls back.
   - `job.spec.ts`, `translation.spec.ts`, `pipeline.spec.ts`, `chat.spec.ts`: Foundry passes its connection and
     records decisions 8 and 9; Setup asks for no ElevenLabs key, and **Try again** uses the connection as it is now;
-    a Foundry model changed in Settings mid-chat is a model change, and `/compact` after it doesn't throw; the chat's
-    cost.
+    a chat goes on when the other Foundry model is chosen, and asks for Settings when its own has no deployment; the
+    chat's cost.
 - **Components:** `FoundrySection.spec.ts`; Setup's engine choice (enabled, disabled with the link, the options);
   `TranslateDialog.spec.ts`, `ProjectModelSelect.spec.ts`, `JobStatus.spec.ts` (`converting`).
 - **E2E** (the HTML file): `foundry-web.e2e.ts`, as `gemma-web.e2e.ts`: no Foundry in Settings, Setup, the Translate
@@ -760,7 +758,7 @@ converting line; the Windows App Certification Kit still passes.
 - Signing in with the Azure CLI or Microsoft Entra ID (decision 12 leaves room for it).
 - The HTML file.
 - GPT and the other Foundry models, the Azure OpenAI v1 API, and `gpt-4o-transcribe-diarize`.
-- More than one Claude deployment, Haiku, Claude models hosted on Anthropic, `-fast` deployments, and the client-side
+- More than one deployment of the same Claude model, Haiku, Claude models hosted on Anthropic, `-fast` deployments, and the client-side
   refusal fallback.
 - Separate resources for speech and Claude (decision 5); sovereign clouds (`*.azure.us`, `*.azure.cn`); custom
   domains.
@@ -1275,3 +1273,22 @@ Results are in [reference/foundry.md](../reference/foundry.md#live-checks).
   (FY6) and `profanityFilterMode` (FY2).
 - **`tauri dev` can't settle FY1:** its page comes from `http://localhost:5173`, without the CSP. The maintainer's earlier transcription
   and summary with Foundry, in the dev app, worked.
+
+**2026-12-15, a deployment for each Claude model** (the maintainer's request after the merge; decisions 3, 4, 8 and 9, the tasks and
+the contracts above are amended): every model menu offers **Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry** in place of one
+"Claude in Foundry", and Settings takes a deployment for each. Not committed.
+- **The project model's ids are `foundry:claude-sonnet-5-5` and `foundry:claude-opus-5-5`,** the ids chats already saved. So saved
+  chats, translations and summaries, and the HTML file, read as before. `foundryChatModel` is now `foundryModelId`.
+- **What went:** the notice "The Foundry model changed…" with `chat.modelGone`, `settings.currentModel`, `projectChatModel` and
+  `chooseFoundryModel`. Earlier entries here that name them are history.
+- **A model without a deployment** has an error of its own (`NO_FOUNDRY_DEPLOYMENT`, `llmRequest.ts`): a model in use can be
+  unticked in Settings, and Resume and a chat keep theirs.
+- **The Translate dialog** keeps the provider **Claude in Foundry** with its way to Settings, and lists both models under
+  **Model**. It opens on the last one used, or on the one that is deployed.
+- **No migration:** Foundry has never been released. A development build that had it set up needs its models ticked again, and the
+  project's model chosen again: a saved `foundry` falls back to Sonnet 5.5 with Anthropic.
+- **Still true:** DeScribe can't check which model a deployment runs (FY4). A name typed beside the wrong model is recorded and
+  priced as that model.
+
+*Checked* against faked replies, and by eye in the dev server's desktop mode with a made-up resource. Nothing has run against a real
+resource since the change: Verify with both models, and a request to each, are for MF1, MF6 and FY4.

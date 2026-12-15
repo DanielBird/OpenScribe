@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, useTemplateRef, watch } from 'vue';
-import { FOUNDRY_CLAUDE_MODELS } from '../../providers/foundry/types';
+import { FOUNDRY_CLAUDE_MODELS, type FoundryClaudeModel } from '../../providers/foundry/types';
 import { projectModelLabel } from '../../providers/llm/models';
 import { useFoundryCheckStore } from '../../stores/foundryCheck';
 import { useSettingsStore } from '../../stores/settings';
@@ -17,14 +17,12 @@ const ids = {
   heading: `${id}-heading`,
   endpoint: `${id}-endpoint`,
   endpointError: `${id}-endpoint-error`,
-  model: `${id}-model`,
-  deployment: `${id}-deployment`,
-  deploymentError: `${id}-deployment-error`,
+  deployments: `${id}-deployments`,
 };
 const endpointInput = useTemplateRef<HTMLInputElement>('endpointInput');
-const deploymentInput = useTemplateRef<HTMLInputElement>('deploymentInput');
+const deploymentInputs = useTemplateRef<HTMLInputElement[]>('deploymentInputs');
 
-// --- The endpoint and the deployment's name ---------------------------------------------------------------------
+// --- The endpoint and the deployments' names ---------------------------------------------------------------------
 
 /**
  * The text in a box. It is saved when the user leaves the box, not on each keystroke: every few characters of an
@@ -37,7 +35,7 @@ function useSavedText(saved: () => string, save: (text: string) => boolean) {
     text.value = saved();
     refused.value = false;
   }
-  watch(saved, showSaved); // Clear saved data, or another model
+  watch(saved, showSaved); // Clear saved data
   function onInput(): void {
     refused.value = false;
     checker.reset();
@@ -48,42 +46,58 @@ function useSavedText(saved: () => string, save: (text: string) => boolean) {
     else refused.value = true;
     return !refused.value;
   }
-  return reactive({ text, refused, onInput, commit });
+  return reactive({ text, refused, showSaved, onInput, commit });
 }
 const endpoint = useSavedText(
   () => settings.foundryResource,
   (text) => settings.setFoundryEndpoint(text),
 );
-const deployment = useSavedText(
-  () => settings.foundryDeployment,
-  (text) => settings.setFoundryDeployment(text),
-);
+/** Each Claude model DeScribe offers, and its deployment's name while it is ticked. */
+const deployments = FOUNDRY_CLAUDE_MODELS.map((model) => ({
+  model,
+  label: projectModelLabel(model),
+  inputId: `${id}-${model}`,
+  errorId: `${id}-${model}-error`,
+  name: useSavedText(
+    () => settings.foundryDeployments[model] ?? '',
+    (text) => settings.setFoundryDeployment(model, text),
+  ),
+}));
+const isDeployed = (model: FoundryClaudeModel) => settings.foundryDeployments[model] !== undefined;
+const deployed = computed(() => deployments.filter((d) => isDeployed(d.model)));
+
+function setDeployed({ model, name }: (typeof deployments)[number], event: Event): void {
+  settings.setFoundryDeployed(model, (event.target as HTMLInputElement).checked);
+  name.showSaved(); // refused text doesn't come back with the box
+}
 
 // --- Verify ---------------------------------------------------------------------------------------------------
 
 /** From the text in the box, which may not be saved yet. */
 const canVerify = computed(
   () =>
-    endpoint.text.trim() !== '' &&
-    settings.foundryKey.trim() !== '' &&
-    settings.foundryModel !== undefined,
+    endpoint.text.trim() !== '' && settings.foundryKey.trim() !== '' && deployed.value.length > 0,
 );
 const checking = computed(() => checker.status === 'checking');
 
-/** One line for each half. */
+/** One line for transcription, and one for each deployment. */
 const checks = computed(() => {
   if (!checker.results) return [];
   const { speech, claude } = checker.results;
   return [
-    { half: 'Transcription', ...speech },
-    { half: 'Claude', ...claude },
+    { what: 'Transcription', ...speech },
+    ...claude.map(({ model, result }) => ({ what: projectModelLabel(model), ...result })),
   ];
 });
 
 function verify(): void {
   if (checking.value) return;
-  if (!endpoint.commit()) endpointInput.value?.focus();
-  else if (!deployment.commit()) deploymentInput.value?.focus();
+  if (!endpoint.commit()) {
+    endpointInput.value?.focus();
+    return;
+  }
+  const refused = deployed.value.filter((d) => !d.name.commit())[0];
+  if (refused) deploymentInputs.value?.find((el) => el.id === refused.inputId)?.focus();
   else void checker.check();
 }
 </script>
@@ -118,47 +132,45 @@ function verify(): void {
 
       <ApiKeyField provider="foundry" label="API key" />
 
-      <fieldset class="models">
-        <legend class="label">Claude model</legend>
-        <div class="choices">
-          <label v-for="model in FOUNDRY_CLAUDE_MODELS" :key="model" class="choice">
+      <!-- An empty name means the one Foundry gives a deployment by default, which the placeholder shows. -->
+      <div role="group" :aria-labelledby="ids.deployments">
+        <div class="field-head deployments-head">
+          <p :id="ids.deployments" class="label">Claude deployments</p>
+          <template v-for="d in deployed" :key="d.model">
+            <p v-if="d.name.refused" :id="d.errorId" class="bad" role="alert">
+              {{ d.label }}: this looks like an API key. Enter the deployment's name.
+            </p>
+          </template>
+        </div>
+        <div v-for="d in deployments" :key="d.model" class="deployment">
+          <label class="choice">
             <input
-              type="radio"
-              :name="ids.model"
-              :value="model"
-              :checked="settings.foundryModel === model"
-              @change="settings.chooseFoundryModel(model)"
+              type="checkbox"
+              :checked="isDeployed(d.model)"
+              @change="setDeployed(d, $event)"
             />
-            {{ projectModelLabel(model) }}
+            {{ d.label }}
           </label>
+          <template v-if="isDeployed(d.model)">
+            <label :for="d.inputId" class="visually-hidden">{{ d.label }} deployment name</label>
+            <input
+              :id="d.inputId"
+              ref="deploymentInputs"
+              v-model="d.name.text"
+              type="text"
+              class="control"
+              :placeholder="d.model"
+              :aria-invalid="d.name.refused"
+              :aria-describedby="d.name.refused ? d.errorId : undefined"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              @input="d.name.onInput"
+              @change="d.name.commit"
+            />
+          </template>
         </div>
-      </fieldset>
-
-      <div class="field">
-        <div class="field-head">
-          <label :for="ids.deployment" class="label">Deployment name</label>
-          <p v-if="deployment.refused" :id="ids.deploymentError" class="bad" role="alert">
-            This looks like an API key. Enter the deployment's name.
-          </p>
-        </div>
-        <!-- Empty means the name Foundry gives a deployment by default, which the placeholder shows. -->
-        <input
-          :id="ids.deployment"
-          ref="deploymentInput"
-          v-model="deployment.text"
-          type="text"
-          class="control"
-          :placeholder="settings.foundryModel"
-          :aria-invalid="deployment.refused"
-          :aria-describedby="deployment.refused ? ids.deploymentError : undefined"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          @input="deployment.onInput"
-          @change="deployment.commit"
-        />
       </div>
-
       <div class="verify">
         <!-- aria-disabled rather than disabled while it checks, so it keeps keyboard focus. -->
         <button
@@ -174,12 +186,12 @@ function verify(): void {
           <p v-if="checking">Checking…</p>
           <p
             v-for="check in checks"
-            :key="check.half"
+            :key="check.what"
             :class="check.ok ? 'ok' : 'bad'"
             data-testid="foundry-check"
           >
             <span aria-hidden="true">{{ check.ok ? '✓' : '✗' }}</span>
-            {{ check.half }}: {{ check.message }}
+            {{ check.what }}: {{ check.message }}
           </p>
         </div>
       </div>
@@ -210,21 +222,15 @@ function verify(): void {
   font-weight: 600;
 }
 
-.models {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-/* A legend takes no part in its fieldset's grid, so a gap wouldn't reach it. */
-.models .label {
+.deployments-head {
   margin-bottom: var(--space-2);
 }
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+/* The name sits beside its tick box. The row is as tall without it, so ticking moves nothing. */
+.deployment {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 23rem);
+  align-items: center;
+  min-height: 2.75rem;
 }
 
 .choice {
@@ -237,6 +243,10 @@ function verify(): void {
 .choice input {
   margin: 0;
   accent-color: var(--color-accent);
+}
+
+.deployment + .deployment {
+  margin-top: var(--space-2);
 }
 
 .verify {

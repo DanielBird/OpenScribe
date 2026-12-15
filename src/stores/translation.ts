@@ -58,16 +58,13 @@ export const useTranslationStore = defineStore('translation', () => {
   async function run(wanted: RunTarget, resumeFrom: TranslationTexts | undefined) {
     const doc = transcript.doc;
     if (!doc || doc.id !== wanted.docId) return;
-    // Foundry's model is the one its deployment runs now: after a change in Settings, Resume goes on with it and records
-    // it, as Update English does with another model (Phase 42, task 4).
-    const next = { ...wanted, model: settings.currentModel(wanted.providerId, wanted.model) };
-    target.value = next;
+    target.value = wanted;
     error.value = null;
     progress.value = null;
     gemma.value = null;
 
     // Read Settings now, not at start: Resume after an auth error uses the corrected key.
-    const missing = missingError(settings, next.providerId, 'validation');
+    const missing = missingError(settings, wanted.providerId, wanted.model, 'validation');
     if (missing) {
       error.value = missing;
       status.value = 'error';
@@ -82,10 +79,10 @@ export const useTranslationStore = defineStore('translation', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const { apiKey, options } = llmRequestFor(settings, next.providerId, (wait) => {
+      const { apiKey, options } = llmRequestFor(settings, wanted.providerId, (wait) => {
         if (isCurrent()) gemma.value = wait;
       });
-      const provider = getLlmProvider(next.providerId, apiKey, next.model, options);
+      const provider = getLlmProvider(wanted.providerId, apiKey, wanted.model, options);
       const result = await translateTranscript(toRaw(doc), provider, {
         signal: ctrl.signal,
         resumeFrom,
@@ -96,9 +93,9 @@ export const useTranslationStore = defineStore('translation', () => {
       if (!isCurrent()) return;
       endRun();
       gemma.value = null;
-      const saved = transcript.setTranslation(next.docId, {
-        provider: next.providerId,
-        model: next.model,
+      const saved = transcript.setTranslation(wanted.docId, {
+        provider: wanted.providerId,
+        model: wanted.model,
         createdAt: new Date().toISOString(),
         ...result,
       });

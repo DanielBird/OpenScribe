@@ -51,7 +51,8 @@ describe('ProjectModelSelect in the desktop app', () => {
       { text: 'Opus 5.5', disabled: false },
       { text: 'Gemini 4 Hydrogen', disabled: false },
       { text: 'Gemini 4 Carbon', disabled: false },
-      { text: 'Claude in Foundry (set up in Settings)', disabled: true },
+      { text: 'Sonnet 5.5 in Foundry', disabled: true },
+      { text: 'Opus 5.5 in Foundry', disabled: true },
       { text: 'Gemma 4 (download in Settings)', disabled: true },
     ]);
     bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
@@ -60,25 +61,29 @@ describe('ProjectModelSelect in the desktop app', () => {
     expect(options().at(-1)).toEqual({ text: 'Gemma 4 (this computer)', disabled: false });
   });
 
-  it('offers Claude in Foundry before Gemma once it is set up', async () => {
+  it('offers each model in Foundry once it has a deployment, and only greys out the other', async () => {
     await mountSelect();
     const settings = useSettingsStore();
-    setUpFoundry(settings);
+    setUpFoundry(settings, 'claude-opus-5-5');
     await flushPromises();
-    expect(options().at(-2)).toEqual({ text: 'Claude in Foundry', disabled: false });
-    await wrapper!.get('select').setValue('foundry');
+    expect(options().slice(4, 6)).toEqual([
+      { text: 'Sonnet 5.5 in Foundry', disabled: true },
+      { text: 'Opus 5.5 in Foundry', disabled: false },
+    ]);
+    settings.setFoundryDeployed('claude-sonnet-5-5', true);
+    await flushPromises();
+    expect(options()[4]).toEqual({ text: 'Sonnet 5.5 in Foundry', disabled: false });
+    await wrapper!.get('select').setValue('foundry:claude-opus-5-5');
     expect(settings.projectProvider).toBe('foundry');
   });
 
-  it('keeps a saved Foundry chosen while it isn’t set up, as after a restart without its key', async () => {
-    const settings = useSettingsStore();
-    setUpFoundry(settings);
-    settings.projectModel = 'foundry';
-    settings.foundryKey = '';
+  it('keeps a saved Foundry model while it isn’t set up, as after a restart without its key', async () => {
+    const saved = 'foundry:claude-sonnet-5-5';
+    localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: saved }));
     await mountSelect();
-    expect(settings.projectModel).toBe('foundry');
-    expect(wrapper!.get<HTMLSelectElement>('select').element.value).toBe('foundry');
-    expect(options().at(-2)!.disabled).toBe(true);
+    expect(useSettingsStore().projectModel).toBe(saved);
+    expect(wrapper!.get<HTMLSelectElement>('select').element.value).toBe(saved);
+    expect(options()[4]!.disabled).toBe(true);
   });
 
   it('keeps a saved Gemma chosen while it isn’t downloaded, never a cloud model', async () => {

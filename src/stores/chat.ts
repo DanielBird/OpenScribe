@@ -23,7 +23,6 @@ import { ProviderError } from '../providers/errors';
 import { getAgentProvider } from '../providers/index';
 import {
   estimateCostUsd,
-  foundryChatModel,
   isCatalogProvider,
   LOCAL_MODEL,
   projectProviderOf,
@@ -270,22 +269,9 @@ export const useChatStore = defineStore('chat', () => {
   /** The provider of the chat's model, or of the project model for a new chat (DECISIONS.md D26). */
   const provider = computed(() => projectProviderOf(model.value ?? settings.projectModel));
   /** The project model isn't the chat's any more: it applies to the next chat. */
-  const modelChanged = computed(() => {
-    if (model.value === null) return false;
-    if (settings.projectProvider !== provider.value) return true;
-    const next = settings.projectChatModel; // null: Foundry isn't set up now, so it names no other model
-    return next !== null && next !== model.value;
-  });
-  /**
-   * The Foundry deployment runs another Claude model than this chat's, and the old deployment's name is gone: the chat
-   * can't go on until Settings names its model again (Phase 42, decision 9). Choosing another project model doesn't
-   * matter, as for any chat.
-   */
-  const modelGone = computed(() => {
-    const runs = settings.foundryModel;
-    if (model.value === null || provider.value !== 'foundry' || runs === undefined) return false;
-    return foundryChatModel(runs) !== model.value;
-  });
+  const modelChanged = computed(
+    () => model.value !== null && model.value !== settings.projectModel,
+  );
   /** The chat is long for its model: Gemma's context is far smaller (Phase 40, decision 6). */
   const isLong = computed(
     () =>
@@ -305,15 +291,15 @@ export const useChatStore = defineStore('chat', () => {
   const needsKey = computed(() => {
     const p = provider.value;
     if (!isCatalogProvider(p)) return false;
-    if (settings.llmMissing(p) === 'key') return true;
+    if (settings.llmMissing(p, model.value ?? settings.projectModel) === 'key') return true;
     const m = last.value;
     return m !== null && m.role !== 'user' && m.status === 'error' && m.error?.kind === 'auth';
   });
 
-  /** The agent for the chat's model, with Settings as they are now. Throws what Foundry needs while it isn't set up. */
+  /** The agent for the chat's model, with Settings as they are now. Throws what Foundry needs while it can't run it. */
   function agentFor(frozenModel: string, isCurrent: () => boolean): AgentProvider {
     const id = projectProviderOf(frozenModel);
-    const missing = id === 'foundry' ? missingError(settings, id, 'validation') : null;
+    const missing = id === 'foundry' ? missingError(settings, id, frozenModel, 'validation') : null;
     if (missing) throw missing;
     const { apiKey, options } = llmRequestFor(settings, id, (wait) => {
       if (isCurrent()) gemma.value = wait;
@@ -322,12 +308,13 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * The chat's model, frozen now if it has none. While Foundry isn't set up there is nothing to freeze: the project
-   * model's id stands in for a request that `agentFor` refuses, so **Try again** takes the model chosen meanwhile.
+   * The chat's model, frozen now if it has none. One that Foundry can't run yet isn't frozen: `agentFor` refuses the
+   * request, and **Try again** takes the model chosen meanwhile.
    */
   function freezeModel(): string {
-    model.value ??= settings.projectChatModel;
-    return model.value ?? settings.projectModel;
+    const next = settings.projectModel;
+    if (settings.llmMissing(projectProviderOf(next), next) !== 'setup') model.value ??= next;
+    return model.value ?? next;
   }
 
   /** `fixedKeys`: an opened chat's session keys, which its answers' quote refs use. */
@@ -461,7 +448,7 @@ export const useChatStore = defineStore('chat', () => {
 
   async function ask(question: string): Promise<void> {
     const text = question.trim();
-    if (text === '' || running.value || modelGone.value) return;
+    if (text === '' || running.value) return;
 
     snapshot.value ??= takeSnapshot();
     const { corpus, context } = snapshot.value;
@@ -615,7 +602,7 @@ export const useChatStore = defineStore('chat', () => {
    * or **Stop** the conversation is as it was.
    */
   async function compact(focus = ''): Promise<void> {
-    if (running.value || modelGone.value) return;
+    if (running.value) return;
     const opened = snapshot.value;
     if (!opened || !hasNewAnswers()) {
       commandNote.value = CHAT_MESSAGES.nothingToCompact;
@@ -714,8 +701,7 @@ export const useChatStore = defineStore('chat', () => {
   /** The last question, or compaction, again after an error. */
   async function retry(): Promise<void> {
     const m = last.value;
-    if (running.value || modelGone.value || m === null || m.role === 'user' || m.status !== 'error')
-      return;
+    if (running.value || m === null || m.role === 'user' || m.status !== 'error') return;
     if (m.role === 'compaction') {
       messages.value = messages.value.slice(0, -1);
       await compact(m.focus);
@@ -832,7 +818,6 @@ export const useChatStore = defineStore('chat', () => {
     corpus,
     newSessionCount,
     modelChanged,
-    modelGone,
     isLong,
     provider,
     needsKey,

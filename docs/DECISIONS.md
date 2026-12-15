@@ -1455,7 +1455,10 @@ summarise them.
 - **Decision** (maintainer, 2026-12-14): the desktop app can transcribe with Microsoft's MAI-Transcribe-2.5 (Azure
   Speech's fast transcription) and run translation, summaries and the chat on Claude deployed in Foundry, both in one
   Foundry resource whose endpoint and key the user enters. The app converts every recording to mono audio on the
-  computer first. One Claude deployment, Sonnet 5.5 or Opus 5.5. Foundry is one more choice; the HTML file has none.
+  computer first. Foundry is one more choice; the HTML file has none.
+- **Amended** (maintainer, 2026-12-15): one Claude deployment for each model, Sonnet 5.5 and Opus 5.5, where there was one in
+  all. The model menus list **Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry**, so changing model doesn't take a trip to
+  Settings. One without a deployment is greyed out, with no other words.
 - **Why:** organisations that keep AI work in their Azure tenant can use DeScribe under their Microsoft agreement
   (for Claude, Anthropic's data terms as well), with their own keys, as with the other providers.
   MAI-Transcribe-2.5 gives speakers and word timings, as ElevenLabs does; Claude in Foundry is the API DeScribe

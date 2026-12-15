@@ -12,6 +12,7 @@ import { saveLastTranscript } from '../storage/idb';
 import { staleTurnIds, turnSourceHashes } from '../domain/translation';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { makeDoc, makeLargeDoc, withSourceHashes, withTranslation } from '../testing/transcriptDoc';
+import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
 import { useTranslationStore } from './translation';
@@ -273,14 +274,14 @@ describe('translation store', () => {
       expect(store.error?.userMessage).toBe('Set up Microsoft Foundry in Settings first.');
       expect(store.error?.opts.fixIn).toBe('settings');
 
-      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      setUpFoundry(useSettingsStore());
       const resumed = store.resume();
       await answerAll(calls);
       await resumed;
-      expect(useTranscriptStore().doc?.translations.en?.model).toBe('claude-opus-5-5');
+      expect(useTranscriptStore().doc?.translations.en?.model).toBe('claude-sonnet-5-5');
     });
 
-    it('Resume after a model change keeps the finished batches and records the new model', async () => {
+    it('Resume goes on with the model it started on, once that has a deployment again', async () => {
       const { calls, created } = fakeProviders();
       const settings = useSettingsStore();
       setUpFoundry(settings, 'claude-sonnet-5-5');
@@ -293,14 +294,19 @@ describe('translation store', () => {
       calls[1]!.fail(new ProviderError('server', 'Busy.'));
       await running;
 
-      settings.foundryModel = 'claude-opus-5-5';
+      setUpFoundry(settings, 'claude-opus-5-5');
+      await store.resume();
+      expect(store.error?.userMessage).toBe(NO_FOUNDRY_DEPLOYMENT);
+      expect(store.error?.opts.fixIn).toBe('settings');
+      expect(created).toHaveLength(1);
+
+      settings.setFoundryDeployed('claude-sonnet-5-5', true);
       const resumed = store.resume();
       await answerAll(calls, 2);
       await resumed;
-      expect(created.map((c) => c.model)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5']);
       expect(calls.map((c) => c.segments[0])).toEqual(['t1', 't61', 't61', 't121']);
       const en = useTranscriptStore().doc?.translations.en;
-      expect(en).toMatchObject({ provider: 'foundry', model: 'claude-opus-5-5' });
+      expect(en).toMatchObject({ provider: 'foundry', model: 'claude-sonnet-5-5' });
       expect(Object.keys(en?.texts ?? {})).toHaveLength(130);
     });
   });

@@ -15,21 +15,24 @@ export const LLM_MISSING_MESSAGES = {
   foundry: 'Set up Microsoft Foundry in Settings first.',
 } as const satisfies Record<CloudLlmProviderId, string>;
 
+/** Foundry is set up, but not for the model asked for. */
+export const NO_FOUNDRY_DEPLOYMENT =
+  'This model has no deployment. Add it under Microsoft Foundry in Settings.';
+
 /**
- * Why `provider` can't be asked yet, or `null` when it can. Foundry needs more than a key, so its error offers Settings;
- * a missing key is asked for where the work starts.
+ * Why `provider` can't be asked for `model` yet, or `null` when it can. Foundry needs more than a key, so its error
+ * offers Settings; a missing key is asked for where the work starts.
  */
 export function missingError(
   settings: Settings,
   provider: LlmProviderId,
+  model: string,
   kind: 'auth' | 'validation',
 ): ProviderError | null {
-  if (provider === 'local' || settings.llmMissing(provider) === null) return null;
-  return new ProviderError(
-    kind,
-    LLM_MISSING_MESSAGES[provider],
-    provider === 'foundry' ? { fixIn: 'settings' } : {},
-  );
+  if (provider === 'local' || settings.llmMissing(provider, model) === null) return null;
+  if (provider !== 'foundry') return new ProviderError(kind, LLM_MISSING_MESSAGES[provider]);
+  const message = settings.foundry ? NO_FOUNDRY_DEPLOYMENT : LLM_MISSING_MESSAGES.foundry;
+  return new ProviderError(kind, message, { fixIn: 'settings' });
 }
 
 /**

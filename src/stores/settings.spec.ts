@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LlmProviderId } from '../domain/transcript';
 import { setLocalSttBridgeForTests, setTranscriptionProviderForTests } from '../providers/index';
 import { createElevenLabsProvider } from '../providers/transcription/elevenlabs/provider';
 import type { LocalSttBridge, LocalSttStatus } from '../providers/transcription/local/bridge';
@@ -996,58 +997,66 @@ describe('settings store', () => {
   });
 
   describe('Microsoft Foundry (D66, Phase 42)', () => {
-    const SAVED = { resource: 'contoso', deployment: 'my-claude', model: 'claude-opus-5-5' };
+    const SAVED = { resource: 'contoso', deployments: { 'claude-opus-5-5': 'my-claude' } };
     const save = (prefs: Record<string, unknown>) =>
       localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
 
     beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
     afterEach(() => vi.unstubAllGlobals());
 
-    it('is set up once the endpoint, the key and the model are saved (decision 4)', () => {
+    it('is set up once the endpoint, the key and a deployment are saved (decision 4)', () => {
       const settings = useSettingsStore();
       expect(settings.foundry).toBeNull();
       expect(settings.setFoundryEndpoint('https://Contoso.openai.azure.com/')).toBe(true);
       expect(settings.foundry).toBeNull();
       settings.foundryKey = ' test-key ';
-      expect(settings.foundryModel).toBeUndefined(); // the user says what the deployment runs
+      expect(settings.foundryDeployments).toEqual({}); // the user says what is deployed
       expect(settings.foundry).toBeNull();
-      settings.foundryModel = 'claude-sonnet-5-5';
+      settings.setFoundryDeployed('claude-sonnet-5-5', true);
       expect(settings.foundry).toEqual({
         resource: 'contoso',
         auth: { kind: 'key', key: 'test-key' },
-        deployment: { name: 'claude-sonnet-5-5', model: 'claude-sonnet-5-5' },
+        deployments: { 'claude-sonnet-5-5': 'claude-sonnet-5-5' },
       });
-      settings.foundryDeployment = ' my-claude ';
-      expect(settings.foundry?.deployment).toEqual({
-        name: 'my-claude',
-        model: 'claude-sonnet-5-5',
-      });
+      settings.setFoundryDeployment('claude-sonnet-5-5', ' my-claude ');
+      expect(settings.foundry?.deployments).toEqual({ 'claude-sonnet-5-5': 'my-claude' });
       settings.foundryKey = '  ';
       expect(settings.foundry).toBeNull();
     });
 
-    it('keeps a deployment’s name, but not a key in its place, or the name of another model’s', () => {
+    it('keeps a name for each deployment, but not a key in its place', () => {
       const settings = useSettingsStore();
       settings.foundryKey = 'test-key';
-      expect(settings.setFoundryDeployment(' my-claude ')).toBe(true);
+      settings.setFoundryDeployed('claude-sonnet-5-5', true);
+      expect(settings.setFoundryDeployment('claude-opus-5-5', ' my-opus ')).toBe(true);
       for (const key of ['test-key', '0123456789ABCDEF0123456789abcdef', 'aB3'.repeat(28)]) {
-        expect(settings.setFoundryDeployment(key)).toBe(false);
+        expect(settings.setFoundryDeployment('claude-opus-5-5', key)).toBe(false);
       }
-      expect(settings.foundryDeployment).toBe('my-claude');
-
-      settings.chooseFoundryModel('claude-sonnet-5-5');
-      settings.chooseFoundryModel('claude-sonnet-5-5');
-      expect(settings.foundryDeployment).toBe('my-claude');
-      settings.chooseFoundryModel('claude-opus-5-5');
-      expect([settings.foundryModel, settings.foundryDeployment]).toEqual(['claude-opus-5-5', '']);
-      expect(settings.setFoundryDeployment('')).toBe(true);
+      settings.setFoundryEndpoint('contoso');
+      expect(settings.foundry?.deployments).toEqual({
+        'claude-sonnet-5-5': 'claude-sonnet-5-5',
+        'claude-opus-5-5': 'my-opus',
+      });
     });
 
-    it('saves the resource, deployment and model, and never the key with them', () => {
+    it('forgets a deployment’s name once it is no longer deployed, and keeps the other', () => {
+      const settings = useSettingsStore();
+      settings.setFoundryDeployment('claude-sonnet-5-5', 'my-sonnet');
+      settings.setFoundryDeployment('claude-opus-5-5', 'my-opus');
+      settings.setFoundryDeployed('claude-opus-5-5', true); // it is already: the name stays
+      expect(settings.foundryDeployments['claude-opus-5-5']).toBe('my-opus');
+      settings.setFoundryDeployed('claude-opus-5-5', false);
+      expect(storedPrefs()).toEqual({
+        foundry: { resource: '', deployments: { 'claude-sonnet-5-5': 'my-sonnet' } },
+      });
+      settings.setFoundryDeployed('claude-opus-5-5', true);
+      expect(settings.foundryDeployments['claude-opus-5-5']).toBe('');
+    });
+
+    it('saves the resource and the deployments, and never the key with them', () => {
       const settings = useSettingsStore();
       settings.setFoundryEndpoint('contoso');
-      settings.foundryDeployment = 'my-claude';
-      settings.foundryModel = 'claude-opus-5-5';
+      settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
       settings.foundryKey = 'test-key';
       expect(storedPrefs()).toEqual({ foundry: SAVED });
 
@@ -1055,7 +1064,7 @@ describe('settings store', () => {
       expect(useSettingsStore().foundry).toEqual({
         resource: 'contoso',
         auth: { kind: 'key', key: 'test-key' },
-        deployment: { name: 'my-claude', model: 'claude-opus-5-5' },
+        deployments: { 'claude-opus-5-5': 'my-claude' },
       });
     });
 
@@ -1072,14 +1081,19 @@ describe('settings store', () => {
       save({ foundry: { ...SAVED, resource: 'example.com/' } });
       const settings = useSettingsStore();
       expect(settings.foundryResource).toBe('');
-      expect(settings.foundryDeployment).toBe('my-claude');
-      expect(settings.foundryModel).toBe('claude-opus-5-5');
+      expect(settings.foundryDeployments).toEqual(SAVED.deployments);
     });
 
-    it('reads an unknown saved model as none', () => {
-      save({ foundry: { ...SAVED, model: 'claude-haiku-5-5' } });
+    it('ignores a saved deployment of another model, and a name that is not text', () => {
+      const deployments = {
+        'claude-haiku-5-5': 'h',
+        'claude-sonnet-5-5': 3,
+        'claude-opus-5-5': '',
+      };
+      save({ foundry: { ...SAVED, deployments } });
       const settings = useSettingsStore();
-      expect(settings.foundryModel).toBeUndefined();
+      settings.foundryKey = 'test-key';
+      expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
       expect(settings.foundryResource).toBe('contoso');
     });
 
@@ -1111,56 +1125,34 @@ describe('settings store', () => {
 
     it('says what each provider still needs', () => {
       const settings = useSettingsStore();
-      expect(settings.llmMissing('claude')).toBe('key');
+      const missing = (provider: LlmProviderId, model = '') => settings.llmMissing(provider, model);
+      expect(missing('claude')).toBe('key');
       settings.claudeKey = 'test-key';
-      expect(settings.llmMissing('claude')).toBeNull();
-      expect(settings.llmMissing('gemini')).toBe('key');
-      expect(settings.llmMissing('local')).toBeNull();
+      expect(missing('claude')).toBeNull();
+      expect(missing('gemini')).toBe('key');
+      expect(missing('local')).toBeNull();
       settings.foundryKey = 'test-key';
       settings.setFoundryEndpoint('contoso');
-      expect(settings.llmMissing('foundry')).toBe('setup'); // the model isn't chosen
-      settings.foundryModel = 'claude-opus-5-5';
-      expect(settings.llmMissing('foundry')).toBeNull();
+      expect(missing('foundry', 'claude-opus-5-5')).toBe('setup'); // it has no deployment
+      settings.setFoundryDeployed('claude-opus-5-5', true);
+      expect(missing('foundry', 'claude-opus-5-5')).toBeNull();
+      expect(missing('foundry', 'foundry:claude-opus-5-5')).toBeNull();
+      expect(missing('foundry', 'foundry:claude-sonnet-5-5')).toBe('setup');
+      expect(missing('foundry', 'toString')).toBe('setup');
       vi.stubGlobal('__DESKTOP__', false);
-      settings.foundryDeployment = 'my-claude';
-      expect(settings.llmMissing('foundry')).toBe('setup'); // never in the web build
+      settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
+      expect(missing('foundry', 'claude-opus-5-5')).toBe('setup'); // never in the web build
     });
 
-    it('names the Claude model of Foundry work and chats, never the deployment', () => {
-      save({ foundry: SAVED });
-      const settings = useSettingsStore();
-      expect(settings.projectChatModel).toBe('claude-sonnet-5-5');
-      settings.projectModel = 'foundry';
-      expect(settings.projectProvider).toBe('foundry');
-      expect(settings.projectChatModel).toBeNull(); // no key
-      settings.foundryKey = 'test-key';
-      expect(settings.projectChatModel).toBe('foundry:claude-opus-5-5');
-      expect(settings.currentModel('foundry', 'foundry')).toBe('claude-opus-5-5');
-      expect(settings.currentModel('gemini', 'gemini-4-carbon')).toBe('gemini-4-carbon');
-    });
-
-    it('keeps Foundry for the Translate dialog, with its deployment’s model', () => {
-      save({ translationProvider: 'foundry', translationModel: 'anything', foundry: SAVED });
+    it('keeps the Translate dialog’s model in Foundry, whatever is deployed now', () => {
+      save({ translationProvider: 'foundry', translationModel: 'claude-opus-5-5' });
       const settings = useSettingsStore();
       expect(settings.translationProvider).toBe('foundry');
       expect(settings.translationModel).toBe('claude-opus-5-5');
 
       setActivePinia(createPinia());
-      save({ translationProvider: 'foundry' });
+      save({ translationProvider: 'foundry', translationModel: 'anything' });
       expect(useSettingsStore().translationModel).toBe('claude-sonnet-5-5');
-    });
-
-    it('follows a change of the deployment’s model', () => {
-      save({ translationProvider: 'foundry', foundry: SAVED });
-      const settings = useSettingsStore();
-      settings.foundryModel = 'claude-sonnet-5-5';
-      expect(settings.translationModel).toBe('claude-sonnet-5-5');
-      expect(storedPrefs()).toMatchObject({ translationModel: 'claude-sonnet-5-5' });
-
-      settings.translationProvider = 'gemini';
-      settings.translationModel = 'gemini-4-carbon';
-      settings.foundryModel = 'claude-opus-5-5';
-      expect(settings.translationModel).toBe('gemini-4-carbon');
     });
 
     it('refuses a key pasted as the endpoint, and saves nothing', () => {
@@ -1174,6 +1166,7 @@ describe('settings store', () => {
       const saved = {
         transcriptionEngine: 'foundry',
         translationProvider: 'foundry',
+        projectModel: 'foundry:claude-opus-5-5',
         foundry: SAVED,
       };
       save(saved);
@@ -1184,6 +1177,7 @@ describe('settings store', () => {
       expect(settings.transcriptionEngine).toBe('elevenlabs');
       expect(settings.translationProvider).toBe('claude');
       expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.projectModel).toBe('claude-sonnet-5-5');
       settings.zeroRetention = true;
       expect(storedPrefs()).toMatchObject(saved);
     });

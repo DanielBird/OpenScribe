@@ -35,6 +35,7 @@ import {
 } from '../testing/transcriptDoc';
 import { needsTranslation, PIPELINE_MESSAGES, usePipelineStore, usesModel } from './pipeline';
 import { useProjectStore } from './project';
+import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
 
@@ -813,10 +814,10 @@ describe('Summarise in Project mode', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     /** The project on Foundry, with no Claude key. */
-    function useFoundry() {
+    function useFoundry(model = 'claude-sonnet-5-5') {
       const settings = useSettingsStore();
       settings.claudeKey = '';
-      settings.projectModel = 'foundry';
+      settings.projectModel = `foundry:${model}`;
       return settings;
     }
 
@@ -825,7 +826,7 @@ describe('Summarise in Project mode', () => {
       const folder = memoryFolder('P', projectFiles([doc]));
       const llm = fakeClaude(folder);
       await readyProject(folder);
-      const settings = useFoundry();
+      const settings = useFoundry('claude-opus-5-5');
       setUpFoundry(settings, 'claude-opus-5-5');
       const pipeline = usePipelineStore();
       expect(pipeline.needsKey).toBe(false);
@@ -842,6 +843,26 @@ describe('Summarise in Project mode', () => {
       for (const path of [transcriptPath(doc), summaryPath(doc)]) {
         expect(folder.text(path)).not.toContain(TEST_DEPLOYMENT);
       }
+    });
+
+    it('stops on a model without a deployment, and Resume takes the one chosen instead', async () => {
+      const doc = withTranslation(german('s1'));
+      const folder = memoryFolder('P', projectFiles([doc]));
+      const llm = fakeClaude(folder);
+      await readyProject(folder);
+      const settings = useFoundry('claude-opus-5-5');
+      setUpFoundry(settings, 'claude-sonnet-5-5');
+      const pipeline = usePipelineStore();
+      await pipeline.summarise([doc.id]);
+      expect(llm.requests).toEqual([]);
+      expect(pipeline.stopped).toMatchObject({
+        userMessage: NO_FOUNDRY_DEPLOYMENT,
+        opts: { fixIn: 'settings' },
+      });
+
+      settings.projectModel = 'foundry:claude-sonnet-5-5';
+      await pipeline.resume();
+      expect(llm.requests.map((r) => r.model)).toEqual(['claude-sonnet-5-5']);
     });
 
     it('offers Settings while Foundry isn’t set up, asks for no key, and Resume goes on once it is', async () => {

@@ -2,9 +2,8 @@
 import { useId, useTemplateRef } from 'vue';
 
 // The question box (Phase 17). Enter sends and Shift+Enter starts a new line. While an answer is written the box
-// stays usable, but nothing is sent until it finishes: **Send** is **Stop** then. While the chat is `blocked` nothing is
-// sent either, and the text stays; the pane's notice says why.
-const props = defineProps<{ running: boolean; blocked?: boolean }>();
+// stays usable, but nothing is sent until it finishes: **Send** is **Stop** then.
+const props = defineProps<{ running: boolean }>();
 const emit = defineEmits<{ send: [question: string]; stop: [] }>();
 
 const id = useId();
@@ -12,7 +11,7 @@ const draft = defineModel<string>({ default: '' });
 const box = useTemplateRef<HTMLTextAreaElement>('box');
 
 function send(): void {
-  if (props.running || props.blocked || draft.value.trim() === '') return;
+  if (props.running || draft.value.trim() === '') return;
   emit('send', draft.value.trim());
   draft.value = '';
 }
@@ -55,7 +54,6 @@ defineExpose({ focus });
       class="button"
       :class="{ 'button-primary': !running }"
       :aria-label="running ? 'Stop' : 'Send'"
-      :disabled="blocked && !running"
       @click="onButton"
     >
       <svg

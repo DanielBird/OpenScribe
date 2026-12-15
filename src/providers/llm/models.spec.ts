@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
 import {
   estimateCostUsd,
-  FOUNDRY_MODEL_ID,
-  foundryChatModel,
+  foundryModelId,
   isKnownModel,
   isProjectModel,
   LLM_MODELS,
@@ -12,9 +11,11 @@ import {
   PROJECT_MODELS,
   projectModelLabel,
   projectProviderOf,
+  recordedModel,
   replacementOf,
   RETIRED_MODELS,
 } from './models';
+import { FOUNDRY_CLAUDE_MODELS } from '../foundry/types';
 
 const usage = {
   inputTokens: 100_000,
@@ -86,7 +87,7 @@ describe('project models', () => {
 });
 
 describe('Claude in Foundry (Phase 42)', () => {
-  const CHAT_MODEL = foundryChatModel('claude-opus-5-5');
+  const CHAT_MODEL = foundryModelId('claude-opus-5-5');
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -101,24 +102,24 @@ describe('Claude in Foundry (Phase 42)', () => {
     expect(isProjectModel(CHAT_MODEL)).toBe(false);
   });
 
-  it('is offered only in the desktop app, between Gemini and Gemma', async () => {
-    expect(projectProviderOf(FOUNDRY_MODEL_ID)).toBe('foundry');
-    expect(isProjectModel(FOUNDRY_MODEL_ID)).toBe(false);
-
+  it('is offered only in the desktop app, each model between Gemini and Gemma', async () => {
     vi.stubGlobal('__DESKTOP__', true);
     vi.resetModules();
     const desktop = await import('./models');
-    expect(desktop.PROJECT_MODELS.options.map((o) => o.provider)).toEqual([
-      'claude',
-      'claude',
-      'gemini',
-      'gemini',
-      'foundry',
-      'local',
+    expect(desktop.PROJECT_MODELS.options.slice(4)).toEqual([
+      { id: 'foundry:claude-sonnet-5-5', provider: 'foundry', label: 'Sonnet 5.5 in Foundry' },
+      { id: 'foundry:claude-opus-5-5', provider: 'foundry', label: 'Opus 5.5 in Foundry' },
+      { id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' },
     ]);
-    expect(desktop.projectModelLabel(FOUNDRY_MODEL_ID)).toBe('Claude in Foundry');
-    // Its price depends on the model in Settings.
-    expect(desktop.estimateCostUsd(FOUNDRY_MODEL_ID, usage)).toBeNull();
+    const ids = desktop.PROJECT_MODELS.options.map((o) => o.id);
+    expect(ids).toEqual(expect.arrayContaining(FOUNDRY_CLAUDE_MODELS.map(foundryModelId)));
+    expect(desktop.projectModelLabel(CHAT_MODEL)).toBe('Opus 5.5 in Foundry');
+    expect(desktop.projectModelLabel('claude-opus-5-5')).toBe('Opus 5.5');
+  });
+
+  it('is recorded as the Claude model', () => {
+    expect(recordedModel(CHAT_MODEL)).toBe('claude-opus-5-5');
+    expect(recordedModel('gemini-4-carbon')).toBe('gemini-4-carbon');
   });
 });
 

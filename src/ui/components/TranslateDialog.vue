@@ -5,7 +5,9 @@ import {
   type CloudLlmProviderId,
   type LlmProviderId,
 } from '../../domain/transcript';
+import { FOUNDRY_CLAUDE_MODELS } from '../../providers/foundry/types';
 import {
+  foundryModelId,
   isCatalogProvider,
   isKnownModel,
   LLM_MODELS,
@@ -66,13 +68,17 @@ const desktopProviders = computed(() =>
     noteId: `${id}-${p.id}-note`,
   })),
 );
-/** Foundry and Gemma have one model each. Foundry's is its deployment's, so there is none until it is set up. */
-const modelOptions = computed<readonly { id: string; label: string }[]>(() => {
+/** Gemma has one model. Foundry's are greyed out without a deployment, and not listed until Foundry is set up. */
+const modelOptions = computed<readonly { id: string; label: string; disabled?: boolean }[]>(() => {
   const p = provider.value;
   if (isCatalogProvider(p)) return LLM_MODELS[p].options;
   if (p === 'local') return [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }];
-  const deployed = settings.foundry?.deployment.model;
-  return deployed ? [{ id: deployed, label: projectModelLabel(deployed) }] : [];
+  if (!settings.foundry) return [];
+  return FOUNDRY_CLAUDE_MODELS.map((m) => ({
+    id: m,
+    label: projectModelLabel(foundryModelId(m)),
+    disabled: !settings.foundryRuns(m),
+  }));
 });
 /** Decided when the dialog opens or the provider changes, so the field stays while the key is typed. */
 const keyNeeded = ref(false);
@@ -87,7 +93,7 @@ const message = computed(() => {
 });
 const CONFIRM_LABELS = { new: 'Translate', update: 'Update', replace: 'Re-translate' } as const;
 /** The provider's key, or Foundry's setup. */
-const missing = computed(() => settings.llmMissing(provider.value) !== null);
+const missing = computed(() => settings.llmMissing(provider.value, model.value) !== null);
 /** Nothing is sent with Gemma, so there's nothing to say about it (decision 12). */
 const showNotice = computed(() => cloud.value !== null && !settings.hideTranslationNotice);
 
@@ -95,15 +101,18 @@ const showNotice = computed(() => cloud.value !== null && !settings.hideTranslat
 function needsKey(p: LlmProviderId): boolean {
   if (!isCatalogProvider(p)) return false;
   const authFailed = translation.error?.kind === 'auth' && translation.target?.providerId === p;
-  return settings.llmMissing(p) === 'key' || authFailed;
+  return settings.llmMissing(p, modelFor(p)) === 'key' || authFailed;
 }
 
-/** The last model used with `p`, or its default. Foundry and Gemma have one ('' while Foundry isn't set up). */
+/** The last model used with `p`, or its default. In Foundry, one with a deployment ('' while Foundry isn't set up). */
 function modelFor(p: LlmProviderId): string {
   if (p === 'local') return LOCAL_MODEL.id;
-  if (p === 'foundry') return settings.foundry?.deployment.model ?? '';
-  const last = settings.translationModel;
-  return settings.translationProvider === p && isKnownModel(p, last) ? last : LLM_MODELS[p].default;
+  const last = settings.translationProvider === p ? settings.translationModel : '';
+  if (p === 'foundry') {
+    if (settings.foundryRuns(last)) return last;
+    return FOUNDRY_CLAUDE_MODELS.find((m) => settings.foundryRuns(m)) ?? '';
+  }
+  return isKnownModel(p, last) ? last : LLM_MODELS[p].default;
 }
 
 /**
@@ -212,7 +221,7 @@ function onConfirm(): void {
       <div v-if="modelOptions.length > 0" class="field">
         <label :for="ids.model" class="label">Model</label>
         <select :id="ids.model" :key="provider" v-model="model" class="control">
-          <option v-for="m in modelOptions" :key="m.id" :value="m.id">
+          <option v-for="m in modelOptions" :key="m.id" :value="m.id" :disabled="m.disabled">
             {{ m.label }}
           </option>
         </select>

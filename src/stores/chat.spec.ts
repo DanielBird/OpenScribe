@@ -37,6 +37,7 @@ import {
   type ChatCompactionMessage,
 } from './chat';
 import { useProjectStore } from './project';
+import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
 
 // Gemma is a project model only in the desktop app (Phase 40); here its id names it in every build, and nothing else
@@ -576,7 +577,7 @@ describe('chat store', () => {
       vi.stubGlobal('__DESKTOP__', true);
       const settings = useSettingsStore();
       settings.claudeKey = '';
-      settings.projectModel = 'foundry';
+      settings.projectModel = 'foundry:claude-sonnet-5-5';
     });
 
     /** A chat on Sonnet with one answer. `runs` are what follows it. */
@@ -599,11 +600,13 @@ describe('chat store', () => {
       expect(answer(chat).costUsd).toBeCloseTo((1000 * 2 + 200 * 10) / 1e6);
 
       // The same model under a new name.
-      settings.foundryDeployment = 'renamed';
+      settings.setFoundryDeployment('claude-sonnet-5-5', 'renamed');
       expect(chat.modelChanged).toBe(false);
-      expect(chat.modelGone).toBe(false);
       await chat.ask('Two');
-      expect(setups.map((s) => s?.deployment.name)).toEqual([TEST_DEPLOYMENT, 'renamed']);
+      expect(setups.map((s) => s?.deployments['claude-sonnet-5-5'])).toEqual([
+        TEST_DEPLOYMENT,
+        'renamed',
+      ]);
     });
 
     it('saves the Claude model in the chat, never the deployment', async () => {
@@ -619,45 +622,39 @@ describe('chat store', () => {
       expect(file).not.toContain(TEST_DEPLOYMENT);
     });
 
-    it('sends nothing once the deployment runs another model, until it runs the chat’s again', async () => {
-      const { chat, settings, requests } = await started(answers('Second.'));
-      settings.foundryModel = 'claude-opus-5-5';
-      expect(chat.modelGone).toBe(true);
-      const before = chat.messages;
-      await chat.submit('Two');
-      await chat.submit('/compact');
-      expect(chat.messages).toBe(before);
-      expect(requests).toHaveLength(1);
-
-      settings.foundryModel = 'claude-sonnet-5-5';
-      expect(chat.modelGone).toBe(false);
+    it('goes on when the other model in Foundry is chosen, which the next chat starts on', async () => {
+      const { chat, settings, made, setups } = await started(answers('Second.'), answers('New.'));
+      settings.setFoundryDeployment('claude-opus-5-5', 'team-opus');
+      settings.projectModel = 'foundry:claude-opus-5-5';
+      expect(chat.modelChanged).toBe(true);
       await chat.ask('Two');
-      expect(answer(chat).text).toBe('Second.');
-    });
-
-    it('Try again sends nothing then either, and New chat starts on the new model', async () => {
-      const { chat, settings, requests, made } = await started(
-        fails(new ProviderError('server', 'Busy.')),
-        answers('New.'),
-      );
-      await chat.ask('Two');
-      settings.foundryModel = 'claude-opus-5-5';
-      const before = chat.messages;
-      await chat.retry();
-      expect(chat.messages).toBe(before);
-      expect(requests).toHaveLength(2);
+      expect(made[1]?.model).toBe(SONNET);
 
       chat.newChat();
-      expect(chat.modelGone).toBe(false);
+      expect(chat.modelChanged).toBe(false);
       await chat.ask('Three');
-      expect(made.at(-1)?.model).toBe('foundry:claude-opus-5-5');
+      expect(made[2]?.model).toBe('foundry:claude-opus-5-5');
+      expect(setups[2]?.deployments['claude-opus-5-5']).toBe('team-opus');
+    });
+
+    it('offers Settings when its model’s deployment goes, and goes on once it is back', async () => {
+      const { chat, settings, requests } = await started(answers('Second.'));
+      setUpFoundry(settings, 'claude-opus-5-5');
+      await chat.ask('Two');
+      expect(requests).toHaveLength(1);
+      expect(answer(chat).error).toMatchObject({
+        userMessage: NO_FOUNDRY_DEPLOYMENT,
+        opts: { fixIn: 'settings' },
+      });
+      settings.setFoundryDeployed('claude-sonnet-5-5', true);
+      await chat.retry();
+      expect(answer(chat).text).toBe('Second.');
     });
 
     it('goes on when another project model is chosen, as any chat does', async () => {
       const { chat, settings, made } = await started(answers('Second.'));
       settings.projectModel = 'claude-opus-5-5';
       expect(chat.modelChanged).toBe(true);
-      expect(chat.modelGone).toBe(false);
       await chat.ask('Two');
       expect(made[1]?.model).toBe(SONNET);
     });
@@ -683,7 +680,13 @@ describe('chat store', () => {
         opts: { fixIn: 'settings' },
       });
 
-      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      const settings = useSettingsStore();
+      setUpFoundry(settings, 'claude-opus-5-5');
+      await chat.retry(); // Sonnet, still the project's model, has no deployment
+      expect(answer(chat).error?.userMessage).toBe(NO_FOUNDRY_DEPLOYMENT);
+      expect(chat.model).toBeNull();
+
+      settings.projectModel = 'foundry:claude-opus-5-5';
       await chat.retry();
       expect(made[0]?.model).toBe('foundry:claude-opus-5-5');
       expect(answer(chat).text).toBe('First.');
@@ -693,7 +696,6 @@ describe('chat store', () => {
       const { chat, settings, requests } = await started();
       settings.foundryKey = '';
       expect(chat.modelChanged).toBe(false);
-      expect(chat.modelGone).toBe(false);
       await chat.ask('Two');
       expect(requests).toHaveLength(1);
       expect(answer(chat).error?.opts.fixIn).toBe('settings');
@@ -707,9 +709,8 @@ describe('chat store', () => {
       settings.projectModel = 'claude-sonnet-5-5';
       const chat = useChatStore();
       await chat.ask('One');
-      settings.projectModel = 'foundry';
+      settings.projectModel = 'foundry:claude-sonnet-5-5';
       expect(chat.modelChanged).toBe(true);
-      expect(chat.modelGone).toBe(false);
     });
 
     it('a refused request doesn’t ask for a key', async () => {

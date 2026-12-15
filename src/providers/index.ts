@@ -1,16 +1,23 @@
 // Which provider the app uses for each job. One place to change, and one place for tests to swap.
 import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
 import { FOUNDRY_MESSAGES } from './foundry/errors';
-import type { FoundryConnection, FoundryDeployment, FoundrySetup } from './foundry/types';
+import {
+  FOUNDRY_CLAUDE_MODELS,
+  isFoundryClaudeModel,
+  type FoundryClaudeModel,
+  type FoundryDeployment,
+  type FoundrySetup,
+} from './foundry/types';
 import { claudeProviderOn, createClaudeProvider, verifyClaudeKey } from './llm/claude';
 import { claudeAgentOn, createClaudeAgent } from './llm/claudeAgent';
+import type { ClaudeService } from './llm/claudeService';
 import { foundryService, verifyFoundryClaude } from './llm/foundry/service';
 import { createGeminiProvider, verifyGeminiKey } from './llm/gemini';
 import { createGeminiAgent } from './llm/geminiAgent';
 import { createLocalAgent } from './llm/local/agent';
 import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
 import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
-import { foundryChatModel, type CatalogProviderId } from './llm/models';
+import { recordedModel, type CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
 import { createTauriFoundryBridge } from './transcription/foundry/bridge';
@@ -107,23 +114,28 @@ const FOUNDRY_IS_DESKTOP_ONLY = 'Claude in Foundry is only in the desktop app';
 export interface LlmProviderOptions {
   /** Gemma on this computer (Phase 40): the card to run on and what the request is doing. */
   local?: LocalLlmOptions;
-  /** Claude in Foundry (Phase 42): the resource, how to sign in to it, and the deployment. Its key isn't in `apiKey`. */
+  /** Claude in Foundry (Phase 42): the resource, how to sign in to it, and its deployments. Its key isn't in `apiKey`. */
   foundry?: FoundrySetup;
 }
 
+/** The deployment of `model`, or `null` when the user has set none up. */
+function deploymentOf(
+  { deployments }: FoundrySetup,
+  model: FoundryClaudeModel,
+): FoundryDeployment | null {
+  const name = deployments[model];
+  return name === undefined ? null : { name, model };
+}
+
 /**
- * The Foundry setup a request for `model` goes to. Work records `model`, so a deployment that runs another one (the user
- * changed it in Settings) is a programming error: the caller decides what that means before it asks.
+ * Claude on the deployment that runs `model`, a Claude model's own id. Work records `model`, so one without a deployment
+ * is a programming error: the caller says what Settings lacks before it asks.
  */
-function foundryFor(
-  model: string,
-  setup: FoundrySetup | undefined,
-  nameOf: (model: string) => string = (m) => m,
-): FoundrySetup {
+function foundryServiceFor(model: string, setup: FoundrySetup | undefined): ClaudeService {
   if (!setup) throw new Error('Claude in Foundry needs its setup');
-  const runs = nameOf(setup.deployment.model);
-  if (runs !== model) throw new Error(`The Foundry deployment runs ${runs}, not ${model}`);
-  return setup;
+  const deployment = isFoundryClaudeModel(model) ? deploymentOf(setup, model) : null;
+  if (!deployment) throw new Error(`Foundry has no deployment of ${model}`);
+  return foundryService(setup, deployment);
 }
 
 export type LlmProviderFactory = (
@@ -141,7 +153,7 @@ const createLlmProvider: LlmProviderFactory = (id, apiKey, model, options = {}) 
       return createGeminiProvider({ apiKey, model });
     case 'foundry':
       if (__DESKTOP__) {
-        return claudeProviderOn(foundryService(foundryFor(model, options.foundry)), model);
+        return claudeProviderOn(foundryServiceFor(model, options.foundry), model);
       }
       throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
     case 'local':
@@ -188,8 +200,7 @@ const createAgentProvider: AgentProviderFactory = (id, apiKey, model, options = 
       return createGeminiAgent({ apiKey, model });
     case 'foundry':
       if (__DESKTOP__) {
-        const setup = foundryFor(model, options.foundry, foundryChatModel);
-        return claudeAgentOn(foundryService(setup), model);
+        return claudeAgentOn(foundryServiceFor(recordedModel(model), options.foundry), model);
       }
       throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
     case 'local':
@@ -210,7 +221,7 @@ export function verifyLlmKey(
   return id === 'claude' ? verifyClaudeKey(apiKey, signal) : verifyGeminiKey(apiKey, signal);
 }
 
-/** Each half of Verify sends next to nothing, so no answer by then means that none is coming. */
+/** Each of Verify's checks sends next to nothing, so no answer by then means that none is coming. */
 const FOUNDRY_CHECK_LIMIT_MS = 30_000;
 
 /** `check`, ended and explained when it takes too long. Rejects only when `signal` aborts. */
@@ -230,20 +241,31 @@ async function withinLimit(
   }
 }
 
+/** What Verify found: transcription, and each Claude model that has a deployment. */
+export interface FoundryCheckResults {
+  speech: KeyCheckResult;
+  claude: readonly { model: FoundryClaudeModel; result: KeyCheckResult }[];
+}
+
 /**
- * Checks both halves of the user's Foundry resource for Settings' Verify (Phase 42, decision 3). The results come
- * together, so each half has a time limit: one that gets no answer can't hide the other's. Rejects only when `signal`
- * aborts.
+ * Checks transcription and every Claude deployment of the user's Foundry resource, for Settings' Verify (Phase 42,
+ * decision 3). The results come together, so each check has a time limit: one that gets no answer can't hide the others'.
+ * Rejects only when `signal` aborts.
  */
 export async function verifyFoundry(
-  connection: FoundryConnection,
-  deployment: FoundryDeployment,
+  setup: FoundrySetup,
   signal: AbortSignal,
-): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }> {
+): Promise<FoundryCheckResults> {
   if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+  const deployed = FOUNDRY_CLAUDE_MODELS.flatMap((model) => deploymentOf(setup, model) ?? []);
   const [speech, claude] = await Promise.all([
-    withinLimit((s) => verifyFoundrySpeech(connection, s), signal),
-    withinLimit((s) => verifyFoundryClaude(connection, deployment, s), signal),
+    withinLimit((s) => verifyFoundrySpeech(setup, s), signal),
+    Promise.all(
+      deployed.map(async (deployment) => ({
+        model: deployment.model,
+        result: await withinLimit((s) => verifyFoundryClaude(setup, deployment, s), signal),
+      })),
+    ),
   ]);
   return { speech, claude };
 }
@@ -252,7 +274,7 @@ let agentFactoryOverride: AgentProviderFactory | null = null;
 
 /**
  * The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key; Claude in the
- * user's Foundry resource (D66), where `model` is the chat's `foundryChatModel(…)`; or Gemma on this computer (D63), with
+ * user's Foundry resource (D66), where `model` is a `foundryModelId(…)`; or Gemma on this computer (D63), with
  * no key.
  */
 export function getAgentProvider(

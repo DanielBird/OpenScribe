@@ -496,11 +496,13 @@ in its live checks FY1 and FY4.
 
 - **What differs** is in a `ClaudeService` (`llm/claudeService.ts`; Foundry's is `llm/foundry/service.ts`):
   - the client, from `@anthropic-ai/foundry-sdk`;
-  - the request's `model`, which is the deployment's name;
+  - the request's `model`, which is the name of that model's deployment. Settings holds one for each Claude model
+    (`settings.foundry.deployments`), and the factories throw for a model without one;
   - no `betas` and no `fallbacks`, so a refusal ends as `refused`;
   - the errors' words (`llm/foundry/errors.ts`).
 - **Ids:** work records the provider `foundry` and the Claude model (`claude-sonnet-5-5` or `claude-opus-5-5`), never the
-  deployment's name. The project model's id is `foundry`, and a chat keeps `foundry:<model>` from its start.
+  deployment's name. The project model's id is `foundry:<model>` (`foundryModelId`), which a chat keeps from its start.
+  `recordedModel` gives the Claude model that work records.
 - **Prices** are `MODEL_PRICES` of that model. A US Data Zone deployment costs 1.1 times as much.
 - **The factories** take `{ foundry: settings.foundry }` in their fourth argument, and throw in the web build.
 

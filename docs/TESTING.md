@@ -137,9 +137,9 @@ Phase 42, task 5: the desktop app's screens for it (`src/testing/foundry.ts` set
 
 | Spec | Covers |
 |---|---|
-| `stores/foundryCheck` | Verify's result kept, cleared by any change to what it tested, a running check stopped and its late answer dropped, the newest of two checks. |
-| `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or the deployment's name is never saved; another model empties the deployment's name; no model presumed; when Verify is offered and what it shows. |
-| `TranslateDialog`, `ProjectModelSelect` | Disabled until it is set up, with the way to Settings; its one model, no key field (also after a refusal) and Microsoft named; a saved Foundry that isn't set up stays chosen. |
+| `stores/foundryCheck` | Verify's results, one for each deployed model, kept, cleared by any change to what it tested, a running check stopped and its late answer dropped, the newest of two checks. |
+| `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or a deployment's name is never saved; a name box for each ticked model; nothing ticked at first; when Verify is offered and what it shows. |
+| `TranslateDialog`, `ProjectModelSelect` | Both models listed, each greyed out until it has a deployment; in the dialog, the way to Settings until Foundry is set up, no key field (also after a refusal) and Microsoft named; a saved Foundry that isn't set up stays chosen. |
 | `SettingsView` | The band's place, and About's words and links in both builds: what goes to Microsoft, the temporary copy, where the key is. |
 | `foundry-web` (e2e) | The HTML file offers Foundry nowhere, also with one saved in its storage. It opens a transcript and a summary made with Foundry, and names them. |
 

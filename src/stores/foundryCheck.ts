@@ -1,16 +1,13 @@
 import { defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
-import { verifyFoundry } from '../providers';
+import { verifyFoundry, type FoundryCheckResults } from '../providers';
+import { FOUNDRY_CLAUDE_MODELS } from '../providers/foundry/types';
 import { useSettingsStore } from './settings';
 
-/** What Verify found, for each half of Foundry. */
-export type FoundryCheckResults = Awaited<ReturnType<typeof verifyFoundry>>;
-
 const FAILED = { ok: false, message: "Microsoft Foundry couldn't be checked. Try again." };
-const CHECK_FAILED: FoundryCheckResults = { speech: FAILED, claude: FAILED };
 
 // Settings' Verify for Microsoft Foundry (Phase 42, decision 3). Desktop only. A result belongs to the Foundry it
-// tested, so any change to the resource, the key or the deployment clears it, as a key's check does in settings.ts.
+// tested, so any change to the resource, the key or the deployments clears it, as a key's check does in settings.ts.
 // Marked pure so that the web build, where nothing uses the store, leaves it out (AGENTS.md rule 1).
 export const useFoundryCheckStore = /* @__PURE__ */ defineStore('foundryCheck', () => {
   const settings = useSettingsStore();
@@ -37,10 +34,11 @@ export const useFoundryCheckStore = /* @__PURE__ */ defineStore('foundryCheck', 
     status.value = 'checking';
     let found: FoundryCheckResults;
     try {
-      found = await verifyFoundry(setup, setup.deployment, current.signal);
+      found = await verifyFoundry(setup, current.signal);
     } catch {
       // verifyFoundry rejects only when aborted; anything else is unexpected.
-      found = CHECK_FAILED;
+      const claude = FOUNDRY_CLAUDE_MODELS.filter((model) => settings.foundryRuns(model));
+      found = { speech: FAILED, claude: claude.map((model) => ({ model, result: FAILED })) };
     }
     if (current.signal.aborted) return; // something changed, or a newer check started
     controller = null;

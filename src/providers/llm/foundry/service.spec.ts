@@ -13,21 +13,21 @@ import {
 import { ProviderError, technicalDetails } from '../../errors';
 import { FOUNDRY_MESSAGES } from '../../foundry/errors';
 import { claudeBaseUrl } from '../../foundry/resource';
-import type { FoundrySetup } from '../../foundry/types';
+import type { FoundryConnection, FoundryDeployment } from '../../foundry/types';
 import { CLAUDE_MESSAGES, claudeProviderOn, createClaudeProvider } from '../claude';
 import { claudeAgentOn, createClaudeAgent } from '../claudeAgent';
-import { foundryChatModel } from '../models';
+import { foundryModelId } from '../models';
 import type { AgentProvider, AgentRunRequest, AgentTool } from '../types';
 import { FOUNDRY_CLAUDE_BILLING, noDeployment } from './errors';
 import { FOUNDRY_CLAUDE_OK, foundryService, verifyFoundryClaude } from './service';
 
 const KEY = 'test-key-foundry-123';
 const MODEL = 'claude-sonnet-5-5';
-const SETUP: FoundrySetup = {
+const SETUP: FoundryConnection = {
   resource: 'contoso',
   auth: { kind: 'key', key: ` ${KEY} ` },
-  deployment: { name: 'team-claude', model: MODEL },
 };
+const DEPLOYMENT: FoundryDeployment = { name: 'team-claude', model: MODEL };
 const MESSAGES_URL = `${claudeBaseUrl('contoso')}/v1/messages`;
 
 const Schema = z.object({ ok: z.boolean() });
@@ -43,11 +43,11 @@ const structured = (signal?: AbortSignal) => ({
 
 function setup(...replies: ScriptedReply[]) {
   const { fetch, requests } = scriptedFetch(replies);
-  const service = foundryService(SETUP, { fetch, maxRetries: 0 });
+  const service = foundryService(SETUP, DEPLOYMENT, { fetch, maxRetries: 0 });
   return {
     requests,
     provider: claudeProviderOn(service, MODEL),
-    agent: claudeAgentOn(service, foundryChatModel(MODEL)),
+    agent: claudeAgentOn(service, foundryModelId(MODEL)),
   };
 }
 
@@ -119,14 +119,16 @@ describe('Claude in Foundry: requests', () => {
     const pairs = [
       [
         await bodies((o) =>
-          claudeProviderOn(foundryService(SETUP, o), MODEL).generateStructured(structured()),
+          claudeProviderOn(foundryService(SETUP, DEPLOYMENT, o), MODEL).generateStructured(
+            structured(),
+          ),
         ),
         await bodies((o) =>
           createClaudeProvider({ ...anthropic, ...o }).generateStructured(structured()),
         ),
       ],
       [
-        await bodies((o) => claudeAgentOn(foundryService(SETUP, o), MODEL).run(run)),
+        await bodies((o) => claudeAgentOn(foundryService(SETUP, DEPLOYMENT, o), MODEL).run(run)),
         await bodies((o) => createClaudeAgent({ ...anthropic, ...o }).run(run)),
       ],
     ] as const;
@@ -154,9 +156,9 @@ describe('Claude in Foundry: requests', () => {
     expect(agent.model).toBe('foundry:claude-sonnet-5-5');
     const { conversation } = await agent.run(question());
 
-    const service = foundryService(SETUP);
+    const service = foundryService(SETUP, DEPLOYMENT);
     const others: AgentProvider[] = [
-      claudeAgentOn(service, foundryChatModel('claude-opus-5-5')),
+      claudeAgentOn(service, foundryModelId('claude-opus-5-5')),
       createClaudeAgent({ apiKey: KEY, model: MODEL }),
     ];
     for (const other of others) {
@@ -297,7 +299,7 @@ describe('verifyFoundryClaude', () => {
   const { signal } = new AbortController();
   const verify = (scripted: ScriptedReply, on = signal, connection = SETUP) => {
     const { fetch, requests } = scriptedFetch([scripted]);
-    const result = verifyFoundryClaude(connection, SETUP.deployment, on, { fetch, maxRetries: 0 });
+    const result = verifyFoundryClaude(connection, DEPLOYMENT, on, { fetch, maxRetries: 0 });
     return { result, requests };
   };
 
@@ -327,13 +329,13 @@ describe('verifyFoundryClaude', () => {
     const { fetch, requests } = scriptedFetch([
       { status: 503, body: apiError('api_error', 'Down.') },
     ]);
-    const result = await verifyFoundryClaude(SETUP, SETUP.deployment, signal, { fetch });
+    const result = await verifyFoundryClaude(SETUP, DEPLOYMENT, signal, { fetch });
     expect(result).toEqual({ ok: false, message: FOUNDRY_MESSAGES.server });
     expect(requests).toHaveLength(1);
   });
 
   it('asks for a key without calling the API when it is empty', async () => {
-    const noKey: FoundrySetup = { ...SETUP, auth: { kind: 'key', key: ' ' } };
+    const noKey: FoundryConnection = { ...SETUP, auth: { kind: 'key', key: ' ' } };
     const { result, requests } = verify({ status: 200, body: {} }, signal, noKey);
     expect(await result).toEqual({ ok: false, message: CLAUDE_MESSAGES.keyEmpty });
     expect(requests).toHaveLength(0);

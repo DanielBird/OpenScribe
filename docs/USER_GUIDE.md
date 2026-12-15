@@ -54,21 +54,21 @@ Claude, without an ElevenLabs, Claude or Gemini key. You can also use it only to
 - **One resource for both.** Claude must be deployed in the same resource that transcribes.
 - **The region** needs both models. In Europe, only **Sweden Central** has both. In the United States, East US, Central US
   and West US do. Microsoft's pages disagree on where Sonnet 5.5 is offered, so check that the model you want is there.
-- **Claude:** deploy **Sonnet 5.5** or **Opus 5.5** from the model catalog at [ai.azure.com](https://ai.azure.com). Keep
+- **Claude:** deploy **Sonnet 5.5**, **Opus 5.5** or both from the model catalog at [ai.azure.com](https://ai.azure.com). Keep
   **Hosted on Azure**, the default: see [Privacy](#9-privacy). It needs a paid subscription, not a free trial.
 - **MAI-Transcribe-2.5** needs no deployment. Microsoft lists it as a preview.
 
 **In DeScribe,** on **Settings → Microsoft Foundry**:
 1. In the [Azure portal](https://portal.azure.com), open the resource and its **Keys and Endpoint** page. Copy the endpoint
    into **Endpoint** (DeScribe keeps only the resource's name) and one of the keys into **API key**.
-2. Choose the **Claude model** you deployed. DeScribe can't check it, and uses it for the costs it shows and to name the
-   model in your work. It's needed even if you only transcribe: choose either, and ignore what **Verify** says of Claude.
-3. If the deployment has a name of its own, type it in **Deployment name**. Leave it empty if it's named after the model.
-   Choosing another Claude model empties it.
-4. Click **Verify**. It checks **Transcription** and **Claude** separately, and costs next to nothing.
+2. Under **Claude deployments**, tick each model you deployed. DeScribe can't check which model a deployment runs, and uses
+   your answer for the costs it shows and to name the model in your work. One is needed even if you only transcribe: tick
+   either, and ignore what **Verify** says of it.
+3. If a deployment has a name of its own, type it beside its model. Leave the box empty if it's named after the model.
+4. Click **Verify**. It checks **Transcription** and each model separately, and costs next to nothing.
 
-You can then choose **Microsoft Foundry** on Setup, and **Claude in Foundry** in the Translate dialog and as a project's
-model. Without **Remember keys on this computer**, enter the key again each time you start DeScribe: your choice stays, and
+You can then choose **Microsoft Foundry** on Setup, **Claude in Foundry** in the Translate dialog, and **Sonnet 5.5 in
+Foundry** or **Opus 5.5 in Foundry** as a project's model. A model you haven't ticked is greyed out. Without **Remember keys on this computer**, enter the key again each time you start DeScribe: your choice stays, and
 DeScribe never sends your work to another provider instead.
 
 Everything is billed to the Azure subscription.
@@ -219,7 +219,7 @@ Use **Translate to English** on the Output step when the recording isn't in Engl
 The button doesn't appear for English recordings.
 
 1. Choose Claude or Gemini, and the model. The default is fine. In the Windows app, **Claude in Foundry** uses the Claude
-   model in your [Foundry resource](#microsoft-foundry-windows-app), and **This computer** uses Gemma (below).
+   models in your [Foundry resource](#microsoft-foundry-windows-app), and **This computer** uses Gemma (below).
 2. Click **Translate**. You can keep reading and renaming speakers while it runs.
 3. When it's done, switch between **Original** and **English** above the transcript.
 
@@ -292,7 +292,8 @@ use it. If a colleague changed the brief while you were editing it, DeScribe say
 
 **Model** (at the top): the model for project work. Claude: **Sonnet 5.5** or **Opus 5.5**, which costs about twice
 as much. Gemini: **Gemini 4 Hydrogen** or **Gemini 4 Carbon**, which costs about 2.7 times as much. In the Windows app,
-**Claude in Foundry** is the model in your [Foundry resource](#microsoft-foundry-windows-app), and
+**Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry** are the models in your
+[Foundry resource](#microsoft-foundry-windows-app), and
 **Gemma 4 (this computer)** runs on your computer, with no key and nothing sent
 ([Gemma on this computer](#gemma-on-this-computer-windows-app)). Translations and summaries for the project, and the
 chat, go to that model's provider, with its key. The choice is saved on this
@@ -418,8 +419,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   theirs stays as it was. **New chat**, at the top of the Chats tab, starts afresh. Your name on your chats is set in **Settings → Chats**; until
   you set one, DeScribe uses a made-up name such as "Amber Heron".
 - A chat uses the sessions, the brief and the model as they were when it started or was opened: DeScribe says when
-  sessions were added since, or the model changed, and when the chat is getting long. If you choose another Claude model
-  for Microsoft Foundry in Settings, a chat with the old one can't go on: start a **New chat**, or change it back.
+  sessions were added since, or the model changed, and when the chat is getting long.
 - **Compact a long chat:** type `/compact` and press **Enter**. The model summarises the chat so far and carries on
   from the summary, so later questions are quicker and cheaper. Add what matters after it, e.g. `/compact keep the
   quotes about charging`. The earlier messages stay on screen; the summary is under **Earlier messages summarised**.
@@ -482,7 +482,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, start a **New chat**, or choose Claude or Gemini. |
 | "The graphics card (…) stopped while Gemma was working" | Try again (**Try again** in the chat, **Resume** or **Regenerate** for a summary). If it keeps happening, update the card's driver, or choose another card under **Run on**. |
 | "Gemma sent a reply that DeScribe couldn't read" or "Gemma had a problem on this computer" | Try again, as above. |
-| "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude model is missing. Without **Remember keys on this computer**, the key is gone each time you start DeScribe: enter it again. |
+| "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude deployment is missing. Without **Remember keys on this computer**, the key is gone each time you start DeScribe: enter it again. |
 | "Paste the endpoint from your resource's Keys and Endpoint page" | **Endpoint** takes an address like `https://<name>.cognitiveservices.azure.com/` or `https://<name>.services.ai.azure.com/`, or just the name. It doesn't take the key. |
 | "Couldn't reach your Foundry resource" or "Microsoft Foundry didn't answer in time" | Check the endpoint in Settings and your connection. On a company network, ask IT to allow `<name>.cognitiveservices.azure.com` and `<name>.services.ai.azure.com`, with your resource's name. |
 | "Microsoft Foundry doesn't accept this key" or "couldn't find this resource" | Copy the key and the endpoint again from the resource's **Keys and Endpoint** page. Both must be the same resource's. Then click **Try again**. |
@@ -495,7 +495,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "Microsoft Foundry couldn't transcribe the recording. Try again later." | Microsoft's service failed several times, also with shorter parts. **Try again** starts from the beginning, or choose another way to transcribe on Setup. |
 | "Microsoft Foundry couldn't transcribe this file in one piece" | The file is Ogg Opus, which DeScribe can't cut into parts. Convert it to MP3 or M4A. |
 | "This computer doesn't have enough free space to prepare the recording" | Free about 115 MB for each hour of the recording, then click **Try again**. |
-| "The Foundry model changed. Start a new chat to go on." | Click **New chat**, or choose the chat's Claude model again under **Settings → Microsoft Foundry**. |
+| "This model has no deployment" | Tick the model under **Settings → Microsoft Foundry** if your resource has it, or choose another model. A chat keeps the model it started with: to change it, start a **New chat**. |
 | "This browser can't open project folders" | Open DeScribe in Edge or Chrome. |
 | "This folder isn't a DeScribe project" | Choose the folder that has `describe-project.json` in it, or use **New project…**. |
 | "This file is only in OneDrive and the computer is offline" | Connect to the internet, or set the project folder to **Always keep on this device**. |

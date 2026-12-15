@@ -338,51 +338,21 @@ describe('ChatPane', () => {
     expect(box().element.value).toBe('Who charges at night?');
   });
 
-  describe('when the Foundry deployment runs another model (Phase 42)', () => {
-    beforeEach(() => {
-      vi.stubGlobal('__DESKTOP__', true);
-      const settings = useSettingsStore();
-      setUpFoundry(settings);
-      settings.projectModel = 'foundry';
-    });
-
-    it('shows one notice, keeps the typed question, and New chat sends it', async () => {
-      runs = [done('One.'), done('Two.')];
-      show();
-      await ask('Who charges?');
-      const project = useProjectStore();
-      project.sessions = [...project.sessions, makeProjectSession(makeSessionText(3))];
-      await box().setValue('And by day?');
-      useSettingsStore().foundryModel = 'claude-opus-5-5';
-      await flushPromises();
-
-      expect(wrapper!.findAll('.notice')).toHaveLength(1);
-      expect(wrapper!.get('.notice p').text()).toBe(
-        'The Foundry model changed. Start a new chat to go on.',
-      );
-      await box().trigger('keydown', { key: 'Enter' });
-      await flushPromises();
-      expect(made).toHaveLength(1);
-      expect(box().element.value).toBe('And by day?');
-
-      await wrapper!.get('.notice button').trigger('click');
-      expect(wrapper!.find('.notice').exists()).toBe(false);
-      expect(box().element.value).toBe('And by day?');
-      await box().trigger('keydown', { key: 'Enter' });
-      await flushPromises();
-      expect(made.at(-1)).toEqual({ id: 'foundry', model: 'foundry:claude-opus-5-5' });
-      expect(box().element.value).toBe('');
-    });
-
-    it('has no Try again beside an answer that failed', async () => {
-      runs = [() => Promise.reject(new ProviderError('server', 'Busy.'))];
-      show();
-      await ask('Who charges?');
-      expect(button('Try again')).toBeDefined();
-      useSettingsStore().foundryModel = 'claude-opus-5-5';
-      await flushPromises();
-      expect(button('Try again')).toBeUndefined();
-    });
+  it('says that the other model in Foundry is for the next chat, and keeps Try again', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    const settings = useSettingsStore();
+    setUpFoundry(settings);
+    settings.setFoundryDeployed('claude-opus-5-5', true);
+    settings.projectModel = 'foundry:claude-sonnet-5-5';
+    runs = [() => Promise.reject(new ProviderError('server', 'Busy.'))];
+    show();
+    await ask('Who charges?');
+    settings.projectModel = 'foundry:claude-opus-5-5';
+    await flushPromises();
+    expect(wrapper!.findAll('.notice').map((n) => n.text())).toEqual([
+      'The model change applies to your next chat.',
+    ]);
+    expect(button('Try again')).toBeDefined();
   });
 
   it('says a session in the singular, and notices a long chat', async () => {

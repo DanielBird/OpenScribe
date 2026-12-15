@@ -14,7 +14,7 @@ import { summariseSession } from '../features/summary/summarise';
 import { TranslationError, translateTranscript } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
-import { isCatalogProvider } from '../providers/llm/models';
+import { isCatalogProvider, recordedModel } from '../providers/llm/models';
 import type { LlmProvider } from '../providers/llm/types';
 import { FOLDER_MESSAGES, FolderError } from '../storage/folder';
 import { LLM_MISSING_MESSAGES, llmRequestFor, missingError } from './llmRequest';
@@ -169,7 +169,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     const provider = settings.projectProvider;
     if (!isCatalogProvider(provider)) return false;
     return (
-      settings.llmMissing(provider) === 'key' ||
+      settings.llmMissing(provider, settings.projectModel) === 'key' ||
       [...failures.value.values()].some(
         (f) =>
           f.provider === provider && f.error instanceof ProviderError && f.error.kind === 'auth',
@@ -291,18 +291,18 @@ export const usePipelineStore = defineStore('pipeline', () => {
     gemma.value = null;
     // Read the provider and its key now, not when queued: Resume after an auth error uses the corrected key.
     const providerId = settings.projectProvider;
+    const model = recordedModel(settings.projectModel);
     // Cancel or another project makes this run stale: its results are ignored.
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
       // Only a job that translates or summarises needs the model and the key (D62).
       const needsModel = usesModel(job.steps, job.current);
-      const missing = needsModel ? missingError(settings, providerId, 'auth') : null;
+      const missing = needsModel ? missingError(settings, providerId, model, 'auth') : null;
       if (missing) throw missing;
       if (project.status !== 'ready' || !project.project) {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
       }
-      const model = settings.currentModel(providerId, settings.projectModel);
       const { apiKey, options } = llmRequestFor(settings, providerId, (wait) => {
         if (isCurrent()) gemma.value = wait;
       });

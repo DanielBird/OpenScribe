@@ -65,7 +65,7 @@ describe('SummariseDialog', () => {
 
   it('asks for no key with a Foundry that isn’t set up: the summary says where to set it up', async () => {
     vi.stubGlobal('__DESKTOP__', true);
-    useSettingsStore().projectModel = 'foundry';
+    useSettingsStore().projectModel = 'foundry:claude-sonnet-5-5';
     await open();
     expect(wrapper!.text()).not.toContain(PROVIDER_NAMES.foundry.keyLabel);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);

@@ -29,7 +29,9 @@ const cloud = computed(() =>
   isCloudLlmProvider(settings.projectProvider) ? settings.projectProvider : null,
 );
 /** Not for Foundry that isn't set up: the summary then fails at once, with **Open Settings** (Phase 42). */
-const keyMissing = computed(() => settings.llmMissing(settings.projectProvider) === 'key');
+const keyMissing = computed(
+  () => settings.llmMissing(settings.projectProvider, settings.projectModel) === 'key',
+);
 const names = computed(() => (cloud.value ? PROVIDER_NAMES[cloud.value] : null));
 
 watch(

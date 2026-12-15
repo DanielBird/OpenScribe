@@ -20,7 +20,9 @@ import {
 } from '../providers/foundry/resource';
 import {
   FOUNDRY_CLAUDE_MODELS,
+  isFoundryClaudeModel,
   type FoundryClaudeModel,
+  type FoundryDeployments,
   type FoundrySetup,
 } from '../providers/foundry/types';
 import { getLocalSttBridge, getTranscriptionProvider, verifyLlmKey } from '../providers/index';
@@ -33,8 +35,6 @@ import type {
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
-  FOUNDRY_MODEL_ID,
-  foundryChatModel,
   isCatalogProvider,
   isKnownModel,
   isProjectModel,
@@ -42,6 +42,7 @@ import {
   LOCAL_MODEL,
   PROJECT_MODELS,
   projectProviderOf,
+  recordedModel,
   replacementOf,
 } from '../providers/llm/models';
 import type { AgentEffort } from '../providers/llm/types';
@@ -62,6 +63,8 @@ export interface KeyCheckState {
 type KeyVerifier = (apiKey: string, signal: AbortSignal) => Promise<KeyCheckResult>;
 
 const PREFS_KEY = 'prefs';
+
+const DeploymentNameSchema = z.string().optional().catch(undefined);
 
 /** Persisted preferences. Each field falls back on its own, so one bad value doesn't reset the rest. */
 const PrefsSchema = z.object({
@@ -120,8 +123,12 @@ const PrefsSchema = z.object({
   foundry: z
     .object({
       resource: z.string().refine(isFoundryResourceName).catch(''),
-      deployment: z.string().catch(''),
-      model: z.enum(FOUNDRY_CLAUDE_MODELS).optional().catch(undefined),
+      deployments: z
+        .object({
+          'claude-sonnet-5-5': DeploymentNameSchema,
+          'claude-opus-5-5': DeploymentNameSchema,
+        } satisfies Record<FoundryClaudeModel, unknown>)
+        .catch({}),
     })
     .optional()
     .catch(undefined),
@@ -189,15 +196,13 @@ export function readingLevelsFor(model: string): Readonly<Record<BudgetLevel, nu
 
 /**
  * The translation model offered for `provider`: the saved one if it's still offered, else the default. A retired one
- * moves to its replacement first (D65). Foundry's is the one its deployment runs.
+ * moves to its replacement first (D65). Foundry's may have no deployment now: the Translate dialog looks at that.
  */
-function translationModelFor(
-  provider: LlmProviderId,
-  saved: string | undefined,
-  foundryModel?: FoundryClaudeModel,
-): string {
+function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
   if (provider === 'local') return LOCAL_MODEL.id;
-  if (provider === 'foundry') return foundryModel ?? FOUNDRY_CLAUDE_MODELS[0];
+  if (provider === 'foundry') {
+    return saved && isFoundryClaudeModel(saved) ? saved : FOUNDRY_CLAUDE_MODELS[0];
+  }
   const model = saved === undefined ? undefined : replacementOf(saved);
   return model && isKnownModel(provider, model) ? model : LLM_MODELS[provider].default;
 }
@@ -452,13 +457,14 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** The resource's name, from the endpoint the user pasted; '' for none. */
   const foundryResource = ref(prefs.foundry?.resource ?? '');
-  /** Empty means the deployment is named after its model, Foundry's default. */
-  const foundryDeployment = ref(prefs.foundry?.deployment ?? '');
-  /** What the deployment runs. No default: prices, labels and saved work trust the user's choice. */
-  const foundryModel = ref<FoundryClaudeModel | undefined>(prefs.foundry?.model);
+  /**
+   * The Claude models the user says are deployed, each with its deployment's name. An empty name means the deployment is
+   * named after its model, Foundry's default. None at first: prices, labels and saved work trust the user's word.
+   */
+  const foundryDeployments = shallowRef<FoundryDeployments>(prefs.foundry?.deployments ?? {});
   watch(
-    [foundryResource, foundryDeployment, foundryModel],
-    ([resource, deployment, model]) => savePrefs({ foundry: { resource, deployment, model } }),
+    [foundryResource, foundryDeployments],
+    ([resource, deployments]) => savePrefs({ foundry: { resource, deployments } }),
     { flush: 'sync' },
   );
   /** Keeps the resource's name from `text`. Empty removes it; anything else is refused (`false`) and changes nothing. */
@@ -469,41 +475,47 @@ export const useSettingsStore = defineStore('settings', () => {
     foundryResource.value = resource;
     return true;
   }
-  /** Keeps the deployment's name. Empty means the model's id. A key is refused (`false`) and changes nothing. */
-  function setFoundryDeployment(text: string): boolean {
+  /** The user says whether `model` is deployed. One that no longer is loses its deployment's name. */
+  function setFoundryDeployed(model: FoundryClaudeModel, deployed: boolean): void {
+    if (deployed === (foundryDeployments.value[model] !== undefined)) return;
+    foundryDeployments.value = {
+      ...foundryDeployments.value,
+      [model]: deployed ? '' : undefined,
+    };
+  }
+  /** Keeps the name of `model`'s deployment. Empty means the model's id. A key is refused (`false`) and changes nothing. */
+  function setFoundryDeployment(model: FoundryClaudeModel, text: string): boolean {
     const name = parseFoundryDeployment(text);
     if (name === null || (name !== '' && name === foundryKey.value.trim())) return false;
-    foundryDeployment.value = name;
+    foundryDeployments.value = { ...foundryDeployments.value, [model]: name };
     return true;
   }
-  /**
-   * The user says what the deployment runs. Another model is taken to mean another deployment: the old one's name goes,
-   * or work that still runs on it would be recorded, and priced, as the new model's.
-   */
-  function chooseFoundryModel(model: FoundryClaudeModel): void {
-    if (foundryModel.value === model) return;
-    if (foundryModel.value !== undefined) foundryDeployment.value = '';
-    foundryModel.value = model;
-  }
-  /** Foundry once it is set up: the endpoint, the key and the model are saved (decision 4). Desktop only. */
+  /** Foundry once it is set up: the endpoint, the key and a Claude deployment are saved (decision 4). Desktop only. */
   const foundry = computed<FoundrySetup | null>(() => {
     const resource = foundryResource.value;
     const key = foundryKey.value.trim();
-    const model = foundryModel.value;
-    if (!__DESKTOP__ || resource === '' || key === '' || model === undefined) return null;
-    return {
-      resource,
-      auth: { kind: 'key', key },
-      deployment: { name: foundryDeployment.value.trim() || model, model },
-    };
+    const deployments: Partial<Record<FoundryClaudeModel, string>> = {};
+    for (const model of FOUNDRY_CLAUDE_MODELS) {
+      const name = foundryDeployments.value[model];
+      if (name !== undefined) deployments[model] = name.trim() || model;
+    }
+    const none = Object.keys(deployments).length === 0;
+    if (!__DESKTOP__ || resource === '' || key === '' || none) return null;
+    return { resource, auth: { kind: 'key', key }, deployments };
   });
 
+  /** Whether `model` can run in Foundry: a Claude model's own id, or its project model's. */
+  function foundryRuns(model: string): boolean {
+    const id = recordedModel(model);
+    return isFoundryClaudeModel(id) && foundry.value?.deployments[id] !== undefined;
+  }
+
   /**
-   * What `provider` still needs before a request: its key, or for Foundry its setup, which is more than a key. `null` for
-   * Gemma, whose own errors say that it isn't downloaded.
+   * What `provider` still needs before a request to `model`: its key, or for Foundry its setup, which is more than a key
+   * and includes the model's deployment. `null` for Gemma, whose own errors say that it isn't downloaded.
    */
-  function llmMissing(provider: LlmProviderId): 'key' | 'setup' | null {
-    if (provider === 'foundry') return foundry.value ? null : 'setup';
+  function llmMissing(provider: LlmProviderId, model: string): 'key' | 'setup' | null {
+    if (provider === 'foundry') return foundryRuns(model) ? null : 'setup';
     return isCatalogProvider(provider) && keyFor(provider).trim() === '' ? 'key' : null;
   }
   /**
@@ -513,10 +525,6 @@ export const useSettingsStore = defineStore('settings', () => {
   function transcriptionMissing(provider: TranscriptionProvider): 'key' | 'setup' | null {
     if (provider.id === 'foundry') return foundry.value ? null : 'setup';
     return provider.needsKey && elevenLabsKey.value.trim() === '' ? 'key' : null;
-  }
-  /** The model that work on `provider` runs on and records: Foundry's is whatever its deployment runs now. */
-  function currentModel(provider: LlmProviderId, model: string): string {
-    return provider === 'foundry' ? (foundry.value?.deployment.model ?? model) : model;
   }
 
   // --- Options ------------------------------------------------------------------------------------
@@ -587,22 +595,10 @@ export const useSettingsStore = defineStore('settings', () => {
       ? prefs.translationProvider
       : 'claude';
   const translationProvider = ref<LlmProviderId>(savedTranslationProvider);
-  const chosenTranslationModel = ref<string>(
-    translationModelFor(savedTranslationProvider, prefs.translationModel, prefs.foundry?.model),
+  /** Always one of the provider's models: an unknown or outdated saved model falls back to the default. */
+  const translationModel = ref<string>(
+    translationModelFor(savedTranslationProvider, prefs.translationModel),
   );
-  /**
-   * Always one of the provider's models: an unknown or outdated saved model falls back to the default. Foundry's is
-   * always the one its deployment runs now, so a change in Settings can't leave an old one here.
-   */
-  const translationModel = computed<string>({
-    get: () =>
-      translationProvider.value === 'foundry'
-        ? translationModelFor('foundry', undefined, foundryModel.value)
-        : chosenTranslationModel.value,
-    set: (model) => {
-      chosenTranslationModel.value = model;
-    },
-  });
   const hideTranslationNotice = ref(prefs.hideTranslationNotice);
   watch(
     [translationProvider, translationModel],
@@ -632,14 +628,6 @@ export const useSettingsStore = defineStore('settings', () => {
   if (wasRetired(prefs.projectModel)) savePrefs({ projectModel: projectModel.value });
   /** Whose key the pipeline and the summaries use (DECISIONS.md D26). */
   const projectProvider = computed<LlmProviderId>(() => projectProviderOf(projectModel.value));
-  /**
-   * What a chat started now keeps as its model (Phase 42, decision 9): the project model, with Foundry's Claude model
-   * named. `null` while Foundry is chosen but not set up.
-   */
-  const projectChatModel = computed<string | null>(() => {
-    if (projectModel.value !== FOUNDRY_MODEL_ID) return projectModel.value;
-    return foundry.value && foundryChatModel(foundry.value.deployment.model);
-  });
 
   // --- Chat settings (D48) ------------------------------------------------------------------------
 
@@ -701,8 +689,7 @@ export const useSettingsStore = defineStore('settings', () => {
     localDevice.value = defaults.localDevice;
     llmDevice.value = defaults.llmDevice;
     foundryResource.value = '';
-    foundryDeployment.value = '';
-    foundryModel.value = undefined;
+    foundryDeployments.value = {};
     // The watchers above have just saved the defaults (flush: 'sync'); remove them instead.
     removeKey('local', PREFS_KEY);
     // A new chat identity: chats saved before read as someone else's (D29).
@@ -798,15 +785,14 @@ export const useSettingsStore = defineStore('settings', () => {
     geminiKey,
     foundryKey,
     foundryResource,
-    foundryDeployment,
-    foundryModel,
+    foundryDeployments,
     setFoundryEndpoint,
     setFoundryDeployment,
-    chooseFoundryModel,
+    setFoundryDeployed,
+    foundryRuns,
     foundry,
     llmMissing,
     transcriptionMissing,
-    currentModel,
     rememberKeys,
     keyLocations,
     keyChecks,
@@ -836,7 +822,6 @@ export const useSettingsStore = defineStore('settings', () => {
     followPlayback,
     projectModel,
     projectProvider,
-    projectChatModel,
     agentEffort,
     agentToolBudget,
     agentReadingBudget,

@@ -1,6 +1,6 @@
-// Claude on the user's Foundry deployment, and the check for Settings' Verify (Phase 42, decisions 3 and 9).
+// Claude on one of the user's Foundry deployments, and the check for Settings' Verify (Phase 42, decisions 3 and 9).
 import { claudeSignIn } from '../../foundry/auth';
-import type { FoundryConnection, FoundryDeployment, FoundrySetup } from '../../foundry/types';
+import type { FoundryConnection, FoundryDeployment } from '../../foundry/types';
 import type { KeyCheckResult } from '../../transcription/types';
 import { CLAUDE_MESSAGES } from '../claude';
 import type { ClaudeClientOptions, ClaudeService } from '../claudeService';
@@ -10,8 +10,11 @@ import { toFoundryClaudeError } from './errors';
 export const FOUNDRY_CLAUDE_OK = 'The key and the deployment work.';
 
 /** Foundry has no server-side fallback, so a refusal ends as `refused`. */
-export function foundryService(setup: FoundrySetup, opts?: ClaudeClientOptions): ClaudeService {
-  const { resource, auth, deployment } = setup;
+export function foundryService(
+  { resource, auth }: FoundryConnection,
+  deployment: FoundryDeployment,
+  opts?: ClaudeClientOptions,
+): ClaudeService {
   const signIn = claudeSignIn(auth);
   return {
     id: 'foundry',

@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../../providers';
 import { ProviderError } from '../../providers/errors';
 import { useLocalModelStore } from '../../stores/localModel';
@@ -16,6 +16,13 @@ vi.mock('../../storage/idb', () => ({
   saveLastTranscript: vi.fn(() => Promise.resolve(true)),
   loadLastTranscript: vi.fn(() => Promise.resolve(null)),
 }));
+
+// The model list is made when its module loads, and only the desktop build's names Foundry's models. Everything else asks
+// for the build when the dialog is mounted: the HTML file's, unless a test says otherwise.
+vi.hoisted(() => vi.stubGlobal('__DESKTOP__', true));
+beforeAll(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('TranslateDialog', () => {
   let wrapper: VueWrapper | null = null;
@@ -311,7 +318,7 @@ describe('TranslateDialog', () => {
       expect(wrapper!.emitted('translate')).toBeUndefined();
     });
 
-    it('once set up, has its deployment’s model alone, no key field, and names Microsoft', async () => {
+    it('once set up, greys out a model without a deployment, has no key field, and names Microsoft', async () => {
       setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
       await open();
       expect(radio('Claude').element.checked).toBe(true);
@@ -321,8 +328,12 @@ describe('TranslateDialog', () => {
       expect(
         modelSelect()
           .findAll('option')
-          .map((o) => o.text()),
-      ).toEqual(['Opus 5.5']);
+          .map((o) => [o.text(), o.element.disabled]),
+      ).toEqual([
+        ['Sonnet 5.5 in Foundry', true],
+        ['Opus 5.5 in Foundry', false],
+      ]);
+      expect(modelSelect().element.value).toBe('claude-opus-5-5');
       expect(keyField().exists()).toBe(false);
       expect(dialog().text()).toContain(
         'Only the transcript text goes to Microsoft (Claude in Foundry), not the audio.',
@@ -331,12 +342,19 @@ describe('TranslateDialog', () => {
       expect(wrapper!.emitted('translate')).toEqual([['foundry', 'claude-opus-5-5']]);
     });
 
-    it('opens on a saved Foundry', async () => {
+    it('opens on the last model used in Foundry, or the one still deployed', async () => {
       const settings = useSettingsStore();
       setUpFoundry(settings);
+      settings.setFoundryDeployed('claude-opus-5-5', true);
       settings.translationProvider = 'foundry';
+      settings.translationModel = 'claude-opus-5-5';
       await open();
       expect(radio(NAME).element.checked).toBe(true);
+      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+
+      settings.setFoundryDeployed('claude-opus-5-5', false);
+      await wrapper!.setProps({ open: false });
+      await wrapper!.setProps({ open: true });
       expect(modelSelect().element.value).toBe('claude-sonnet-5-5');
       expect(confirm().attributes('disabled')).toBeUndefined();
     });

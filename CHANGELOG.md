@@ -6,16 +6,18 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
 ### Added
 
 - **Desktop app: Microsoft Foundry.** If your organisation has a Microsoft Foundry resource, enter its endpoint and key
-  under **Microsoft Foundry** in Settings, and choose the Claude model deployed in it. **Verify** checks both. DeScribe
-  can then:
+  under **Microsoft Foundry** in Settings, and tick the Claude models deployed in it: Sonnet 5.5, Opus 5.5 or both.
+  **Verify** checks them all. DeScribe can then:
   - **transcribe with Microsoft's MAI-Transcribe-2.5:** choose **Microsoft Foundry** under **Transcribe with** on Setup. It
     finds the speakers, detects the language and uses your glossary. DeScribe prepares the recording on your computer
     first, and sends one longer than an hour in parts;
-  - **translate, summarise and answer questions with Claude in Foundry:** choose it in the Translate dialog, or as a
-    project's model.
+  - **translate, summarise and answer questions with Claude in Foundry:** choose **Sonnet 5.5 in Foundry** or **Opus 5.5 in
+    Foundry** in the Translate dialog, or as a project's model.
 
   No ElevenLabs, Claude or Gemini key is needed, and Azure bills what you use. Transcripts and summaries made with it
   open in the HTML file too. The [privacy statement](docs/PRIVACY.md) says where your data goes.
@@ -231,7 +233,8 @@ The first release: one HTML file that colleagues open in Edge or Chrome.
 - On a slow laptop, renaming a speaker in a 3-hour transcript takes about 0.1–0.2 s per keystroke.
 - Firefox is not supported.
 
-[Unreleased]: https://github.com/DanielBird/Describe/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/DanielBird/Describe/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/DanielBird/Describe/compare/v1.5.1...v2.0.0
 [1.5.1]: https://github.com/DanielBird/Describe/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/DanielBird/Describe/compare/v1.2.0...v1.5.0
 [1.2.0]: https://github.com/DanielBird/Describe/compare/v1.1.0...v1.2.0

@@ -117,8 +117,8 @@ describe('AddToProjectDialog', () => {
   it('with Foundry, starts ticked only once it is set up, and asks for no key', async () => {
     vi.stubGlobal('__DESKTOP__', true);
     const settings = useSettingsStore();
-    settings.projectModel = 'foundry';
-    settings.foundryKey = 'test-key'; // not the endpoint or the model
+    settings.projectModel = 'foundry:claude-sonnet-5-5';
+    settings.foundryKey = 'test-key'; // not the endpoint or a deployment
     await open('ready');
     expect(summariseBox().element.checked).toBe(false);
     setUpFoundry(settings);
@@ -134,7 +134,7 @@ describe('AddToProjectDialog', () => {
     await open('ready');
     await summariseBox().setValue(true);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
-    useSettingsStore().projectModel = 'foundry';
+    useSettingsStore().projectModel = 'foundry:claude-sonnet-5-5';
     await flushPromises();
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
   });

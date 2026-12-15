@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { verifyFoundry } from '../providers';
-import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
-import { useFoundryCheckStore, type FoundryCheckResults } from './foundryCheck';
+import type { FoundryCheckResults, verifyFoundry } from '../providers';
+import { setUpFoundry } from '../testing/foundry';
+import { useFoundryCheckStore } from './foundryCheck';
 import { useSettingsStore } from './settings';
 
 const mocks = vi.hoisted(() => ({ verifyFoundry: vi.fn<typeof verifyFoundry>() }));
@@ -12,10 +12,13 @@ vi.mock('../providers', async (original) => ({
 }));
 
 const OK = { ok: true, message: 'It works.' };
-const WORKS: FoundryCheckResults = { speech: OK, claude: OK };
+const WORKS: FoundryCheckResults = {
+  speech: OK,
+  claude: [{ model: 'claude-sonnet-5-5', result: OK }],
+};
 const FAILS: FoundryCheckResults = {
   speech: OK,
-  claude: { ok: false, message: 'No such deployment.' },
+  claude: [{ model: 'claude-sonnet-5-5', result: { ok: false, message: 'No such deployment.' } }],
 };
 
 describe('foundryCheck store (Phase 42)', () => {
@@ -47,11 +50,7 @@ describe('foundryCheck store (Phase 42)', () => {
     const answer = held();
     const running = checker.check();
     expect([checker.status, checker.results]).toEqual(['checking', null]);
-    expect(mocks.verifyFoundry).toHaveBeenCalledWith(
-      settings.foundry,
-      { name: TEST_DEPLOYMENT, model: 'claude-sonnet-5-5' },
-      expect.any(AbortSignal),
-    );
+    expect(mocks.verifyFoundry).toHaveBeenCalledWith(settings.foundry, expect.any(AbortSignal));
     answer(FAILS);
     await running;
     expect([checker.status, checker.results]).toEqual(['done', FAILS]);
@@ -70,15 +69,18 @@ describe('foundryCheck store (Phase 42)', () => {
     await checker.check();
     expect(checker.status).toBe('done');
     const failed = { ok: false, message: "Microsoft Foundry couldn't be checked. Try again." };
-    expect(checker.results).toEqual({ speech: failed, claude: failed });
+    expect(checker.results).toEqual({
+      speech: failed,
+      claude: [{ model: 'claude-sonnet-5-5', result: failed }],
+    });
   });
 
   it('forgets a result once anything it tested changes', async () => {
     const { settings, checker } = start();
     const changes = [
       () => settings.setFoundryEndpoint('fabrikam'),
-      () => (settings.foundryDeployment = 'other'),
-      () => (settings.foundryModel = 'claude-opus-5-5'),
+      () => settings.setFoundryDeployment('claude-sonnet-5-5', 'other'),
+      () => settings.setFoundryDeployed('claude-opus-5-5', true),
       () => (settings.foundryKey = 'test-key-2'),
       () => settings.forgetAllKeys(),
     ];
@@ -95,8 +97,8 @@ describe('foundryCheck store (Phase 42)', () => {
     const { settings, checker } = start();
     const answer = held();
     const running = checker.check();
-    settings.foundryDeployment = 'other';
-    expect(mocks.verifyFoundry.mock.calls[0]![2].aborted).toBe(true);
+    settings.setFoundryDeployment('claude-sonnet-5-5', 'other');
+    expect(mocks.verifyFoundry.mock.calls[0]![1].aborted).toBe(true);
     expect(checker.status).toBe('idle');
     answer(WORKS);
     await running;

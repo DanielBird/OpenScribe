@@ -2,7 +2,12 @@
 import { computed, useId } from 'vue';
 import type { LlmProviderId } from '../../domain/transcript';
 import { BUDGET_LEVELS, readingHours, TOOL_CALL_LEVELS } from '../../features/agent/limits';
-import { AGENT_EFFORTS, PROJECT_MODELS, projectProviderOf } from '../../providers/llm/models';
+import {
+  AGENT_EFFORTS,
+  PROJECT_MODELS,
+  projectProviderOf,
+  type ProjectModel,
+} from '../../providers/llm/models';
 import type { AgentEffort } from '../../providers/llm/types';
 import { useLocalModelStore } from '../../stores/localModel';
 import { readingLevelsFor, useSettingsStore } from '../../stores/settings';
@@ -10,12 +15,12 @@ import { readingLevelsFor, useSettingsStore } from '../../stores/settings';
 // The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, in the order of PROJECT_MODELS.
 // Used by the Analyse header and the Add to project dialog; the parent supplies the label (via `id`) and the styling
 // (via `class`), which go on the select. `chatSettings` adds the chat's effort and budgets per question (D48), for the
-// header, where the chat is. In the desktop app Claude in Foundry and Gemma come last, each disabled until it's set up
-// (Phase 42, decision 4) or downloaded (Phase 40, decision 11). A saved one stays chosen while it isn't ready, and is
+// header, where the chat is. In the desktop app Claude's models in Foundry and Gemma come last, each disabled until it has
+// a deployment (Phase 42, decision 4) or is downloaded (Phase 40, decision 11). A saved one stays chosen while it isn't ready, and is
 // never swapped for another provider's model: what needs it says so.
 /** Desktop only, so the web build has none of these words. */
 const NOT_READY_LABELS: Partial<Record<LlmProviderId, string>> = __DESKTOP__
-  ? { foundry: 'Claude in Foundry (set up in Settings)', local: 'Gemma 4 (download in Settings)' }
+  ? { local: 'Gemma 4 (download in Settings)' }
   : {};
 /** Gemma costs nothing, so its budgets cost time instead. */
 const LOCAL_HINT = __DESKTOP__ ? 'Per question. Higher takes longer.' : '';
@@ -27,13 +32,13 @@ const localModel = useLocalModelStore();
 const id = useId();
 
 /** Claude and Gemini ask for a missing key where the work starts, so they can always be chosen. */
-function isReady(provider: LlmProviderId): boolean {
-  if (provider === 'foundry') return settings.foundry !== null;
+function isReady({ id: model, provider }: ProjectModel): boolean {
+  if (provider === 'foundry') return settings.foundryRuns(model);
   return provider !== 'local' || localModel.ready;
 }
 const options = computed(() =>
   PROJECT_MODELS.options.map((m) => {
-    const ready = isReady(m.provider);
+    const ready = isReady(m);
     const label = ready ? m.label : (NOT_READY_LABELS[m.provider] ?? m.label);
     return { id: m.id, label, disabled: !ready };
   }),

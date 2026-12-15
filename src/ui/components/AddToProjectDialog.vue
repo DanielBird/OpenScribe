@@ -40,7 +40,9 @@ const cloud = computed(() =>
 );
 /** The provider whose key can be asked for here: Foundry needs more than one. */
 const keyed = computed(() => (isCatalogProvider(settings.projectProvider) ? cloud.value : null));
-const missing = computed(() => settings.llmMissing(settings.projectProvider));
+const missing = computed(() =>
+  settings.llmMissing(settings.projectProvider, settings.projectModel),
+);
 const keyMissing = computed(() => missing.value === 'key');
 const names = computed(() => (cloud.value ? PROVIDER_NAMES[cloud.value] : null));
 const ready = computed(() => project.status === 'ready');

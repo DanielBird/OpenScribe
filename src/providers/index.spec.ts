@@ -10,6 +10,7 @@ import {
 } from './index';
 import { FOUNDRY_MESSAGES } from './foundry/errors';
 import type { FoundrySetup } from './foundry/types';
+import { noDeployment } from './llm/foundry/errors';
 import { FOUNDRY_CLAUDE_OK } from './llm/foundry/service';
 import { LOCAL_MODEL } from './llm/models';
 import { speechAborted } from './transcription/foundry/errors';
@@ -28,7 +29,7 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   const foundry: FoundrySetup = {
     resource: 'contoso',
     auth: { kind: 'key', key: 'test-key' },
-    deployment: { name: 'team-claude', model: 'claude-sonnet-5-5' },
+    deployments: { 'claude-sonnet-5-5': 'team-claude' },
   };
   const MODEL = 'claude-sonnet-5-5';
   const CHAT_MODEL = 'foundry:claude-sonnet-5-5';
@@ -46,25 +47,66 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     expect(() => getLlmProvider('foundry', '', MODEL, { foundry })).toThrow(message);
     expect(() => getAgentProvider('foundry', '', CHAT_MODEL, { foundry })).toThrow(message);
     const { signal } = new AbortController();
-    await expect(verifyFoundry(foundry, foundry.deployment, signal)).rejects.toThrow(message);
+    await expect(verifyFoundry(foundry, signal)).rejects.toThrow(message);
   });
 
-  it('makes Claude on the deployment in the desktop app, named by its Claude model', () => {
+  it('makes Claude on its deployment in the desktop app, named by its Claude model', () => {
     vi.stubGlobal('__DESKTOP__', true);
     const provider = getLlmProvider('foundry', '', MODEL, { foundry });
     expect([provider.id, provider.model]).toEqual(['foundry', MODEL]);
     expect(getAgentProvider('foundry', '', CHAT_MODEL, { foundry }).model).toBe(CHAT_MODEL);
   });
 
-  it('refuses a model the deployment doesn’t run, or no setup', () => {
+  it('refuses a model without a deployment, or no setup', () => {
     vi.stubGlobal('__DESKTOP__', true);
     const opus = 'claude-opus-5-5';
-    expect(() => getLlmProvider('foundry', '', opus, { foundry })).toThrow(/runs claude-sonnet/);
+    expect(() => getLlmProvider('foundry', '', opus, { foundry })).toThrow(
+      /no deployment of claude-opus/,
+    );
     expect(() => getAgentProvider('foundry', '', `foundry:${opus}`, { foundry })).toThrow(
-      /runs foundry:claude-sonnet/,
+      /no deployment of claude-opus/,
     );
     expect(() => getLlmProvider('foundry', '', MODEL)).toThrow(/needs its setup/);
     expect(() => getAgentProvider('foundry', '', CHAT_MODEL)).toThrow(/needs its setup/);
+  });
+
+  it('sends each model to its own deployment', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    const both: FoundrySetup = {
+      ...foundry,
+      deployments: { 'claude-sonnet-5-5': 'team-sonnet', 'claude-opus-5-5': 'team-opus' },
+    };
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      sent.push((JSON.parse(String(init?.body)) as { model: unknown }).model);
+      return Response.json({ error: { type: 'invalid_request_error' } }, { status: 400 });
+    });
+    const { z } = await import('../lib/zod');
+    const request = { system: 's', input: 'i', schema: z.object({}), schemaName: 'x' };
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+      const provider = getLlmProvider('foundry', '', model, { foundry: both });
+      await expect(provider.generateStructured(request)).rejects.toThrow();
+    }
+    expect(sent).toEqual(['team-opus', 'team-sonnet']);
+  });
+
+  it('verifies every deployment, each with its own result', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    vi.mocked(postSpeech).mockResolvedValueOnce({ status: 200, bodyText: '{}', requestId: null });
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) =>
+      String(init?.body).includes('team-opus')
+        ? Response.json({}, { status: 404 })
+        : Response.json({ input_tokens: 8 }),
+    );
+    const deployments = { 'claude-opus-5-5': 'team-opus', 'claude-sonnet-5-5': 'team-sonnet' };
+    const { signal } = new AbortController();
+    expect(await verifyFoundry({ ...foundry, deployments }, signal)).toEqual({
+      speech: { ok: true, message: speechWorks() },
+      claude: [
+        { model: 'claude-sonnet-5-5', result: { ok: true, message: FOUNDRY_CLAUDE_OK } },
+        { model: 'claude-opus-5-5', result: { ok: false, message: noDeployment('team-opus') } },
+      ],
+    });
   });
 
   it('verifies both halves, whatever the other one finds', async () => {
@@ -74,9 +116,9 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     const claude = (status: number) =>
       vi.stubGlobal('fetch', async () => Response.json({ input_tokens: 8 }, { status }));
     const { signal } = new AbortController();
-    const verify = () => verifyFoundry(foundry, foundry.deployment, signal);
+    const verify = () => verifyFoundry(foundry, signal);
     const speechOk = { ok: true, message: speechWorks() };
-    const claudeWorks = { ok: true, message: FOUNDRY_CLAUDE_OK };
+    const claudeWorks = [{ model: MODEL, result: { ok: true, message: FOUNDRY_CLAUDE_OK } }];
 
     speech(200);
     claude(200);
@@ -85,7 +127,7 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     expect(await verify()).toMatchObject({ speech: { ok: false }, claude: claudeWorks });
     speech(200);
     claude(404);
-    expect(await verify()).toMatchObject({ speech: speechOk, claude: { ok: false } });
+    expect(await verify()).toMatchObject({ speech: speechOk, claude: [{ result: { ok: false } }] });
   });
 
   describe('a half of Verify that gets no answer', () => {
@@ -114,20 +156,20 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
       const { signal } = new AbortController();
       silentSpeech();
       vi.stubGlobal('fetch', async () => Response.json({ input_tokens: 8 }));
-      let found = verifyFoundry(foundry, foundry.deployment, signal);
+      let found = verifyFoundry(foundry, signal);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(await found).toEqual({
         speech: noAnswer,
-        claude: { ok: true, message: FOUNDRY_CLAUDE_OK },
+        claude: [{ model: MODEL, result: { ok: true, message: FOUNDRY_CLAUDE_OK } }],
       });
 
       vi.mocked(postSpeech).mockResolvedValueOnce({ status: 200, bodyText: '', requestId: null });
       silentClaude();
-      found = verifyFoundry(foundry, foundry.deployment, signal);
+      found = verifyFoundry(foundry, signal);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(await found).toEqual({
         speech: { ok: true, message: speechWorks() },
-        claude: noAnswer,
+        claude: [{ model: MODEL, result: noAnswer }],
       });
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -136,7 +178,7 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
       const controller = new AbortController();
       silentSpeech();
       silentClaude();
-      const found = verifyFoundry(foundry, foundry.deployment, controller.signal);
+      const found = verifyFoundry(foundry, controller.signal);
       const rejected = expect(found).rejects.toMatchObject({ kind: 'aborted' });
       await vi.advanceTimersByTimeAsync(1000);
       controller.abort();
