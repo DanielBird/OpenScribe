@@ -1450,3 +1450,32 @@ summarise them.
   - 3.8 Flash and Argon have no price in `MODEL_PRICES`: nothing sends them requests after the update.
   - Live checks G2, A1–A4 (Gemini), H2 and C1 are run with Hydrogen and Carbon. HY1 and CB1 check that each takes
     `thinkingLevel` through `generateContentStream`, as DeScribe sends it.
+
+### D66 — Microsoft Foundry in the desktop app: MAI-Transcribe-2.5 and Claude, with the user's resource (2026-12-14; Phase 42)
+- **Decision** (maintainer, 2026-12-14): the desktop app can transcribe with Microsoft's MAI-Transcribe-2.5 (Azure
+  Speech's fast transcription) and run translation, summaries and the chat on Claude deployed in Foundry, both in one
+  Foundry resource whose endpoint and key the user enters. The app converts every recording to mono audio on the
+  computer first. One Claude deployment, Sonnet 5.5 or Opus 5.5. Foundry is one more choice; the HTML file has none.
+- **Why:** organisations that keep AI work in their Azure tenant can use DeScribe under their Microsoft agreement
+  (for Claude, Anthropic's data terms as well), with their own keys, as with the other providers.
+  MAI-Transcribe-2.5 gives speakers and word timings, as ElevenLabs does; Claude in Foundry is the API DeScribe
+  already speaks.
+- **Consequences:**
+  - The desktop CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`, the first
+    hosts that aren't fixed. Only a resource name typed by the user reaches them; `verify-single-file.mjs` keeps the
+    web build free of both.
+  - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of the desktop build. Its 1.x needs
+    `@anthropic-ai/sdk` 1.x; moving both is a phase of its own.
+  - Microsoft's catalog lists MAI-Transcribe-2.5 as a **preview** (2026-12-15). Its published length limits disagree,
+    and none is given for diarization. DeScribe starts at the strictest, 2 hours and 250 MB, until live check FY3 shows
+    that longer recordings work (reference/foundry.md).
+  - Claude in Foundry runs by default on a service Anthropic operates on Azure, as a Global or US Data Zone
+    deployment, not in the resource's region. The user can deploy the version hosted on Anthropic's infrastructure
+    instead, and DeScribe can't tell which it is using. PRIVACY.md says so.
+  - Costs shown for Claude in Foundry are Anthropic's standard prices. A US Data Zone deployment costs 1.1 times as
+    much, and DeScribe can't tell which one it is using.
+  - A converted copy of the recording sits in the app's folder while a Foundry run lasts.
+  - Claude in Foundry has no server-side fallback: a refusal ends as `refused`.
+  - Signing in with the Azure CLI (Entra ID) is left for later. `FoundryAuth` is where it goes, and Rust would run
+    `az`; that is why Foundry is in the desktop app only.
+  - Live checks FY1–FY8 (reference/foundry.md). Colleagues get Foundry once FY1–FY4 pass.

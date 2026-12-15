@@ -1,0 +1,691 @@
+# Phase 42 — Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)
+
+**Goal:** a colleague whose organisation runs its AI models in Microsoft Foundry (formerly Azure AI Foundry) can use
+that resource in the desktop app instead of ElevenLabs, Anthropic or Google. They enter the resource's endpoint and API
+key in Settings, plus the name of their Claude deployment. Setup then offers **Microsoft Foundry** as a transcription
+engine, which sends the recording to Microsoft's **MAI-Transcribe-2.5** through Azure Speech's fast transcription API.
+Translation, summaries and the project chat can run on **Claude in Foundry**: the same Anthropic Messages API, served
+from the colleague's own Azure resource. Foundry is one more choice beside ElevenLabs, Claude, Gemini and Gemma, in the desktop app. 
+
+The HTML file doesn't change.
+
+**Coding best practices:** Implementation should aim to follow the SOLID programming principles.  
+
+**Status of the plan:** planned on 2026-12-14 from the maintainer's request ("add support for Azure AI Foundry … bring
+your own keys … the endpoint and API key … at least two different models, one for transcription and one for everything
+else (translation, summarisation, agent chat) … down the line we may want to add support for Azure CLI - keep that in
+mind"), and the maintainer's answers to the planner's questions (below). The decisions after those answers are the
+planner's; the maintainer can change them. They become DECISIONS.md **D66**. All UI text here is a draft (D13).
+
+**Depends on:** Phases 6, 19, 20 (translation, summaries and the agent through `LlmProvider` and `AgentProvider`), 24
+(the desktop app), 34 and 36 (the speech worker's decoding, the recording handed over by Rust, Setup's choice of
+engine), 40 (a provider in the desktop app only, and the web build that leaves it out), 41 (`models.ts` as it is now).
+Branch `phase-42-foundry` from `main`.
+
+**Size:** as large as Phase 40. Tasks 2–5 (the connection and Claude in Foundry) and tasks 6–9 (transcription) touch
+different files, apart from `providers/index.ts`, `settings.ts`, `domain/transcript.ts`, `FoundrySection.vue` and the
+docs, and each half ships tested on its own.
+Build them in order and commit after each task.
+
+**Read first:**
+- AGENTS.md, especially rules 1 (what the web build may contain), 2 (hosts), 3 (secrets) and 4 (layering);
+- DECISIONS.md D11, D26, D41, D48, D50, D52, D53, D56, D63, D64, D65;
+- the `claude-api` skill, before touching `claude.ts` or `claudeAgent.ts` (CLAUDE.md). Its *Provider Clients →
+  Microsoft Foundry* section and `shared/platform-availability.md` are the authority on Claude in Foundry;
+- [reference/llm-providers.md](../reference/llm-providers.md) (*Claude*, *Project agent*),
+  [reference/elevenlabs-stt.md](../reference/elevenlabs-stt.md) (the transport with upload progress),
+  [reference/desktop.md](../reference/desktop.md) (the commands, the capability, the checklist);
+- `src/providers/index.ts`, `src/providers/llm/claude.ts`, `src/providers/llm/claudeAgent.ts`,
+  `src/providers/transcription/types.ts`, `src/providers/transcription/elevenlabs/` (`transport.ts`, `mapper.ts`),
+  `src/providers/transcription/local/` (`bridge.ts`, `provider.ts`), `src/desktop/recordings.ts`,
+  `src/stores/settings.ts`, `src/stores/job.ts`, `src-tauri/src/stt/decode.rs`, `src-tauri/src/stt/worker.rs`,
+  `scripts/verify-single-file.mjs`.
+
+## What the maintainer decided (2026-12-14)
+
+1. **Bring your own keys.** The user enters the Foundry resource's endpoint and API key. Signing in with the Azure CLI
+   (Microsoft Entra ID) is not built now, but nothing here may make it hard to add (decision 12) - the code should be open for extension.
+2. **Two models:** one for transcription, one for everything else (translation, summaries, the project chat).
+3. **Transcription: MAI-Transcribe-2.5**, through Azure Speech's fast transcription API.
+4. **Everything else: Claude deployed in Foundry**, through the Anthropic Messages API that Foundry serves.
+5. **One resource only:** one endpoint and one key, used for both models. Both must be in the same Foundry resource.
+6. **The desktop app only.** The HTML file stays as it is.
+7. **Convert on this computer.** MAI-Transcribe takes only WAV, MP3, FLAC and Ogg-Opus, and identifies speakers only in
+   mono audio. The desktop app converts any recording it can read to mono audio before the upload.
+8. **One Claude deployment**, plus which Claude model it is (Sonnet 5.5 or Opus 5.5).
+9. **Foundry is one more choice.** Nothing else is hidden once Foundry is set up.
+10. **No Foundry resource for testing yet.** The live checks are pending, and the phase builds on what Microsoft and
+    Anthropic document. Colleagues don't get Foundry until FY1–FY4 pass (*Live checks*).
+
+## What Microsoft and Anthropic document (read 2026-12-14)
+
+Read on Microsoft Learn (*Fast transcription*, *MAI-Transcribe*, *LLM speech*, *Speech service quotas and limits*,
+*Speech service regions*, *Foundry Models endpoints*, *Azure OpenAI API version lifecycle*, *Use Claude models in
+Foundry*), the Foundry model catalog (*MAI-Transcribe-2.5*), Anthropic's *Claude in Microsoft Foundry*, and the
+`claude-api` skill (cached 2026-11-03). The planner read most pages through a summarising fetch, so task 1 reads the
+transcription pages again, in full. An audit the same day read the *MAI-Transcribe*, *Fast transcription* and
+Anthropic pages again, `@anthropic-ai/foundry-sdk`'s source on GitHub and its versions on npm, and corrected the tables
+below (Handoff).
+
+**Task 1 read the pages in full and found more to correct.** Use [reference/foundry.md](../reference/foundry.md), not the
+tables here, where they differ.
+
+### Transcription: fast transcription with MAI-Transcribe-2.5
+
+| | |
+|---|---|
+| **Request** | `POST https://<resource>.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15`, `multipart/form-data` with two parts: `audio` (the file) and `definition` (a JSON string). Synchronous: the reply is the transcript. |
+| **Auth** | `Ocp-Apim-Subscription-Key: <key>`, or `Authorization: Bearer <Entra token>`. |
+| **Choosing MAI** | `definition.enhancedMode: { enabled: true, model: "MAI-Transcribe-2.5", modelOptions: { timestamps: "word", transcribeStyle: "verbatim" } }`. Without `enhancedMode`, Azure's default model runs instead. MAI is chosen by name: it isn't deployed. `timestamps` defaults to `none` (`segment` and `word` are the others); `transcribeStyle` defaults to `verbatim` (`clean` drops fillers). |
+| **Other fields** | `locales` (optional; one language code as MAI's table lists them, `en`, `nb`, `fil`, `yue`, not a locale such as `en-US`; MAI detects the language by default and the page says to force one only when certain), `diarization: { enabled, maxSpeakers }`, `phraseList: { phrases: [...] }`, `profanityFilterMode` (`None`, `Masked` (the default), `Removed`, `Tags`), `channels`. MAI's own parameter table lists only `diarization.enabled`: `maxSpeakers` and `profanityFilterMode` are fast transcription's, and whether MAI takes them is FY2. |
+| **Reply** | `durationMilliseconds`, `combinedPhrases[]` (`text`), `phrases[]`: `offsetMilliseconds`, `durationMilliseconds`, `text`, `words[]` (`text`, `offsetMilliseconds`, `durationMilliseconds`; no per-word confidence), `locale`, `confidence`, and `speaker` when diarization is on. The text is in display form (punctuated, capitalised). |
+| **Limits** | Under 500 MB and under 5 hours per file (Standard S0; the free tier has no fast transcription). The MAI page says diarization "supports shorter recordings" than transcription without it, but the figure wasn't in what was read. 600 requests a minute per resource, and **100 audio hours a day per resource for MAI-Transcribe-2.5**, reset at 00:00 UTC. |
+| **Speakers** | Diarization and word timestamps work together. `maxSpeakers` 2–35 (from the SDK samples, not the REST table, and not in MAI's table). Diarization only on mono audio is what the planner read; neither page says so in the text the audit read (*Fast transcription* says only that `channels` can't be `[0,1]` when stereo audio has diarization on), so task 1 finds the source. |
+| **Formats** | Fast transcription in general: WAV, MP3, Ogg-Opus, FLAC, WMA, AAC, A-law and µ-law in WAV, AMR, WebM, Speex. **MAI-Transcribe: WAV, MP3, FLAC and Ogg-Opus only.** |
+| **Languages** | 65 for MAI-Transcribe-2.5, listed on the MAI page by code. Automatic detection by default; `locales` takes one. |
+| **Glossary** | `phraseList.phrases`: MAI-Transcribe-2.5 takes "up to 10,000 words" of keywords (MAI-Transcribe-2: 200 keywords). No limit per phrase was read. |
+| **Regions** | MAI-Transcribe: centralindia, centralus, eastus, northeurope, southeastasia, swedencentral, westeurope, westus, westus2. Keys are scoped to a region. |
+| **Model** | MAI-Transcribe-2.5, generally available (the catalog; the audit couldn't confirm it), version 2026-12-03. Microsoft is retiring older MAI-Transcribe versions on a schedule, so the model name lives in one constant. |
+| **Not chosen** | `gpt-4o-transcribe-diarize` (Azure OpenAI): 25 MB per file, speakers per segment without word timings, retires 2027-04-15. |
+
+### Claude in Foundry
+
+| | |
+|---|---|
+| **Endpoint** | `https://<resource>.services.ai.azure.com/anthropic/v1/messages`: the Anthropic Messages API, with responses in the standard Claude format. |
+| **Auth** | `x-api-key` or `api-key` with the resource's key; or `Authorization: Bearer` with an Entra token for the scope `https://ai.azure.com/.default` (the Azure CLI: `az account get-access-token --resource https://ai.azure.com`). Entra needs a role such as *Foundry User* or *Cognitive Services User*. |
+| **SDK** | The skill says to use the platform's own client, not the first-party client with a base URL: `@anthropic-ai/foundry-sdk`, `new AnthropicFoundry({ apiKey, resource })` (or `baseURL`; the two are exclusive). It also takes `azureADTokenProvider` for Entra. Its source (`main`): `AnthropicFoundry extends Anthropic`, sends the key as `x-api-key` (an Entra token as `Authorization: Bearer`), sets `models` to undefined and removes the batches; `messages` and `beta.messages` stay. |
+| **SDK versions** (npm, 2026-12-14) | 1.x (latest 1.2.1) depends on `@anthropic-ai/sdk >=1.0.0 <2`; 0.6.0, the last 0.x, on `>=0.115.1 <1`. A dependency, not a peer dependency: next to DeScribe's `^0.133.0`, 1.x makes npm install a second SDK. Both depend on `@opentelemetry/api`. Licence Apache-2.0. `@anthropic-ai/sdk` 1.0.0 is also the release that sends API version `2026-10-21` (the skill). |
+| **Model id** | The **deployment name**, sent as `model`. A deployment is named after its model unless the user renamed it, and can't be renamed later. |
+| **Hosting** | *Hosted on Azure*: Opus 5.5, Opus 5, Opus 4.8, Sonnet 5.5, Sonnet 5, Haiku 5.5, Haiku 4.5. Fable and Mythos models are *hosted on Anthropic*. Deployment types: Global Standard, or US Data Zone Standard (hosted on Azure only, inference in the United States). Neither keeps inference in the resource's region. |
+| **Data** (Anthropic's page) | *Hosted on Azure* is a service Anthropic operates on Azure's infrastructure: Anthropic processes prompts and replies there and stores retained content there, including content its safety systems flag for review. Operational data with no prompts or replies (classifier scores, identifiers, usage and billing) is stored on Anthropic's systems outside Azure. Anthropic is an independent processor for Microsoft, and its data use terms apply. |
+| **Supported** (skill's platform table) | Messages, streaming, tool use, structured outputs (`output_config.format`), adaptive thinking and effort, prompt caching (automatic too), token counting, 1M context. |
+| **Not supported** | Server-side `fallbacks` (the skill: use the SDK's client-side `betaRefusalFallbackMiddleware` instead, which needs a deployment of the fallback model); the Models API; Message Batches; mid-conversation system messages and tool changes. No `anthropic-ratelimit-*` headers; correlation headers are `request-id` and `apim-request-id`. |
+| **Price** | Billed through the Microsoft Marketplace at Anthropic's standard API rates (the skill). Anthropic's page says Claude Consumption Units, with per-model rates and a section on inference geography in its pricing page: task 1 checks that the rates match, US Data Zone included. |
+| **Errors** (Microsoft's troubleshooting) | 401: wrong key or Entra scope. 403: missing role (Entra). 404: wrong base URL or deployment name. |
+
+### Not documented anywhere that was read
+
+- **CORS.** No page says whether `*.cognitiveservices.azure.com` or `*.services.ai.azure.com` answer a browser's
+  preflight. The desktop app's page has the origin `http://tauri.localhost` (Tauri 2 on Windows, no `useHttpsScheme`),
+  and sends `Ocp-Apim-Subscription-Key` to the speech endpoint and the SDK's `x-api-key`, `anthropic-version`,
+  `anthropic-dangerous-direct-browser-access` and `x-stainless-*` headers to Claude (llm-providers.md, L3). **FY1**
+  checks it, and it gates the phase's release.
+- Whether the key of a Foundry resource (kind `AIServices`) works on its `cognitiveservices.azure.com` host for fast
+  transcription. Microsoft's pages imply it ("a Microsoft Foundry resource for Speech"; keys from a "Speech or
+  multi-service resource"), but no page says so outright. **FY2**.
+- Whether one region offers both MAI-Transcribe-2.5 and Claude hosted on Azure (decision 5 needs one). **FY5**.
+- The diarization length limit for MAI (in a note the fetch dropped), the reply's exact `speaker` field, whether
+  `words[].text` carries the punctuation, and whether MAI takes `maxSpeakers` and `profanityFilterMode`. **FY2**,
+  **FY3**.
+- Which Claude model a deployment runs: `countTokens` doesn't say. Whether a reply's `model` names the model or the
+  deployment. **FY4**.
+- How long a synchronous request for a 4-hour recording takes, and whether any gateway cuts it off. **FY3**.
+
+## Decided in this file (the maintainer can change them)
+
+1. **Names.** The UI says **Microsoft Foundry** (Microsoft's current name; Azure AI Foundry before) and, for the
+   language model, **Claude in Foundry**. Ids: `foundry` for the transcription provider and the LLM provider.
+2. **The connection is a resource name.** Settings takes whatever the user pastes from the resource's *Keys and
+   Endpoint* page: `https://<name>.services.ai.azure.com/…`, `https://<name>.cognitiveservices.azure.com/…`,
+   `https://<name>.openai.azure.com/…`, or the bare name. It keeps only `<name>` (2–64 characters: lowercase letters,
+   digits and hyphens, not starting or ending with a hyphen) and builds both addresses from it. Nothing else becomes a
+   host, so the page only ever calls the user's own resource, though the CSP has to allow any (decision 10). Anything
+   else is refused with "Paste the endpoint from your resource's Keys and Endpoint page."
+3. **Settings has a Microsoft Foundry band** (desktop only): **Endpoint**, **API key** (with **Remember**, as the
+   other keys), **Claude model** (Sonnet 5.5 or Opus 5.5) and **Deployment name** (empty means the model's id, which
+   is Foundry's default name). **Verify** checks both halves and reports each:
+   - speech: a fast transcription of one second of silence (a WAV made in the page) with MAI-Transcribe-2.5. It costs
+     one second of audio. It checks the key, the address and that the region has MAI;
+   - Claude: `messages.countTokens` on the deployment. Token counting is free and generates nothing, and it checks the
+     key and the deployment name. It can't check which model the deployment runs: labels, prices and what work
+     records trust the user's choice (FY4 looks for a way to check it).
+
+   Only models hosted on Azure are offered: prompts and replies are then processed, and anything retained is stored, on
+   Azure's infrastructure, by a service Anthropic operates. That isn't "the data stays with Microsoft": Anthropic keeps
+   operational data outside Azure, its data terms apply, and a Global deployment isn't tied to the resource's region
+   (*Data* above; PRIVACY.md, task 10). Sonnet 5.5 and Opus 5.5 are DeScribe's Claude models today; Haiku and others
+   are out of scope.
+4. **Foundry is set up** when the endpoint, the key and the model are saved. Until then, Setup, the Translate dialog
+   and the project model list Foundry disabled, with a link to Settings (`OpenSettingsButton`), as Gemma before its
+   download.
+5. **Transcription request.** `definition` is
+   `{ locales?, diarization: { enabled: true, maxSpeakers? }, phraseList?, profanityFilterMode: "None", enhancedMode:
+   { enabled: true, model: "MAI-Transcribe-2.5", modelOptions: { timestamps: "word", transcribeStyle: "verbatim" } } }`:
+   - `locales` only when Setup names a language (`[<code>]`: one code as MAI's table lists them, from the provider's
+     `languages.ts`); Auto-detect sends none;
+   - `maxSpeakers` only when Setup sets a number of speakers. MAI's table doesn't list it: if FY2 shows MAI ignores
+     it, `supports.numSpeakers` becomes false and the field goes;
+   - `phraseList` only when the glossary has valid terms;
+   - `profanityFilterMode: "None"`: a research transcript keeps every word (the default masks them). Also not in MAI's
+     table: if FY2 shows MAI rejects it, it goes, and the Handoff says whether MAI masks anything;
+   - `verbatim`, as ElevenLabs writes: fillers stay. The `clean` style is out of scope.
+   - The provider's `supports`: `keyterms`, `numSpeakers` (unless FY2 shows otherwise) and `autoDetect` true,
+     `zeroRetention` false (Foundry has no such request; the data is the colleague's own Azure resource's, under their
+     agreement).
+6. **Conversion: always, in the speech worker.** Before every Foundry run, Rust decodes the recording with
+   `stt/decode.rs` (16 kHz mono 16-bit, as for local transcription) and writes it to a file in the app's folder (T17),
+   under `foundry-uploads/`. The job runs in the speech worker process (`describe.exe --stt-worker`), not in the app, so
+   a codec that crashes can't take the window down (D53's reason).
+   - **Format: FLAC** if Windows' FLAC encoder (Media Foundation's FLAC encoder MFT) writes it (task 6 decides), as
+     lossless audio is best for accuracy and about half a WAV's size. **WAV otherwise**, which is 115 MB an hour, so
+     `maxDurationSec` becomes 4 h 15 min to stay under 500 MB. No new Rust crate without a line in DECISIONS.md.
+   - **Ogg Opus**, which Media Foundation can't read (`decode.rs`), is uploaded as it is if it is under 500 MB: MAI
+     takes it. A stereo one may come back with one speaker; the Handoff records it if FY3 shows that.
+   - The converted file reaches the page as a `File` through the recordings handover (`desktop/recordings.ts`, D53),
+     and the page uploads it with upload progress, as for ElevenLabs. Rust makes no Foundry request (decision 10).
+   - The file is deleted when the run ends however it ends (done, failed, cancelled), and any left in
+     `foundry-uploads/` are deleted when the app starts. PRIVACY.md says a temporary copy is written. WebView2 may
+     still hold the handed-over file open when the run ends, and Windows then refuses the delete: `foundry_release`
+     counts that as done and leaves the file to the start-up sweep (task 6's spike checks whether it happens).
+7. **Progress:** a new `converting` phase (seconds done of the total), then `uploading` (bytes), then `processing`.
+   JobStatus: "Preparing the recording 12:30 of 1:02:00", then the existing upload and processing lines.
+8. **What a transcript records:** `request.provider: 'foundry'`, `request.model: 'MAI-Transcribe-2.5'`,
+   `zeroRetention: false`, `keyterms` as sent. `result.languageCode` is the locale that covers the most audio across
+   the phrases, `languageProbability` null, `audioDurationSec` from `durationMilliseconds`, `providerTranscriptId`
+   null. The HTML file already reads a transcript from any engine (D52). It names it "Microsoft Foundry
+   MAI-Transcribe-2.5" once `TRANSCRIPTION_PROVIDER_NAMES` has the id and `transcriptionEngineName()` a branch for it;
+   without the branch it shows "foundry MAI-Transcribe-2.5" (both builds).
+9. **Claude in Foundry is DeScribe's Claude code with another client.**
+   - `claude.ts` and `claudeAgent.ts` take the client they use (first-party by default, Foundry's from
+     `llm/foundry/client.ts`) and whether to send the server-side fallback (`betas` and `fallbacks: 'default'`). Foundry
+     sends neither. A refusal there ends as `refused`, as Gemini's does (D26). The client-side fallback middleware
+     would need a second deployment (decision 8), so it is out of scope.
+   - `toProviderError` sorts errors with `instanceof` against `@anthropic-ai/sdk`'s classes, so the Foundry client
+     must be built on DeScribe's copy of the SDK (decision 11). Errors are still cleaned of the key: the provider is
+     given the key for `withoutSecret` even when it gets a client (`redactSecret` skips anything shorter than 4
+     characters, so `''` would remove nothing).
+   - The request's `model` is the deployment name. What work records is the Claude model the user chose: a
+     translation's and a summary's `provider` is `'foundry'` and their `model` is `claude-sonnet-5-5` or
+     `claude-opus-5-5`. A colleague's deployment name means nothing to anyone else and never goes into a file.
+   - Effort, thinking, caching, streaming and structured output are as for Claude (`CLAUDE_EFFORT`, D48's efforts,
+     automatic caching). DeScribe uses none of what Foundry lacks (grep found no mid-conversation system messages).
+   - Prices: `MODEL_PRICES` of the chosen model, since Foundry bills Claude at Anthropic's rates.
+   - A chat freezes its model when it starts (`chat.ts`). For Foundry that is `foundry:<model>`, resolved from
+     Settings then, not the bare id `foundry`: the model behind `foundry` can change in Settings mid-chat, and
+     `/compact` continues the last question's conversation, which the conversation registry refuses on another model
+     (it throws, `agentLoop.ts`). `modelChanged` compares it with the project model resolved the same way, so a change
+     in Settings is a model change, as choosing another project model is. The agent's conversations and the chat's
+     saved answers carry the same value. The deployment name is read at each request and never saved.
+10. **Hosts: two wildcards, in the desktop app only.** `connect-src` in `src-tauri/tauri.conf.json` gains
+    `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. The web build's CSP keeps its three
+    hosts. `verify-single-file.mjs` checks the desktop list is the web list plus exactly those two, and fails if the web
+    build contains either host or the Foundry SDK. `openai.azure.com` isn't added: nothing calls it. Rust's hosts (rule
+    2) don't change. `resource.ts` holds the host names, so the Foundry code in modules both builds share
+    (`settings.ts`, `models.ts`, `providerNames.ts`) sits behind `__DESKTOP__`; otherwise the names reach the HTML
+    file and fail this check.
+11. **`@anthropic-ai/foundry-sdk` 0.6.x is a new runtime dependency, in the desktop build only.** Its 1.x needs
+    `@anthropic-ai/sdk` 1.x, as a dependency rather than a peer: next to DeScribe's `^0.133.0`, npm would install a
+    second SDK, `AnthropicFoundry` would build on that copy, and `toProviderError` would miss every Foundry error (a
+    Cancel would show as an unexpected error). That copy would also send API version `2026-10-21`. 0.6.x takes
+    `>=0.115.1 <1`, so npm keeps one SDK, and `npm ls @anthropic-ai/sdk` shows one copy. Moving both packages to 1.x
+    is a phase of its own, since it changes the HTML file's Claude requests too. Only
+    `src/providers/llm/foundry/client.ts` imports it (ESLint `no-restricted-imports`), and only code behind
+    `__DESKTOP__` reaches that module, which does nothing at import (rule 1). A line in DECISIONS.md and the notices
+    (`npm run notices`), which gain `@opentelemetry/api`.
+12. **Ready for Azure CLI sign-in later, without building it.** Every Foundry request takes a `FoundryAuth`, which has
+    one kind now, `{ kind: 'key', key }`. Both providers get the whole `FoundryConnection` (the transcription provider
+    as `TranscriptionInput.foundry`, not as a key in `apiKey`). The speech request turns its auth into a header in
+    one function (`authHeaders`), and the Claude client into `apiKey` (`foundryClient`). A later phase adds
+    `{ kind: 'entra', token(scope) }`, where Rust runs `az account get-access-token`: the speech request then sends
+    `Authorization: Bearer`, the Claude client gets `azureADTokenProvider`, and no request code changes. Being desktop-only is what makes this possible: the HTML
+    file can't run `az`. D66 records it.
+13. **Errors** (D41: the message says what happened and what to do; Technical details keep the status, the
+    `apim-request-id` and the API's message, never the key):
+    - 401: "Microsoft Foundry doesn't accept this key. Check it in Settings.";
+    - 403: "Your Foundry resource refused the request. It may accept only some networks: ask whoever manages it.";
+    - 404 (speech): "Microsoft Foundry couldn't find this resource. Check the endpoint in Settings."; 404 (Claude):
+      "Microsoft Foundry has no deployment named <name>. Check it in Settings.";
+    - 429 with the daily audio limit: `quota`, "This resource has used today's transcription hours. They reset at
+      <time>.", where `<time>` is midnight UTC in the computer's time zone; other 429s `rate_limit`;
+    - 400: `validation`, with the API's message after "Microsoft Foundry couldn't process the recording:";
+    - 413 or 415: the prepared file was refused. That is a bug (decision 6), so the message asks the user to report it;
+    - a network failure, which is also how a refused preflight looks: "Couldn't reach your Foundry resource. Check the
+      endpoint and your connection."
+14. **Live checks before colleagues get it.** The phase is built and tested on fixtures and mocks. ROADMAP marks it ◐
+    until FY1–FY4 pass with a real resource. If FY1 fails (no CORS), the page can't call Foundry. Then a follow-up
+    phase moves the requests to Rust (rule 2 changes: Rust gets the resource name, never a URL, and builds the address
+    itself), and the Handoff says so.
+
+## Tasks
+
+1. **Before any code** (on branch `phase-42-foundry`)
+   - Read the *Fast transcription*, *MAI-Transcribe* and *Speech service quotas and limits* pages again, in full. Write
+     their facts into a new `docs/reference/foundry.md`: the request and reply, the limits (the diarization length for
+     MAI, in a note on the MAI page that a summarising fetch drops; the phrase list's limits per phrase and in total;
+     `maxSpeakers`), where "diarization only on mono audio" comes from, the daily quota's reset time, Microsoft's *Fast
+     transcription data privacy* page (where the audio is processed and kept), MAI-Transcribe-2.5's 65 language codes,
+     and whatever this file's table got wrong. Then the *Claude in Foundry* tables above, the live checks and a
+     verification log, as `llm-providers.md` has.
+   - Check `@anthropic-ai/foundry-sdk` 0.6.x on npm and in its repository (decision 11): the `AnthropicFoundry`
+     options (`apiKey`, `resource`, `baseURL`, `azureADTokenProvider`, `dangerouslyAllowBrowser`, `fetch`,
+     `maxRetries`), that it works with `@anthropic-ai/sdk` 0.133 and `npm ls @anthropic-ai/sdk` shows one copy, every
+     header it sends from a browser (for FY1), its licence, and its size in the desktop bundle. If it can't run in a
+     browser, or 0.6.x can't be used, stop and ask the maintainer.
+   - Check Anthropic's *Claude in Microsoft Foundry pricing* (Claude Consumption Units, US Data Zone) against
+     `MODEL_PRICES` (decision 9's prices).
+   - `docs/DECISIONS.md`: add D66 (below). `docs/ROADMAP.md`: Phase 42 to ◐.
+
+   ```md
+   ### D66 — Microsoft Foundry in the desktop app: MAI-Transcribe-2.5 and Claude, with the user's resource (2026-12-14; Phase 42)
+   - **Decision** (maintainer, 2026-12-14): the desktop app can transcribe with Microsoft's MAI-Transcribe-2.5 (Azure
+     Speech's fast transcription) and run translation, summaries and the chat on Claude deployed in Foundry, both in one
+     Foundry resource whose endpoint and key the user enters. The app converts every recording to mono audio on the
+     computer first. One Claude deployment, Sonnet 5.5 or Opus 5.5. Foundry is one more choice; the HTML file has none.
+   - **Why:** organisations that keep AI work in their Azure tenant can use DeScribe under their Microsoft agreement
+     (for Claude, Anthropic's data terms as well), with their own keys, as with the other providers.
+     MAI-Transcribe-2.5 gives speakers and word timings, as ElevenLabs does, for recordings up to its diarization
+     limit (under 5 hours; reference/foundry.md); Claude in Foundry is the API DeScribe already speaks.
+   - **Consequences:**
+     - The desktop CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`, the first
+       hosts that aren't fixed. Only a resource name typed by the user reaches them; `verify-single-file.mjs` keeps the
+       web build free of both.
+     - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of the desktop build. Its 1.x needs
+       `@anthropic-ai/sdk` 1.x; moving both is a phase of its own.
+     - Claude in Foundry runs on a service Anthropic operates on Azure, as a Global or US Data Zone deployment, not
+       in the resource's region. PRIVACY.md says so.
+     - A converted copy of the recording sits in the app's folder while a Foundry run lasts.
+     - Claude in Foundry has no server-side fallback: a refusal ends as `refused`.
+     - Signing in with the Azure CLI (Entra ID) is left for later. `FoundryAuth` is where it goes, and Rust would run
+       `az`; that is why Foundry is in the desktop app only.
+     - Live checks FY1–FY8 (reference/foundry.md). Colleagues get Foundry once FY1–FY4 pass.
+   ```
+
+2. **The connection** (`src/providers/foundry/`, `src/storage/secrets.ts`, `src/stores/settings.ts`)
+   - `resource.ts`: `parseFoundryResource`, `speechUrl`, `claudeBaseUrl` (Contracts). `auth.ts`: `FoundryAuth`,
+     `authHeaders`. `types.ts`: `FoundryConnection`, `FoundryDeployment`, `FoundrySetup`, `FOUNDRY_CLAUDE_MODELS`.
+     `errors.ts`: the status mapping of decision 13 that both halves share.
+   - `secrets.ts`: `KeyProvider` gains `'foundry'`, and `KEY_PROVIDERS` lists it.
+   - `settings.ts`: prefs gain `foundry: { resource, deployment, model }` (optional, `.catch(undefined)`), and computed
+     `foundry: FoundrySetup | null`, which is non-null when decision 4's fields are set: the shape
+     `LlmProviderOptions.foundry` takes. The web build ignores a saved value. `transcriptionEngine` and
+     `translationProvider` accept `'foundry'`, which the web build reads as its default, as it does `'local'` today.
+     **Clear saved data** resets the Foundry prefs with the others (`resetPrefs`) and keeps the key, as it keeps every
+     key; **Forget all keys** forgets it, through `KEY_PROVIDERS`.
+   - `domain/transcript.ts`: `TranscriptionProviderId` and `CloudLlmProviderId` gain `'foundry'`;
+     `TRANSCRIPTION_PROVIDER_NAMES.foundry` is "Microsoft Foundry", and `transcriptionEngineName()` gains its branch
+     (decision 8). `ui/providerNames.ts`: `foundry: { label: 'Claude in Foundry', company: 'Microsoft', keyLabel:
+     'Microsoft Foundry API key' }`. `PROVIDER_LIST` leaves it out of the web build.
+   - `verifyLlmKey` (`providers/index.ts`) sends every id but `claude` to Gemini's check, and the type change doesn't
+     flag it: narrow its `id` to `'claude' | 'gemini'`. Foundry's check is `verifyFoundry` (task 3).
+3. **Claude in Foundry** (load the `claude-api` skill first)
+   - `src/providers/llm/foundry/client.ts`: `foundryClient(connection, opts)` returns `new AnthropicFoundry({ resource,
+     apiKey, dangerouslyAllowBrowser: true, maxRetries, fetch })`. It is the only importer of the SDK; add the ESLint
+     rule.
+   - `claude.ts`: `ClaudeProviderOptions` gains `client?`, `deployment?` and `serverFallback?` (Contracts). The
+     request's `model` is `deployment ?? model`, `betas` and `fallbacks` go only with `serverFallback`, and the
+     provider's `id` is `'foundry'` when it has a Foundry client. `apiKey` stays the key, for `withoutSecret` (decision
+     9). `toProviderError` gets Foundry's messages (decision 13) for that provider, and names Microsoft Foundry, not
+     Claude, in what it shows.
+   - `claudeAgent.ts`: the same three options; the conversation's model is the chat's `foundry:<model>` (decision 9).
+   - `verifyFoundryClaude(connection, deployment, signal)`: `client.messages.countTokens({ model: deployment.name,
+     messages: [{ role: 'user', content: 'Hi' }] })`, with the key check's outcomes (`KeyCheckResult`).
+   - `providers/index.ts`: the factories' fourth argument becomes `LlmProviderOptions` (`local` and `foundry`, Contracts).
+     `'foundry'` is behind `__DESKTOP__` and throws in the web build, as `'local'` does. `verifyFoundry(...)` runs both
+     checks.
+   - `models.ts`: `PROJECT_MODELS` gains, in the desktop build, `{ id: 'foundry', provider: 'foundry', label: 'Claude in
+     Foundry' }` after the Gemini models and before Gemma. The stores turn the id `foundry` into the configured
+     deployment's model for requests, labels and prices. `projectProviderOf` gives `'foundry'` for `foundry` and for a
+     chat's `foundry:<model>` (decision 9), and prices and labels read the model after the prefix.
+4. **The stores that call a language model** (`translation.ts`, `pipeline.ts`, `chat.ts`; `summaryEdit.ts` calls none)
+   - Pass `{ foundry: settings.foundry }` when the provider is `'foundry'`, and record decision 9's provider and model.
+   - `chat.ts` freezes `foundry:<model>` when a chat starts, and `modelChanged` compares it with the project model
+     resolved the same way (decision 9).
+   - Where a missing key opens `KeyDialog`, Foundry opens Settings instead: it needs more than a key.
+   - The chat's cost uses the deployment's model's prices.
+5. **UI for Claude in Foundry** (desktop only)
+   - `FoundrySection.vue` in Settings (decision 3). Its Verify shows two lines, speech first: Claude's check runs in
+     this task, and the speech check joins in task 9.
+   - The Translate dialog's provider select gains **Claude in Foundry**, whose model select has one option, the
+     deployment's model (as Gemma's). `ProjectModelSelect` lists **Claude in Foundry**. Both are disabled with the
+     link to Settings until Foundry is set up (decision 4).
+   - The data-flow text names Microsoft wherever the provider is Foundry; About says who runs Claude there (task 10).
+6. **Rust: the recording, converted** (`src-tauri/src/foundry/`, the speech worker)
+   - Spike first: can Media Foundation's FLAC encoder write a `.flac` file through the sink writer on Windows 11
+     (and on the oldest Windows the MSIX supports)? And can Rust delete the converted file while the page still holds
+     the `File` it was handed (decision 6)? Write the answers and the encoding speed for the test recording and an hour
+     of audio in the Handoff, then follow decision 6.
+   - The speech worker gets a `convert` request: decode with `decode.rs`, encode, report progress (seconds of audio
+     done, and the total if the file states it), stop on cancel. It sends no audio over its pipe: it writes the file
+     itself, and Rust then hands that file to the page.
+   - Commands, each in `build.rs` (`AppManifest::commands`) and `capabilities/default.json`:
+     - `foundry_prepare(token)` starts the conversion of the recording that `token` names (D53), with progress events,
+       and resolves when the converted file has been handed to the page. It returns a job id and the file's bytes.
+     - `foundry_cancel(job)` stops it.
+     - `foundry_release(job)` deletes the file; a missing file is fine.
+     - No command takes a path, a URL or a host. The file's name is the job id, which Rust makes.
+   - At start, delete everything in `foundry-uploads/`. Ogg Opus: the command reports that it can't decode the file,
+     and the provider decides to upload the original (decision 6).
+   - `cargo test` (*Required tests*).
+7. **The transcription provider** (`src/providers/transcription/foundry/`)
+   - `bridge.ts` (the three commands, with zod schemas made on first use, as `local/bridge.ts`), `languages.ts`
+     (DeScribe's language codes ↔ MAI's codes, from task 1), `limits.ts` (`FOUNDRY_SPEECH_MODEL`,
+     `FOUNDRY_SPEECH_API_VERSION`, the limits: `maxFileBytes` unlimited for the original, since it is converted;
+     `maxDurationSec` MAI's diarization limit from task 1 less a minute, since every request has diarization on, and
+     never above 5 h less a minute (or 4 h 15 min with WAV); `maxSpeakers` and the glossary's limits from task 1),
+     `request.ts` (the `definition` and the form), `transport.ts` (XHR with upload progress and abort, as ElevenLabs'),
+     `mapper.ts`, `errors.ts`, `provider.ts`.
+   - The run: `foundry_prepare` → `converting` progress → the `File` arrives → check it is under 500 MB → upload →
+     `processing` → map. `foundry_release` runs in a `finally`.
+   - `mapper.ts`: phrases sorted by `offsetMilliseconds`; each word becomes a `word` token (seconds, `speaker_<n>` from
+     the phrase's `speaker`, or `null` without one), with `spacing` tokens between words, joined the way
+     `local/mapper.ts` joins them, so T19's scripts without spaces work. If FY2 shows `words[].text` without
+     punctuation, the mapper takes the punctuation from the phrase's `text`. Write both shapes as fixtures now.
+   - If the glossary's limit is a total of words, `keyterms` in `TranscriptionProvider.limits` gains
+     `maxTotalWords?`, and `domain/glossary.ts`'s `validateList` checks it.
+   - `TranscriptionInput` gains `foundry?` (decision 12); `TranscriptionProgress` gains `converting`. The provider's
+     `needsKey` is false: in the code, `needsKey` means the ElevenLabs key (task 8), and Foundry's key comes in
+     `foundry`.
+   - `providers/index.ts`: `getTranscriptionProvider('foundry')` behind `__DESKTOP__`.
+   - `scripts/make-foundry-fixtures.mjs` writes `fixtures/foundry/`: a two-speaker German reply, an English one whose
+     words carry no punctuation, one without `speaker`, one with no phrases, and the error bodies of decision 13.
+8. **The job and Setup**
+   - `job.ts`: Foundry passes `settings.foundry` as `TranscriptionInput.foundry`, shows the three phases, and records
+     decision 8. Cancel stops the conversion or the upload. The unload and close guards already cover a running job.
+   - `needsKey` means "needs the ElevenLabs key" in four places: `settings.ts`'s `missingRequirements` ("Add your
+     ElevenLabs API key in Settings."), `SetupView.vue`'s `keyMissing`, and `job.ts`'s run and **Try again**, which
+     read `elevenLabsKey`. With Foundry's `needsKey` false they ask for no ElevenLabs key. Next waits for Foundry to be
+     set up instead (decision 4), and **Try again** reads the connection as it is now, as it reads the ElevenLabs key.
+   - Setup's engine choice (desktop): **ElevenLabs**, **Microsoft Foundry**, **This computer**. Foundry is disabled
+     with the link to Settings until it is set up. Its options follow `supports` (no Zero retention).
+   - `JobStatus`: the `converting` line (decision 7).
+9. **The rest of Verify and the hosts**
+   - `verifyFoundrySpeech(connection, signal)`: one second of silence as a 16 kHz mono WAV, made in the page, sent
+     with decision 5's definition. It passes on any 200 reply, empty or not.
+   - `src-tauri/tauri.conf.json`'s `connect-src` (decision 10). `scripts/verify-single-file.mjs`: `DESKTOP_ONLY_HOSTS`,
+     the desktop list check, and the web build check (no `cognitiveservices.azure.com`, no `services.ai.azure.com`, no
+     `AnthropicFoundry`).
+10. **Docs**
+    - `AGENTS.md`: the stack row (Foundry in the desktop app), the allowed dependencies (`@anthropic-ai/foundry-sdk`,
+      desktop only), rule 2's page hosts in the desktop app, and rule 4 if the Foundry folders need a line.
+    - `docs/ROADMAP.md`: the folder layout (`providers/foundry/`, `providers/transcription/foundry/`,
+      `providers/llm/foundry/`, `src-tauri/src/foundry/`), the constraints row on the desktop CSP, the scope list.
+    - `docs/reference/foundry.md` (task 1); `llm-providers.md`: a short *Claude in Foundry* section that points
+      there; `desktop.md`: the commands and the checklist rows MF1–MF8 (below).
+    - `docs/PRIVACY.md` and Settings' About, for Foundry (desktop app only):
+      - Microsoft's Azure Speech receives the recordings (a converted copy) and the glossary, in the colleague's own
+        resource, under their agreement with Microsoft (where it processes and keeps them: task 1);
+      - Claude in Foundry receives transcript text, briefs, summaries, questions and chats. Only models hosted on Azure
+        are offered: a service Anthropic operates on Azure's infrastructure, as a Global or US Data Zone deployment,
+        not in the resource's region. Anthropic is Microsoft's processor there, its data terms apply, and it keeps
+        operational data (classifier scores, identifiers, usage) outside Azure;
+      - the temporary copy (decision 6).
+    - `docs/USER_GUIDE.md` (setting up Foundry: where the endpoint and key are, that the Claude deployment must be in
+      the same resource, in a region with MAI-Transcribe-2.5, the daily audio hours), `docs/TESTING.md`, `CHANGELOG.md`,
+      `README.md`, `docs/phases/future.md` (F2: Foundry is the third provider).
+    - `npm run notices` and the two notices files.
+
+## Contracts introduced
+
+```ts
+// src/providers/foundry/resource.ts
+/** The resource's name from an endpoint of the resource or the bare name; null for anything else (decision 2). */
+export function parseFoundryResource(input: string): string | null;
+/** `https://<resource>.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15` */
+export function speechUrl(resource: string): string;
+/** `https://<resource>.services.ai.azure.com/anthropic`: for tests and Technical details; the SDK builds its own. */
+export function claudeBaseUrl(resource: string): string;
+
+// src/providers/foundry/auth.ts
+/** How DeScribe signs in to Foundry: a key now; an Entra token from the Azure CLI later (decision 12). */
+export type FoundryAuth = { kind: 'key'; key: string };
+/** The speech request's auth header. */
+export function authHeaders(auth: FoundryAuth): Record<string, string>;
+
+// src/providers/foundry/types.ts
+export const FOUNDRY_CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'] as const;
+export type FoundryClaudeModel = (typeof FOUNDRY_CLAUDE_MODELS)[number];
+export interface FoundryConnection {
+  resource: string;
+  auth: FoundryAuth;
+}
+export interface FoundryDeployment {
+  name: string; // sent as `model`
+  model: FoundryClaudeModel; // effort, prices, labels, and what work records
+}
+/** A Foundry set up in Settings (decision 4): `settings.foundry`, and what the LLM factories take. */
+export interface FoundrySetup extends FoundryConnection {
+  deployment: FoundryDeployment;
+}
+
+// src/providers/llm/claude.ts (and ClaudeAgentOptions likewise)
+/** The first-party client, or `AnthropicFoundry`, which extends it from the same copy of the SDK (decision 11). */
+export type ClaudeClient = Anthropic;
+export interface ClaudeProviderOptions {
+  apiKey: string; // the key; with `client`, used only to remove it from errors (decision 9)
+  model: string; // the Claude model id: recorded, priced, labelled
+  deployment?: string; // sent as `model` instead (Foundry)
+  client?: ClaudeClient; // Foundry's; a first-party client otherwise
+  serverFallback?: boolean; // default true; Foundry has none (decision 9)
+  fetch?: typeof globalThis.fetch;
+  maxRetries?: number;
+}
+
+// src/providers/index.ts
+export interface LlmProviderOptions {
+  local?: LocalLlmOptions;
+  foundry?: FoundrySetup;
+}
+export function getLlmProvider(id: LlmProviderId, apiKey: string, model: string, options?: LlmProviderOptions): LlmProvider;
+export function getAgentProvider(id: LlmProviderId, apiKey: string, model: string, options?: LlmProviderOptions): AgentProvider;
+export function verifyFoundry(
+  connection: FoundryConnection,
+  deployment: FoundryDeployment,
+  signal: AbortSignal,
+): Promise<{ speech: KeyCheckResult; claude: KeyCheckResult }>;
+
+// src/providers/transcription/types.ts (additions)
+export interface TranscriptionInput {
+  /** Microsoft Foundry: the resource and how to sign in to it (decisions 2, 12). Its key isn't in `apiKey`. */
+  foundry?: FoundryConnection;
+}
+export type TranscriptionProgress =
+  /** Microsoft Foundry: converting the recording on this computer, in seconds of audio. */
+  | { phase: 'converting'; doneSec: number; totalSec: number | null };
+
+// src/providers/transcription/foundry/limits.ts
+export const FOUNDRY_SPEECH_MODEL = 'MAI-Transcribe-2.5';
+export const FOUNDRY_SPEECH_API_VERSION = '2025-10-15';
+```
+
+Rust commands (all in `build.rs` and the capability): `foundry_prepare(token: String) -> { job: String, bytes: u64 }`
+(progress as events, the file handed over as a recording is), `foundry_cancel(job: String)`, `foundry_release(job:
+String)`.
+
+## Acceptance criteria
+
+- [ ] In the desktop app, Settings' Microsoft Foundry band takes any of decision 2's endpoint forms and keeps the
+      name. Verify reports the speech and the Claude check separately, against mocked replies.
+- [ ] With Foundry set up, Setup's **Microsoft Foundry** transcribes a recording in a format MAI doesn't take (an
+      `.m4a`): it is converted, uploaded with progress and transcribed. The request has decision 5's definition, the
+      transcript has speakers, turns and word timings, and it records decision 8. The converted file is gone afterwards,
+      also after a cancel and after a failure.
+- [ ] The Translate dialog, a summary and a chat question with **Claude in Foundry** go to
+      `https://<resource>.services.ai.azure.com/anthropic/v1/messages` with the deployment name as `model`, with no
+      `betas` and no `fallbacks`, and record provider `foundry` with the chosen Claude model.
+- [ ] Until Foundry is set up, every Foundry choice is disabled and links to Settings.
+- [ ] Decision 13's errors show their messages, and no message or Technical details contain the key.
+- [ ] The HTML file offers Foundry nowhere. It opens a transcript, a translation and a summary that the desktop app
+      made with Foundry, and names them. `verify:single-file` passes, and fails if the web build contains a Foundry
+      host or the Foundry SDK.
+- [ ] The desktop CSP is the web list plus exactly the two Azure wildcards.
+- [ ] D66, AGENTS.md, ROADMAP, reference/foundry.md, llm-providers.md, desktop.md, PRIVACY, About, USER_GUIDE,
+      TESTING, CHANGELOG, README and the notices are updated.
+- [ ] The Definition of Done, `cargo test` included.
+
+## Required tests
+
+- **Unit**
+  - `foundry/resource.spec.ts`: each endpoint form, the bare name, upper case, a trailing path, and refusals (other
+    hosts, `http:`, an IP, a name that is too long or has a leading hyphen, an empty string).
+  - `foundry/auth.spec.ts`, `foundry/errors.spec.ts`: each status of decision 13, `apim-request-id` in the detail, and
+    no key anywhere.
+  - `transcription/foundry/request.spec.ts`: the definition for Auto-detect and for a language, with and without
+    speakers and terms; the URL, the header, the two parts.
+  - `mapper.spec.ts`: every fixture; spacing; scripts without spaces; punctuation from the phrase text; the language
+    that covers most audio; no `speaker`.
+  - `transport.spec.ts`: upload progress, abort, a network error.
+  - `provider.spec.ts` with a fake bridge: the three phases in order; release after done, failure and cancel (during
+    conversion and during upload); Ogg Opus uploaded as it is; a file over 500 MB refused before the upload.
+  - `languages.spec.ts`: every MAI language code maps to a code `normalizeLanguage` keeps, and back.
+  - `claude.spec.ts`, `claudeAgent.spec.ts`: the Foundry route's URL, header, `model`, no `betas` or `fallbacks`; a
+    refusal is `refused`; an error whose body names the key comes back without it; an aborted request is `aborted`
+    (the SDK's error classes match); the first-party route unchanged; `verifyFoundryClaude`'s outcomes.
+  - `providers/index.spec.ts`: Foundry in the desktop build, and a throw in the web build.
+  - `models.spec.ts`: `PROJECT_MODELS` has `foundry` in the desktop build only; `projectProviderOf`, labels, prices.
+  - `settings.spec.ts`, `secrets.spec.ts`, `savedData.spec.ts`: the prefs and key saved and read; **Clear saved
+    data** resets the prefs and keeps the key, **Forget all keys** forgets it; a saved `foundry` engine or provider in
+    the web build falls back.
+  - `job.spec.ts`, `translation.spec.ts`, `pipeline.spec.ts`, `chat.spec.ts`: Foundry passes its connection and
+    records decisions 8 and 9; Setup asks for no ElevenLabs key, and **Try again** uses the connection as it is now;
+    a Foundry model changed in Settings mid-chat is a model change, and `/compact` after it doesn't throw; the chat's
+    cost.
+- **Components:** `FoundrySection.spec.ts`; Setup's engine choice (enabled, disabled with the link, the options);
+  `TranslateDialog.spec.ts`, `ProjectModelSelect.spec.ts`, `JobStatus.spec.ts` (`converting`).
+- **E2E** (the HTML file): `foundry-web.e2e.ts`, as `gemma-web.e2e.ts`: no Foundry in Settings, Setup, the Translate
+  dialog or the project model; a saved transcript with `request.provider: 'foundry'` opens and shows "Microsoft
+  Foundry"; a session summary with `provider: 'foundry'` reads "Made with Sonnet 5.5".
+- **Rust (`cargo test`):** the test recording converted to mono 16 kHz FLAC (or WAV) of the right length; cancel stops
+  it and leaves no file; release deletes it; the start-up sweep; a token that names no recording is refused; Ogg Opus
+  reported as unreadable; the command list matches the capability.
+- **`verify-single-file.mjs`:** a check that a planted Foundry host in the web build fails it.
+
+## Live checks
+
+Run with the maintainer's Foundry resource and key, given at the time (AGENTS.md *External APIs*). Until then, each is
+*pending* in `reference/foundry.md`.
+
+| Id | Check | Until it's run |
+|---|---|---|
+| FY1 | CORS: a preflight from `Origin: http://tauri.localhost` to the speech URL and to `/anthropic/v1/messages`, asking for every header the app's real requests send (copied from the debug build's Network panel: for speech `ocp-apim-subscription-key`; for Claude `x-api-key`, `anthropic-version`, `anthropic-dangerous-direct-browser-access`, `content-type` and the SDK's `x-stainless-*`), is allowed; then both real requests from the app | *Pending*, and colleagues don't get Foundry. If refused: decision 14. |
+| FY2 | A Foundry resource's key works for fast transcription on `<name>.cognitiveservices.azure.com` with MAI-Transcribe-2.5 and decision 5's definition; MAI accepts `diarization.maxSpeakers` and `profanityFilterMode: "None"` and honours them; the reply's shape (`speaker`, punctuation in `words`, the form of `locale`) | *Pending*. Built on the documented shape, with fixtures for both punctuation shapes. If MAI ignores `maxSpeakers` or rejects the filter mode: decision 5. |
+| FY3 | An hour and a 4-hour stereo `.m4a`, converted: accepted, speakers found, how long the request takes, and the diarization length limit | *Pending*. `maxDurationSec` is task 1's diarization limit, or 5 h less a minute if task 1 finds none. |
+| FY4 | Claude in Foundry from the app through `AnthropicFoundry`: structured output (a translation batch and a summary), effort, adaptive thinking, automatic caching (`cache_read_input_tokens` above 0 on the second chat request), streaming, tool use; `countTokens` for Verify; whether a reply's `model` names the model or the deployment (if the model, Verify can check the user's choice) | *Pending*. Assumed to work, per the skill's platform table. |
+| FY5 | One resource, in a region with MAI-Transcribe-2.5, serves a Claude deployment hosted on Azure (try Sweden Central, then East US) | *Pending*. If none does, decision 5 (one resource only) can't be kept: ask the maintainer. |
+| FY6 | Verify's speech check: one second of silence costs about nothing and passes | *Pending*. |
+| FY7 | A wrong key, a wrong endpoint, a wrong deployment name and a resource limited to some networks give decision 13's messages | *Pending*. |
+| FY8 | A glossary of many terms (towards the limit from task 1) is accepted, and its terms are spelled right in the transcript | *Pending*. |
+
+**Manual checks** (`reference/desktop.md`, rows MF1–MF8): set up Foundry and Verify; transcribe a 1-hour `.m4a` and a
+stereo `.wav`; cancel while converting and while uploading (no file left in `foundry-uploads/`); close the window while
+uploading (the close guard asks); translate, summarise and ask a question with Claude in Foundry; Narrator reads the
+converting line; the Windows App Certification Kit still passes.
+
+## Out of scope
+
+- Signing in with the Azure CLI or Microsoft Entra ID (decision 12 leaves room for it).
+- The HTML file.
+- GPT and the other Foundry models, the Azure OpenAI v1 API, and `gpt-4o-transcribe-diarize`.
+- More than one Claude deployment, Haiku, Claude models hosted on Anthropic, `-fast` deployments, and the client-side
+  refusal fallback.
+- Separate resources for speech and Claude (decision 5); sovereign clouds (`*.azure.us`, `*.azure.cn`); custom
+  domains.
+- Azure's other speech models (its default Transcribe model, LLM Speech), the `clean` style, speech translation, and
+  batch transcription for recordings over 5 hours.
+- Hiding the other providers once Foundry is set up.
+- Making Foundry requests from Rust (decision 14's fallback, a phase of its own if FY1 fails).
+
+## Risks and unknowns
+
+- **CORS (FY1)** is the largest: none of Microsoft's pages mention it. Without it the page can't call Foundry, and the
+  requests move to Rust in a follow-up phase. Everything else in this phase (the settings, the conversion, the mapper,
+  the Claude client) stays.
+- **No shared region (FY5).** MAI-Transcribe-2.5 is in nine regions. If none of them hosts Claude, decision 5 can't
+  be kept.
+- **Long synchronous requests (FY3).** A 4-hour file is one HTTP request with no job to poll. If a gateway cuts long
+  requests off, the length limit drops to what works, and the Handoff says so.
+- **The daily quota:** 100 audio hours a day per resource for MAI-Transcribe-2.5, shared by everyone on the resource.
+- **MAI's parameters (FY2):** MAI's table lists neither `maxSpeakers` nor `profanityFilterMode`. If MAI ignores the
+  first, Foundry loses Setup's number of speakers; if it rejects the second, its default may mask words.
+- **The handed-over file:** if WebView2 keeps it open after the run, Windows refuses the delete, and the copy stays
+  until the next start (decision 6, task 6's spike).
+- **Encoding:** if Windows' FLAC encoder doesn't work through the sink writer, WAV caps recordings at about 4 h 15 min.
+- **The SDK:** `@anthropic-ai/foundry-sdk` in WebView2, in Vite's desktop bundle, and with the installed
+  `@anthropic-ai/sdk` (task 1). It stays on 0.6.x until DeScribe moves to `@anthropic-ai/sdk` 1.x (decision 11).
+- **Model churn:** Microsoft retires MAI-Transcribe versions on a schedule; the model name is one constant, and a
+  transcript records the version that made it.
+- **Disk:** the converted copy of a 5-hour recording is about 300 MB in FLAC; in WAV, the 4 h 15 min cap keeps it under
+  490 MB.
+
+## Sources (read 2026-12-14)
+
+- Microsoft Learn: [Fast transcription](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/fast-transcription-create),
+  [MAI-Transcribe](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe),
+  [LLM speech](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/llm-speech),
+  [Speech service quotas and limits](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits),
+  [Speech service regions](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions?tabs=stt),
+  [Foundry Models endpoints](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/endpoints),
+  [Azure OpenAI API version lifecycle](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle),
+  [Use Claude models in Foundry](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-claude),
+  [Structured outputs](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs),
+  [Model retirement schedule](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule).
+- Foundry catalog: [MAI-Transcribe-2.5](https://ai.azure.com/catalog/models/MAI-Transcribe-2.5),
+  [gpt-4o-transcribe-diarize](https://ai.azure.com/catalog/models/gpt-4o-transcribe-diarize).
+- Anthropic: [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry);
+  the `claude-api` skill (*Provider Clients*, `shared/platform-availability.md`, the refusal fallback section of
+  `shared/model-migration.md`, the SDK release table in `shared/api-version-migration.md`).
+- `@anthropic-ai/foundry-sdk`: its versions and dependencies on npm (`npm view @anthropic-ai/foundry-sdk`), and
+  [its client](https://github.com/anthropics/anthropic-sdk-typescript/blob/main/packages/foundry-sdk/src/client.ts)
+  on GitHub (audit, 2026-12-14).
+
+## Handoff
+
+*(What changed from the decisions above, the task 1 reading, the FLAC spike, any live check run with a key, and the
+Definition of Done run.)*
+
+**2026-12-14, planning:** the maintainer answered ten questions (above). In them, the planner had recommended a second
+endpoint and key for Claude as an option behind *Use a different resource*. The maintainer chose one resource only, so
+FY5 matters: if no region has both models, ask before building that option. The planner recommended both builds, and
+the maintainer chose the desktop app only. That is also what lets the Azure CLI sign-in come later (decision 12). The
+transcription pages were read through a summarising fetch, so the diarization length, the phrase limits, the language
+list and the `speaker` field come from task 1, not from this file.
+
+**2026-12-14, plan audit:** the plan was checked against the code, the `claude-api` skill, npm and the Microsoft and
+Anthropic pages, and corrected:
+- the Foundry SDK is pinned to 0.6.x: its 1.x needs `@anthropic-ai/sdk` 1.x (decision 11);
+- Claude in Foundry's data: a service Anthropic operates on Azure, Global or US Data Zone, under Anthropic's data
+  terms, not "stays with Microsoft" or "in the resource's region" (decision 3, D66, task 10);
+- the key stays with the Claude provider for redaction when it gets a client (decision 9); `FoundrySetup` is the one
+  shape for Settings and the factories; `TranscriptionInput.foundry` replaces `foundryResource`;
+- `needsKey` stays the ElevenLabs key (task 8); **Clear saved data** keeps the Foundry key, as it keeps every key;
+- a chat freezes `foundry:<model>`, so a model changed in Settings is a model change (decision 9);
+- MAI: `timestamps` defaults to `none`; `maxSpeakers` and `profanityFilterMode` aren't in MAI's table (FY2); `locales`
+  takes one language code; `maxDurationSec` follows the diarization limit;
+- FY1 asks for every header the app sends; Verify can't check the deployment's model (FY4);
+- the checklist rows are MF1–MF8, so they don't read as `future.md`'s F sections; the ROADMAP row's dependencies
+  match this file's.
+
+Outside this phase: `MODEL_PRICES` has Sonnet 5.5's cache reads at $0.20 a million tokens, and the `claude-api` skill
+(cached 2026-11-03) says $0.10. Decision 9 reuses those prices, so check the current price before building on them.
+
+**2026-12-15, task 1 (reading, SDK, prices):** everything is in [reference/foundry.md](../reference/foundry.md). No app
+code and no change to `package.json`. The SDK was tried in a scratch copy of the app; task 3 installs it
+(`npm install @anthropic-ai/foundry-sdk@~0.6.0`) with the client that uses it.
+
+*What later tasks need to change:*
+- **Task 2 and 7, languages:** Norwegian is `no` in Setup's ElevenLabs list and `nb` for MAI. Belarusian isn't one of MAI's.
+- **Task 2 and 7, errors:** errors passed on from MAI are prose around JSON, not JSON. 408, 500 and 503 after the upload can mean
+  that diarization failed on a long recording. No page shows the daily audio limit's 429, so decision 13's message for it
+  needs a cautious rule.
+- **Task 3 and 5, rate limits:** a pay-as-you-go subscription gets 40,000 uncached input tokens and 8,000 output tokens a minute
+  for Claude, shared by the whole subscription. Summaries and the chat can exceed that.
+- **Task 6, the format:** at 2 h, WAV is 230 MB and fits the strictest size limit, so FLAC is no longer needed to fit. It
+  still halves the upload. WAV's 4 h 15 min cap (decision 6) doesn't apply while the limit is 2 h.
+- **Task 7, `limits.ts`:** no diarization limit is published. Use 2 h less a minute and 250 MB, not 5 h and 500 MB, until FY3.
+  The glossary's limit is a total of 10,000 words (`maxTotalWords`), with none per phrase.
+- **Task 9 and e2e:** the SDK calls `/anthropic/v1/messages?beta=true`.
+- **Task 10, docs:** the notices won't gain `@opentelemetry/api`, which isn't bundled. The user can deploy Claude *hosted on
+  Anthropic*, and DeScribe can't tell, so PRIVACY, About and USER_GUIDE shouldn't promise Azure hosting outright.
+  USER_GUIDE should name Sweden Central as the one European region with both models.
+
+*D66* differs from the draft in task 1: it names the preview, the 2-hour limit and the US Data Zone price, and no longer says
+recordings may be up to 5 hours.
+
+*Live checks:* none run; there is no resource yet. Unauthenticated requests to Microsoft's regional speech hosts (no key, no
+audio) show that they allow the app's origin, so FY1's speech half looks likely. Claude's host is still unknown. FY5 is
+likely for Opus 5.5; Microsoft's pages disagree on Sonnet 5.5 hosted on Azure as a Global deployment.
+
+*For the maintainer:* whether a 2-hour limit and a preview model are acceptable for a release.
+
+*Outside this phase:* Sonnet 5.5's cache reads cost $0.10 a million tokens (Anthropic's pricing page, 2026-12-15), and
+`MODEL_PRICES` has $0.20. The chat overstates its cost in both builds. It is one number in `models.ts`, and any test that uses it.
