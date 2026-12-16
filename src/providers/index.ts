@@ -5,6 +5,7 @@ import {
   FOUNDRY_CLAUDE_MODELS,
   isFoundryClaudeModel,
   type FoundryClaudeModel,
+  type FoundryConnection,
   type FoundryDeployment,
   type FoundrySetup,
 } from './foundry/types';
@@ -19,16 +20,45 @@ import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
 import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
 import { recordedModel, type CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
-import { createElevenLabsProvider } from './transcription/elevenlabs/provider';
+import {
+  createElevenLabsProvider,
+  type ElevenLabsSetup,
+} from './transcription/elevenlabs/provider';
 import { createTauriFoundryBridge } from './transcription/foundry/bridge';
 import { createFoundryProvider } from './transcription/foundry/provider';
 import { verifyFoundrySpeech } from './transcription/foundry/verify';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
-import { createLocalProvider } from './transcription/local/provider';
-import type { KeyCheckResult, TranscriptionProvider } from './transcription/types';
+import { createLocalProvider, type LocalSetup } from './transcription/local/provider';
+import type {
+  KeyCheckResult,
+  TranscriptionInput,
+  TranscriptionProgress,
+  TranscriptionProvider,
+  TranscriptionRun,
+} from './transcription/types';
 
-const transcription: Partial<Record<TranscriptionProviderId, TranscriptionProvider>> = {};
-const transcriptionOverrides: Partial<Record<TranscriptionProviderId, TranscriptionProvider>> = {};
+/**
+ * What each transcription engine needs to run, besides the recording and its options. Once `TranscriptionProviderId` has a
+ * new engine, the code doesn't compile until it is here, in `transcriptionProviders` below and in `setupFor`
+ * (stores/transcriptionRequest.ts).
+ */
+export interface EngineSetups {
+  elevenlabs: ElevenLabsSetup;
+  foundry: FoundryConnection;
+  local: LocalSetup;
+}
+
+/** An engine with its own setup: one of `EngineSetups`, or the one of engine `E`. */
+export type EngineSetup<E extends TranscriptionProviderId = TranscriptionProviderId> = {
+  [K in E]: { id: K; setup: EngineSetups[K] };
+}[E];
+
+type TranscriptionProviders = {
+  [E in TranscriptionProviderId]: TranscriptionProvider<EngineSetups[E]>;
+};
+
+const transcription: Partial<TranscriptionProviders> = {};
+const transcriptionOverrides: Partial<TranscriptionProviders> = {};
 let localBridge: LocalSttBridge | null = null;
 let localBridgeOverride: LocalSttBridge | null = null;
 
@@ -47,38 +77,54 @@ export function setLocalSttBridgeForTests(bridge: LocalSttBridge | null): void {
   localBridgeOverride = bridge;
 }
 
-/** The web build never offers it (DECISIONS.md D66). */
+/**
+ * The web build offers neither. There they throw rather than fall back to ElevenLabs: a recording meant for this computer
+ * or the user's own resource must not go there.
+ */
+const LOCAL_SPEECH_IS_DESKTOP_ONLY = 'Transcription on this computer is only in the desktop app';
 const FOUNDRY_SPEECH_IS_DESKTOP_ONLY =
   'Transcription with Microsoft Foundry is only in the desktop app';
 
 /**
  * ElevenLabs, or in the desktop app this computer's speech models (DECISIONS.md D11, D50) or the user's Microsoft
  * Foundry resource (D66). The web build has only ElevenLabs: `__DESKTOP__` is false there, so the other providers and
- * their Tauri code are left out of the bundle. There, Foundry throws rather than fall back: a recording meant for the
- * user's own resource must not go to ElevenLabs.
+ * their Tauri code are left out of the bundle.
  */
-export function getTranscriptionProvider(
-  id: TranscriptionProviderId = 'elevenlabs',
-): TranscriptionProvider {
-  const override = transcriptionOverrides[id];
-  if (override) return override;
-  if (__DESKTOP__ && id === 'local') {
-    const bridge = getLocalSttBridge();
-    if (bridge) return (transcription.local ??= createLocalProvider(bridge));
-  }
-  if (id === 'foundry') {
-    if (__DESKTOP__) {
-      return (transcription.foundry ??= createFoundryProvider(createTauriFoundryBridge()));
-    }
-    throw new Error(FOUNDRY_SPEECH_IS_DESKTOP_ONLY);
-  }
-  return (transcription.elevenlabs ??= createElevenLabsProvider());
+const transcriptionProviders: {
+  [E in TranscriptionProviderId]: () => TranscriptionProviders[E];
+} = {
+  elevenlabs: () => (transcription.elevenlabs ??= createElevenLabsProvider()),
+  foundry: () => {
+    if (!__DESKTOP__) throw new Error(FOUNDRY_SPEECH_IS_DESKTOP_ONLY);
+    return (transcription.foundry ??= createFoundryProvider(createTauriFoundryBridge()));
+  },
+  local: () => {
+    const bridge = __DESKTOP__ ? getLocalSttBridge() : null;
+    if (!__DESKTOP__ || !bridge) throw new Error(LOCAL_SPEECH_IS_DESKTOP_ONLY);
+    return (transcription.local ??= createLocalProvider(bridge));
+  },
+};
+
+/** The provider of engine `id`. To run one, use `transcribeWith`. */
+export function getTranscriptionProvider<E extends TranscriptionProviderId>(
+  id: E,
+): TranscriptionProviders[E] {
+  return transcriptionOverrides[id] ?? transcriptionProviders[id]();
+}
+
+/** Transcribes `input` with the engine `engine` sets up. */
+export function transcribeWith<E extends TranscriptionProviderId>(
+  engine: EngineSetup<E>,
+  input: TranscriptionInput,
+  opts: { signal: AbortSignal; onProgress: (p: TranscriptionProgress) => void },
+): Promise<TranscriptionRun> {
+  return getTranscriptionProvider(engine.id).transcribe(input, engine.setup, opts);
 }
 
 /** Replaces a provider in tests (ElevenLabs if no id is given); `null` restores the real one. */
-export function setTranscriptionProviderForTests(
-  p: TranscriptionProvider | null,
-  id: TranscriptionProviderId = 'elevenlabs',
+export function setTranscriptionProviderForTests<E extends TranscriptionProviderId = 'elevenlabs'>(
+  p: TranscriptionProviders[E] | null,
+  id: E = 'elevenlabs' as E,
 ): void {
   if (p) transcriptionOverrides[id] = p;
   else delete transcriptionOverrides[id];

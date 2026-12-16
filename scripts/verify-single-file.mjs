@@ -1,7 +1,8 @@
-// Asserts that the build is one self-contained HTML file with the expected CSP and no desktop-only code, and that the
-// three lists of API hosts agree (AGENTS.md rules 1 and 2). It knows the desktop-only code by pieces of it (the markers
-// below), and fails if DeScribe's source no longer has one of them.
+// Asserts that the build is one self-contained HTML file whose script parses, with the expected CSP and no desktop-only
+// code, and that the three lists of API hosts agree (AGENTS.md rules 1 and 2). It knows the desktop-only code by pieces
+// of it (the markers below), and fails if DeScribe's source no longer has one of them.
 // Usage: node scripts/verify-single-file.mjs [--dist <dir>]   (defaults to ./dist)
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,6 +107,18 @@ function checkHosts(where, hosts, allowed) {
   if (extra.length > 0) fail(`${where} has hosts that aren't allowed: ${extra.join(', ')}`);
 }
 
+/** Why `code` isn't valid JavaScript, or null. Node (V8, as in Edge and Chrome) only parses it: nothing runs. */
+function syntaxError(code, isModule) {
+  const { error, status, stderr } = spawnSync(
+    process.execPath,
+    [`--input-type=${isModule ? 'module' : 'commonjs'}`, '--check', '-'],
+    { input: code, encoding: 'utf8' },
+  );
+  if (error) return `could not check it: ${error.message}`;
+  // Not the rest of stderr: it quotes the minified line.
+  return status === 0 ? null : (stderr.match(/^\w*Error: .*$/m)?.[0] ?? `exit code ${status}`);
+}
+
 function listFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = join(dir, entry.name);
@@ -142,6 +155,15 @@ if (html) {
     fail('found <link rel="stylesheet">');
   if (/<link\b[^>]*\bhref\s*=\s*["']?\s*(https?:)?\/\//i.test(markup)) {
     fail('found a <link href> pointing to the network');
+  }
+
+  // The app never starts if its script doesn't parse, e.g. after an update of Vite or vite-plugin-singlefile.
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  if (!scripts.some(([, , code]) => code.trim()))
+    fail('found no inline script: the app is missing');
+  for (const [, attrs, code] of scripts) {
+    const problem = syntaxError(code, /\btype\s*=\s*["']?module\b/i.test(attrs));
+    if (problem) fail(`an inline script doesn't parse, so the app can't start (${problem})`);
   }
 
   const styles = [...markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]);

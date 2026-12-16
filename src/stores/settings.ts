@@ -29,7 +29,7 @@ import { getLocalSttBridge, getTranscriptionProvider, verifyLlmKey } from '../pr
 import type { GpuDevice } from '../providers/transcription/local/bridge';
 import type {
   GpuChoice,
-  TranscriptionProvider,
+  TranscriptionEngine,
   TranscriptionProviderId,
 } from '../providers/transcription/types';
 import {
@@ -51,7 +51,11 @@ import { readJson, removeKey, writeJson } from '../storage/local';
 import * as secrets from '../storage/secrets';
 import { KEY_PROVIDERS, type KeyFault, type KeyProvider, type KeyStatus } from '../storage/secrets';
 import { useSpeechPackStore } from './speechPack';
-import { TRANSCRIPTION_MISSING_MESSAGES } from './transcriptionRequest';
+import {
+  setupFor,
+  TRANSCRIPTION_MISSING_MESSAGES,
+  type MissingSetup,
+} from './transcriptionRequest';
 
 export type { KeyProvider };
 /** `main.ts` calls it before any store is created. Only stores use src/storage/ (AGENTS.md rule 4). */
@@ -362,7 +366,9 @@ export const useSettingsStore = defineStore('settings', () => {
     );
   });
 
-  const transcription = computed(() => getTranscriptionProvider(transcriptionEngine.value));
+  const transcription = computed<TranscriptionEngine>(() =>
+    getTranscriptionProvider(transcriptionEngine.value),
+  );
   const limits = computed(() => transcription.value.limits);
 
   // Providers whose keys can be tested. The ElevenLabs key is tested whichever engine transcribes.
@@ -569,12 +575,16 @@ export const useSettingsStore = defineStore('settings', () => {
     return isCatalogProvider(provider) && keyFor(provider).trim() === '' ? 'key' : null;
   }
   /**
-   * What `provider` still needs before it can transcribe: ElevenLabs its key, Foundry its setup (decision 4). `null` for
-   * this computer, which is offered only while its speech models are ready.
+   * What `engine` still needs before it can transcribe: ElevenLabs its key, Foundry its setup (decision 4). `null` when
+   * it has everything.
    */
-  function transcriptionMissing(provider: TranscriptionProvider): 'key' | 'setup' | null {
-    if (provider.id === 'foundry') return foundry.value ? null : 'setup';
-    return provider.needsKey && elevenLabsKey.value.trim() === '' ? 'key' : null;
+  function transcriptionMissing(engine: TranscriptionProviderId): MissingSetup | null {
+    return setupFor(engine, {
+      elevenLabsKey: elevenLabsKey.value,
+      foundry: foundry.value,
+      localDevice: localDevice.value,
+      localTextCleanUp: localTextCleanUp.value,
+    }).missing;
   }
 
   // --- Options ------------------------------------------------------------------------------------
@@ -816,7 +826,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     if (engineChecking.value) missing.push('Wait while the speech models are checked.');
     else {
-      const needs = transcriptionMissing(transcription.value);
+      const needs = transcriptionMissing(transcriptionEngine.value);
       if (needs) missing.push(TRANSCRIPTION_MISSING_MESSAGES[needs]);
     }
     if (!speakersValid.value) {

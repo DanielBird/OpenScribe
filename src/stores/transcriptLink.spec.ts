@@ -5,7 +5,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptDoc } from '../domain/transcript';
 import { clearCorpusCache } from '../storage/corpusCache';
-import { clearLastTranscript, loadTranscriptLink, saveTranscriptLink } from '../storage/idb';
+import {
+  clearLastTranscript,
+  loadLastTranscript,
+  loadTranscriptLink,
+  saveTranscriptLink,
+} from '../storage/idb';
 import { folderMocks, rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
@@ -18,7 +23,13 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../testing/projectSeed';
-import { makeDoc, withFutureFields } from '../testing/transcriptDoc';
+import {
+  makeDoc,
+  TEST_TRANSLATION_TEXTS,
+  withFutureFields,
+  withSourceHashes,
+  withTranslation,
+} from '../testing/transcriptDoc';
 import { useProjectStore } from './project';
 import { SAVE_DELAY_MS, useTranscriptStore } from './transcript';
 
@@ -37,6 +48,12 @@ const relabelled = (d: TranscriptDoc, label: string): TranscriptDoc => ({
   ...d,
   speakers: d.speakers.map((s, i) => (i === 0 ? { ...s, label } : s)),
 });
+
+const labels = (d: TranscriptDoc | null) => d?.speakers.map((s) => s.label);
+
+/** Resolves once `folder` has been asked for its `n`th write (held or done). */
+const writeStarted = (folder: MemoryFolder, n = 1) =>
+  vi.waitFor(() => expect(folder.writes).toHaveLength(n));
 
 /** The project store, ready on `folder` (remembered, access granted). */
 async function readyProject(folder: MemoryFolder) {
@@ -298,6 +315,451 @@ describe('saving to the folder', () => {
       projectName: 'Hearing at home 2026',
     });
     expect(other.writes).toEqual([]);
+  });
+});
+
+// What happens while a save is still being written, e.g. to a slow OneDrive folder.
+describe('while a save is running', () => {
+  it('saves a later change after it, one write at a time', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const release = folder.holdWrites();
+    transcript.renameSpeaker('speaker_0', 'One');
+    const first = transcript.flush();
+    await writeStarted(folder);
+
+    transcript.renameSpeaker('speaker_0', 'Two');
+    const second = transcript.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(folder.writes).toHaveLength(1);
+
+    release();
+    await Promise.all([first, second]);
+    expect(folder.writes).toHaveLength(2);
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Two');
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('a change made meanwhile still counts as unsaved, and is no conflict', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const release = folder.holdWrites();
+    transcript.renameSpeaker('speaker_0', 'One');
+    const first = transcript.flush();
+    await writeStarted(folder);
+    transcript.renameSpeaker('speaker_0', 'Two');
+
+    release();
+    await first;
+    expect(fileDoc(folder).speakers[0]!.label).toBe('One');
+    expect(transcript.unsavedInProject).toBe(true);
+    expect(transcript.folderNotice).toBeNull();
+
+    await transcript.flush();
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Two');
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('flush waits for it', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const release = folder.holdWrites();
+    transcript.renameSpeaker('speaker_0', 'One');
+    void transcript.flush();
+    await writeStarted(folder);
+
+    let flushed = false;
+    const waiting = transcript.flush().then(() => (flushed = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(flushed).toBe(false);
+    release();
+    await waiting;
+    expect(fileDoc(folder).speakers[0]!.label).toBe('One');
+  });
+
+  it("a transcript that replaces the open one doesn't take over its link", async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const release = folder.holdWrites();
+    transcript.renameSpeaker('speaker_0', 'One');
+    const saving = transcript.flush();
+    await writeStarted(folder);
+    await transcript.setDoc(makeDoc({ id: 'another' }));
+
+    release();
+    await saving;
+    expect(fileDoc(folder)).toMatchObject({ id: doc.id, speakers: [{ label: 'One' }, {}] });
+    expect(transcript.projectLink).toBeNull();
+    await expect(loadTranscriptLink()).resolves.toBeNull();
+  });
+
+  it('Add to project saves a change made while it writes the first file', async () => {
+    const folder = memoryFolder('P', projectFiles([]));
+    await readyProject(folder);
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(doc);
+    const release = folder.holdWrites();
+    const adding = transcript.addToProject();
+    await writeStarted(folder);
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+
+    release();
+    await adding;
+    expect(transcript.folderNotice).toBeNull();
+    await vi.waitFor(() => expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer'));
+    await transcript.flush();
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it("Add to project doesn't link a transcript that replaced the one it adds", async () => {
+    const folder = memoryFolder('P', projectFiles([]));
+    await readyProject(folder);
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(doc);
+    const release = folder.holdWrites();
+    const adding = transcript.addToProject();
+    await writeStarted(folder);
+    await transcript.setDoc(makeDoc({ id: 'another' }));
+
+    release();
+    await adding;
+    expect(fileDoc(folder).id).toBe(doc.id);
+    expect(transcript.doc?.id).toBe('another');
+    expect(transcript.projectLink).toBeNull();
+  });
+});
+
+describe('other ways a change reaches the folder', () => {
+  it('saves a new translation', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const translated = withTranslation(doc);
+    await transcript.setTranslation(doc.id, translated.translations.en!);
+    expect(fileDoc(folder).translations.en?.texts).toEqual(TEST_TRANSLATION_TEXTS);
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('saves a pending change before another session opens', async () => {
+    const other = makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } });
+    const folder = memoryFolder('P', projectFiles([doc, other]));
+    const { transcript } = await openLinked(folder);
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.openFromProject('other');
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer');
+    expect(transcript.doc?.id).toBe('other');
+    expect(transcript.projectLink?.docId).toBe('other');
+    expect(labels(fileDoc(folder, transcriptPath(other)))).toEqual(labels(other));
+  });
+
+  it('waits, without a notice, for a project that is still loading', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    const release = folder.hold();
+    const loading = project.retry();
+    expect(project.status).toBe('loading');
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.unsavedInProject).toBe(true);
+
+    release();
+    await loading;
+    await vi.waitFor(() => expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer'));
+  });
+
+  it('saves a pending change when the page is hidden', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    window.dispatchEvent(new Event('pagehide'));
+    // Sooner than the delay after typing would have saved it.
+    await vi.waitFor(() => expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer'), {
+      timeout: SAVE_DELAY_MS - 100,
+    });
+  });
+});
+
+describe('Reload and Keep mine', () => {
+  /** A linked transcript renamed to "Mine" here and "Theirs" in the folder. */
+  async function inConflict(theirs = relabelled(doc, 'Theirs')) {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const linked = await openLinked(folder);
+    folder.put(path, transcriptFileText(theirs));
+    linked.transcript.renameSpeaker('speaker_0', 'Mine');
+    await linked.transcript.flush();
+    expect(linked.transcript.folderNotice).toEqual({ kind: 'conflict' });
+    return { folder, ...linked };
+  }
+
+  it('Keep mine includes a change whose save is still waiting', async () => {
+    const { folder, transcript } = await inConflict();
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    await transcript.resolveConflict('keep');
+    expect(labels(fileDoc(folder))).toEqual(['Mine', 'Anna']);
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('saves a change made while Keep mine was writing', async () => {
+    const { folder, transcript } = await inConflict();
+    const release = folder.holdWrites();
+    const keeping = transcript.resolveConflict('keep');
+    await writeStarted(folder);
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    release();
+    await keeping;
+    expect(labels(fileDoc(folder))).toEqual(['Mine', 'Speaker 2']);
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.unsavedInProject).toBe(true);
+
+    await transcript.flush();
+    expect(labels(fileDoc(folder))).toEqual(['Mine', 'Anna']);
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('saves that change even when its own save came while Keep mine was still writing', async () => {
+    const { folder, transcript } = await inConflict();
+    const release = folder.holdWrites();
+    const keeping = transcript.resolveConflict('keep');
+    await writeStarted(folder);
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    await transcript.flush(); // the conflict still stands, so this reaches only the browser's copy
+    release();
+    await keeping;
+    expect(transcript.unsavedInProject).toBe(true);
+    // By itself, without another change.
+    await vi.waitFor(() => expect(labels(fileDoc(folder))).toEqual(['Mine', 'Anna']), {
+      timeout: SAVE_DELAY_MS * 3,
+    });
+  });
+
+  it("Keep mine doesn't link a transcript that replaced the one it writes", async () => {
+    const { folder, transcript } = await inConflict();
+    const release = folder.holdWrites();
+    const keeping = transcript.resolveConflict('keep');
+    await writeStarted(folder);
+    await transcript.setDoc(makeDoc({ id: 'another' }));
+    release();
+    await keeping;
+    expect(fileDoc(folder).id).toBe(doc.id);
+    expect(transcript.projectLink).toBeNull();
+    await expect(loadTranscriptLink()).resolves.toBeNull();
+  });
+
+  it('Keep mine writes nothing for a transcript that was replaced before it could', async () => {
+    const { folder, transcript } = await inConflict();
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    const keeping = transcript.resolveConflict('keep');
+    await transcript.setDoc(makeDoc({ id: 'another' }));
+    await keeping;
+    expect(labels(fileDoc(folder))).toEqual(['Theirs', 'Speaker 2']);
+    expect(transcript.projectLink).toBeNull();
+  });
+
+  it("leaves the choice open when Keep mine can't write, and it can be chosen again", async () => {
+    const { folder, transcript } = await inConflict();
+    folder.failOn(path, 'offline');
+    await transcript.resolveConflict('keep');
+    expect(transcript.folderNotice).not.toBeNull();
+    expect(transcript.unsavedInProject).toBe(true);
+    expect(labels(transcript.doc)).toEqual(['Mine', 'Speaker 2']);
+
+    folder.failOn(path, null);
+    await transcript.resolveConflict('keep');
+    expect(transcript.folderNotice).toBeNull();
+    expect(labels(fileDoc(folder))).toEqual(['Mine', 'Speaker 2']);
+  });
+
+  it('is over once another session opens', async () => {
+    const other = makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } });
+    const { folder, transcript, project } = await inConflict();
+    folder.put(transcriptPath(other), transcriptFileText(other));
+    await project.refresh();
+    await transcript.openFromProject('other');
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.unsavedInProject).toBe(false);
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    expect(fileDoc(folder, transcriptPath(other)).speakers[0]!.label).toBe('Interviewer');
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Theirs');
+  });
+
+  it("Reload is what the browser's copy holds too, so it is still there after a reload", async () => {
+    const { transcript } = await inConflict();
+    await transcript.resolveConflict('reload');
+    expect(labels(await loadLastTranscript())).toEqual(['Theirs', 'Speaker 2']);
+  });
+
+  it('Reload goes back to the Original when their version has no English', async () => {
+    const translated = withSourceHashes(withTranslation(doc));
+    const folder = memoryFolder('P', projectFiles([translated]));
+    const { transcript } = await openLinked(folder);
+    transcript.view = 'en';
+    folder.put(path, transcriptFileText(doc));
+    transcript.renameSpeaker('speaker_0', 'Mine');
+    await transcript.flush();
+    await transcript.resolveConflict('reload');
+    expect(transcript.doc?.translations.en).toBeUndefined();
+    expect(transcript.view).toBe('original');
+  });
+
+  it("keeps the transcript and the choice when Reload can't read the file, and says why", async () => {
+    const { folder, transcript } = await inConflict();
+    folder.failOn(path, 'io');
+    await transcript.resolveConflict('reload');
+    expect(labels(transcript.doc)).toEqual(['Mine', 'Speaker 2']);
+    expect(transcript.folderConflict).toBe(true);
+    expect(transcript.folderSaveError?.kind).toBe('io');
+
+    folder.failOn(path, null);
+    await transcript.resolveConflict('reload');
+    expect(labels(transcript.doc)).toEqual(['Theirs', 'Speaker 2']);
+    expect(transcript.folderNotice).toBeNull();
+  });
+
+  it("Reload doesn't replace a transcript opened while it was reading", async () => {
+    const { folder, transcript } = await inConflict();
+    const release = folder.hold();
+    const reloading = transcript.resolveConflict('reload');
+    await transcript.setDoc(makeDoc({ id: 'another' }));
+    release();
+    await reloading;
+    expect(transcript.doc?.id).toBe('another');
+    expect(transcript.projectLink).toBeNull();
+  });
+});
+
+describe('after a save that failed', () => {
+  async function failedSave() {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const linked = await openLinked(folder);
+    folder.failOn(path, 'offline');
+    linked.transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await linked.transcript.flush();
+    expect(linked.transcript.folderNotice).toMatchObject({ kind: 'retry' });
+    expect(linked.transcript.unsavedInProject).toBe(true);
+    return { folder, ...linked };
+  }
+
+  it('Try again saves what the folder missed', async () => {
+    const { folder, transcript } = await failedSave();
+    await transcript.retryFolderSave();
+    expect(transcript.folderNotice).toMatchObject({ kind: 'retry' });
+
+    folder.failOn(path, null);
+    await transcript.retryFolderSave();
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer');
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.unsavedInProject).toBe(false);
+  });
+
+  it('the next change saves both, and the notice goes', async () => {
+    const { folder, transcript } = await failedSave();
+    folder.failOn(path, null);
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    await transcript.flush();
+    expect(labels(fileDoc(folder))).toEqual(['Interviewer', 'Anna']);
+    expect(transcript.folderNotice).toBeNull();
+  });
+
+  it('keeps offering Reconnect when access is refused', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    folder.failAll('permission');
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    folder.failAll(null);
+    folderMocks.permission = 'prompt';
+    folderMocks.grantOnRequest = false;
+    await transcript.reconnectFolder();
+    expect(transcript.folderNotice).toMatchObject({ kind: 'reconnect' });
+    expect(transcript.unsavedInProject).toBe(true);
+    expect(labels(fileDoc(folder))).toEqual(labels(doc));
+  });
+
+  it('saves once the folder is reconnected from Analyse instead', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    folder.failAll('permission');
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    folder.failAll(null);
+    await project.reconnect();
+    await vi.waitFor(() => expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer'));
+    await transcript.flush();
+    expect(transcript.folderNotice).toBeNull();
+  });
+});
+
+// Colleagues' changes arrive through OneDrive: the project store rescans, and the link follows.
+describe('when a rescan finds something', () => {
+  it('stops for a choice as soon as the file changed, before anything is typed', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    folder.put(path, transcriptFileText(relabelled(doc, 'Theirs')));
+    await project.refresh();
+    await vi.waitFor(() => expect(transcript.folderNotice).toEqual({ kind: 'conflict' }));
+    expect(transcript.unsavedInProject).toBe(true);
+    expect(fileDoc(folder).speakers[0]!.label).toBe('Theirs');
+  });
+
+  it('keeps an open conflict, and never writes over their version by itself', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(relabelled(doc, 'Mine'));
+    const project = await readyProject(folder);
+    await vi.waitFor(() => expect(transcript.folderNotice).toEqual({ kind: 'conflict' }));
+
+    const other = makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } });
+    folder.put(transcriptPath(other), transcriptFileText(other));
+    await project.refresh();
+    expect(project.session('other')).toBeDefined();
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    await transcript.flush();
+    expect(transcript.folderNotice).toEqual({ kind: 'conflict' });
+    expect(folder.writes).toEqual([]);
+  });
+
+  it('follows a file that was renamed, and saves there', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    const renamed = fileName.replace('interview', 'P07 interview');
+    folder.remove(path);
+    folder.put(`sessions/${renamed}`, transcriptFileText(doc));
+    await project.refresh();
+    await vi.waitFor(() => expect(transcript.projectLink?.fileName).toBe(renamed));
+    expect(transcript.folderNotice).toBeNull();
+
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    expect(folder.writes).toEqual([`sessions/${renamed}`]);
+  });
+
+  it("follows the project's new name", async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    await project.saveBrief('Renamed', project.project!.brief, project.projectStat!);
+    await vi.waitFor(() => expect(transcript.projectLink?.projectName).toBe('Renamed'));
+    await expect(loadTranscriptLink()).resolves.toMatchObject({ projectName: 'Renamed' });
+  });
+
+  it('saves what the file missed when its project is opened again', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript, project } = await openLinked(folder);
+    const other = memoryFolder('Other', {
+      'describe-project.json': projectFileText({ id: 'other-project', name: 'Other' }),
+    });
+    folderMocks.picks.push(other);
+    await project.openProject();
+    transcript.renameSpeaker('speaker_0', 'Interviewer');
+    await transcript.flush();
+    expect(transcript.folderNotice).toMatchObject({ kind: 'otherProject' });
+
+    folderMocks.picks.push(folder);
+    await project.openProject();
+    await vi.waitFor(() => expect(fileDoc(folder).speakers[0]!.label).toBe('Interviewer'));
+    await transcript.flush();
+    expect(transcript.folderNotice).toBeNull();
   });
 });
 

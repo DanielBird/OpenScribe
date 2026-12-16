@@ -476,6 +476,18 @@ describe('transcript store', () => {
       expect(save).not.toHaveBeenCalled();
     });
 
+    it('leaves a turn without its own English alone in the English', async () => {
+      const store = useTranscriptStore();
+      const before = withTranslation(makeDoc(), { t1: 'Good afternoon, Anna.' });
+      await store.setDoc(before);
+      const matches = [
+        ...matchesIn(before, 'Anna', true),
+        { turnId: 't2', start: 0, end: 4 }, // shows its Original
+      ];
+      expect(store.replaceMatches('en', matches, 'P1', 'Anna', 'all')).toBe(1);
+      expect(store.doc?.translations.en?.texts).toEqual({ t1: 'Good afternoon, P1.' });
+    });
+
     it('returns how many of the matches it replaced, leaving out a stale one', async () => {
       const store = useTranscriptStore();
       const before = named();

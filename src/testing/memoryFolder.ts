@@ -1,6 +1,6 @@
 // Test only: an in-memory ProjectFolder (storage/folder.ts) for unit tests. It can be seeded with files, made to
-// fail on chosen paths, changed "by someone else" (to test the change check and refresh), and held mid-read (to
-// test what happens while a load runs). Every write and change moves its clock on, so `lastModified` differs.
+// fail on chosen paths, changed "by someone else" (to test the change check and refresh), and held mid-read or
+// mid-write (to test what happens while a load or a save runs). Every write and change moves its clock on, so `lastModified` differs.
 import {
   FOLDER_MESSAGES,
   FolderError,
@@ -32,6 +32,8 @@ export interface MemoryFolder extends ProjectFolder {
   failAll(kind: FolderErrorKind | null): void;
   /** Holds every read until the returned function is called. */
   hold(): () => void;
+  /** Holds every write, already counted in `writes`, until the returned function is called. */
+  holdWrites(): () => void;
   /** The paths read and written, in order. */
   readonly reads: string[];
   readonly writes: string[];
@@ -61,6 +63,7 @@ export function memoryFolder(name = 'Project', seed: Record<string, string> = {}
   let failEverything: FolderErrorKind | null = null;
   let clock = MEMORY_FOLDER_EPOCH;
   let gate: Promise<void> | null = null;
+  let writeGate: Promise<void> | null = null;
   const reads: string[] = [];
   const writes: string[] = [];
   let listCount = 0;
@@ -127,6 +130,7 @@ export function memoryFolder(name = 'Project', seed: Record<string, string> = {}
 
     async writeText(path, text) {
       writes.push(path);
+      if (writeGate) await writeGate;
       check(path, true);
       return statOf(store(path, text));
     },
@@ -161,6 +165,15 @@ export function memoryFolder(name = 'Project', seed: Record<string, string> = {}
       gate = new Promise<void>((resolve) => (release = resolve));
       return () => {
         gate = null;
+        release();
+      };
+    },
+
+    holdWrites() {
+      let release!: () => void;
+      writeGate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        writeGate = null;
         release();
       };
     },

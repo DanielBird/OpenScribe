@@ -7,7 +7,7 @@ import {
   type LocalSttBridge,
   type LocalSttResult,
 } from './bridge';
-import { createLocalProvider } from './provider';
+import { createLocalProvider, type LocalSetup } from './provider';
 
 const RESULT: LocalSttResult = {
   language: null,
@@ -36,11 +36,15 @@ const RESULT: LocalSttResult = {
 
 const input = (overrides: Partial<TranscriptionInput> = {}): TranscriptionInput => ({
   file: new File(['RIFF'], 'interview.m4a', { type: 'audio/mp4' }),
-  apiKey: '',
   languageHint: 'en',
   numSpeakers: null,
   zeroRetention: false,
   keyterms: [],
+  ...overrides,
+});
+
+const setup = (overrides: Partial<LocalSetup> = {}): LocalSetup => ({
+  device: null,
   cleanUp: true,
   ...overrides,
 });
@@ -81,7 +85,6 @@ describe('createLocalProvider', () => {
     expect(provider).toMatchObject({
       id: 'local',
       model: 'nvidia-parakeet-nemotron-1',
-      needsKey: false,
       supports: { keyterms: false, zeroRetention: false, numSpeakers: false, autoDetect: false },
     });
     expect(provider.limits.maxSpeakers).toBe(8);
@@ -91,7 +94,7 @@ describe('createLocalProvider', () => {
   });
 
   it('maps the engine’s result to tokens, cleaned up, with its timings', async () => {
-    const run = await createLocalProvider(fakeBridge()).transcribe(input(), opts());
+    const run = await createLocalProvider(fakeBridge()).transcribe(input(), setup(), opts());
     expect(run.tokens.filter((t) => t.kind === 'word').map((t) => t.text)).toEqual([
       'Hello',
       'there.',
@@ -107,7 +110,8 @@ describe('createLocalProvider', () => {
 
   it('keeps the verbatim text when the clean-up is off', async () => {
     const run = await createLocalProvider(fakeBridge()).transcribe(
-      input({ cleanUp: false }),
+      input(),
+      setup({ cleanUp: false }),
       opts(),
     );
     expect(run.tokens.find((t) => t.kind === 'word')?.text).toBe('Um');
@@ -122,6 +126,7 @@ describe('createLocalProvider', () => {
     const provider = createLocalProvider(fakeBridge(RESULT, progress));
     const done = provider.transcribe(
       input(),
+      setup(),
       opts((p) => seen.push(p)),
     );
     expect(seen[0]).toEqual({ phase: 'preparing' });
@@ -133,7 +138,7 @@ describe('createLocalProvider', () => {
     const controller = new AbortController();
     controller.abort();
     const error = await createLocalProvider(fakeBridge())
-      .transcribe(input(), { signal: controller.signal, onProgress: () => {} })
+      .transcribe(input(), setup(), { signal: controller.signal, onProgress: () => {} })
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderError);
     expect((error as ProviderError).kind).toBe('aborted');
@@ -143,7 +148,7 @@ describe('createLocalProvider', () => {
     'shows its own message for %s, with the detail behind it',
     async (kind) => {
       const error = (await createLocalProvider(fakeBridge(new LocalSttError(kind, 'the detail')))
-        .transcribe(input(), opts())
+        .transcribe(input(), setup(), opts())
         .catch((e: unknown) => e)) as ProviderError;
       expect(error).toBeInstanceOf(ProviderError);
       expect(error.userMessage.length).toBeGreaterThan(10);
@@ -165,25 +170,25 @@ describe('createLocalProvider', () => {
     const messages = new Set<string>();
     for (const kind of LOCAL_ERROR_KINDS) {
       const error = (await createLocalProvider(fakeBridge(new LocalSttError(kind, '')))
-        .transcribe(input(), opts())
+        .transcribe(input(), setup(), opts())
         .catch((e: unknown) => e)) as ProviderError;
       messages.add(error.userMessage);
     }
     expect(messages.size).toBe(LOCAL_ERROR_KINDS.length);
   });
 
-  it('runs on the processor unless the input names a card, and passes the card on (Phase 37)', async () => {
+  it('runs on the processor unless the setup names a card, and passes the card on (Phase 37)', async () => {
     const bridge = fakeBridge();
     const provider = createLocalProvider(bridge);
-    await provider.transcribe(input(), opts());
+    await provider.transcribe(input(), setup(), opts());
     const card = { name: 'AMD Radeon 740M Graphics', nth: 0 };
-    await provider.transcribe(input({ device: card }), opts());
+    await provider.transcribe(input(), setup({ device: card }), opts());
     expect(bridge.calls.map((c) => c.device)).toEqual([null, card]);
   });
 
   it('names the card when a run on it fails, and offers the processor', async () => {
     const error = (await createLocalProvider(fakeBridge(new LocalSttError('gpu', 'vk lost')))
-      .transcribe(input({ device: { name: 'AMD Radeon 740M Graphics', nth: 0 } }), opts())
+      .transcribe(input(), setup({ device: { name: 'AMD Radeon 740M Graphics', nth: 0 } }), opts())
       .catch((e: unknown) => e)) as ProviderError;
     expect(error.userMessage).toBe(
       'The graphics card (AMD Radeon 740M Graphics) stopped while transcribing.',
@@ -194,7 +199,7 @@ describe('createLocalProvider', () => {
 
   it('names the second of two identical cards as Run on does (audit GPU-6)', async () => {
     const error = (await createLocalProvider(fakeBridge(new LocalSttError('gpu', 'vk lost')))
-      .transcribe(input({ device: { name: 'NVIDIA RTX A2000', nth: 1 } }), opts())
+      .transcribe(input(), setup({ device: { name: 'NVIDIA RTX A2000', nth: 1 } }), opts())
       .catch((e: unknown) => e)) as ProviderError;
     expect(error.userMessage).toBe(
       'The graphics card (NVIDIA RTX A2000 (2)) stopped while transcribing.',
@@ -205,7 +210,7 @@ describe('createLocalProvider', () => {
     const error = (await createLocalProvider(
       fakeBridge(new LocalSttError('unreadable', '0xC00D36C4')),
     )
-      .transcribe(input({ file: new File(['x'], 'voice note.opus') }), opts())
+      .transcribe(input({ file: new File(['x'], 'voice note.opus') }), setup(), opts())
       .catch((e: unknown) => e)) as ProviderError;
     expect(error.userMessage).toContain('Ogg Opus');
     expect(error.userMessage).toContain('ElevenLabs');
@@ -213,7 +218,7 @@ describe('createLocalProvider', () => {
 
   it('turns anything unexpected into an engine failure, keeping no secrets', async () => {
     const error = (await createLocalProvider(fakeBridge({ weird: true }))
-      .transcribe(input(), opts())
+      .transcribe(input(), setup(), opts())
       .catch((e: unknown) => e)) as ProviderError;
     expect(error.kind).toBe('server');
     expect(technicalDetails(error)).toContain('engine:');

@@ -1300,3 +1300,14 @@ error said that it doesn't support `maxSpeakers` yet. As decision 5 planned for 
 - `FOUNDRY_SPEECH_LIMITS.maxSpeakers` (35) now only sizes the room for clips in a part.
 
 *Checked* against faked replies only. A transcription with the real resource is still to be run.
+
+**2026-12-16, each engine's settings in a type of its own** (after an audit for SOLID; not committed). Earlier entries here that name
+`TranscriptionInput.foundry`, `needsKey` or `signInFor` are history.
+- **`TranscriptionInput` holds only what every engine takes.** What one engine alone needs is its `Setup`: `ElevenLabsSetup`,
+  `FoundryConnection` or `LocalSetup`, listed in `EngineSetups` (`providers/index.ts`). `transcribeWith(setup, input, opts)` runs one.
+- **`stores/transcriptionRequest.ts` makes the setups** (`setupFor`), or says what is missing. `job.ts` no longer tells engines apart.
+- **A new engine** starts in `TranscriptionProviderId`. The code then doesn't compile until it has a setup, a provider and a
+  `setupFor` case.
+- **`ProviderError.opts.retryOnceFixed`** replaces JobStatus's own rule for Foundry's 401, 403 and 404 and its missing setup.
+- **Two safeguards changed, neither reachable from the UI:** a run without its key or setup is refused before anything is sent, and the
+  web build throws for `local` instead of using ElevenLabs.

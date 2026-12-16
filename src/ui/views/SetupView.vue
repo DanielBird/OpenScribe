@@ -41,7 +41,9 @@ const supports = computed(() => settings.transcription.supports);
 
 const optionsOpen = ref(false);
 // The keys are on Settings (D27); Setup only points there while the required one is missing.
-const keyMissing = computed(() => settings.transcriptionMissing(settings.transcription) === 'key');
+const keyMissing = computed(
+  () => settings.transcriptionMissing(settings.transcriptionEngine) === 'key',
+);
 
 // Auto-detect only where the engine reports what it detected: on this computer a language is chosen (Phase 36).
 const languages = computed(() =>

@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
 import { ProviderError, type ProviderErrorKind } from '../providers/errors';
-import { setTranscriptionProviderForTests } from '../providers/index';
+import { setTranscriptionProviderForTests, type EngineSetups } from '../providers/index';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
 import { FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
@@ -11,6 +11,7 @@ import type {
   TranscriptionInput,
   TranscriptionProgress,
   TranscriptionProvider,
+  TranscriptionProviderId,
 } from '../providers/transcription/types';
 import { resetKeysForTests } from '../storage/secrets';
 import { useGlossaryStore } from './glossary';
@@ -29,8 +30,9 @@ vi.mock('../storage/idb', () => ({
   clearLastTranscript: vi.fn(() => Promise.resolve()),
 }));
 
-interface Call {
+interface Call<E extends TranscriptionProviderId> {
   input: TranscriptionInput;
+  setup: EngineSetups[E];
   signal: AbortSignal;
   onProgress: (p: TranscriptionProgress) => void;
   resolve: (r: NormalizedTranscription) => void;
@@ -38,19 +40,22 @@ interface Call {
 }
 
 /** A provider whose every transcribe() call waits until the test settles it. */
-function fakeProvider() {
-  const calls: Call[] = [];
-  const provider: TranscriptionProvider = {
-    id: 'elevenlabs',
+function fakeProvider<E extends TranscriptionProviderId>(
+  id: E,
+  overrides: Partial<TranscriptionProvider<EngineSetups[E]>> = {},
+) {
+  const calls: Call<E>[] = [];
+  const provider: TranscriptionProvider<EngineSetups[E]> = {
+    id,
     model: 'scribe_v2',
-    needsKey: true,
     supports: { keyterms: true, zeroRetention: true, numSpeakers: true, autoDetect: true },
     limits: ELEVENLABS_LIMITS,
     languages: ['de', 'en', 'fr'],
-    transcribe: (input, { signal, onProgress }) =>
+    transcribe: (input, setup, { signal, onProgress }) =>
       new Promise((resolve, reject) => {
-        calls.push({ input, signal, onProgress, resolve, reject });
+        calls.push({ input, setup, signal, onProgress, resolve, reject });
       }),
+    ...overrides,
   };
   return { provider, calls };
 }
@@ -77,14 +82,14 @@ const beforeUnloadPrevented = () => {
 };
 
 describe('job store', () => {
-  let fake: ReturnType<typeof fakeProvider>;
+  let fake: ReturnType<typeof fakeProvider<'elevenlabs'>>;
 
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     resetKeysForTests();
     setActivePinia(createPinia());
-    fake = fakeProvider();
+    fake = fakeProvider('elevenlabs');
     setTranscriptionProviderForTests(fake.provider);
   });
 
@@ -113,14 +118,12 @@ describe('job store', () => {
       expect(fake.calls).toHaveLength(1);
       expect(call().input).toEqual({
         file: FILE,
-        apiKey: 'test-key',
         languageHint: 'de',
         numSpeakers: 2,
         zeroRetention: true,
         keyterms: ['Oticon'],
-        cleanUp: true,
-        device: null,
       });
+      expect(call().setup).toEqual({ apiKey: 'test-key' });
     });
 
     it('builds the transcript with the source and request info, and saves it', async () => {
@@ -186,6 +189,23 @@ describe('job store', () => {
       void job.start();
       void job.retry();
       expect(fake.calls).toHaveLength(1);
+    });
+
+    it('sends nothing without a key, and forgets the run before, so Try again can’t repeat that', async () => {
+      const settings = makeReady();
+      const job = useJobStore();
+      const first = job.start();
+      call(0).reject(new ProviderError('server', 'oops'));
+      await first;
+      settings.elevenLabsKey = ' ';
+      await job.start();
+      expect(job.status).toBe('error');
+      expect(job.error?.userMessage).toBe('Add your ElevenLabs API key in Settings.');
+      expect(fake.calls).toHaveLength(1);
+      settings.elevenLabsKey = 'test-key';
+      settings.languageHint = 'fr';
+      void job.retry();
+      expect(call(1).input.languageHint).toBe('fr');
     });
 
     it('fails clearly without a file', () => {
@@ -329,7 +349,8 @@ describe('job store', () => {
       const second = job.retry();
       expect(job.status).toBe('uploading');
       expect(job.error).toBeNull();
-      expect(call(1).input).toEqual({ ...call(0).input, apiKey: 'other-key' });
+      expect(call(1).input).toEqual(call(0).input);
+      expect(call(1).setup).toEqual({ apiKey: 'other-key' });
       call(1).resolve(RESULT);
       await second;
       expect(job.status).toBe('done');
@@ -346,7 +367,7 @@ describe('job store', () => {
       expect(job.status).toBe('uploading');
       expect(fake.calls).toHaveLength(2);
       expect(call(1).signal.aborted).toBe(false);
-      expect(call(1).input.apiKey).toBe('other-key');
+      expect(call(1).setup.apiKey).toBe('other-key');
     });
 
     it('fails with a validation error and sends nothing when the key was removed', async () => {
@@ -447,14 +468,11 @@ describe('job store', () => {
       peakMemoryBytes: 950_000_000,
       fellBack: null,
     };
-    let local: ReturnType<typeof fakeProvider>;
+    let local: ReturnType<typeof fakeProvider<'local'>>;
 
     beforeEach(() => {
-      local = fakeProvider();
-      Object.assign(local.provider, {
-        id: 'local',
+      local = fakeProvider('local', {
         model: 'nvidia-parakeet-nemotron-1',
-        needsKey: false,
         supports: { keyterms: false, zeroRetention: false, numSpeakers: false, autoDetect: false },
       });
       setTranscriptionProviderForTests(local.provider, 'local');
@@ -479,14 +497,12 @@ describe('job store', () => {
       void useJobStore().start();
       expect(fake.calls).toHaveLength(0);
       expect(local.calls[0]!.input).toMatchObject({
-        apiKey: '',
         keyterms: [],
         zeroRetention: false,
         numSpeakers: null,
         languageHint: 'de',
-        cleanUp: true,
-        device: null,
       });
+      expect(local.calls[0]!.setup).toEqual({ device: null, cleanUp: true });
     });
 
     describe('on a graphics card (Phase 37)', () => {
@@ -501,14 +517,14 @@ describe('job store', () => {
         settings.setLocalDevice(CARD);
         expect(settings.gpuDevices).toEqual([]);
         void useJobStore().start();
-        expect(local.calls[0]!.input.device).toEqual(CARD);
+        expect(local.calls[0]!.setup.device).toEqual(CARD);
       });
 
       it('sends none to ElevenLabs', () => {
         const settings = makeReady();
         settings.setLocalDevice(CARD);
         void useJobStore().start();
-        expect(fake.calls[0]!.input.device).toBeNull();
+        expect(fake.calls[0]!.setup).toEqual({ apiKey: 'test-key' });
       });
 
       it('runs the same job once on the processor, and keeps the card chosen', async () => {
@@ -521,16 +537,17 @@ describe('job store', () => {
         expect(job.status).toBe('error');
         const second = job.retryOnProcessor();
         expect(local.calls).toHaveLength(2);
-        expect(local.calls[1]!.input).toEqual({ ...local.calls[0]!.input, device: null });
+        expect(local.calls[1]!.input).toEqual(local.calls[0]!.input);
+        expect(local.calls[1]!.setup).toEqual({ ...local.calls[0]!.setup, device: null });
         expect(settings.localDevice).toEqual(CARD);
         // Try again repeats that run; a new start uses Settings again.
         local.calls[1]!.reject(new ProviderError('server', 'stopped'));
         await second;
         void job.retry();
-        expect(local.calls[2]!.input.device).toBeNull();
+        expect(local.calls[2]!.setup.device).toBeNull();
         job.cancel();
         void job.start();
-        expect(local.calls[3]!.input.device).toEqual(CARD);
+        expect(local.calls[3]!.setup.device).toEqual(CARD);
       });
 
       it('does nothing on the processor while a run is active', () => {
@@ -661,14 +678,11 @@ describe('job store', () => {
   });
 
   describe('with Microsoft Foundry (Phase 42)', () => {
-    let foundry: ReturnType<typeof fakeProvider>;
+    let foundry: ReturnType<typeof fakeProvider<'foundry'>>;
 
     beforeEach(() => {
-      foundry = fakeProvider();
-      Object.assign(foundry.provider, {
-        id: 'foundry',
+      foundry = fakeProvider('foundry', {
         model: 'MAI-Transcribe-2.5',
-        needsKey: false,
         supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
         limits: FOUNDRY_SPEECH_LIMITS,
       });
@@ -695,14 +709,13 @@ describe('job store', () => {
       void useJobStore().start();
       expect(fake.calls).toHaveLength(0);
       expect(sent().input).toMatchObject({
-        apiKey: '',
-        foundry: settings.foundry,
         languageHint: 'de',
         numSpeakers: null, // Setup has 2, entered for ElevenLabs: MAI refuses a request with a number
         zeroRetention: false,
-        device: null,
       });
-      expect(sent().input.foundry?.resource).toBe('contoso');
+      expect(sent().setup).toEqual(settings.foundry);
+      expect(sent().setup.resource).toBe('contoso');
+      expect(JSON.stringify(sent().setup)).not.toContain('"test-key"');
     });
 
     it('records the engine and what was sent, and nothing of the resource (decision 8)', async () => {
@@ -799,8 +812,8 @@ describe('job store', () => {
       settings.foundryKey = 'other-key';
       settings.languageHint = 'fr';
       void job.retry();
-      expect(sent(1).input).toEqual({ ...sent().input, foundry: settings.foundry });
-      expect(sent(1).input.foundry).toMatchObject({
+      expect(sent(1).input).toEqual(sent().input);
+      expect(sent(1).setup).toMatchObject({
         resource: 'fabrikam',
         auth: { kind: 'key', key: 'other-key' },
       });

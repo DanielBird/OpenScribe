@@ -2,6 +2,7 @@
 // TranscriptionProvider, in the desktop app only. The app converts the recording on this computer, and this sends it in
 // one piece or in parts, and joins the replies.
 import { ProviderError } from '../../errors';
+import type { FoundryConnection } from '../../foundry/types';
 import type { PartProgress, TranscriptionProgress, TranscriptionProvider } from '../types';
 import { FoundryAudioError, type FoundryAudioBridge, type PreparedAudio } from './bridge';
 import {
@@ -58,23 +59,15 @@ interface DeliverOptions extends Pick<SendRequest, 'reached'> {
 export function createFoundryProvider(
   bridge: FoundryAudioBridge,
   { post = postSpeech, pause = wait, now = () => new Date() }: FoundryProviderDeps = {},
-): TranscriptionProvider {
+): TranscriptionProvider<FoundryConnection> {
   return {
     id: 'foundry',
     model: FOUNDRY_SPEECH_MODEL,
-    // `needsKey` means the ElevenLabs key. Foundry's comes in `foundry`.
-    needsKey: false,
     supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
     limits: FOUNDRY_SPEECH_LIMITS,
     languages: FOUNDRY_LANGUAGES.map(fromFoundryLocale),
 
-    async transcribe(input, { signal, onProgress }) {
-      const { foundry: connection, file } = input;
-      if (!connection) {
-        throw new ProviderError('validation', FOUNDRY_SPEECH_MESSAGES.notSetUp, {
-          fixIn: 'settings',
-        });
-      }
+    async transcribe(input, connection, { signal, onProgress }) {
       const run: Run = {
         options: input,
         now,
@@ -87,10 +80,10 @@ export function createFoundryProvider(
       };
       try {
         onProgress({ phase: 'converting', doneSec: 0, totalSec: null });
-        const audio = await prepare(bridge, file, signal, onProgress);
+        const audio = await prepare(bridge, input.file, signal, onProgress);
         const { words, durationSec } = await (audio
           ? inParts(run, audio).finally(() => audio.release())
-          : inOnePiece(run, file));
+          : inOnePiece(run, input.file));
         return {
           providerTranscriptId: null,
           languageCode: mainLanguage(words),

@@ -3,25 +3,18 @@ import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
 import type { SessionSummary, SessionSummaryFile } from '../domain/summary';
 import { tidySummary } from '../domain/summaryEdit';
 import { themeKey } from '../features/summary/themes';
-import { FolderError, type FileStat } from '../storage/folder';
+import type { FileStat } from '../storage/folder';
+import { createFolderSave, type FolderNotice, type FolderWrite } from './folderSave';
 import { usePipelineStore } from './pipeline';
 import { useProjectStore } from './project';
-import { SAVE_DELAY_MS, type FolderNotice } from './transcript';
 import { createUnloadGuard } from './unloadGuard';
-
-const SAVE_FAILED = "DeScribe couldn't save this file. Try again.";
-
-function asFolderError(err: unknown): FolderError {
-  return err instanceof FolderError ? err : new FolderError('io', SAVE_FAILED);
-}
 
 const unloadGuard = createUnloadGuard();
 
 // A session summary being corrected by hand in Project mode (Phase 39, DECISIONS.md D60). While editing, the summary
 // on screen is a draft held here (a shallowRef, replaced immutably: T4), not the file as last read: a rescan that
-// reads a newer file doesn't replace it, and the next save's change check finds it. Changes are saved after
-// `SAVE_DELAY_MS`, as the transcript's are, into the file the summary was read from, with every other field of the
-// file kept. If someone else changed the file, saving stops until the user picks **Reload** or **Keep mine**.
+// reads a newer file doesn't replace it, and the next save's change check finds it. Changes are saved as the
+// transcript's are (folderSave.ts), into the file the summary was read from, with every other field of the file kept.
 export const useSummaryEditStore = defineStore('summaryEdit', () => {
   const project = useProjectStore();
 
@@ -30,26 +23,17 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
   const draft = shallowRef<SessionSummary | null>(null);
   /** Bumped when the draft is replaced from outside the editor (start, **Reload**): the editor shows it anew. */
   const generation = ref(0);
-  /** The file changed since Describe last read or wrote it: saving stops until the user chooses. */
-  const conflict = ref(false);
-  /** The last save failed; the next change, **Try again** or **Reconnect** tries again. */
-  const saveError = shallowRef<FolderError | null>(null);
-  /** Changes the file doesn't have yet. */
-  const unsaved = ref(false);
+  /** Saves the draft to its file. The unload guard asks before the page is left while there are unsaved changes. */
+  const folder = createFolderSave({ next: nextWrite });
+  const { conflict, error: saveError, unsaved } = folder;
 
   /** The file as Describe last read or wrote it, and its stat then. */
   let base: SessionSummaryFile | null = null;
   let baseStat: FileStat | null = null;
 
-  const folderNotice = computed<FolderNotice | null>(() => {
-    if (sessionId.value === null) return null;
-    if (conflict.value) return { kind: 'conflict' };
-    const err = saveError.value;
-    if (!err) return null;
-    return err.kind === 'permission'
-      ? { kind: 'reconnect', projectName: project.projectName ?? '' }
-      : { kind: 'retry', message: err.userMessage };
-  });
+  const folderNotice = computed<FolderNotice | null>(() =>
+    sessionId.value === null ? null : folder.notice(project.projectName ?? ''),
+  );
 
   /** The theme names the project's other sessions use, as `themeKey`s (A3). */
   const otherThemes = computed(
@@ -73,100 +57,48 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
 
   // --- Saving -------------------------------------------------------------------------------------
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The saves in progress; they run one at a time, each from the stat the last one returned. */
-  let saveRun: Promise<void> | null = null;
-  let saveDirty = false;
-
-  function clearTimer(): void {
-    if (saveTimer !== null) clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-
-  function markSaved(): void {
-    unsaved.value = false;
-    unloadGuard.release();
-  }
-
-  /** Writes the draft to its file once, unless saving has stopped. */
-  async function writeOnce(): Promise<void> {
+  /** One write of the draft, with the file's other fields, or `null` when no summary is being edited. */
+  function writeOfDraft(): FolderWrite | null {
     const id = sessionId.value;
     const current = draft.value;
-    const from = base;
     const stat = baseStat;
-    if (id === null || !current || !from || !stat || conflict.value) return;
-    if (current === from.summary) {
-      if (saveTimer === null && !saveDirty) markSaved();
-      return;
-    }
-    const file: SessionSummaryFile = { ...from, summary: toRaw(current) };
-    try {
-      const written = await project.saveEditedSummary(id, file, stat);
-      if (sessionId.value !== id) return;
-      base = file;
-      baseStat = written;
-      saveError.value = null;
-      if (draft.value === current && saveTimer === null && !saveDirty) markSaved();
-    } catch (err) {
-      if (sessionId.value !== id) return;
-      const error = asFolderError(err);
-      if (error.kind === 'changed') conflict.value = true;
-      else saveError.value = error;
-    }
+    if (id === null || !current || !base || !stat) return null;
+    const file: SessionSummaryFile = { ...base, summary: toRaw(current) };
+    return {
+      write: (mode) => project.saveEditedSummary(id, file, mode === 'check' ? stat : undefined),
+      isOpen: () => sessionId.value === id,
+      isLatest: () => draft.value === current,
+      written: (next) => {
+        base = file;
+        baseStat = next;
+      },
+    };
   }
 
-  /** Saves now, after any save already running. Resolves when every queued save is done. */
+  function nextWrite(): FolderWrite | 'saved' | null {
+    const write = writeOfDraft();
+    return write && draft.value === base?.summary ? 'saved' : write;
+  }
+
+  /** Saves now, with any change still waiting. */
   function save(): Promise<void> {
-    clearTimer();
-    saveDirty = true;
-    saveRun ??= (async () => {
-      try {
-        while (saveDirty) {
-          saveDirty = false;
-          await writeOnce();
-        }
-      } finally {
-        saveRun = null;
-      }
-    })();
-    return saveRun;
+    folder.cancelWait();
+    return folder.save();
   }
 
-  function scheduleSave(): void {
-    clearTimer();
-    saveTimer = setTimeout(() => void save(), SAVE_DELAY_MS);
-  }
-
-  /** Saves a pending change at once, and waits for it. */
-  async function flush(): Promise<void> {
-    if (saveTimer !== null) await save();
-    else if (saveRun) await saveRun;
-  }
-
-  // A change typed just before the tab closes would otherwise be lost. Best effort: the write may not finish while
-  // the page unloads. The unload guard asks first while there are unsaved changes.
-  const flushOnPageHide = () => {
-    if (saveTimer !== null) void save();
-  };
-  window.addEventListener('pagehide', flushOnPageHide);
-  onScopeDispose(() => {
-    window.removeEventListener('pagehide', flushOnPageHide);
-    clearTimer();
-    unloadGuard.release();
-  });
+  // Sync: the guard is up as soon as there is something to lose.
+  watch(unsaved, (now) => (now ? unloadGuard.hold() : unloadGuard.release()), { flush: 'sync' });
+  onScopeDispose(() => unloadGuard.release());
 
   // --- Editing ------------------------------------------------------------------------------------
 
   function clear(): void {
-    clearTimer();
-    saveDirty = false;
+    folder.cancelWait();
+    folder.reset();
     sessionId.value = null;
     draft.value = null;
     base = null;
     baseStat = null;
-    conflict.value = false;
-    saveError.value = null;
-    markSaved();
   }
 
   /**
@@ -184,9 +116,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     base = session.summary;
     baseStat = session.summaryFile.stat;
     draft.value = session.summary.summary;
-    conflict.value = false;
-    saveError.value = null;
-    unsaved.value = false;
+    folder.reset();
     generation.value++;
     return true;
   }
@@ -196,8 +126,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     if (sessionId.value === null || next === draft.value) return;
     draft.value = next;
     unsaved.value = true;
-    unloadGuard.hold();
-    if (!conflict.value) scheduleSave();
+    if (!conflict.value) folder.schedule();
   }
 
   /**
@@ -208,7 +137,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     if (sessionId.value === null) return true;
     const current = draft.value;
     if (current) change(tidySummary(current));
-    await flush();
+    await folder.flush();
     if (unsaved.value || conflict.value || saveError.value) return false;
     clear();
     return true;
@@ -220,7 +149,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     const id = sessionId.value;
     const current = draft.value;
     if (current) change(tidySummary(current));
-    await flush();
+    await folder.flush();
     if (sessionId.value === id) clear();
   }
 
@@ -231,36 +160,24 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
   async function resolveConflict(choice: 'reload' | 'keep'): Promise<void> {
     const id = sessionId.value;
     if (id === null) return;
+    if (choice === 'keep') {
+      folder.cancelWait();
+      await folder.running();
+      const write = sessionId.value === id ? writeOfDraft() : null;
+      if (write) await folder.overwrite(write);
+      return;
+    }
     try {
-      if (choice === 'reload') {
-        const read = await project.readSessionSummary(id);
-        if (sessionId.value !== id) return;
-        clearTimer();
-        base = read.file;
-        baseStat = read.stat;
-        draft.value = read.file.summary;
-        generation.value++;
-        conflict.value = false;
-        saveError.value = null;
-        markSaved();
-      } else {
-        clearTimer();
-        await saveRun;
-        const current = draft.value;
-        const from = base;
-        if (sessionId.value !== id || !current || !from) return;
-        const file: SessionSummaryFile = { ...from, summary: toRaw(current) };
-        const stat = await project.saveEditedSummary(id, file);
-        if (sessionId.value !== id) return;
-        base = file;
-        baseStat = stat;
-        conflict.value = false;
-        saveError.value = null;
-        if (draft.value === current) markSaved();
-        else scheduleSave();
-      }
+      const read = await project.readSessionSummary(id);
+      if (sessionId.value !== id) return;
+      folder.cancelWait();
+      base = read.file;
+      baseStat = read.stat;
+      draft.value = read.file.summary;
+      generation.value++;
+      folder.reset();
     } catch (err) {
-      if (sessionId.value === id) saveError.value = asFolderError(err);
+      if (sessionId.value === id) folder.fail(err);
     }
   }
 
@@ -297,7 +214,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     isEditing,
     start,
     change,
-    flush,
+    flush: folder.flush,
     done,
     stop,
     resolveConflict,

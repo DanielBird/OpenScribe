@@ -8,7 +8,6 @@ import type { FoundryAudioError, FoundryAudioErrorKind } from './bridge';
 const MAX_REASON_CHARS = 300;
 
 export const FOUNDRY_SPEECH_MESSAGES = {
-  notSetUp: 'Set up Microsoft Foundry in Settings first.',
   notFound: "Microsoft Foundry couldn't find this resource. Check the endpoint in Settings.",
   couldNotProcess: "Microsoft Foundry couldn't process the recording",
   refusedFile:

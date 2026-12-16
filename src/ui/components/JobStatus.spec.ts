@@ -139,24 +139,24 @@ describe('JobStatus', () => {
       beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
       afterEach(() => vi.unstubAllGlobals());
 
-      async function mountFailed(
-        error: ProviderError,
-        engine: 'foundry' | 'elevenlabs' = 'foundry',
-      ) {
+      async function mountFailed(error: ProviderError) {
         const settings = useSettingsStore();
         setUpFoundry(settings);
         const job = mountIn({ status: 'error' });
-        job.runEngine = engine;
+        job.runEngine = 'foundry';
         job.error = error;
         await wrapper!.vm.$nextTick();
         return { job, settings };
       }
 
-      it('offers Try again for a 403, which the network can cause, but not for ElevenLabs', async () => {
-        const refused = new ProviderError('auth', 'Refused.', { status: 403 });
+      it('offers Try again for one the network can cause, but not for every refusal', async () => {
+        const refused = new ProviderError('auth', 'Refused.', {
+          status: 403,
+          retryOnceFixed: true,
+        });
         const { job } = await mountFailed(refused);
         expect(buttons()).toEqual(['Try again']);
-        job.runEngine = 'elevenlabs';
+        job.error = new ProviderError('auth', 'Refused.', { status: 403 });
         await wrapper!.vm.$nextTick();
         expect(buttons()).toEqual([]);
       });
@@ -165,6 +165,7 @@ describe('JobStatus', () => {
         const wrongKey = new ProviderError('auth', 'Wrong key.', {
           status: 401,
           fixIn: 'settings',
+          retryOnceFixed: true,
         });
         const { job, settings } = await mountFailed(wrongKey);
         const retry = vi.spyOn(job, 'retry').mockResolvedValue();

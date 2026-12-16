@@ -12,6 +12,8 @@ import {
   projectFiles,
   summaryFileText,
   summaryPath,
+  transcriptFileText,
+  transcriptPath,
 } from '../testing/projectSeed';
 import { makeDoc, withTranslation } from '../testing/transcriptDoc';
 import { usePipelineStore } from './pipeline';
@@ -38,6 +40,27 @@ async function ready() {
   return { project, edit: useSummaryEditStore() };
 }
 
+/** Editing "Mine" here, with "theirs" in the folder: saving has stopped. */
+async function inConflict() {
+  const stores = await ready();
+  await stores.edit.start(doc.id);
+  folder.put(summaryPath(doc), summaryFileText(doc, { model: 'theirs' }));
+  stores.edit.change(titled(stores.edit.draft!, 'Mine'));
+  await stores.edit.flush();
+  expect(stores.edit.conflict).toBe(true);
+  return stores;
+}
+
+/** Resolves once the folder has been asked for its `n`th write (held or done). */
+const writeStarted = (n = 1) => vi.waitFor(() => expect(folder.writes).toHaveLength(n));
+
+/** Whether leaving the page would ask first. */
+function asksBeforeLeaving(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 const fileOnDisk = () => JSON.parse(folder.text(summaryPath(doc)) ?? '{}');
 
 beforeEach(async () => {
@@ -52,6 +75,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  // Removes the pagehide listener, the pending save and the unload guard.
+  useSummaryEditStore().$dispose();
   vi.useRealTimers();
 });
 
@@ -85,6 +110,18 @@ describe('summaryEdit', () => {
     await edit.flush();
     expect(edit.conflict).toBe(false);
     expect(fileOnDisk().summary.title).toBe('Two');
+  });
+
+  it('saves a change back to what the summary said at first', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    const first = edit.draft!;
+    edit.change(titled(first, 'Edited'));
+    await edit.flush();
+    edit.change(first);
+    await edit.flush();
+    expect(fileOnDisk().summary.title).toBe(first.title);
+    expect(edit.unsaved).toBe(false);
   });
 
   it('flushes on Done, tidies the draft, and ends editing', async () => {
@@ -165,6 +202,192 @@ describe('summaryEdit', () => {
     expect(edit.folderNotice).toMatchObject({ kind: 'reconnect' });
     expect(edit.draft!.title).toBe('Mine');
     expect(edit.unsaved).toBe(true);
+  });
+
+  it('saves a change made during a save after it, one write at a time', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    const release = folder.holdWrites();
+    edit.change(titled(edit.draft!, 'One'));
+    const first = edit.flush();
+    await writeStarted();
+    edit.change(titled(edit.draft!, 'Two'));
+    const second = edit.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(folder.writes).toHaveLength(1);
+
+    release();
+    await Promise.all([first, second]);
+    expect(folder.writes).toHaveLength(2);
+    expect(fileOnDisk().summary.title).toBe('Two');
+    expect(edit.conflict).toBe(false);
+    expect(edit.unsaved).toBe(false);
+  });
+
+  it('a change made during a save still counts as unsaved', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    const release = folder.holdWrites();
+    edit.change(titled(edit.draft!, 'One'));
+    const first = edit.flush();
+    await writeStarted();
+    edit.change(titled(edit.draft!, 'Two'));
+    release();
+    await first;
+    expect(fileOnDisk().summary.title).toBe('One');
+    expect(edit.unsaved).toBe(true);
+    await edit.flush();
+    expect(fileOnDisk().summary.title).toBe('Two');
+  });
+
+  it('saves a change made while Keep mine was writing', async () => {
+    const { edit } = await inConflict();
+    const release = folder.holdWrites();
+    const keeping = edit.resolveConflict('keep');
+    await writeStarted();
+    edit.change(titled(edit.draft!, 'Typed meanwhile'));
+    release();
+    await keeping;
+    expect(fileOnDisk().summary.title).toBe('Mine');
+    expect(edit.unsaved).toBe(true);
+    await edit.flush();
+    expect(fileOnDisk().summary.title).toBe('Typed meanwhile');
+    expect(edit.unsaved).toBe(false);
+  });
+
+  it('writes nothing while a conflict waits for a choice', async () => {
+    const { edit } = await inConflict();
+    edit.change(titled(edit.draft!, 'Still mine'));
+    await edit.flush();
+    await edit.retryFolderSave();
+    expect(folder.writes).toEqual([]);
+    expect(fileOnDisk().model).toBe('theirs');
+  });
+
+  it("leaves the choice open when Keep mine can't write", async () => {
+    const { edit } = await inConflict();
+    folder.failOn(summaryPath(doc), 'offline');
+    await edit.resolveConflict('keep');
+    expect(edit.folderNotice).not.toBeNull();
+    expect(edit.unsaved).toBe(true);
+    expect(edit.draft!.title).toBe('Mine');
+    folder.failOn(summaryPath(doc), null);
+    await edit.resolveConflict('keep');
+    expect(edit.folderNotice).toBeNull();
+    expect(fileOnDisk().summary.title).toBe('Mine');
+  });
+
+  it('a failed save keeps Done from ending the edit; Try again saves it', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    folder.failOn(summaryPath(doc), 'offline');
+    edit.change(titled(edit.draft!, 'Mine'));
+    expect(await edit.done()).toBe(false);
+    expect(edit.sessionId).toBe(doc.id);
+    expect(edit.folderNotice).toMatchObject({ kind: 'retry' });
+
+    folder.failOn(summaryPath(doc), null);
+    await edit.retryFolderSave();
+    expect(edit.folderNotice).toBeNull();
+    expect(fileOnDisk().summary.title).toBe('Mine');
+    expect(await edit.done()).toBe(true);
+  });
+
+  it('the next change after a failed save saves, and the notice goes', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    folder.failOn(summaryPath(doc), 'offline');
+    edit.change(titled(edit.draft!, 'One'));
+    await edit.flush();
+    folder.failOn(summaryPath(doc), null);
+    edit.change(titled(edit.draft!, 'Two'));
+    await edit.flush();
+    expect(edit.folderNotice).toBeNull();
+    expect(fileOnDisk().summary.title).toBe('Two');
+  });
+
+  it('Reconnect saves the draft, and stays when access is refused', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    folder.failAll('permission');
+    edit.change(titled(edit.draft!, 'Mine'));
+    await edit.flush();
+    expect(edit.folderNotice).toMatchObject({ kind: 'reconnect' });
+    folder.failAll(null);
+
+    mocks.grantOnRequest = false;
+    await edit.reconnectFolder();
+    expect(edit.folderNotice).toMatchObject({ kind: 'reconnect' });
+
+    mocks.grantOnRequest = true;
+    await edit.reconnectFolder();
+    expect(edit.folderNotice).toBeNull();
+    expect(fileOnDisk().summary.title).toBe('Mine');
+  });
+
+  it('stop, as when another session is opened, saves the draft and ends editing', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    edit.change(titled(edit.draft!, 'Left'));
+    await edit.stop();
+    expect(edit.sessionId).toBeNull();
+    expect(fileOnDisk().summary.title).toBe('Left');
+  });
+
+  it("stop ends editing even when the draft can't be saved, and no longer asks before leaving", async () => {
+    const { edit } = await inConflict();
+    expect(asksBeforeLeaving()).toBe(true);
+    await edit.stop();
+    expect(edit.sessionId).toBeNull();
+    expect(edit.conflict).toBe(false);
+    expect(edit.unsaved).toBe(false);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('starting on another session saves and ends the first', async () => {
+    const other = withTranslation(
+      makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } }),
+    );
+    folder.put(transcriptPath(other), transcriptFileText(other));
+    folder.put(summaryPath(other), summaryFileText(other));
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    edit.change(titled(edit.draft!, 'Left'));
+    expect(await edit.start('other')).toBe(true);
+    expect(edit.sessionId).toBe('other');
+    expect(edit.unsaved).toBe(false);
+    expect(fileOnDisk().summary.title).toBe('Left');
+  });
+
+  it('a save that fails after editing ended shows nothing on the next session', async () => {
+    const { edit, project } = await ready();
+    await edit.start(doc.id);
+    const release = folder.holdWrites();
+    edit.change(titled(edit.draft!, 'Mine'));
+    const saving = edit.flush();
+    await writeStarted();
+    const other = memoryFolder(
+      'Other',
+      projectFiles([doc], { id: 'other-project', name: 'Other' }),
+    );
+    mocks.picks.push(other);
+    await project.openProject();
+    expect(edit.sessionId).toBeNull(); // the draft belongs to the folder it was read from
+    folder.failAll('offline');
+    release();
+    await saving;
+    expect(edit.saveError).toBeNull();
+    expect(other.writes).toEqual([]);
+  });
+
+  it('asks before the page is left while a change is unsaved', async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    expect(asksBeforeLeaving()).toBe(false);
+    edit.change(titled(edit.draft!, 'Mine'));
+    expect(asksBeforeLeaving()).toBe(true);
+    await edit.flush();
+    expect(asksBeforeLeaving()).toBe(false);
   });
 
   it('won’t start while the pipeline works on the session, and the pipeline leaves an edited one alone', async () => {

@@ -37,6 +37,8 @@ The HTML file keeps keys as before.
   English, search, summaries and quotes use the translation.
 - **Desktop app:** transcribing with Microsoft Foundry failed if you had set **Number of speakers**. Microsoft's model doesn't
   accept a number yet, so Setup no longer asks for one with Microsoft Foundry. It still finds the speakers by itself.
+- An edit made to a transcript while **Keep mine** was saving could be missing from the project's file. It is now saved
+  too.
 
 ## [2.0.0] - 2026-12-15
 

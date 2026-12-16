@@ -108,12 +108,14 @@ src/
     desktopRecording.ts         the desktop app's Choose file (Windows' dialog) and native drops (D53)
     settings.ts                 keys (via storage/secrets) + Verify key, prefs, selected File + file check
     glossary.ts                 term list, persisted on every change
-    transcriptionRequest.ts     what each engine still needs before a run, and how the run signs in
+    transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
     llmRequest.ts               the same for a request to a language model
     foundryCheck.ts             Verify for Microsoft Foundry (desktop): the last check's results
     job.ts                      transcription job state machine; the last local run's timings
     transcript.ts               current TranscriptDoc (shallowRef), view version, speaker renames, text edits,
                                 autosave; its project link: saving back to the folder with the change check (D25)
+    folderSave.ts               saving an edited document to its project file: the delay, one write at a time, conflict,
+                                Keep mine, the notice; used by transcript.ts and summaryEdit.ts
     translation.ts              translation job state machine
     playback.ts                 audio object URL, attach + source match, current time, active turn, follow
     export.ts                   builds the .docx (busy + error state) and starts the download
@@ -149,11 +151,12 @@ src/
     chat.ts                     ChatFile (a saved chat, D29), its file name, chatTitle, historyOf, parseChatCommand,
                                 randomAuthorName
   providers/
-    index.ts                    getTranscriptionProvider, getLlmProvider, getAgentProvider(provider, …) (+ test overrides)
+    index.ts                    getTranscriptionProvider, getLlmProvider, getAgentProvider(provider, …) (+ test overrides);
+                                EngineSetups (what each engine alone needs), transcribeWith
     errors.ts                   ProviderError (kind, status, userMessage, retryable), redactSecret, withoutSecret
     foundry/                    the user's Foundry resource, desktop only (D66): resource.ts (its name and the two
                                 addresses), auth.ts (how both halves sign in), types.ts, errors.ts
-    transcription/types.ts      TranscriptionProvider, NormalizedTranscription
+    transcription/types.ts      TranscriptionEngine, TranscriptionProvider<Setup>, TranscriptionInput, NormalizedTranscription
     transcription/xhr.ts        one request with upload progress, for both services below
     transcription/elevenlabs/   limits.ts, types.ts, request.ts, transport.ts (XHR), mapper.ts, errors.ts, provider.ts
     transcription/foundry/      MAI-Transcribe, desktop only (D66): bridge.ts (the converted recording), parts.ts and

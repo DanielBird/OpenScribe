@@ -40,7 +40,7 @@ explaining why. Dev dependencies are fine when needed.
 | `npm test` | Vitest unit + component tests |
 | `npm run bench` | Vitest benchmarks (`src/**/*.bench.ts`): keyword search on a generated 300-hour corpus |
 | `npm run build` | Production build → `dist/describe.html` |
-| `npm run verify:single-file` | Asserts `dist/` contains exactly one self-contained HTML file |
+| `npm run verify:single-file` | Asserts `dist/` contains exactly one self-contained HTML file, whose script parses |
 | `npm run test:e2e` | Builds, then runs Playwright (`chromium` project) against `file://.../dist/describe.html` |
 | `npm run test:perf` | Builds, then times a generated 3-hour transcript (`perf` project; opt-in, see `docs/TESTING.md`) |
 | `npm run notices` | Regenerates `THIRD-PARTY-NOTICES.txt` and `THIRD-PARTY-NOTICES-DESKTOP.txt` (D36); `-- --check` only compares |

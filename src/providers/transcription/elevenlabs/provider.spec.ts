@@ -14,14 +14,14 @@ const SENTINEL_KEY = 'sk_test_SENTINEL_0123456789';
 
 const input = (overrides: Partial<TranscriptionInput> = {}): TranscriptionInput => ({
   file: new File(['0123456789'], 'meeting.wav', { type: 'audio/wav' }),
-  apiKey: `  ${SENTINEL_KEY}\n`,
   languageHint: 'auto',
   numSpeakers: null,
   zeroRetention: false,
-  cleanUp: false,
   keyterms: [],
   ...overrides,
 });
+
+const SETUP = { apiKey: `  ${SENTINEL_KEY}\n` };
 
 type PostArgs = Parameters<Transport['post']>;
 
@@ -47,7 +47,7 @@ const ok = (json: unknown) => async () => ({ status: 200, bodyText: JSON.stringi
 
 async function run(transport: Transport, overrides: Partial<TranscriptionInput> = {}) {
   const progress: TranscriptionProgress[] = [];
-  const result = await createElevenLabsProvider(transport).transcribe(input(overrides), {
+  const result = await createElevenLabsProvider(transport).transcribe(input(overrides), SETUP, {
     signal: new AbortController().signal,
     onProgress: (p) => progress.push(p),
   });
@@ -135,7 +135,7 @@ describe('createElevenLabsProvider', () => {
         }),
     );
     const controller = new AbortController();
-    const promise = createElevenLabsProvider(transport).transcribe(input(), {
+    const promise = createElevenLabsProvider(transport).transcribe(input(), SETUP, {
       signal: controller.signal,
       onProgress: vi.fn(),
     });
@@ -149,7 +149,7 @@ describe('createElevenLabsProvider', () => {
       controller.abort();
       return { status: 200, bodyText: JSON.stringify(twoSpeakers) };
     });
-    const promise = createElevenLabsProvider(transport).transcribe(input(), {
+    const promise = createElevenLabsProvider(transport).transcribe(input(), SETUP, {
       signal: controller.signal,
       onProgress: vi.fn(),
     });

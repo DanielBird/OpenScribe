@@ -4,14 +4,12 @@ import { formatBytes } from '../../domain/filecheck';
 import { formatTimestamp } from '../../domain/transcript';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
-import { useSettingsStore } from '../../stores/settings';
 import ErrorDetails from './ErrorDetails.vue';
 
 // Progress, error and cancelled states of a transcription run. Only the phase and part are announced (the
 // status line); the changing percentage and the timer are not, so screen readers aren't flooded.
 const job = useJobStore();
 const nav = useNavStore();
-const settings = useSettingsStore();
 const desktop = __DESKTOP__;
 
 /** Errors that a retry of the same request can't fix: the key or the request must change first. */
@@ -84,20 +82,17 @@ const retryOnProcessor = computed(
 );
 
 /**
- * Microsoft Foundry's refusals can end without a new request (Phase 42): a 403 once the user is on a network the resource
- * accepts, and one fixed in Settings once it is set up, since Try again signs in as Settings is now.
+ * A refusal the user can put right without changing the request, such as Microsoft Foundry's (Phase 42): Try again signs in
+ * as Settings is now, so it is offered while Settings has what the engine needs.
  */
-const foundryCanRetry = computed(
-  () =>
-    job.runEngine === 'foundry' &&
-    settings.foundry !== null &&
-    (fixInSettings.value || job.error?.opts.status === 403),
+const canRetryOnceFixed = computed(
+  () => job.error?.opts.retryOnceFixed === true && job.engineIsSetUp,
 );
 
 const canRetry = computed(
   () =>
     job.status === 'error' &&
-    (!NEEDS_SETUP_CHANGE.has(job.error?.kind ?? '') || foundryCanRetry.value),
+    (!NEEDS_SETUP_CHANGE.has(job.error?.kind ?? '') || canRetryOnceFixed.value),
 );
 </script>
 

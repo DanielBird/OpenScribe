@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
+import { computed, ref, shallowRef, toRaw, watch } from 'vue';
 import { transcriptHash } from '../domain/corpus/sessionText';
 import {
   cleanTurnText,
@@ -26,30 +26,16 @@ import {
   type TranscriptLink,
 } from '../storage/idb';
 import { sameStat } from '../storage/projectFiles';
+import { createFolderSave, SAVE_DELAY_MS, type FolderNotice, type FolderWrite } from './folderSave';
 import { useProjectStore } from './project';
 
-/** Renames and text edits are saved this long after the last keystroke. */
-export const SAVE_DELAY_MS = 500;
-
+export { SAVE_DELAY_MS };
 export type { TranscriptLink };
 
-/** Why saving to the project folder has stopped, for the notice on Output (Phase 15). */
-export type FolderNotice =
-  | { kind: 'conflict' }
-  | { kind: 'reconnect'; projectName: string }
-  | { kind: 'retry'; message: string }
-  | { kind: 'otherProject'; projectName: string };
-
-const SAVE_FAILED = "DeScribe couldn't save this file. Try again.";
-
-function asFolderError(err: unknown): FolderError {
-  return err instanceof FolderError ? err : new FolderError('io', SAVE_FAILED);
-}
-
 // The current transcript, autosaved to IndexedDB (DECISIONS.md D10) and, once it is in a project, to its file in the
-// project folder (PROJECTS.md §5.2), with a check that nobody else changed the file meanwhile. The link to the file
-// is remembered with the transcript (DECISIONS.md D25). The doc is a shallowRef and is always replaced immutably
-// (DECISIONS.md T4). This store uses the project store; the project store never uses this one.
+// project folder (PROJECTS.md §5.2), with a check that nobody else changed the file meanwhile (folderSave.ts). The link
+// to the file is remembered with the transcript (DECISIONS.md D25). The doc is a shallowRef and is always replaced
+// immutably (DECISIONS.md T4). This store uses the project store; the project store never uses this one.
 export const useTranscriptStore = defineStore('transcript', () => {
   const project = useProjectStore();
 
@@ -62,14 +48,11 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   /** The project file this transcript is saved in, and its stat when Describe last read or wrote it. */
   const projectLink = shallowRef<TranscriptLink | null>(null);
-  /** The file changed since Describe last read or wrote it: saves to the folder stop until the user chooses. */
-  const folderConflict = ref(false);
-  /** The last save to the folder failed; the next change tries again. */
-  const folderSaveError = shallowRef<FolderError | null>(null);
+  /** Saves the transcript to its file. The browser's own copy (IndexedDB) is saved first, on the same delay. */
+  const folder = createFolderSave({ next: nextWrite, saveChange: saveNow });
+  const { conflict: folderConflict, error: folderSaveError, unsaved: folderUnsaved } = folder;
   /** The project that's open isn't the one this transcript is in. */
   const otherProject = ref(false);
-  /** Changes the folder doesn't have yet. */
-  const folderUnsaved = ref(false);
 
   const hasAutosave = computed(() => doc.value !== null);
   const autosaveInfo = computed(() =>
@@ -79,13 +62,10 @@ export const useTranscriptStore = defineStore('transcript', () => {
   const folderNotice = computed<FolderNotice | null>(() => {
     const link = projectLink.value;
     if (!link) return null;
-    if (folderConflict.value) return { kind: 'conflict' };
-    if (otherProject.value) return { kind: 'otherProject', projectName: link.projectName };
-    const err = folderSaveError.value;
-    if (!err) return null;
-    return err.kind === 'permission'
-      ? { kind: 'reconnect', projectName: link.projectName }
-      : { kind: 'retry', message: err.userMessage };
+    if (otherProject.value && !folderConflict.value) {
+      return { kind: 'otherProject', projectName: link.projectName };
+    }
+    return folder.notice(link.projectName);
   });
 
   /** Turns whose English is out of date: their text changed since they were translated (DECISIONS.md D39). */
@@ -106,10 +86,8 @@ export const useTranscriptStore = defineStore('transcript', () => {
     if (before === next) return;
     projectLink.value = next;
     if (!next || !before || before.docId !== next.docId || before.fileName !== next.fileName) {
-      folderConflict.value = false;
-      folderSaveError.value = null;
+      folder.reset();
       otherProject.value = false;
-      folderUnsaved.value = false;
     }
     if (before || next) void saveTranscriptLink(next);
   }
@@ -124,93 +102,51 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   // --- Saving -------------------------------------------------------------------------------------
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The folder saves in progress; they run one at a time, each from the stat the last one returned. */
-  let folderRun: Promise<void> | null = null;
-  let folderDirty = false;
+  /** One write of `current` to its file. */
+  function writeOf(current: TranscriptDoc, link: TranscriptLink): FolderWrite {
+    return {
+      write: (mode) =>
+        project.saveSessionTranscript(
+          toRaw(current),
+          link.fileName,
+          mode === 'check' ? link.stat : undefined,
+        ),
+      isOpen: () => doc.value?.id === current.id,
+      isLatest: () => doc.value === current,
+      written: (stat) => setLink({ ...(projectLink.value ?? link), stat }),
+    };
+  }
 
-  /** Writes the current doc to its file once, unless saving there has stopped. */
-  async function writeToFolder(): Promise<void> {
+  /** The current doc, unless the project that's open isn't the one it's in. */
+  function nextWrite(): FolderWrite | null {
     const link = projectLink.value;
     const current = doc.value;
-    if (!link || !current || link.docId !== current.id || folderConflict.value) return;
-    if (project.status === 'loading') return; // syncLink saves once it's ready
-    if (project.status !== 'ready' || !project.project) {
-      if (project.status === 'reconnect') {
-        folderSaveError.value = new FolderError('permission', FOLDER_MESSAGES.permission);
-      } else {
-        otherProject.value = true;
-      }
-      return;
+    if (!link || !current || link.docId !== current.id) return null;
+    if (project.status === 'loading') return null; // syncLink saves once it's ready
+    if (project.status === 'reconnect') {
+      folderSaveError.value = new FolderError('permission', FOLDER_MESSAGES.permission);
+      return null;
     }
-    if (project.project.id !== link.projectId) {
-      otherProject.value = true;
-      return;
-    }
-    otherProject.value = false;
-    try {
-      const stat = await project.saveSessionTranscript(toRaw(current), link.fileName, link.stat);
-      if (projectLink.value?.docId === link.docId && projectLink.value.fileName === link.fileName) {
-        setLink({ ...projectLink.value, stat });
-      }
-      folderSaveError.value = null;
-      if (doc.value === current && saveTimer === null && !folderDirty) folderUnsaved.value = false;
-    } catch (err) {
-      const error = asFolderError(err);
-      if (error.kind === 'changed') folderConflict.value = true;
-      else folderSaveError.value = error;
-    }
+    otherProject.value = project.status !== 'ready' || project.project?.id !== link.projectId;
+    return otherProject.value ? null : writeOf(current, link);
   }
 
-  /** Saves to the folder now, after any save already running. Resolves when every queued save is done. */
-  function saveToFolder(): Promise<void> {
-    folderDirty = true;
-    folderRun ??= (async () => {
-      try {
-        while (folderDirty) {
-          folderDirty = false;
-          await writeToFolder();
-        }
-      } finally {
-        folderRun = null;
-      }
-    })();
-    return folderRun;
-  }
-
+  /** Saves to the browser now, then to the folder if it doesn't have every change. */
   async function saveNow(): Promise<void> {
-    if (saveTimer !== null) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
+    folder.cancelWait();
+    await saveToBrowser();
+    if (projectLink.value && folderUnsaved.value) await folder.save();
+  }
+
+  async function saveToBrowser(): Promise<void> {
     const current = doc.value;
-    if (!current) return;
-    saveFailed.value = !(await saveLastTranscript(toRaw(current)));
-    if (projectLink.value && folderUnsaved.value) await saveToFolder();
+    if (current) saveFailed.value = !(await saveLastTranscript(toRaw(current)));
   }
 
   function scheduleSave(): void {
     if (projectLink.value) folderUnsaved.value = true;
-    if (saveTimer !== null) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void saveNow(), SAVE_DELAY_MS);
+    folder.schedule();
   }
-
-  /** Saves at once, and waits for the folder. For the pipeline and **Open transcript**. */
-  async function flush(): Promise<void> {
-    if (saveTimer !== null) await saveNow();
-    if (folderRun) await folderRun;
-  }
-
-  // A rename or edit typed just before the tab closes would otherwise be lost. Best effort: the write
-  // may not finish while the page unloads.
-  const flushOnPageHide = () => {
-    if (saveTimer !== null) void saveNow();
-  };
-  window.addEventListener('pagehide', flushOnPageHide);
-  onScopeDispose(() => {
-    window.removeEventListener('pagehide', flushOnPageHide);
-    if (saveTimer !== null) clearTimeout(saveTimer);
-  });
 
   // --- Actions ------------------------------------------------------------------------------------
 
@@ -220,10 +156,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
   /** Shows a new transcript and saves it at once. It isn't linked to a project file. */
   function setDoc(next: TranscriptDoc): Promise<void> {
     docVersion++;
-    if (saveTimer !== null) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
+    folder.cancelWait();
     setLink(null);
     doc.value = next;
     view.value = 'original';
@@ -388,10 +321,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   /** Removes the transcript from the view and deletes the saved copy ("Clear saved data"). */
   function clear(): Promise<void> {
-    if (saveTimer !== null) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
+    folder.cancelWait();
     docVersion++;
     setLink(null);
     doc.value = null;
@@ -435,7 +365,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
       // Changed while the file was written: save that too.
       if (doc.value !== current) {
         folderUnsaved.value = true;
-        void saveToFolder();
+        void folder.save();
       }
     } finally {
       adding = false;
@@ -445,7 +375,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
   /** Opens a project session on Output, linked to its file. The current transcript's changes are saved first. */
   async function openFromProject(sessionId: string): Promise<void> {
     const read = await project.readSessionDoc(sessionId);
-    await flush();
+    await folder.flush();
     const saving = setDoc(read.doc);
     linkToProject(read.name, read.stat);
     await saving;
@@ -459,44 +389,29 @@ export const useTranscriptStore = defineStore('transcript', () => {
     const link = projectLink.value;
     const current = doc.value;
     if (!link || !current) return;
-    try {
-      if (choice === 'reload') {
-        const read = await project.readSessionFile(link.fileName);
-        if (doc.value?.id !== current.id || read.doc.id !== current.id) return;
-        if (saveTimer !== null) {
-          clearTimeout(saveTimer);
-          saveTimer = null;
-        }
-        docVersion++;
-        doc.value = read.doc;
-        if (!read.doc.translations.en) view.value = 'original';
-        setLink({ ...link, stat: read.stat });
-        folderConflict.value = false;
-        folderSaveError.value = null;
-        folderUnsaved.value = false;
-        saveFailed.value = !(await saveLastTranscript(read.doc));
-      } else {
-        await flushTimerOnly();
-        const latest = doc.value;
-        if (!latest || latest.id !== current.id) return;
-        const stat = await project.saveSessionTranscript(toRaw(latest), link.fileName);
-        setLink({ ...link, stat });
-        folderConflict.value = false;
-        folderSaveError.value = null;
-        folderUnsaved.value = false;
+    if (choice === 'keep') {
+      // The browser's copy first; the folder's follows here.
+      if (folder.isWaiting()) {
+        folder.cancelWait();
+        await saveToBrowser();
       }
-    } catch (err) {
-      folderSaveError.value = asFolderError(err);
+      const latest = doc.value;
+      if (latest?.id === current.id) await folder.overwrite(writeOf(latest, link));
+      return;
     }
-  }
-
-  /** Saves a pending change to IndexedDB only; the folder write follows from the caller. */
-  async function flushTimerOnly(): Promise<void> {
-    if (saveTimer === null) return;
-    clearTimeout(saveTimer);
-    saveTimer = null;
-    const current = doc.value;
-    if (current) saveFailed.value = !(await saveLastTranscript(toRaw(current)));
+    try {
+      const read = await project.readSessionFile(link.fileName);
+      if (doc.value?.id !== current.id || read.doc.id !== current.id) return;
+      folder.cancelWait();
+      docVersion++;
+      doc.value = read.doc;
+      if (!read.doc.translations.en) view.value = 'original';
+      setLink({ ...link, stat: read.stat });
+      folder.reset();
+      await saveToBrowser();
+    } catch (err) {
+      folder.fail(err);
+    }
   }
 
   /** **Try again** after a failed save to the folder. */
@@ -504,7 +419,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     folderSaveError.value = null;
     otherProject.value = false;
     folderUnsaved.value = true;
-    return saveToFolder();
+    return folder.save();
   }
 
   /** **Reconnect**, from the click: asks for access again, then saves what the folder doesn't have. */
@@ -513,7 +428,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     folderSaveError.value = null;
     folderUnsaved.value = true;
     syncLink();
-    if (folderRun) await folderRun;
+    await folder.running();
   }
 
   /**
@@ -550,18 +465,18 @@ export const useTranscriptStore = defineStore('transcript', () => {
     otherProject.value = false;
     if (folderSaveError.value?.kind === 'permission') folderSaveError.value = null;
     if (!session) {
-      if (!folderRun && !project.hasSessionFile(link.fileName)) setLink(null);
+      if (!folder.running() && !project.hasSessionFile(link.fileName)) setLink(null);
       return;
     }
     // Describe's own save is running: it moves the stat on itself.
-    if (folderRun || folderConflict.value) return;
+    if (folder.running() || folderConflict.value) return;
 
     const file = session.transcriptFile;
     const sameText = transcriptHash(current) === session.text.transcriptHash;
     if (file.name === link.fileName && sameStat(file.stat, link.stat)) {
       if (!sameText || folderUnsaved.value) {
         folderUnsaved.value = true;
-        void saveToFolder();
+        void folder.save();
       }
     } else if (sameText) {
       setLink({ ...(projectLink.value ?? link), fileName: file.name, stat: file.stat });
@@ -599,7 +514,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     clear,
     loadAutosave,
     linkToProject,
-    flush,
+    flush: folder.flush,
     addToProject,
     openFromProject,
     resolveConflict,

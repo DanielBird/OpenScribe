@@ -4,12 +4,11 @@ import { buildTranscriptDoc } from '../domain/buildTranscriptDoc';
 import type { SourceInfo, TranscriptionRequestInfo } from '../domain/transcript';
 import { z } from '../lib/zod';
 import { ProviderError } from '../providers/errors';
-import { getTranscriptionProvider } from '../providers/index';
+import { getTranscriptionProvider, transcribeWith, type EngineSetup } from '../providers/index';
 import type {
   PartProgress,
   TranscriptionInput,
   TranscriptionProgress,
-  TranscriptionProvider,
   TranscriptionProviderId,
   TranscriptionTimings,
 } from '../providers/transcription/types';
@@ -18,7 +17,12 @@ import { useGlossaryStore } from './glossary';
 import { usePlaybackStore } from './playback';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
-import { signInFor, transcriptionMissingError } from './transcriptionRequest';
+import {
+  onProcessor,
+  setupAgain,
+  setupFor,
+  transcriptionMissingError,
+} from './transcriptionRequest';
 import { createUnloadGuard } from './unloadGuard';
 
 export type JobStatus =
@@ -34,7 +38,7 @@ export type JobStatus =
 /** Everything a run needs, captured when it starts, so Try again repeats the same request (signed in as
  * Settings is now). */
 interface RunSnapshot {
-  provider: TranscriptionProvider;
+  engine: EngineSetup;
   input: TranscriptionInput;
   source: SourceInfo;
   request: TranscriptionRequestInfo;
@@ -117,6 +121,11 @@ export const useJobStore = defineStore('job', () => {
   const lastLocalRun = shallowRef<LocalRunRecord | null>(loadLastLocalRun());
   /** The engine of the current or last run, so Output can word its progress. */
   const runEngine = ref<TranscriptionProviderId | null>(null);
+  /** Settings has what that engine needs, so that Try again could send something. */
+  const engineIsSetUp = computed(
+    () =>
+      runEngine.value !== null && useSettingsStore().transcriptionMissing(runEngine.value) === null,
+  );
 
   let controller: AbortController | null = null;
   let lastSnapshot: RunSnapshot | null = null;
@@ -140,30 +149,21 @@ export const useJobStore = defineStore('job', () => {
     unloadGuard.release();
   }
 
-  function snapshot(): RunSnapshot | null {
+  function snapshot(file: File, engine: EngineSetup): RunSnapshot {
     const settings = useSettingsStore();
-    const file = settings.file;
-    if (!file) return null;
-    const provider = getTranscriptionProvider(settings.transcriptionEngine);
+    const provider = getTranscriptionProvider(engine.id);
     // A provider that can't take an option is sent none, and the doc says none was used.
     const keyterms = provider.supports.keyterms ? [...useGlossaryStore().validTerms] : [];
     const zeroRetention = provider.supports.zeroRetention && settings.zeroRetention;
     const numSpeakers = provider.supports.numSpeakers ? settings.numSpeakers : null;
     return {
-      provider,
+      engine,
       input: {
         file,
-        ...signInFor(settings, provider),
         languageHint: settings.languageHint,
         numSpeakers,
         zeroRetention,
         keyterms,
-        cleanUp: settings.localTextCleanUp,
-        // The saved card, even when Settings doesn't list it: Rust runs on the processor when it's gone (Phase 37).
-        device:
-          provider.id === 'local' && settings.localDevice !== 'cpu'
-            ? { ...settings.localDevice }
-            : null,
       },
       source: {
         fileName: file.name,
@@ -235,7 +235,7 @@ export const useJobStore = defineStore('job', () => {
     elapsedSec.value = 0;
     audioProgress.value = null;
     part.value = null;
-    runEngine.value = snap.provider.id;
+    runEngine.value = snap.engine.id;
     stopTicker();
     unloadGuard.hold();
 
@@ -243,7 +243,7 @@ export const useJobStore = defineStore('job', () => {
     const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const result = await snap.provider.transcribe(snap.input, {
+      const result = await transcribeWith(snap.engine, snap.input, {
         signal: ctrl.signal,
         onProgress: (p) => {
           if (isCurrent()) follow(p);
@@ -279,16 +279,27 @@ export const useJobStore = defineStore('job', () => {
     }
   }
 
+  /** Ends a run before it starts: nothing is sent. */
+  function refuse(reason: ProviderError): Promise<void> {
+    error.value = reason;
+    status.value = 'error';
+    return Promise.resolve();
+  }
+
   /** Starts a run with the current settings and glossary. Does nothing while a run is active. */
   function start(): Promise<void> {
     if (isActive.value) return Promise.resolve();
-    const snap = snapshot();
-    if (!snap) {
-      error.value = new ProviderError('validation', MESSAGES.noFile);
-      status.value = 'error';
-      return Promise.resolve();
+    const settings = useSettingsStore();
+    const { file, transcriptionEngine } = settings;
+    if (!file) return refuse(new ProviderError('validation', MESSAGES.noFile));
+    const { setup, missing } = setupFor(transcriptionEngine, settings);
+    if (missing !== null) {
+      // Setup asks for it first, so this is a safeguard. Try again then starts this run, not the one before it.
+      lastSnapshot = null;
+      runEngine.value = transcriptionEngine;
+      return refuse(transcriptionMissingError(missing));
     }
-    return run(snap);
+    return run(snapshot(file, setup));
   }
 
   /** Aborts the request. A response that still arrives is ignored. */
@@ -303,16 +314,9 @@ export const useJobStore = defineStore('job', () => {
   function retry(): Promise<void> {
     if (isActive.value) return Promise.resolve();
     if (!lastSnapshot) return start();
-    // Read now, not at start: after a quota or rate-limit error, a key changed in Settings is used.
-    const settings = useSettingsStore();
-    const { provider, input } = lastSnapshot;
-    const missing = transcriptionMissingError(settings, provider);
-    if (missing) {
-      error.value = missing;
-      status.value = 'error';
-      return Promise.resolve();
-    }
-    return run({ ...lastSnapshot, input: { ...input, ...signInFor(settings, provider) } });
+    const { setup, missing } = setupAgain(lastSnapshot.engine, useSettingsStore());
+    if (missing !== null) return refuse(transcriptionMissingError(missing));
+    return run({ ...lastSnapshot, engine: setup });
   }
 
   /**
@@ -320,10 +324,9 @@ export const useJobStore = defineStore('job', () => {
    * saved choice stays the card: Try again repeats this run, and the next Transcribe uses Settings again.
    */
   function retryOnProcessor(): Promise<void> {
-    if (isActive.value || !lastSnapshot || lastSnapshot.provider.id !== 'local') {
-      return Promise.resolve();
-    }
-    return run({ ...lastSnapshot, input: { ...lastSnapshot.input, device: null } });
+    if (isActive.value || !lastSnapshot) return Promise.resolve();
+    const engine = onProcessor(lastSnapshot.engine);
+    return engine ? run({ ...lastSnapshot, engine }) : Promise.resolve();
   }
 
   /**
@@ -351,6 +354,7 @@ export const useJobStore = defineStore('job', () => {
   return {
     status,
     runEngine,
+    engineIsSetUp,
     progress,
     error,
     startedAt,

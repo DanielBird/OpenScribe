@@ -1,24 +1,16 @@
 import type { KeytermLimits } from '../../domain/glossary';
 import type { NormalizedToken, NormalizedTranscription } from '../../domain/tokens';
 import type { LanguageHint, TranscriptionProviderId } from '../../domain/transcript';
-import type { FoundryConnection } from '../foundry/types';
 
 export type { NormalizedToken, NormalizedTranscription, TranscriptionProviderId };
 
+/** What to transcribe, and how: the same for every engine. What only one engine takes is in its own `Setup`. */
 export interface TranscriptionInput {
   file: File;
-  /** '' for a provider that needs no key. */
-  apiKey: string;
   languageHint: LanguageHint;
   numSpeakers: number | null;
   zeroRetention: boolean;
   keyterms: string[];
-  /** Drop fillers and doubled words where the provider writes them (on this computer, DECISIONS.md D53). */
-  cleanUp: boolean;
-  /** On this computer: the graphics card to run on; none is the processor (Phase 37). */
-  device?: GpuChoice | null;
-  /** Microsoft Foundry: the resource and how to sign in to it (Phase 42, decision 12). Its key isn't in `apiKey`. */
-  foundry?: FoundryConnection;
 }
 
 /** A graphics card as saved and sent to Rust: its name, and which of the cards with that name it is (from 0). */
@@ -69,11 +61,11 @@ export interface TranscriptionRun extends NormalizedTranscription {
   timings?: TranscriptionTimings;
 }
 
-export interface TranscriptionProvider {
+/** What an engine is and takes: all that Setup and the job store need to know of it. */
+export interface TranscriptionEngine {
   readonly id: TranscriptionProviderId;
   /** The model, as the doc records it: ElevenLabs' model id, or the speech pack's id on this computer. */
   readonly model: string;
-  readonly needsKey: boolean;
   /** What a request can ask for. A provider that can't take one is sent none, and the doc records none. */
   readonly supports: {
     keyterms: boolean;
@@ -91,8 +83,16 @@ export interface TranscriptionProvider {
   };
   /** The languages that can be chosen instead of Auto-detect, as `normalizeLanguage()` codes. */
   readonly languages: readonly string[];
+}
+
+/**
+ * An engine that can run. `Setup` is what only this one needs besides the input, such as how to sign in: each provider
+ * has its own type for it, and providers/index.ts lists them.
+ */
+export interface TranscriptionProvider<Setup> extends TranscriptionEngine {
   transcribe(
     input: TranscriptionInput,
+    setup: Setup,
     opts: { signal: AbortSignal; onProgress: (p: TranscriptionProgress) => void },
   ): Promise<TranscriptionRun>;
   verifyKey?(apiKey: string, signal?: AbortSignal): Promise<KeyCheckResult>;

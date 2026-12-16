@@ -103,15 +103,13 @@ function setUp({
     provider.transcribe(
       {
         file: new File(['0123456789'], 'P01 Anna.m4a', { type: 'audio/mp4' }),
-        apiKey: '',
         languageHint: 'auto',
         numSpeakers: null,
         zeroRetention: false,
         keyterms: [],
-        cleanUp: false,
-        foundry: { resource: 'contoso', auth: { kind: 'key', key: KEY } },
         ...overrides,
       },
+      { resource: 'contoso', auth: { kind: 'key', key: KEY } },
       { signal: controller.signal, onProgress: (p) => progress.push(p) },
     );
   const failure = async (overrides?: Partial<TranscriptionInput>): Promise<ProviderError> => {
@@ -137,7 +135,6 @@ describe('the Foundry provider', () => {
     expect(provider).toMatchObject({
       id: 'foundry',
       model: 'MAI-Transcribe-2.5',
-      needsKey: false,
       supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
       limits: { maxDurationSec: 36_000, maxSpeakers: 35 },
     });
@@ -174,13 +171,6 @@ describe('the Foundry provider', () => {
     });
     expect(buildTurns(result.tokens).turns).toHaveLength(4);
     expect(release).toHaveBeenCalledOnce();
-  });
-
-  it('sends nothing until Foundry is set up', async () => {
-    const { failure, progress } = setUp();
-    const error = await failure({ foundry: undefined });
-    expect([error.kind, error.opts.fixIn]).toEqual(['validation', 'settings']);
-    expect(progress).toEqual([]);
   });
 });
 

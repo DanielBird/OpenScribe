@@ -153,11 +153,22 @@ function toError(failure: FoundryFailure, notFound: string): ProviderError {
   const opts = { status, detail: technicalDetail(failure) };
   if (status === 0) return new ProviderError('network', FOUNDRY_MESSAGES.network, opts);
   if (status === 401) {
-    return new ProviderError('auth', FOUNDRY_MESSAGES.auth, { ...opts, fixIn: 'settings' });
+    return new ProviderError('auth', FOUNDRY_MESSAGES.auth, {
+      ...opts,
+      fixIn: 'settings',
+      retryOnceFixed: true,
+    });
   }
-  if (status === 403) return new ProviderError('auth', FOUNDRY_MESSAGES.forbidden, opts);
+  // A 403 ends once the user is on a network the resource accepts.
+  if (status === 403) {
+    return new ProviderError('auth', FOUNDRY_MESSAGES.forbidden, { ...opts, retryOnceFixed: true });
+  }
   if (status === 404) {
-    return new ProviderError('validation', notFound, { ...opts, fixIn: 'settings' });
+    return new ProviderError('validation', notFound, {
+      ...opts,
+      fixIn: 'settings',
+      retryOnceFixed: true,
+    });
   }
   if (status === 429) return new ProviderError('rate_limit', FOUNDRY_MESSAGES.rateLimit, opts);
   // 408 is what Microsoft sends when a long recording takes too long: not the user's connection.

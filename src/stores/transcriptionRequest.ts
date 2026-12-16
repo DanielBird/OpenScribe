@@ -1,35 +1,75 @@
-// What a transcription takes from Settings to sign in, for Setup and the job store: the counterpart of llmRequest.ts. The
-// one place that tells the engines apart by what they need (Phase 42, task 8).
+// What each transcription engine takes from Settings, for Setup and the job store: the counterpart of llmRequest.ts. The
+// one place that tells the engines apart by what they need. Each engine's own type says what that is, so a setup that
+// lacks something can't be made, and the rest of a run doesn't know which engine it has.
+import type { TranscriptionProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
-import type { TranscriptionInput, TranscriptionProvider } from '../providers/transcription/types';
-import type { useSettingsStore } from './settings';
+import type { FoundryConnection } from '../providers/foundry/types';
+import type { EngineSetup } from '../providers/index';
+import type { GpuChoice } from '../providers/transcription/types';
 
-type Settings = ReturnType<typeof useSettingsStore>;
+/** What the setups are made from. The settings store is one. */
+export interface EngineSettings {
+  readonly elevenLabsKey: string;
+  /** `null` until Foundry is set up. */
+  readonly foundry: FoundryConnection | null;
+  readonly localDevice: 'cpu' | GpuChoice;
+  readonly localTextCleanUp: boolean;
+}
 
-export const TRANSCRIPTION_MISSING_MESSAGES = {
+/** What Settings lacks: ElevenLabs' key, or Foundry's setup, which is more than a key. */
+export type MissingSetup = 'key' | 'setup';
+
+export type SetupResult =
+  { setup: EngineSetup; missing: null } | { setup: null; missing: MissingSetup };
+
+export const TRANSCRIPTION_MISSING_MESSAGES: Readonly<Record<MissingSetup, string>> = {
   key: 'Add your ElevenLabs API key in Settings.',
   setup: 'Set up Microsoft Foundry in Settings.',
-} as const;
+};
 
-/** Why `provider` can't transcribe yet, or `null` when it can. Foundry needs more than a key, so its error offers Settings. */
-export function transcriptionMissingError(
-  settings: Settings,
-  provider: TranscriptionProvider,
-): ProviderError | null {
-  const missing = settings.transcriptionMissing(provider);
-  if (missing === null) return null;
+const ready = (setup: EngineSetup): SetupResult => ({ setup, missing: null });
+const lacks = (missing: MissingSetup): SetupResult => ({ setup: null, missing });
+
+/**
+ * The setup of engine `id` as Settings has it now, or what is missing. This computer lacks nothing: it is offered only
+ * while its speech models are ready.
+ */
+export function setupFor(id: TranscriptionProviderId, settings: EngineSettings): SetupResult {
+  switch (id) {
+    case 'elevenlabs': {
+      const apiKey = settings.elevenLabsKey;
+      return apiKey.trim() === '' ? lacks('key') : ready({ id, setup: { apiKey } });
+    }
+    case 'foundry':
+      return settings.foundry ? ready({ id, setup: settings.foundry }) : lacks('setup');
+    case 'local': {
+      const { localDevice, localTextCleanUp } = settings;
+      // The saved card, even when Settings doesn't list it: Rust runs on the processor when it's gone (Phase 37).
+      const device = localDevice === 'cpu' ? null : { ...localDevice };
+      return ready({ id, setup: { device, cleanUp: localTextCleanUp } });
+    }
+  }
+}
+
+/**
+ * The setup for running `previous` again: signed in as Settings is now, so that a key changed after a quota or rate-limit
+ * error is used. The card and the clean-up are choices of that run, so they stay.
+ */
+export function setupAgain(previous: EngineSetup, settings: EngineSettings): SetupResult {
+  return previous.id === 'local' ? ready(previous) : setupFor(previous.id, settings);
+}
+
+/** The same run on the processor (Phase 37, decision 6), or `null` for an engine that doesn't run on this computer. */
+export function onProcessor(previous: EngineSetup): EngineSetup | null {
+  if (previous.id !== 'local') return null;
+  return { id: previous.id, setup: { ...previous.setup, device: null } };
+}
+
+/** Why a run can't start. Foundry needs more than a key, so its error offers Settings, then Try again. */
+export function transcriptionMissingError(missing: MissingSetup): ProviderError {
   return new ProviderError(
     'validation',
     TRANSCRIPTION_MISSING_MESSAGES[missing],
-    missing === 'setup' ? { fixIn: 'settings' } : {},
+    missing === 'setup' ? { fixIn: 'settings', retryOnceFixed: true } : {},
   );
-}
-
-/** How a run signs in, as Settings has it now: ElevenLabs' key, the Foundry resource, or nothing on this computer. */
-export function signInFor(
-  settings: Settings,
-  provider: TranscriptionProvider,
-): Pick<TranscriptionInput, 'apiKey' | 'foundry'> {
-  if (provider.id === 'foundry') return { apiKey: '', foundry: settings.foundry ?? undefined };
-  return { apiKey: provider.needsKey ? settings.elevenLabsKey : '' };
 }

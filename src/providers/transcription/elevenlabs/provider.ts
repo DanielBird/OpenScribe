@@ -8,20 +8,23 @@ import { toNormalized } from './mapper';
 import { buildFormData, buildKeyCheckFormData, buildUrl, ELEVENLABS_STT_URL } from './request';
 import { xhrTransport, type HttpResult, type Transport } from './transport';
 
+export interface ElevenLabsSetup {
+  apiKey: string;
+}
+
 /** ElevenLabs Speech-to-Text. */
 export function createElevenLabsProvider(
   transport: Transport = xhrTransport,
-): TranscriptionProvider {
+): TranscriptionProvider<ElevenLabsSetup> {
   return {
     id: 'elevenlabs',
     model: ELEVENLABS_MODEL,
-    needsKey: true,
     supports: { keyterms: true, zeroRetention: true, numSpeakers: true, autoDetect: true },
     limits: ELEVENLABS_LIMITS,
     languages: ELEVENLABS_LANGUAGES.map(normalizeLanguage),
 
-    async transcribe(input, { signal, onProgress }): Promise<NormalizedTranscription> {
-      const apiKey = input.apiKey.trim();
+    async transcribe(input, setup, { signal, onProgress }): Promise<NormalizedTranscription> {
+      const apiKey = setup.apiKey.trim();
       try {
         const total = input.file.size;
         let processing = false;

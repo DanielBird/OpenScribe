@@ -121,6 +121,8 @@ describe('foundryError', () => {
     expect(err.retryable).toBe(retryable);
     expect(err.opts.status).toBe(status);
     expect(err.opts.fixIn).toBe(fixIn);
+    // The key, the endpoint and the network can be put right, and the same request then works.
+    expect(err.opts.retryOnceFixed ?? false).toBe([401, 403, 404].includes(status));
     expect(err.opts.detail).toBeUndefined();
   });
 

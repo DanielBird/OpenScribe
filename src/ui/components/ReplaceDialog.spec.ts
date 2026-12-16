@@ -267,6 +267,23 @@ describe('ReplaceDialog', () => {
     expect(count().text()).toBe('3 replaced');
   });
 
+  it("Replace before the last match leaves other turns' words alone", async () => {
+    const transcript = await open({ doc: withHiddenAnna(named()), initialFind: 'Anna' });
+    await typeReplace('P1');
+    await button('Replace').trigger('click');
+    await button('Replace').trigger('click');
+    expect(transcript.doc!.turns[4]!.words.at(-1)!.text).toBe('Anna');
+  });
+
+  it('replaces what the list was found for while a new Find is still being typed', async () => {
+    const transcript = await open({ initialFind: 'Anna' });
+    await typeReplace('P1');
+    await input('Find').setValue('Weg');
+    await button('Replace').trigger('click');
+    expect(transcript.doc!.turns[0]!.text).toBe('P1 fragte anna nach dem Weg.');
+    expect(rows()).toHaveLength(2);
+  });
+
   it('offers Replace all for a name only the words still have', async () => {
     const doc = withHiddenAnna(makeDoc());
     const transcript = await open({ doc, initialFind: 'Anna' });
@@ -307,6 +324,38 @@ describe('ReplaceDialog', () => {
     await nextTick();
     await button('Replace all').trigger('click');
     expect(count().text()).toBe('3 replaced');
+  });
+
+  it('lists a turn again in its place, without the names inside a replacement', async () => {
+    const transcript = await open({ initialFind: 'Anna' });
+    await typeReplace('Anna B.');
+    await button('Replace').trigger('click');
+    expect(transcript.doc!.turns[0]!.text).toBe('Anna B. fragte anna nach dem Weg.');
+    transcript.editTurnText('t1', 'Liebe Anna B. fragte anna nach dem Weg.');
+    await button('Replace').trigger('click');
+
+    // "Anna" in "Anna B." isn't offered, and t1 still comes before t3.
+    expect(rows().map((r) => r.get('mark').text())).toEqual(['anna', 'ANNA']);
+  });
+
+  it('Replace all lists what it had to skip', async () => {
+    const transcript = await open({ initialFind: 'Anna' });
+    await typeReplace('P1');
+    transcript.editTurnText('t1', 'Liebe Anna fragte anna nach dem Weg.');
+    await button('Replace all').trigger('click');
+    await nextTick();
+    await button('Replace all').trigger('click');
+    await nextTick();
+
+    expect(transcript.doc!.turns[0]!.text).toBe('Liebe Anna fragte anna nach dem Weg.');
+    expect(transcript.doc!.turns[2]!.text).toBe('Wie lange arbeitet P1 schon an dem Projekt?');
+    expect(rows().map((r) => r.get('mark').text())).toEqual(['Anna', 'anna']);
+  });
+
+  it("doesn't offer the Original's words in the English", async () => {
+    const doc = withTranslation(withHiddenAnna(makeDoc()));
+    await open({ doc, version: 'en', initialFind: 'Anna' });
+    expect(count().text()).toBe('No matches');
   });
 
   it('Replace all pressed while a Find waits asks about what that Find finds', async () => {

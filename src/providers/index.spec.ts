@@ -50,6 +50,12 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     await expect(verifyFoundry(foundry, signal)).rejects.toThrow(message);
   });
 
+  it('transcribes on this computer only in the desktop app, and never with ElevenLabs instead', () => {
+    expect(() => getTranscriptionProvider('local')).toThrow(/only in the desktop app/);
+    vi.stubGlobal('__DESKTOP__', true);
+    expect(getTranscriptionProvider('local').id).toBe('local');
+  });
+
   it('makes Claude on its deployment in the desktop app, named by its Claude model', () => {
     vi.stubGlobal('__DESKTOP__', true);
     const provider = getLlmProvider('foundry', '', MODEL, { foundry });

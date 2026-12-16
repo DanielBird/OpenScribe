@@ -26,6 +26,11 @@ export class ProviderError extends Error {
       fixIn?: 'settings';
       /** A run on a graphics card that failed can run again on the processor (Phase 37, decision 6). */
       retryOn?: 'processor';
+      /**
+       * The same request can work once the user has put right what refused it, such as the key, the endpoint or the
+       * network, so Try again is offered for a kind that otherwise hides it (Microsoft Foundry, Phase 42).
+       */
+      retryOnceFixed?: boolean;
       /** Why Gemma on this computer failed (Phase 40, decision 13), so the stores can tell the reasons apart. */
       local?: LocalLlmReason;
     } = {},

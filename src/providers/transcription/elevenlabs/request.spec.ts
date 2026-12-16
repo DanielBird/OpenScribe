@@ -5,11 +5,9 @@ import { buildFormData, buildUrl } from './request';
 const file = new File(['RIFF'], 'meeting.wav', { type: 'audio/wav' });
 const input = (overrides: Partial<TranscriptionInput> = {}): TranscriptionInput => ({
   file,
-  apiKey: 'sk_test_SENTINEL_0123456789',
   languageHint: 'auto',
   numSpeakers: null,
   zeroRetention: false,
-  cleanUp: false,
   keyterms: [],
   ...overrides,
 });
