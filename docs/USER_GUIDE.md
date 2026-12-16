@@ -77,11 +77,25 @@ Everything is billed to the Azure subscription.
 
 This checkbox is under the keys on Settings, and applies to all your keys.
 
-- **Ticked:** the keys are saved in this browser until you forget them.
-- **Unticked:** the keys are kept only until you close the tab.
+- **Ticked:** the keys are saved on this computer until you forget them.
+- **Unticked:** the keys are kept only until you close the tab, or the Windows app.
 
-Any web page you open from a file on this computer can read remembered keys, so **leave it unticked on shared
-computers**. To remove one key, clear its box. To remove all keys, choose **Forget all keys** on Settings.
+**Leave it unticked on shared computers.** To remove one key, clear its box. To remove all keys, choose **Forget all
+keys** on Settings.
+
+**In the HTML file,** the keys are saved in this browser. Any web page you open from a file on this computer can read
+them.
+
+**In the Windows app,** the keys are saved in Windows Credential Manager, which encrypts them under your Windows sign-in.
+- **Before you uninstall DeScribe,** choose **Forget all keys**. Uninstalling doesn't delete them.
+- **To see them in Windows,** open **Credential Manager** from the Start menu, then **Windows Credentials**. Their names
+  start with `Dtype.DeScribe/`.
+- **Keys saved by version 2.0.0 or earlier** weren't encrypted. DeScribe moves them when it first starts, but traces can
+  stay on the disk for a while. To be safe, create new keys with each provider, enter them, and delete the old ones there.
+- **"Your organisation blocks Windows Credential Manager…"** under the checkbox means that remembered keys are saved
+  unencrypted in the app's own storage instead. The checkbox works as usual. If you'd rather not save them that way,
+  leave it unticked and enter the keys each time. If the message says that Windows can't open keys you saved before, enter
+  them again.
 
 ## 3. Transcribe a recording
 
@@ -441,7 +455,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 - **Zero retention** asks ElevenLabs not to store your audio or transcript. Only ElevenLabs Enterprise plans can use
   it. With another plan, the run stops with a message that tells you to switch it off.
 - Your glossary, settings and last transcript are saved in this browser. **Settings → Clear saved data** deletes them.
-  Your API keys stay until you choose **Forget all keys**.
+  Your API keys stay until you choose **Forget all keys**, also if you uninstall the Windows app.
 - If you open a project, DeScribe reads and writes only the folder you chose. This browser keeps a link to it, a
   copy of the transcripts' text (so the project opens quickly), and which project file the last transcript belongs
   to. **Clear saved data** removes them, never the files in the folder.
@@ -469,6 +483,10 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | My transcript is gone | DeScribe keeps only the latest transcript. A new run replaces it, so download the Word file of each transcript you need. |
 | DeScribe is open in two tabs | Both tabs use the same saved data, and the last one to save wins. Use one tab. |
 | "ElevenLabs rejected the API key" | Check the key on Setup, or create a new one. |
+| "Windows couldn't save your keys" | They work until you close DeScribe. Check that each box has only the key in it, then enter the key again. |
+| "Windows couldn't open your saved keys" | Restart DeScribe. If it still says so, enter the keys again: they replace the ones it couldn't open. |
+| "Windows couldn't protect your saved keys" | They still work. They were saved unencrypted by an older version, and DeScribe tries to move them each time it starts. |
+| "Windows couldn't delete a saved key (…), so it may come back" | Open **Credential Manager** from the Start menu, then **Windows Credentials**, and remove only the entry of the key named in the message: `Dtype.DeScribe/elevenlabs`, `/claude`, `/gemini` or `/foundry`. The others are keys you still use. The message goes when you return to DeScribe. |
 | "Zero retention is only available on ElevenLabs Enterprise plans" | Switch off **Zero retention** on Setup and run again. |
 | "Your ElevenLabs account has no remaining credits" | Top up your ElevenLabs account, raise the key's credit limit, or enter another key in Settings. Then click **Try again**. |
 | The speech models don't download: "Your network didn't allow the download from huggingface.co" | A company network may block Hugging Face. Try another network (at home, or a phone's hotspot), or ask IT to allow `huggingface.co` and `us.aws.cdn.hf.co`. |

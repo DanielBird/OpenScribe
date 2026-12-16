@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTranscriptionProvider, setLocalSttBridgeForTests } from '../providers/index';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
 import { useSettingsStore } from './settings';
@@ -10,6 +11,7 @@ describe('what a transcription needs from Settings', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     vi.stubGlobal('__DESKTOP__', true);
     setLocalSttBridgeForTests(fakeLocalBridge({ state: 'ready', pack: TEST_PACK }));

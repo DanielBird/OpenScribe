@@ -184,6 +184,17 @@ test.describe('Verify key (mocked ElevenLabs)', () => {
   });
 });
 
+test('says nothing of Windows Credential Manager, which only the Windows app uses (Phase 43)', async ({
+  page,
+}) => {
+  await openHome(page);
+  await openSettings(page);
+  await rememberBox(page).check();
+  await keyInput(page).fill('test-key');
+  await expect(page.getByText("on this computer in your browser's storage")).toBeVisible();
+  await expect(page.getByText('Credential Manager')).toHaveCount(0);
+});
+
 test('Forget all keys removes remembered keys, also after a reload', async ({ page }) => {
   await openHome(page);
   await openSettings(page);

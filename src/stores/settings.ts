@@ -49,11 +49,21 @@ import type { AgentEffort } from '../providers/llm/types';
 import type { KeyCheckResult } from '../providers/transcription/types';
 import { readJson, removeKey, writeJson } from '../storage/local';
 import * as secrets from '../storage/secrets';
-import { KEY_PROVIDERS, type KeyProvider } from '../storage/secrets';
+import { KEY_PROVIDERS, type KeyFault, type KeyProvider, type KeyStatus } from '../storage/secrets';
 import { useSpeechPackStore } from './speechPack';
 import { TRANSCRIPTION_MISSING_MESSAGES } from './transcriptionRequest';
 
 export type { KeyProvider };
+/** `main.ts` calls it before any store is created. Only stores use src/storage/ (AGENTS.md rule 4). */
+export { openKeys } from '../storage/secrets';
+
+/**
+ * What Settings says about the saved keys, in the desktop app only: one thing at a time (Phase 43, decisions 10 and 15).
+ * `blockedKept` and `blockedLost` are `blocked` with keys saved before that (`KeyStatus.beforeBlock`).
+ */
+export type KeyNotice = 'blocked' | 'blockedKept' | 'blockedLost' | KeyFault;
+/** Which failure is shown when there are several. */
+const FAULT_ORDER: readonly KeyFault[] = ['save', 'forget', 'read', 'move'];
 
 export interface KeyCheckState {
   status: 'idle' | 'checking' | 'done';
@@ -409,26 +419,56 @@ export const useSettingsStore = defineStore('settings', () => {
     keyRefs[p].value = value;
   }
 
-  /** Moves every key between localStorage and sessionStorage immediately. */
+  /** Moves every key at once to where `on` says it is kept (secrets.ts). */
   function setRememberKeys(on: boolean): void {
     rememberKeys.value = on;
     for (const p of KEY_PROVIDERS) secrets.saveKey(p, keyRefs[p].value, on);
   }
 
-  function forgetAllKeys(): void {
+  /** Resolves once they are gone, or with `false` if Windows couldn't delete one. The fields are empty at once. */
+  async function forgetAllKeys(): Promise<boolean> {
     rememberKeys.value = false;
     for (const p of KEY_PROVIDERS) {
       keyRefs[p].value = '';
       secrets.forgetKey(p);
     }
+    await secrets.keysSettled();
+    return undeletedKeys.value.length === 0;
   }
 
-  /** Where each key is kept: `local` (remembered on this computer), `session` (this tab) or `null`. */
-  const keyLocations = computed(() =>
-    perProvider((p): 'local' | 'session' | null =>
-      keyRefs[p].value.trim() === '' ? null : rememberKeys.value ? 'local' : 'session',
-    ),
+  /** How the desktop app's saved keys are doing. The HTML file's never has anything to say. */
+  const keyStatus = shallowRef<KeyStatus>({ blocked: false, faults: new Map() });
+  secrets.onKeyStatus((status) => {
+    keyStatus.value = status;
+  });
+
+  const keyNotice = computed<KeyNotice | null>(() => {
+    const { blocked, faults, beforeBlock } = keyStatus.value;
+    const shown = new Set(faults.values());
+    // A block explains every failure but this one: then the key isn't in localStorage either.
+    if (blocked && !shown.has('save')) {
+      if (beforeBlock === 'lost') return 'blockedLost';
+      return beforeBlock === 'kept' ? 'blockedKept' : 'blocked';
+    }
+    return FAULT_ORDER.find((fault) => shown.has(fault)) ?? null;
+  });
+
+  /** Whose saved key Windows couldn't delete. */
+  const undeletedKeys = computed(() =>
+    KEY_PROVIDERS.filter((p) => keyStatus.value.faults.get(p) === 'forget'),
   );
+
+  /**
+   * Whether there is a key to forget: one in a field, or a saved one the user can't see, because Windows couldn't read or
+   * delete it. Where Credential Manager is blocked every key may look unread, so that doesn't count there (decision 15).
+   */
+  const canForgetKeys = computed(() => {
+    const { blocked, faults } = keyStatus.value;
+    return KEY_PROVIDERS.some((p) => {
+      const fault = faults.get(p);
+      return keyRefs[p].value.trim() !== '' || fault === 'forget' || (fault === 'read' && !blocked);
+    });
+  });
 
   function canTestKey(p: KeyProvider): boolean {
     return verifiers[p] !== undefined;
@@ -794,7 +834,9 @@ export const useSettingsStore = defineStore('settings', () => {
     llmMissing,
     transcriptionMissing,
     rememberKeys,
-    keyLocations,
+    keyNotice,
+    undeletedKeys,
+    canForgetKeys,
     keyChecks,
     languages,
     transcriptionEngine,
@@ -840,6 +882,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setKey,
     setRememberKeys,
     forgetAllKeys,
+    retryKeyDeletes: secrets.retryKeyDeletes,
     resetPrefs,
     canTestKey,
     testKey,

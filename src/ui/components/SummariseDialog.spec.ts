@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROVIDER_NAMES } from '../providerNames';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useSettingsStore } from '../../stores/settings';
 import ApiKeyField from './ApiKeyField.vue';
 import SummariseDialog from './SummariseDialog.vue';
@@ -12,6 +13,7 @@ describe('SummariseDialog', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
   });
 

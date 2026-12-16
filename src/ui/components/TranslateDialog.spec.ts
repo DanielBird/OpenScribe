@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../../providers';
 import { ProviderError } from '../../providers/errors';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useLocalModelStore } from '../../stores/localModel';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
@@ -30,6 +31,7 @@ describe('TranslateDialog', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
   });
 

@@ -83,7 +83,8 @@ explaining why. Dev dependencies are fine when needed.
      the notices, and a new app version.
    - **Gemma runs without a host.** The page reaches its worker through Tauri commands (`llm_*`), not HTTP: no local
      server, no port, and the CSP doesn't change (D63).
-3. **Secrets.** API keys are read and written only through `src/storage/secrets.ts`. Never log keys, put them in
+3. **Secrets.** API keys are read and written only through `src/storage/secrets.ts`. In the desktop app it keeps them in
+   Windows Credential Manager, or in Rust's memory if **Remember keys** is unticked (DECISIONS.md D67). Never log keys, put them in
    URLs, include them in error messages, or commit them. Tests use obviously fake keys (`test-key`).
 4. **Layering.**
    - `src/domain/**` is pure TypeScript: no imports from `vue`, `pinia`, DOM globals, `providers/`, `storage/`.
@@ -109,9 +110,12 @@ explaining why. Dev dependencies are fine when needed.
 6. **TypeScript.** No `any` (use `unknown` + narrowing or zod). No `@ts-ignore`; a justified
    `@ts-expect-error` with a comment is acceptable.
 7. **Storage.** Keys are namespaced `describe.v1.<name>`. Every `localStorage`/`sessionStorage`/IndexedDB access is
-   wrapped in try/catch (storage can be unavailable) and goes through `src/storage/*`. The IndexedDB databases are
-   `describe-v1` (the last transcript, its project link under `describe.v1.lastTranscriptLink`, the project folder's
-   handle under `describe.v1.projectFolder`, and the recent folders under `describe.v1.recentProjects`) and
+   wrapped in try/catch (storage can be unavailable) and goes through `src/storage/*`. In the desktop app no API key is in
+   web storage, except a remembered one where Credential Manager is blocked, or one that 2.0.0 saved and that hasn't moved
+   yet. `describe.v1.rememberKeys` (the checkbox's last choice) and `describe.v1.keysUnencrypted` (the keys in
+   `localStorage` are newer than Credential Manager's) are there only for that, and neither holds a key
+   (D67). The IndexedDB databases are `describe-v1` (the last transcript, its project link under
+   `describe.v1.lastTranscriptLink`, the project folder's handle under `describe.v1.projectFolder`, and the recent folders under `describe.v1.recentProjects`) and
    `describe-v1-corpus` (the projects' session-text cache).
 8. **Large data.** Hold `TranscriptDoc` in a `shallowRef` and replace it immutably; never make word arrays deeply
    reactive.

@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
 import { llmRequestFor, missingError, NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
@@ -8,6 +9,7 @@ describe('what a request to a language model takes from Settings', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     vi.stubGlobal('__DESKTOP__', true);
   });

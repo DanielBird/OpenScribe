@@ -240,7 +240,9 @@ mod tests {
     }
     let capability: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
     let mut granted: Vec<String> = serde_json::from_value(capability["permissions"].clone()).unwrap();
-    let mut all: Vec<String> = [COMMANDS, crate::stt::commands::COMMANDS, crate::llm::commands::COMMANDS]
+    let lists =
+      [COMMANDS, crate::stt::commands::COMMANDS, crate::llm::commands::COMMANDS, crate::keys::commands::COMMANDS];
+    let mut all: Vec<String> = lists
       .concat()
       .iter()
       .map(|command| format!("allow-{}", command.replace('_', "-")))

@@ -1,5 +1,6 @@
 // Asserts that the build is one self-contained HTML file with the expected CSP and no desktop-only code, and that the
-// three lists of API hosts agree (AGENTS.md rules 1 and 2).
+// three lists of API hosts agree (AGENTS.md rules 1 and 2). It knows the desktop-only code by pieces of it (the markers
+// below), and fails if DeScribe's source no longer has one of them.
 // Usage: node scripts/verify-single-file.mjs [--dist <dir>]   (defaults to ./dist)
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -21,16 +22,21 @@ const DESKTOP_ONLY_HOSTS = [
 ];
 /** Tauri's own IPC sources in the desktop CSP, which aren't API hosts. */
 const TAURI_IPC_SOURCES = ['ipc:', 'http://ipc.localhost'];
-/** Strings that only Tauri's JavaScript contains: the web build must never include it. */
-// Tauri's own globals and IPC host, the desktop app's local transcription (DECISIONS.md D53), and the speech models'
-// download and its Settings band (D54). The pack's id isn't one: both builds name a local transcript's models from it
-// (Phase 36). The pack list itself is, by a model's file name. Gemma's commands, its pack's file and its Settings band
-// (D63) too; its labels "Gemma 4" and "Gemma 4 on this computer" aren't markers, since both builds name it.
+/** Strings that only Tauri's JavaScript contains, its globals and IPC host: the web build must never include it. */
 const TAURI_MARKERS = [
   '__TAURI__',
   '__TAURI_INTERNALS__',
   'ipc.localhost',
   'postMessageWithAdditionalObjects',
+];
+/** Strings that only DeScribe's own desktop code contains. */
+// The desktop app's local transcription (DECISIONS.md D53), and the speech models' download and its Settings band (D54).
+// The pack's id isn't one: both builds name a local transcript's models from it (Phase 36). The pack list itself is, by a
+// model's file name. Gemma's commands, its pack's file and its Settings band (D63) too; its labels "Gemma 4" and "Gemma 4
+// on this computer" aren't markers, since both builds name it.
+// The API keys in Windows Credential Manager (D67): the command that reads them, what Settings says when Windows refuses,
+// and About's words.
+const DESKTOP_MARKERS = [
   'stt_start',
   'stt_download',
   'stt_devices',
@@ -41,6 +47,10 @@ const TAURI_MARKERS = [
   'llm_download',
   'gemma-4-26B_q4_0-it.gguf',
   'Download Gemma',
+  'keys_load',
+  'protect your saved keys',
+  'organisation blocks Windows Credential Manager',
+  'Remembered API keys are in',
 ];
 /** Strings that only the Foundry code contains: its hosts, its SDK, its Settings band, Verify and transcription (D66). */
 const FOUNDRY_MARKERS = [
@@ -53,6 +63,11 @@ const FOUNDRY_MARKERS = [
 ];
 const EXPECTED_FILE = 'describe.html';
 const WARN_BYTES = 3 * 1024 * 1024;
+const SRC = fileURLToPath(new URL('../src', import.meta.url));
+/** The page imports these, so their text is in the desktop build too. */
+const PACK_LISTS = ['speech-pack', 'llm-pack'].map((pack) =>
+  fileURLToPath(new URL(`../src-tauri/${pack}/pack.json`, import.meta.url)),
+);
 const VITE_CONFIG = fileURLToPath(new URL('../vite.config.ts', import.meta.url));
 const TAURI_CONFIG = fileURLToPath(new URL('../src-tauri/tauri.conf.json', import.meta.url));
 
@@ -166,8 +181,26 @@ if (html) {
   for (const marker of TAURI_MARKERS) {
     if (html.includes(marker)) fail(`found Tauri code ("${marker}") in the web build`);
   }
+  for (const marker of DESKTOP_MARKERS) {
+    if (html.includes(marker)) fail(`found desktop-only code ("${marker}") in the web build`);
+  }
   for (const marker of FOUNDRY_MARKERS) {
     if (html.includes(marker)) fail(`found Foundry code ("${marker}") in the web build`);
+  }
+}
+
+// A marker whose text has been changed in the source would match nothing, and the checks above would pass unnoticed.
+const source = [
+  ...readdirSync(SRC, { recursive: true })
+    .filter((file) => /\.(ts|vue)$/.test(file) && !file.endsWith('.spec.ts'))
+    .map((file) => join(SRC, file)),
+  ...PACK_LISTS,
+]
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
+for (const marker of [...DESKTOP_MARKERS, ...FOUNDRY_MARKERS]) {
+  if (!source.includes(marker)) {
+    fail(`the marker "${marker}" isn't in the source any more: change it here too`);
   }
 }
 

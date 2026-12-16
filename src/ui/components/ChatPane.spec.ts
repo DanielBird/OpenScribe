@@ -7,6 +7,7 @@ import { setAgentProviderFactoryForTests } from '../../providers/index';
 import type { AgentConversation, AgentRunRequest, AgentRunResult } from '../../providers/llm/types';
 import type { ChatFile } from '../../domain/chat';
 import { FolderError } from '../../storage/folder';
+import { resetKeysForTests } from '../../storage/secrets';
 import { CHAT_MESSAGES, useChatStore } from '../../stores/chat';
 import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
@@ -47,6 +48,7 @@ describe('ChatPane', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     resetProjectUi();
     runs = [];

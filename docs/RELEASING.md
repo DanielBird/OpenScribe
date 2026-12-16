@@ -88,7 +88,7 @@ reads and writes the same saved data:
 
 | What | Where |
 |---|---|
-| API keys | `localStorage` (remembered) or `sessionStorage` (this tab): `describe.v1.key.elevenlabs`, `describe.v1.key.claude`, `describe.v1.key.gemini` |
+| API keys | `localStorage` (remembered) or `sessionStorage` (this tab): `describe.v1.key.elevenlabs`, `describe.v1.key.claude`, `describe.v1.key.gemini`. In the desktop app: see below |
 | Glossary | `localStorage`: `describe.v1.glossary` |
 | Settings | `localStorage`: `describe.v1.prefs` |
 | Last transcript | IndexedDB database `describe-v1`, store `keyval`, key `describe.v1.lastTranscript` |
@@ -101,6 +101,16 @@ Two consequences:
   to use one tab.
 - Any other HTML file opened from disk can read this storage (DECISIONS D3). That's why remembering a key is
   opt-in.
+
+**The desktop app** has storage of its own, with the same names, except for its keys (DECISIONS D67):
+- **Remembered keys** are in Windows Credential Manager, as `Dtype.DeScribe/<provider>`. An update keeps them, and so does
+  uninstalling. Unticked ones are in memory only.
+- **Version 2.0.0 and earlier** used `localStorage`, as above and with `describe.v1.key.foundry`. A newer version moves those
+  keys when it first starts. Going back to 2.0.0 means entering them again.
+- **Where an organisation blocks Credential Manager,** remembered keys stay under those `localStorage` names.
+- Two more `localStorage` entries hold no key: `describe.v1.rememberKeys` (the checkbox's last choice) and
+  `describe.v1.keysUnencrypted` (the keys in `localStorage` are newer than Credential Manager's).
+- **Publish [PRIVACY.md](PRIVACY.md)** together with the first release that keeps keys this way.
 
 ### Storage migration policy (DECISIONS D18)
 

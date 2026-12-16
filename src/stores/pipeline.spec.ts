@@ -14,6 +14,7 @@ import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { clearCorpusCache } from '../storage/corpusCache';
 import { clearLastTranscript, saveTranscriptLink } from '../storage/idb';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
@@ -150,6 +151,7 @@ beforeEach(async () => {
   resetFolderMocks();
   localStorage.clear();
   sessionStorage.clear();
+  resetKeysForTests();
   await clearCorpusCache();
   await clearLastTranscript();
   await saveTranscriptLink(null);

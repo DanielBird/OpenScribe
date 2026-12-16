@@ -1,6 +1,6 @@
 # DeScribe privacy statement
 
-*Last updated: 15 December 2026*
+*Last updated: 16 December 2026*
 
 This statement explains what personal data DeScribe handles, where it goes, and how you control it. It covers the
 DeScribe desktop app from the Microsoft Store and the single-file version that runs in Edge or Chrome. DeScribe is
@@ -33,7 +33,7 @@ names, and anything said in a conversation. DeScribe handles:
 | **Transcripts** (the text, speaker labels, timestamps and the recording's file name) | The last transcript is saved on your computer. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini, and to Microsoft Foundry only when you do so with Claude in Foundry, in the desktop app; with Gemma, in the desktop app, not sent anywhere. Saved in your project folder if you add it to a project. |
 | **Project briefs, summaries, questions and chats** | Sent to the provider chosen for the project (Anthropic or Google, or Microsoft in the desktop app) when you analyse a project or ask about it, or, with Gemma chosen in the desktop app, not sent anywhere. Saved in your project folder. |
 | **Your name** (optional, in Settings) | Saved on your computer, and shown on the chats you save in a project. If you leave it empty, DeScribe uses a random name. |
-| **API keys** for ElevenLabs, Anthropic, Google and Microsoft Foundry | Sent only to the provider each key belongs to, to sign your requests. Saved on your computer only if you tick **Remember keys on this computer**. |
+| **API keys** for ElevenLabs, Anthropic, Google and Microsoft Foundry | Sent only to the provider each key belongs to, to sign your requests. Saved on your computer only if you tick **Remember keys on this computer**: in the desktop app, in Windows Credential Manager ([below](#data-stored-on-your-computer)). |
 
 DeScribe doesn't collect your location, contacts, device identifiers, usage statistics or crash reports.
 
@@ -111,12 +111,19 @@ Whoever manages the resource can tell you how Claude was deployed.
 ## Data stored on your computer
 
 - **The desktop app** keeps its data in its own storage in your Windows user profile. Uninstalling DeScribe deletes
-  it.
+  it, but not your API keys (below).
 - **The single-file version** keeps its data in your browser's storage for that file.
 
-This storage holds your settings, glossary, name, last transcript, links to your recent project folders, a copy of your
-project's transcript text so it opens quickly, and your API keys if you ticked **Remember keys on this computer**.
-Otherwise, keys are kept only until you close the app or the browser tab.
+This storage holds your settings, glossary, name, last transcript, links to your recent project folders, and a copy of
+your project's transcript text so it opens quickly.
+
+**API keys** are saved only if you tick **Remember keys on this computer**. Otherwise, they are kept only until you close
+the app or the browser tab.
+- **The desktop app** saves them in Windows Credential Manager, which encrypts them under your Windows sign-in, on this
+  computer only. **Uninstalling DeScribe doesn't delete them:** choose **Forget all keys** in Settings first.
+- **If your organisation blocks Credential Manager,** the desktop app saves them unencrypted in its own storage
+  instead, and Settings says so. Uninstalling deletes them there.
+- **The single-file version** saves them unencrypted in your browser's storage.
 
 **The speech models and Gemma**, if you downloaded them, are kept in the desktop app's own storage too, with the time
 the last transcription on your computer took. **Remove** in Settings deletes them, and uninstalling DeScribe does
@@ -134,14 +141,15 @@ the right people can access.
 
 ## How to see, export and delete your data
 
-- **Settings → Forget all keys** deletes your saved API keys.
+- **Settings → Forget all keys** deletes your saved API keys, also from Windows Credential Manager.
 - **Settings → Clear saved data** deletes your glossary, settings (including your name and the name of your Microsoft
   Foundry resource), last transcript, the link to your project and the copy of its text from this computer. It doesn't
   touch your project folder, the speech models or Gemma.
 - **Settings → Transcribe on this computer → Remove** deletes the speech models.
 - **Settings → Gemma on this computer → Remove Gemma** deletes Gemma.
 - **Your project folder** is yours to manage. Delete or move its files as you would any others.
-- **Uninstalling** the desktop app deletes everything it saved on your computer.
+- **Uninstalling** the desktop app deletes what it keeps in its own storage. It doesn't delete API keys in Windows
+  Credential Manager, your project folders or the Word documents you exported.
 - **Data held by a provider:** providers keep it under your agreement with them. To see or delete it, use your
   account with the provider or contact them, using the links above. If your organisation holds the account, ask your
   organisation.
@@ -166,9 +174,16 @@ DeScribe sends data to the providers over encrypted HTTPS connections, and its c
 connections to any other address. In the desktop app, the policy also allows the two Microsoft domains that Foundry
 resources use; DeScribe connects only to the resource you name in Settings. The desktop app downloads the speech models
 and Gemma over HTTPS from fixed addresses on Hugging Face that are built into the app, and checks each file before using
-it. API keys are never written to logs, web addresses or error messages. In the
-single-file version, remembered keys can be read by any other web page you open from a file on your computer. If you
-share a computer, leave **Remember keys on this computer** unticked.
+it. API keys are never written to logs, web addresses or error messages.
+
+**Remembered keys:**
+- In the desktop app, Windows Credential Manager encrypts them, so someone who copies your files or takes the disk can't
+  simply read them. It doesn't protect them from other programs that you run on the computer. If your organisation blocks
+  Credential Manager, they aren't encrypted.
+- Versions 2.0.0 and earlier of the desktop app saved keys unencrypted. The update moves them, but traces of the old
+  copies can stay on the disk for a while. To be safe, replace those keys with new ones at the provider.
+- In the single-file version, any other web page you open from a file on your computer can read them.
+- If you share a computer, leave **Remember keys on this computer** unticked.
 
 ## Where your data is processed
 

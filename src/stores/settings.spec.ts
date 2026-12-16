@@ -8,6 +8,8 @@ import { createLocalProvider } from '../providers/transcription/local/provider';
 import type { KeyCheckResult } from '../providers/transcription/types';
 import { READING_LEVELS } from '../features/agent/limits';
 import { LOCAL_MODEL } from '../providers/llm/models';
+import { openKeys, resetKeysForTests } from '../storage/secrets';
+import { fakeKeyBridge } from '../testing/keyBridge';
 import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
 import { readingLevelsFor, useSettingsStore } from './settings';
@@ -51,6 +53,7 @@ describe('settings store', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     mocks.probeDuration.mockReset();
     mocks.verifyKey.mockReset();
     setTranscriptionProviderForTests({ ...createElevenLabsProvider(), verifyKey: mocks.verifyKey });
@@ -132,30 +135,14 @@ describe('settings store', () => {
       expect(settings.rememberKeys).toBe(true);
     });
 
-    it('reports where each key is kept', () => {
+    it('has keys to forget while a field has one, and never a notice in the HTML file', () => {
       const settings = useSettingsStore();
-      expect(settings.keyLocations).toEqual({
-        elevenlabs: null,
-        claude: null,
-        gemini: null,
-        foundry: null,
-      });
-      settings.setKey('elevenlabs', 'test-key');
+      expect(settings.canForgetKeys).toBe(false);
       settings.setKey('claude', '   ');
-      expect(settings.keyLocations).toEqual({
-        elevenlabs: 'session',
-        claude: null,
-        gemini: null,
-        foundry: null,
-      });
-      settings.setRememberKeys(true);
-      settings.setKey('gemini', 'test-key');
-      expect(settings.keyLocations).toEqual({
-        elevenlabs: 'local',
-        claude: null,
-        gemini: 'local',
-        foundry: null,
-      });
+      expect(settings.canForgetKeys).toBe(false);
+      settings.setKey('claude', 'test-key');
+      expect(settings.canForgetKeys).toBe(true);
+      expect(settings.keyNotice).toBeNull();
     });
 
     it('forgetAllKeys clears every key from both storages and unticks remember', () => {
@@ -172,12 +159,271 @@ describe('settings store', () => {
         expect(localKey(p)).toBeNull();
         expect(sessionKey(p)).toBeNull();
       }
-      expect(settings.keyLocations).toEqual({
-        elevenlabs: null,
-        claude: null,
-        gemini: null,
-        foundry: null,
+      expect(settings.canForgetKeys).toBe(false);
+    });
+  });
+
+  describe('API keys in the desktop app, after a failed read (Phase 43, decision 8)', () => {
+    const SAVED = { claude: 'test-key-c', foundry: 'test-key-f' };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      resetKeysForTests();
+      vi.unstubAllGlobals();
+    });
+
+    /** The store of an app that had these keys remembered, and now can't read any of `unread`. */
+    async function storeWithUnread(...unread: string[]) {
+      localStorage.setItem('describe.v1.rememberKeys', 'true');
+      const bridge = fakeKeyBridge(SAVED);
+      for (const provider of unread) bridge.fails('read', provider);
+      resetKeysForTests(bridge);
+      await openKeys();
+      const settings = useSettingsStore();
+      await settle();
+      return { bridge, settings };
+    }
+    const ALL = ['elevenlabs', 'claude', 'gemini', 'foundry'];
+
+    it.each([[ALL], [['foundry']]])('its start saves and forgets nothing: %j', async (unread) => {
+      const { bridge, settings } = await storeWithUnread(...unread);
+      expect(settings.foundryKey).toBe('');
+      expect(settings.rememberKeys).toBe(true);
+      expect(bridge.calls).toEqual(['load']);
+    });
+
+    it('ticking and unticking leave the saved keys, and a key entered is remembered', async () => {
+      const { bridge, settings } = await storeWithUnread(...ALL);
+      settings.setRememberKeys(false);
+      settings.setRememberKeys(true);
+      await settle();
+      expect(bridge.calls).toEqual(['load']);
+      settings.setKey('claude', 'test-key-new');
+      await settle();
+      expect(Object.fromEntries(bridge.entries)).toEqual({ ...SAVED, claude: 'test-key-new' });
+    });
+
+    /** F5: a new page on the same Rust side, where every key can now be read. */
+    async function reloaded(bridge: ReturnType<typeof fakeKeyBridge>) {
+      bridge.works();
+      resetKeysForTests(bridge);
+      await openKeys();
+      setActivePinia(createPinia());
+      const settings = useSettingsStore();
+      await settle();
+      return settings;
+    }
+
+    it('unticking still holds after F5, when the unread key can be read again', async () => {
+      const { bridge, settings } = await storeWithUnread('foundry');
+      settings.setRememberKeys(false);
+      await settle();
+      expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
+
+      const after = await reloaded(bridge);
+      expect(after.rememberKeys).toBe(false);
+      expect([after.claudeKey, after.foundryKey]).toEqual(['test-key-c', 'test-key-f']);
+      expect(bridge.entries.size).toBe(0);
+      // Both are still there after another F5, and neither after a restart.
+      expect((await reloaded(bridge)).foundryKey).toBe('test-key-f');
+      bridge.restart();
+      const restarted = await reloaded(bridge);
+      expect([restarted.claudeKey, restarted.foundryKey]).toEqual(['', '']);
+    });
+
+    it('a restart after unticking brings back only the key that couldn’t be read', async () => {
+      const { bridge, settings } = await storeWithUnread('foundry');
+      settings.setRememberKeys(false);
+      await settle();
+      bridge.restart();
+      const after = await reloaded(bridge);
+      expect(after.rememberKeys).toBe(true);
+      expect([after.claudeKey, after.foundryKey]).toEqual(['', 'test-key-f']);
+      expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
+    });
+
+    it('Forget all keys deletes them, and the box stays unticked at the next start', async () => {
+      const { bridge, settings } = await storeWithUnread(...ALL);
+      settings.forgetAllKeys();
+      await settle();
+      expect(bridge.entries.size).toBe(0);
+
+      bridge.restart();
+      resetKeysForTests(bridge);
+      await openKeys();
+      setActivePinia(createPinia());
+      expect(useSettingsStore().rememberKeys).toBe(false);
+    });
+  });
+
+  describe('what Settings says about the saved keys (Phase 43, decisions 10 and 15)', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP__', true);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      resetKeysForTests();
+      vi.unstubAllGlobals();
+    });
+
+    /** The store of an app that starts on `bridge`. */
+    async function started(bridge = fakeKeyBridge()) {
+      resetKeysForTests(bridge);
+      await openKeys();
+      setActivePinia(createPinia());
+      const settings = useSettingsStore();
+      await settle();
+      return settings;
+    }
+
+    it('nothing when all is well', async () => {
+      const settings = await started(fakeKeyBridge({ claude: 'test-key-c' }));
+      expect(settings.keyNotice).toBeNull();
+      settings.setKey('foundry', 'test-key-f');
+      await settle();
+      expect(settings.keyNotice).toBeNull();
+    });
+
+    it('one failure at a time: save, delete, read, move', async () => {
+      const bridge = fakeKeyBridge({ gemini: 'test-key-g', foundry: 'test-key-f' });
+      localStorage.setItem('describe.v1.key.claude', '"test-key-old"');
+      // Claude's old key can't be moved, and Gemini's can't be read.
+      bridge.fails('read', 'claude');
+      bridge.fails('read', 'gemini');
+      const settings = await started(bridge);
+      expect(settings.claudeKey).toBe('test-key-old');
+      expect(settings.keyNotice).toBe('read');
+
+      bridge.fails('delete', 'foundry');
+      settings.setKey('foundry', '');
+      await settle();
+      expect(settings.keyNotice).toBe('forget');
+
+      bridge.fails('write', 'elevenlabs');
+      settings.setRememberKeys(true);
+      settings.setKey('elevenlabs', 'test-key-e');
+      await settle();
+      expect(settings.keyNotice).toBe('save');
+
+      // Each goes when that key succeeds, and the next one shows.
+      bridge.works();
+      settings.setKey('elevenlabs', 'test-key-e2');
+      await settle();
+      expect(settings.keyNotice).toBe('forget');
+      settings.setKey('foundry', 'test-key-f2');
+      await settle();
+      expect(settings.keyNotice).toBe('read');
+      settings.setKey('gemini', 'test-key-g2');
+      await settle();
+      expect(settings.keyNotice).toBe('move');
+      settings.setKey('claude', 'test-key-c2');
+      await settle();
+      expect(settings.keyNotice).toBeNull();
+    });
+
+    it('that Credential Manager is blocked, ticked or not, in place of any failure', async () => {
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'load';
+      bridge.fails('read', 'foundry');
+      const settings = await started(bridge);
+      expect(settings.rememberKeys).toBe(false);
+      expect(settings.keyNotice).toBe('blocked');
+      settings.setRememberKeys(true);
+      await settle();
+      expect(settings.keyNotice).toBe('blocked');
+    });
+
+    it('that a save failed, also where it is blocked: then the key is nowhere', async () => {
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'load';
+      const settings = await started(bridge);
+      settings.setRememberKeys(true);
+      const real = window.localStorage;
+      const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+        length: real.length,
+        clear: () => real.clear(),
+        key: (index) => real.key(index),
+        getItem: (name) => real.getItem(name),
+        removeItem: (name) => real.removeItem(name),
+        setItem: () => {
+          throw new DOMException('full', 'QuotaExceededError');
+        },
       });
+      settings.setKey('claude', 'test-key');
+      await settle();
+      expect(settings.keyNotice).toBe('save');
+      spy.mockRestore();
+      settings.setKey('claude', 'test-key-2');
+      await settle();
+      expect(settings.keyNotice).toBe('blocked');
+    });
+
+    it('what became of the keys from before the block', async () => {
+      const bridge = fakeKeyBridge({ claude: 'test-key' });
+      bridge.blocked = 'load';
+      expect((await started(bridge)).keyNotice).toBe('blockedKept');
+      bridge.fails('read', 'claude', 1312);
+      expect((await started(bridge)).keyNotice).toBe('blockedLost');
+    });
+
+    it('whose key couldn’t be deleted, and Forget all keys says if one is left', async () => {
+      const bridge = fakeKeyBridge({ claude: 'test-key-c', foundry: 'test-key-f' });
+      bridge.fails('delete', 'foundry');
+      const settings = await started(bridge);
+      expect(await settings.forgetAllKeys()).toBe(false);
+      expect(settings.undeletedKeys).toEqual(['foundry']);
+      bridge.works();
+      expect(await settings.forgetAllKeys()).toBe(true);
+      expect(settings.undeletedKeys).toEqual([]);
+    });
+
+    it('that it is blocked once a save finds it', async () => {
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'save';
+      const settings = await started(bridge);
+      expect(settings.keyNotice).toBeNull();
+      settings.setRememberKeys(true);
+      settings.setKey('claude', 'test-key');
+      await settle();
+      expect(settings.keyNotice).toBe('blocked');
+    });
+
+    it('a key that can’t be read can be forgotten', async () => {
+      const bridge = fakeKeyBridge({ foundry: 'test-key-f' });
+      bridge.fails('read', 'foundry');
+      const settings = await started(bridge);
+      expect(settings.foundryKey).toBe('');
+      expect(settings.canForgetKeys).toBe(true);
+      settings.forgetAllKeys();
+      await settle();
+      expect(bridge.entries.size).toBe(0);
+      expect([settings.canForgetKeys, settings.keyNotice]).toEqual([false, null]);
+    });
+
+    it('so can one that couldn’t be deleted, also after F5', async () => {
+      const bridge = fakeKeyBridge({ foundry: 'test-key-f' });
+      bridge.fails('delete', 'foundry');
+      (await started(bridge)).setKey('foundry', '');
+      await settle();
+      const reloaded = await started(bridge);
+      expect(reloaded.foundryKey).toBe('');
+      expect([reloaded.canForgetKeys, reloaded.keyNotice]).toEqual([true, 'forget']);
+    });
+
+    it('not where Credential Manager is blocked, since every key may look unread there', async () => {
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'load';
+      for (const p of ['elevenlabs', 'claude', 'gemini', 'foundry']) bridge.fails('read', p, 1312);
+      const settings = await started(bridge);
+      expect(settings.canForgetKeys).toBe(false);
+      settings.setKey('claude', 'test-key');
+      expect(settings.canForgetKeys).toBe(true);
     });
   });
 

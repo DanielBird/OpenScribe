@@ -589,7 +589,12 @@ watch(
   --color-button: var(--color-bg);
 }
 
+.status-failed {
+  justify-content: flex-end;
+}
+
 .status-failed p {
+  flex-grow: 1;
   color: var(--color-danger);
 }
 

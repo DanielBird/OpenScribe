@@ -5,6 +5,7 @@ import { PROJECT_FILE } from '../../domain/sessionFiles';
 import type { TranscriptDoc } from '../../domain/transcript';
 import { setLlmProviderFactoryForTests } from '../../providers/index';
 import type { LlmProvider } from '../../providers/llm/types';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useChatStore } from '../../stores/chat';
 import { usePipelineStore } from '../../stores/pipeline';
 import { PROJECT_MESSAGES, useProjectStore, type ProjectStatus } from '../../stores/project';
@@ -45,6 +46,7 @@ describe('AddToProjectDialog', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     resetProjectUi();
     resetFolderMocks();

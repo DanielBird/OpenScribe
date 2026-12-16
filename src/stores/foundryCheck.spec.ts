@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FoundryCheckResults, verifyFoundry } from '../providers';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
 import { useFoundryCheckStore } from './foundryCheck';
 import { useSettingsStore } from './settings';
@@ -25,6 +26,7 @@ describe('foundryCheck store (Phase 42)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     mocks.verifyFoundry.mockReset();
     vi.stubGlobal('__DESKTOP__', true);
     setActivePinia(createPinia());

@@ -6,6 +6,23 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Desktop app: API keys are saved in Windows Credential Manager,** encrypted under your Windows sign-in, when **Remember
+  keys on this computer** is ticked. They used to be plain text in DeScribe's own storage. Keys you have already saved
+  move over by themselves when DeScribe first starts.
+  - **Consider replacing your keys:** traces of the old, unencrypted copies can stay on the disk for a while. Create new
+    keys with each provider, enter them in Settings, and delete the old ones there.
+  - **Before you uninstall DeScribe,** choose **Forget all keys**: uninstalling no longer deletes saved keys.
+  - If your organisation blocks Credential Manager, keys stay where they were, unencrypted, and Settings says so.
+  - The encryption helps if someone copies your files or takes the disk. Other programs that you run can still read the
+    keys.
+  - If you go back to version 2.0.0, enter the keys again.
+- **Desktop app:** a key that isn't remembered is now kept only in memory. A copy used to stay on the disk until
+  DeScribe's next start.
+
+The HTML file keeps keys as before.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

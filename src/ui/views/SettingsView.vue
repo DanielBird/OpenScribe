@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef } from 'vue';
 import ownLicence from '../../../LICENSE?raw';
 import desktopNotices from '../../../THIRD-PARTY-NOTICES-DESKTOP.txt?raw';
 import notices from '../../../THIRD-PARTY-NOTICES.txt?raw';
 import { useNavStore } from '../../stores/nav';
 import { useSavedDataStore } from '../../stores/savedData';
-import { useSettingsStore } from '../../stores/settings';
+import { useSettingsStore, type KeyNotice, type KeyProvider } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import ApiKeyField from '../components/ApiKeyField.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
@@ -28,6 +28,7 @@ const id = useId();
 const ids = {
   rememberKeys: `${id}-remember-keys`,
   rememberKeysHelp: `${id}-remember-keys-help`,
+  keyNotice: `${id}-key-notice`,
   userName: `${id}-user-name`,
   userNameHelp: `${id}-user-name-help`,
 };
@@ -36,6 +37,7 @@ const buildDate = __BUILD_DATE__;
 /** The desktop app (D35) keeps its data in its own storage, not a browser's. */
 const desktop = __DESKTOP__;
 const keysEl = useTemplateRef<HTMLElement>('keys');
+const forgetEl = useTemplateRef<HTMLElement>('forget');
 /** Microsoft Foundry's band (D66): desktop only, in the same way as the bands below. */
 const FoundrySection = __DESKTOP__ ? FoundrySectionImpl : null;
 /** The speech models' band (D54): only in the desktop app. A literal `false` in the web build, which drops it. */
@@ -78,9 +80,45 @@ const licences = [ownLicence, notices, ...(__DESKTOP__ ? [desktopNotices] : [])]
 /** The text is long, so it is rendered only while open. */
 const licencesOpen = ref(false);
 
-const hasKeys = computed(() =>
-  Object.values(settings.keyLocations).some((where) => where !== null),
-);
+/** What Windows did with the saved keys (Phase 43, D67), constants so the web build has none of them. */
+const KEY_NOTICES: Record<KeyNotice, string> | null = __DESKTOP__
+  ? {
+      blocked:
+        "Your organisation blocks Windows Credential Manager, so remembered keys are stored unencrypted in DeScribe's local storage on this computer.",
+      blockedKept:
+        "Your organisation blocks Windows Credential Manager, so keys you enter now are remembered unencrypted, in DeScribe's local storage on this computer.",
+      blockedLost:
+        "Your organisation blocks Windows Credential Manager, so remembered keys are stored unencrypted in DeScribe's local storage on this computer. Windows can't open keys you saved before: enter them again.",
+      save: "Windows couldn't save your keys. DeScribe keeps them until you close it.",
+      forget:
+        "Windows couldn't delete a saved key ({keys}), so it may come back. Delete it in Credential Manager.",
+      read: "Windows couldn't open your saved keys. Restart DeScribe, or enter them again.",
+      move: "Windows couldn't protect your saved keys. DeScribe will try again when it next starts.",
+    }
+  : null;
+/** For `{keys}` above. */
+const KEY_NAMES: Record<KeyProvider, string> = {
+  elevenlabs: 'ElevenLabs',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  foundry: 'Microsoft Foundry',
+};
+const keyNotice = computed(() => {
+  if (!KEY_NOTICES || !settings.keyNotice) return '';
+  const names = settings.undeletedKeys.map((p) => KEY_NAMES[p]).join(', ');
+  return KEY_NOTICES[settings.keyNotice].replace('{keys}', names);
+});
+const keyFailed = computed(() => !settings.keyNotice?.startsWith('blocked'));
+/** About's words for where the desktop app keeps things. */
+const ABOUT_KEYS = __DESKTOP__
+  ? "are saved in DeScribe's own storage. Remembered API keys are in Windows Credential Manager, or unencrypted in that storage if your organisation blocks it."
+  : null;
+
+// The user may come back from deleting a key's entry in Windows' own window, as the notice asks.
+if (__DESKTOP__) {
+  onMounted(() => window.addEventListener('focus', settings.retryKeyDeletes));
+  onUnmounted(() => window.removeEventListener('focus', settings.retryKeyDeletes));
+}
 
 /** Hugging Face hosts the speech models' and Gemma's downloads, so it is listed in the desktop app only (D54). */
 const HUGGING_FACE = {
@@ -117,13 +155,24 @@ const links = __DESKTOP__ ? [...LINKS, MICROSOFT, HUGGING_FACE] : LINKS;
 /** For screen readers only: results that aren't visible where focus is. */
 const announcement = ref('');
 
-// The button disappears with the keys, so focus moves to the first key field.
+/** The button disappears with the keys. If it had focus, that moves to the first key field. */
+async function keepFocus(): Promise<void> {
+  await nextTick();
+  const lost = !document.activeElement || document.activeElement === document.body;
+  if (lost && !forgetEl.value) keysEl.value?.querySelector('input')?.focus();
+}
+
 async function forgetAllKeys(): Promise<void> {
   announcement.value = '';
-  settings.forgetAllKeys();
-  await nextTick();
-  keysEl.value?.querySelector('input')?.focus();
-  announcement.value = 'Keys forgotten.';
+  const before = keyNotice.value;
+  const done = settings.forgetAllKeys();
+  await keepFocus();
+  const forgotten = await done;
+  // A key that couldn't be read keeps the button until Windows has deleted it.
+  await keepFocus();
+  if (forgotten) announcement.value = 'Keys forgotten.';
+  // The notice announces itself, unless it already said the same.
+  else if (keyNotice.value === before) announcement.value = before;
 }
 
 async function clearSavedData(): Promise<void> {
@@ -163,20 +212,37 @@ async function clearSavedData(): Promise<void> {
               :id="ids.rememberKeys"
               type="checkbox"
               :checked="settings.rememberKeys"
-              :aria-describedby="ids.rememberKeysHelp"
+              :aria-describedby="
+                keyNotice ? `${ids.rememberKeysHelp} ${ids.keyNotice}` : ids.rememberKeysHelp
+              "
               @change="settings.setRememberKeys(($event.target as HTMLInputElement).checked)"
             />
             <label :for="ids.rememberKeys">Remember keys on this computer</label>
-            <p :id="ids.rememberKeysHelp" class="hint">
-              <template v-if="!desktop"
-                >Any web page you open from a file on this computer can read them.</template
+            <div class="remember-notes">
+              <p :id="ids.rememberKeysHelp" class="hint">
+                <template v-if="!desktop"
+                  >Any web page you open from a file on this computer can read them.</template
+                >
+                Leave unticked on shared computers.
+              </p>
+              <!-- Always there, so that a screen reader announces what appears in it. What was there when Settings
+                   opened may not be announced, so it also describes the checkbox. -->
+              <p
+                v-if="KEY_NOTICES"
+                :id="ids.keyNotice"
+                class="key-notice"
+                :class="{ failed: keyFailed }"
+                role="status"
               >
-              Leave unticked on shared computers.
-            </p>
+                {{ keyNotice }}
+              </p>
+            </div>
           </div>
 
-          <div v-if="hasKeys">
-            <button type="button" class="button" @click="forgetAllKeys">Forget all keys</button>
+          <div v-if="settings.canForgetKeys">
+            <button ref="forget" type="button" class="button" @click="forgetAllKeys">
+              Forget all keys
+            </button>
           </div>
         </div>
       </section>
@@ -220,7 +286,7 @@ async function clearSavedData(): Promise<void> {
         <div class="band-content">
           <p>
             <template v-if="desktop"
-              >DeScribe runs on this computer and calls public APIs to use LLMs.</template
+              >DeScribe runs on this computer and calls APIs to use LLMs.</template
             >
             <template v-else
               >DeScribe primarily runs in your browser but makes calls to public APIs to make use of
@@ -272,9 +338,9 @@ async function clearSavedData(): Promise<void> {
             <h3>Transcribe</h3>
             <p>
               <template v-if="ABOUT_FOUNDRY">
-                Your recording and glossary are sent to the service you choose on Setup,
+                Your recording and glossary are sent to the service you choose on Setup:
                 {{ ABOUT_FOUNDRY.transcribe }}. With <strong>This computer</strong>, the recording
-                is transcribed here and isn't sent anywhere. {{ ABOUT_FOUNDRY.copy }}
+                is transcribed on this device and isn't sent anywhere. {{ ABOUT_FOUNDRY.copy }}
               </template>
               <template v-else>
                 Your recording and glossary are sent to ElevenLabs for transcription.
@@ -306,15 +372,14 @@ async function clearSavedData(): Promise<void> {
           <GemmaCredit v-if="GemmaCredit" />
           <div class="part">
             <h3>{{ desktop ? 'On this computer' : 'In this browser' }}</h3>
-            <p>
+            <p v-if="ABOUT_KEYS">
+              Your glossary, settings and last transcript, links to your recent project folders, and
+              a copy of the projects' transcript text {{ ABOUT_KEYS }}
+            </p>
+            <p v-else>
               Your API keys (when remember keys is selected), glossary, settings and last
               transcript, links to your recent project folders, and a copy of the projects'
-              transcript text are saved
-              {{
-                desktop
-                  ? "in DeScribe's own storage"
-                  : "on this computer in your browser's storage"
-              }}.
+              transcript text are saved on this computer in your browser's storage.
             </p>
           </div>
           <div class="part">
@@ -381,8 +446,16 @@ async function clearSavedData(): Promise<void> {
   gap: var(--space-1) var(--space-2);
 }
 
-.remember .hint {
+.remember-notes {
   grid-column: 2;
+}
+
+.key-notice {
+  font-size: var(--font-size-sm);
+}
+
+.key-notice.failed {
+  color: var(--color-danger);
 }
 
 .part,

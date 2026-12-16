@@ -10,6 +10,7 @@ import type { LocalLlmOptions } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { saveLastTranscript } from '../storage/idb';
 import { staleTurnIds, turnSourceHashes } from '../domain/translation';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { makeDoc, makeLargeDoc, withSourceHashes, withTranslation } from '../testing/transcriptDoc';
 import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
@@ -95,6 +96,7 @@ describe('translation store', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     useSettingsStore().claudeKey = ' test-key ';
   });

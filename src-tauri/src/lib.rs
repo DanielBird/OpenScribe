@@ -5,6 +5,7 @@ mod close_guard;
 mod dll;
 mod splash;
 pub mod foundry;
+pub mod keys;
 pub mod llm;
 pub mod packs;
 pub mod stt;
@@ -65,10 +66,13 @@ pub fn run() {
   let gemma = Arc::clone(&llm);
   let foundry = Arc::new(foundry::Foundry::default());
   let converting = Arc::clone(&foundry);
+  let keys = Arc::new(keys::Keys::new(keys::credentials::CredentialManager, keys::credentials::is_packaged()));
+  let saving = Arc::clone(&keys);
   tauri::Builder::default()
     .manage(stt)
     .manage(llm)
     .manage(foundry)
+    .manage(keys)
     .invoke_handler(tauri::generate_handler![
       stt::commands::stt_choose_recording,
       stt::commands::stt_status,
@@ -89,10 +93,15 @@ pub fn run() {
       foundry::commands::foundry_read,
       foundry::commands::foundry_cancel,
       foundry::commands::foundry_release,
+      keys::commands::keys_load,
+      keys::commands::keys_save,
+      keys::commands::keys_forget,
     ])
     .on_window_event(move |window, event| {
-      // The app ends next: the converted recordings go with the window that had them (foundry/uploads.rs).
+      // The app ends next: keys still being saved or deleted are waited for (keys/mod.rs), and the converted recordings
+      // go with the window that had them (foundry/uploads.rs).
       if let WindowEvent::Destroyed = event {
+        saving.closing();
         converting.closing();
       }
       let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
@@ -145,7 +154,7 @@ pub fn run() {
         .on_page_load(move |window, payload| match payload.event() {
           PageLoadEvent::Finished => launch.reveal(&window),
           // F5 or a navigation: the page that held the close guard, and owned any local run, download, Gemma request
-          // or converted recording, is gone. Gemma's model stays loaded.
+          // or converted recording, is gone. Gemma's model stays loaded, and an unticked API key stays in memory.
           PageLoadEvent::Started => {
             close_guard::CLOSE_GUARD.set(false);
             reloaded.cancel_any_run();

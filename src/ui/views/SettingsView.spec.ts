@@ -4,10 +4,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests, setLocalSttBridgeForTests } from '../../providers';
 import * as idb from '../../storage/idb';
+import { openKeys, resetKeysForTests } from '../../storage/secrets';
 import { useGlossaryStore } from '../../stores/glossary';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
+import { fakeKeyBridge } from '../../testing/keyBridge';
 import { fakeLocalBridge } from '../../testing/localBridge';
 import { fakeLlmBridge, TEST_LLM_PACK } from '../../testing/localLlmBridge';
 import { makeDoc } from '../../testing/transcriptDoc';
@@ -19,6 +21,7 @@ describe('SettingsView', () => {
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     await idb.clearLastTranscript();
     setActivePinia(createPinia());
   });
@@ -230,7 +233,9 @@ describe('SettingsView', () => {
       expect(text).toContain(
         'Chats are saved in the project folder, where everyone who can open it can read them.',
       );
-      expect(text).toContain("a copy of the projects' transcript text");
+      expect(text.replace(/\s+/g, ' ')).toContain(
+        "Your API keys (when remember keys is selected), glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage.",
+      );
     });
 
     it('says where to create each key, and links to each provider’s privacy and terms pages', () => {
@@ -322,6 +327,12 @@ describe('SettingsView', () => {
     expect(text).not.toMatch(/Foundry|Microsoft/);
   });
 
+  it('says nothing of Windows Credential Manager in the web build (Phase 43)', () => {
+    mountView();
+    expect(wrapper!.find('.remember [role="status"]').exists()).toBe(false);
+    expect(wrapper!.text()).not.toMatch(/Credential Manager|Windows/);
+  });
+
   // Vitest exposes Vite's defines as globals, so the desktop build's texts can be checked here (D35).
   describe('in the desktop app', () => {
     beforeEach(() => {
@@ -362,8 +373,176 @@ describe('SettingsView', () => {
         'open source',
       );
       expect(text).toContain('On this computer');
-      expect(text).toContain("transcript text are saved in DeScribe's own storage.");
+      expect(text.replace(/\s+/g, ' ')).toContain(
+        "Your glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved in DeScribe's own storage. Remembered API keys are in Windows Credential Manager, or unencrypted in that storage if your organisation blocks it.",
+      );
       expect(text).not.toContain('browser');
+    });
+
+    describe('what it says about the saved keys (Phase 43)', () => {
+      const FORGET = 'Forget all keys';
+      const notice = () => wrapper!.get('.remember [role="status"]');
+      // The view's own: the desktop bands have such regions too.
+      const announced = () => wrapper!.get('.view > [aria-live="polite"]').text();
+      const describedBy = () =>
+        byLabel('Remember keys on this computer').attributes('aria-describedby')!.split(' ');
+      const settle = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await flushPromises();
+      };
+
+      beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+      });
+      afterEach(() => {
+        resetKeysForTests();
+        vi.restoreAllMocks();
+      });
+
+      /** Settings in an app that starts on `bridge`. */
+      async function opened(bridge = fakeKeyBridge()) {
+        resetKeysForTests(bridge);
+        await openKeys();
+        mountView();
+        await settle();
+      }
+
+      it('nothing when all is well, in a status that is there from the start', async () => {
+        await opened(fakeKeyBridge({ claude: 'test-key' }));
+        expect(notice().text()).toBe('');
+        expect(describedBy()).toHaveLength(1);
+      });
+
+      it('a key couldn’t be saved', async () => {
+        const bridge = fakeKeyBridge();
+        bridge.fails('write', 'claude');
+        await opened(bridge);
+        await byLabel('Remember keys on this computer').setValue(true);
+        await byLabel('Claude (Anthropic) API key').setValue('test-key');
+        await settle();
+        expect(notice().text()).toBe(
+          "Windows couldn't save your keys. DeScribe keeps them until you close it.",
+        );
+        expect(notice().classes()).toContain('failed');
+      });
+
+      it('a key couldn’t be deleted', async () => {
+        const bridge = fakeKeyBridge({ claude: 'test-key' });
+        bridge.fails('delete', 'claude');
+        await opened(bridge);
+        await byLabel('Claude (Anthropic) API key').setValue('');
+        await settle();
+        expect(notice().text()).toBe(
+          "Windows couldn't delete a saved key (Claude), so it may come back. Delete it in Credential Manager.",
+        );
+
+        // The user deletes it there and comes back.
+        bridge.works();
+        bridge.entries.delete('claude');
+        window.dispatchEvent(new Event('focus'));
+        await settle();
+        expect(notice().text()).toBe('');
+        expect(buttonNamed(FORGET)).toBeUndefined();
+
+        wrapper!.unmount();
+        wrapper = null;
+        const calls = bridge.calls.length;
+        window.dispatchEvent(new Event('focus'));
+        expect(bridge.calls).toHaveLength(calls);
+      });
+
+      it('keys from before a block: still there, or to be entered again', async () => {
+        const bridge = fakeKeyBridge({ claude: 'test-key' });
+        bridge.blocked = 'load';
+        await opened(bridge);
+        expect(notice().text()).toContain('so keys you enter now are remembered unencrypted');
+        wrapper!.unmount();
+        setActivePinia(createPinia());
+        bridge.fails('read', 'claude', 1312);
+        await opened(bridge);
+        expect(notice().text()).toContain(
+          "Windows can't open keys you saved before: enter them again.",
+        );
+        expect(notice().classes()).not.toContain('failed');
+      });
+
+      it('an old key couldn’t be moved', async () => {
+        localStorage.setItem('describe.v1.key.claude', '"test-key"');
+        const bridge = fakeKeyBridge();
+        bridge.fails('write', 'claude');
+        await opened(bridge);
+        expect(notice().text()).toBe(
+          "Windows couldn't protect your saved keys. DeScribe will try again when it next starts.",
+        );
+        expect(byLabel('Claude (Anthropic) API key').element.value).toBe('test-key');
+      });
+
+      it('Credential Manager is blocked: it describes the checkbox, ticked or not', async () => {
+        const bridge = fakeKeyBridge();
+        bridge.blocked = 'load';
+        await opened(bridge);
+        for (const ticked of [false, true]) {
+          await byLabel('Remember keys on this computer').setValue(ticked);
+          await settle();
+          expect(notice().text()).toBe(
+            "Your organisation blocks Windows Credential Manager, so remembered keys are stored unencrypted in DeScribe's local storage on this computer.",
+          );
+          expect(notice().classes()).not.toContain('failed');
+          expect(describedBy()).toContain(notice().attributes('id'));
+        }
+      });
+
+      it('a key couldn’t be read, and Forget all keys deletes it', async () => {
+        const bridge = fakeKeyBridge({ foundry: 'test-key' });
+        bridge.fails('read', 'foundry');
+        await opened(bridge);
+        expect(notice().text()).toBe(
+          "Windows couldn't open your saved keys. Restart DeScribe, or enter them again.",
+        );
+        // It was there when Settings opened, so it may not have been announced.
+        expect(describedBy()).toContain(notice().attributes('id'));
+
+        const release = bridge.hold();
+        buttonNamed(FORGET)!.element.focus();
+        await buttonNamed(FORGET)!.trigger('click');
+        await settle();
+        // Windows hasn't answered, so the key isn't gone yet.
+        expect(announced()).toBe('');
+        expect(document.activeElement).toBe(buttonNamed(FORGET)!.element);
+
+        release();
+        await settle();
+        expect(bridge.entries.size).toBe(0);
+        expect(announced()).toBe('Keys forgotten.');
+        expect(notice().text()).toBe('');
+        expect(buttonNamed(FORGET)).toBeUndefined();
+        expect(document.activeElement).toBe(byLabel('ElevenLabs API key').element);
+      });
+
+      it('doesn’t say that keys are forgotten while one can’t be deleted', async () => {
+        const bridge = fakeKeyBridge({ foundry: 'test-key' });
+        bridge.fails('read', 'foundry');
+        bridge.fails('delete', 'foundry');
+        await opened(bridge);
+        for (let tries = 0; tries < 2; tries++) {
+          await buttonNamed(FORGET)!.trigger('click');
+          await settle();
+          expect(notice().text()).toContain("couldn't delete a saved key (Microsoft Foundry)");
+          // The second time the line doesn't change, so it doesn't announce itself.
+          expect(announced()).toBe(tries === 0 ? '' : notice().text());
+        }
+        // Nor when the user has entered a new key since, and clears it.
+        bridge.works();
+        await byLabel('Claude (Anthropic) API key').setValue('test-key');
+        await settle();
+        await byLabel('Claude (Anthropic) API key').setValue('');
+        await settle();
+        expect(announced()).not.toBe('Keys forgotten.');
+        await buttonNamed(FORGET)!.trigger('click');
+        await settle();
+        expect(announced()).toBe('Keys forgotten.');
+        expect(buttonNamed(FORGET)).toBeUndefined();
+      });
     });
 
     it('says where the recording goes with each engine, and credits the speech models (Phase 36)', () => {

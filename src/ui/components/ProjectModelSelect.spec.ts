@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../../providers';
 import { LOCAL_MODEL } from '../../providers/llm/models';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useLocalModelStore } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry } from '../../testing/foundry';
@@ -19,6 +20,7 @@ describe('ProjectModelSelect in the desktop app', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     bridge = fakeLlmBridge();
     bridge.next = { state: 'missing', pack: TEST_LLM_PACK };

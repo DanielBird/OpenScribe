@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FoundryCheckResults, verifyFoundry } from '../../providers';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../../testing/foundry';
 import FoundrySection from './FoundrySection.vue';
@@ -23,6 +24,7 @@ describe('FoundrySection (Phase 42)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     mocks.verifyFoundry.mockReset();
     vi.stubGlobal('__DESKTOP__', true);
     setActivePinia(createPinia());

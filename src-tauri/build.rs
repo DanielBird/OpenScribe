@@ -1,7 +1,7 @@
 fn main() {
   // Each of the app's commands needs a permission, which `capabilities/default.json` grants. Without this list Tauri
-  // would allow every app command. Keep it in step with COMMANDS in `src/stt/commands.rs`, `src/llm/commands.rs`
-  // and `src/foundry/commands.rs`.
+  // would allow every app command. Keep it in step with COMMANDS in `src/stt/commands.rs`, `src/llm/commands.rs`,
+  // `src/foundry/commands.rs` and `src/keys/commands.rs`.
   let commands: &'static [&'static str] = &[
     "stt_choose_recording",
     "stt_status",
@@ -22,6 +22,9 @@ fn main() {
     "foundry_read",
     "foundry_cancel",
     "foundry_release",
+    "keys_load",
+    "keys_save",
+    "keys_forget",
   ];
   tauri_build::try_build(
     tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands)),

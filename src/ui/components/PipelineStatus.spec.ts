@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../../providers/errors';
 import { LOCAL_LLM_MESSAGES } from '../../providers/llm/local/errors';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useNavStore } from '../../stores/nav';
 import { FOLDER_MESSAGES, FolderError } from '../../storage/folder';
 import { usePipelineStore, type PipelineFailure, type PipelineJob } from '../../stores/pipeline';
@@ -41,6 +42,7 @@ describe('PipelineStatus', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     useSettingsStore().claudeKey = 'test-key';
   });

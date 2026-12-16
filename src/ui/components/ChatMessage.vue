@@ -71,7 +71,7 @@ const emit = defineEmits<{ retry: [] }>();
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-2) var(--space-4);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
@@ -80,6 +80,7 @@ const emit = defineEmits<{ retry: [] }>();
 }
 
 .error p {
+  flex-grow: 1;
   color: var(--color-danger);
 }
 </style>

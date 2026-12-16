@@ -535,7 +535,9 @@ in its live checks FY1 and FY4.
 - in Analyse: "Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates
   under its own data terms." (Phase 42);
 - in Analyse, before the sentence on chats: "With Gemma (this computer) as the project's model, nothing is sent: it
-  all happens here." (Phase 40).
+  all happens here." (Phase 40);
+- in the last part, where the keys are: "Remembered API keys are in Windows Credential Manager, or unencrypted in that
+  storage if your organisation blocks it." (Phase 43).
 
 Its links also list "Microsoft (Foundry)" and "Hugging Face (speech models and Gemma)", and **Getting API keys** says where
 the Foundry endpoint and key are.

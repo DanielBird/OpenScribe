@@ -21,6 +21,7 @@ import type {
 } from '../providers/llm/types';
 import { chatTitle, type ChatFile, type ChatFileAnswer } from '../domain/chat';
 import { FolderError, type FileStat } from '../storage/folder';
+import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import {
   COLLEAGUE,
@@ -201,6 +202,7 @@ const answer = (chat: ReturnType<typeof useChatStore>) =>
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  resetKeysForTests();
   setActivePinia(createPinia());
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));

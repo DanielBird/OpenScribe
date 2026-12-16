@@ -62,7 +62,8 @@ The user-facing description is [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
   `src-tauri/tauri.conf.json` for the desktop app. `npm run verify:single-file` fails if the two lists, and its own,
   disagree, or if the HTML file contains any of Foundry's code.
 - There is no backend. Keys, the glossary, settings and the last transcript stay in the browser's (or the desktop
-  app's own) storage. Project files live in the folder the user picks.
+  app's own) storage. The desktop app keeps remembered keys in Windows Credential Manager instead, unless the user's
+  organisation blocks it (D67). Project files live in the folder the user picks.
 
 ## Prerequisites
 
@@ -136,9 +137,9 @@ See [ROADMAP.md §5](docs/ROADMAP.md#5-architecture) for every file. In short:
 | `src/providers` | Transcription with ElevenLabs, Microsoft Foundry or on the computer; Claude (also in Foundry), Gemini and Gemma for structured output and for the project agent's tool-use loop |
 | `src/features` | Translation, `.docx` export, session summaries, and the project agent (tools, context, checked answers, `/compact`) |
 | `src/stores` | Pinia stores: the only place that wires providers, features and storage to the UI |
-| `src/storage` | `localStorage`, keys (`secrets.ts`), IndexedDB, and the project folder (`folder.ts`, the only code that calls the File System Access API) |
+| `src/storage` | `localStorage`, keys (`secrets.ts`; in the desktop app, through `src/desktop/keys.ts`), IndexedDB, and the project folder (`folder.ts`, the only code that calls the File System Access API) |
 | `src/ui` | Vue views (Home, Setup, Glossary, Output, Project, Settings), components and styles |
-| `src-tauri` | The desktop app: `tauri.conf.json` (window, CSP), a capability that grants only the app's own commands, the Rust side in `src/` (the speech and Gemma workers, the model downloads, the conversion for Foundry), icons, and the MSIX manifest in `msix/` |
+| `src-tauri` | The desktop app: `tauri.conf.json` (window, CSP), a capability that grants only the app's own commands, the Rust side in `src/` (the speech and Gemma workers, the model downloads, the conversion for Foundry, the keys in Windows Credential Manager), icons, and the MSIX manifest in `msix/` |
 | `tests/e2e` | Playwright specs, run on the built HTML file with mocked APIs and an in-memory project folder |
 | `fixtures`, `scripts` | Generated test data, and the build, verify, release and pack scripts |
 

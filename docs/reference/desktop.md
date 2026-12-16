@@ -18,7 +18,8 @@ The same Vue app as the HTML file, in a Tauri 2 window, which draws with WebView
 transcription on the computer ([below](#transcribing-on-this-computer-phase-34)) with its speech models' download
 ([below](#the-speech-models-download-phase-35)), and Gemma on the computer
 ([below](#gemma-on-this-computer-phase-40)), and the conversion of a recording for Microsoft Foundry
-([below](#the-recording-converted-for-microsoft-foundry-phase-42)): nineteen commands of its own, no plugins, and a capability that grants
+([below](#the-recording-converted-for-microsoft-foundry-phase-42)), and the API keys in Windows Credential Manager
+([below](#api-keys-in-windows-credential-manager-phase-43)): twenty-two commands of its own, no plugins, and a capability that grants
 only those. The app is packed as MSIX with Microsoft's `winapp` CLI,
 not Tauri's bundler, and the Store signs, hosts and updates it.
 
@@ -111,7 +112,7 @@ Made by `winapp manifest generate`, then edited:
   - **Why it's set:** WebView2's `msedgewebview2.exe` runs outside the package, so Windows doesn't redirect its
     writes. Installed 1.0.0, without `data_directory`, kept its profile in the unpackaged folder, shared with
     `tauri dev`, where an uninstall would have left it (keys included).
-- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's nineteen commands and nothing else
+- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's twenty-two commands and nothing else
   (`build.rs` lists them with `AppManifest::commands`, so each needs its `allow-…` permission). Any other call is
   denied: `plugin:opener|open_url` ("opener.open_url not allowed"), `plugin:window|close`, an unknown command.
 - **DevTools:** debug builds have them. Release builds don't, because the `devtools` feature isn't enabled
@@ -519,6 +520,49 @@ Phase 42's decision 6. The page's side is `src/providers/transcription/foundry/b
   Downloads or an ordinary folder in the home folder. Found with a new, unpackaged profile; the installed MSIX is untested.
   `foundry_read` needs no file handle, so it works then too. A recording chosen from one of those folders still fails.
 
+## API keys in Windows Credential Manager (Phase 43)
+
+DECISIONS.md D67. The page's side is `src/desktop/keys.ts` (the commands), `src/storage/desktopKeys.ts` (the rules) and
+`src/storage/keyCopies.ts` (what is in `localStorage`), all behind `src/storage/secrets.ts`. The full rules are in
+[the phase file](../phases/43-credential-manager.md#decided-in-this-file-the-maintainer-can-change-them).
+
+- **The commands** (`src-tauri/src/keys/commands.rs`). `provider` is `elevenlabs`, `claude`, `gemini` or `foundry`, and anything
+  else is refused, so the page can't reach another program's entries. One thread does what they ask, in order:
+
+  | Command | What it does |
+  |---|---|
+  | `keys_load` | Returns `{ blocked, keys }`, with each provider's key as `none`, `known`, `unread` (there may be one, but Windows couldn't open it) or `undeleted` (forgotten, but its entry is still there) |
+  | `keys_save { provider, key, remember }` | `remember`: writes the entry and reads it back to compare. Otherwise: keeps the key in memory until the app closes, and deletes the entry |
+  | `keys_forget { provider }` | Deletes the key from both. One that isn't there is fine |
+
+- **Errors:** `{ kind, code }`: `save`, `forget` or `blocked`, with Windows' error code. Never a key.
+- **The entries:** generic credentials, kept on this computer only, with the key as UTF-16LE text of at most 1,280 characters.
+  - The installed app's are `Dtype.DeScribe/<provider>`. Every build without package identity (`tauri dev`, the bare exe)
+    shares `Dtype.DeScribe.dev/<provider>`.
+  - To list them, use PowerShell (Git Bash turns `/list` into a path): `cmdkey /list | Select-String DeScribe`
+  - Uninstalling the app leaves them.
+- **Starting an unpackaged build moves the keys its profile has** in `localStorage` to the `.dev` entries. For tests, set
+  `WEBVIEW2_USER_DATA_FOLDER` to a new folder. The `.dev` entries are still shared, so delete what you add.
+- **Where an organisation blocks Credential Manager,** remembered keys stay in `localStorage`, unencrypted.
+- **Publish PRIVACY.md with the release** that has this, not before: it says where the keys are.
+
+**The results so far** are the agent's, with fake keys, on a release exe without package identity unless the row says otherwise.
+
+| ID | Check | Maintainer's PC | Work laptop |
+|---|---|---|---|
+| CM1 | Save, restart, untick, F5, restart, **Forget all keys**: the entries come and go. | **Pass.** | *not run* |
+| CM2 | After CM1, the fake key is nowhere in the profile's `EBWebView` folder. | **Pass.** After an update from 2.0.0, its old text was still in `Local Storage`, as expected: Chromium rewrites those files in its own time. | *not run* |
+| CM3 | Change an entry's password in Windows' Credential Manager window and restart: DeScribe uses the new key. | *Not run.* If it doesn't, the window saves another encoding than `cmdkey`. | |
+| CM4 | With the organisation's policies: save and restart in the installed app. | | **In part (the maintainer):** `DisableDomainCreds` is 0, and an entry saved with `cmdkey` was there after signing out and in. *Left: the installed app.* |
+| CM5 | Uninstall: the entries stay. Reinstall: the keys are found. | **In part:** yes to both, with a small test package. *Left: DeScribe itself.* | *not run* |
+| CM6 | Update from 2.0.0 with saved keys: they work, and the old `localStorage` entries are gone. | **In part:** yes to both, with 2.0.0's bare exe. *Left: the Store's package.* | *not run* |
+| CM7 | Start-up: how long reading the keys takes, the first start after signing in to Windows included, and whether a blank window shows. | **In part:** 11–15 ms over 11 starts, and the first paint no later than in 2.0.0. *Left: the first start after signing in, and a look at the window.* | *not run* |
+| CM8 | Narrator reads a failure's line once, whether it appears while Settings is open or was there before (then on the checkbox). The Windows App Certification Kit passes. | *Not run: the maintainer.* | *not run* |
+| CM9 | Paste a key and close at once; **Forget all keys** and close at once. Both hold after a restart. | **Pass**, closed by a script. | *not run* |
+
+**Not seen for real:** a computer where Credential Manager is blocked, and an entry that Windows won't delete. Both have been tested
+only with stand-in replies.
+
 ## Input for Phase 25
 
 **Can stay as it is** (it works in the web view): the API calls (CORS accepts `http://tauri.localhost`, D35), the
@@ -532,7 +576,8 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
   the button named "Save as .docx" in the app, which suggests a **Save** dialog. **Done:** D61.
 - **Reconnect is still needed (W10):** the app now grants folder access without prompts, but after a restart the
   remembered folder still needs the **Reconnect** click. Tauri's native file access would keep it across restarts.
-- **Keys:** they sit in the app's localStorage. Windows Credential Manager would need an async `secrets.ts`.
+- **Keys:** they sit in the app's localStorage. **Done:** they are in Windows Credential Manager (D67, Phase 43), and
+  `secrets.ts` stayed synchronous, since the keys are read once, before the app starts.
 - **Wording:** messages that say "browser" are wrong in the app, beyond the three Settings texts already done:
   "This browser can't open project folders", "The browser didn't let DeScribe use this folder… ask IT", "This browser
   isn't saving …", and the folder notices. Phase 23's read-only mode adds more (it asks the browser to "upload" the
@@ -589,4 +634,8 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
 | 2026-11-20 | Maintainer's PC (the maintainer) | Windows App Certification Kit on the 1.3.0 MSIX with both engines (G10) | **Passed.** |
 | 2026-11-29 | Maintainer's PC, debug exe over CDP, the fake Gemma worker and the stand-in server (the agent) | Phase 40's LM2, LM5's Stop, LM10 (idle end, F5) and LM11 (not ready, `no-card`, `memory`, `gpu`, `too-long` in a session and in the chat, `bad_output`, "Waiting for Gemma…") | All pass; details in the phase file's Handoff (Task 7). LM10's close prompt wasn't run: the task dialog is native. |
 | 2026-11-29 | Maintainer's PC (the agent) | `npm run desktop:pack`, before and after Gemma's engine (Phase 40's LM12, first half) | 21.3 MB, then 37.7 MB. All 28 engine files are in the MSIX with their `built.json` hashes, in three folders. The staged release exe's `--llm-worker --template` and `--probe` load `llm\` from beside it, and Gemma runs on the RTX 2070 SUPER. |
+| 2026-12-16 | Maintainer's PC, the release exe on a scratch profile over CDP, and a signed test package (the agent) | Phase 43's task 1: where keys reach the disk, and Credential Manager from a package | Today's keys are in plain text in the profile, unticked ones too until the next start. Credential Manager works from a package. Details in the phase file's Handoff. |
+| 2026-12-16 | Maintainer's PC, a release exe on scratch profiles over CDP, fake keys (the agent) | Phase 43's CM1, CM2 and CM9, and CM6 and CM7 in part | All pass. Keys saved by 2.0.0's exe moved to Credential Manager. Reading the keys takes 11–15 ms, and the first paint is at 280 ms, against 276 ms in 2.0.0. Details in the phase file's Handoff (Task 5). |
+| 2026-12-16 | Maintainer's PC, a release exe on a scratch profile over CDP, fake keys (the agent) | Phase 43's task 6: what Settings says when a key can't be read, saved or moved, with failures caused in Windows | All pass. `forget` and `blocked` were seen only with stand-in replies. Details in the phase file's Handoff (Task 6). |
+| 2026-12-16 | Work laptop (the maintainer) | Phase 43's CM4 in part, with `cmdkey` | `DisableDomainCreds` is 0. A generic entry is saved, and is still there after signing out and in. |
 | – | Work laptop | W1–W16 from the direct link | Not run |

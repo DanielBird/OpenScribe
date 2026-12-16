@@ -60,7 +60,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 | Constraint | Consequence |
 |---|---|
 | Shared as one `.html` file, opened from `file://` | `vite-plugin-singlefile`. Everything is inlined. Page origin is `null`, so every API must allow CORS (verified, see reference docs). |
-| Runs locally, apart from AI API calls | No backend. Keys live in the browser. A CSP limits `connect-src` to the 3 API hosts, and in the desktop app also to the user's Foundry resource (D66). |
+| Runs locally, apart from AI API calls | No backend. Keys live in the browser, or, in the desktop app, in Windows Credential Manager (D67). A CSP limits `connect-src` to the 3 API hosts, and in the desktop app also to the user's Foundry resource (D66). |
 | Mostly TypeScript; npm and Vite available | Vue 3 + TS + Vite toolchain |
 | Edge/Chrome on Windows | Target Chromium only. Firefox is best-effort. |
 | Single maintainer | Keep it simple: no router, no UI kit, few dependencies, strong tests |
@@ -83,6 +83,9 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 the graphics cards' probe (`--devices`, D58)
   src/foundry/                  a recording converted for Microsoft Foundry (D66): the commands, the conversion (in the
                                 speech worker, `--convert`), the copies in `foundry-uploads\` and their clean-up
+  src/keys/                     the API keys in Windows Credential Manager (D67): the commands, the entries' names and the
+                                thread that does the work in order (mod.rs), the rules (vault.rs), the calls to Windows
+                                (credentials.rs)
   src/app_folder.rs             the app's own folder: the model packs and those copies
   src/packs/                    both model packs (D54, D64): the shared check, receipt and clean-up (files.rs), the
                                 download over WinHTTP (download.rs), each pack's list and folder (speech.rs, llm.rs)
@@ -185,14 +188,17 @@ src/
                                 compact.ts (the project agent: caps, session cards, tools, checked answers, askProject,
                                 compactChat)
   desktop/                      the desktop app's Rust side, behind __DESKTOP__ (D53): ipc.ts (the only importer of
-                                @tauri-apps/api), recordings.ts (files handed over by Rust), closeGuard.ts
+                                @tauri-apps/api), recordings.ts (files handed over by Rust), closeGuard.ts, keys.ts (the
+                                commands for the API keys, D67; only secrets.ts uses it)
   lib/
     zod.ts                      the only `zod` import: jitless config for the CSP + re-export (DECISIONS T8)
   media/
     probeDuration.ts            read duration via a temporary <audio> element
   storage/
     local.ts                    namespaced JSON read/write for localStorage/sessionStorage (try/catch)
-    secrets.ts                  get/set/forget API keys, remember flag
+    secrets.ts                  get/set/forget API keys, remember flag; the only module the stores use for keys
+    desktopKeys.ts              the desktop app's keys (D67): the copy in memory, the writes, failures, moving old keys
+    keyCopies.ts                what the desktop app has in localStorage about its keys
     idb.ts                      last transcript autosave and its project link (idb-keyval), the `describe-v1` store
     schemas.ts                  TranscriptDocSchema, SessionTextSchema
     folder.ts                   File System Access (the only code that calls it): ProjectFolder, FolderError,
@@ -237,6 +243,7 @@ src/
     projectSeed.ts              test only: project folder files (project file, transcript, summary and chat files)
     projectSessions.ts          test only: small SessionTexts and ProjectSessions for component specs
     agent.ts                    test only: a scripted fake fetch for the agent (request n → reply n) + builders
+    keyBridge.ts                test only: a stand-in for the desktop app's key commands (follows vault.rs)
     agentCorpus.ts              test only: a three-session corpus (English, German translated, French untranslated)
     localLlmBridge.ts           test only: a scriptable fake of Gemma's bridge
     foundry.ts                  test only: sets Microsoft Foundry up
@@ -431,6 +438,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 40 | [Gemma on this computer: translation, summaries and the chat](phases/40-local-llm.md) | 19, 20, 35, 37 | – | ◐ Built (2026-11-29, D63, D64); the maintainer's checks open (LM3, LM4, LM5's questions, LM6 near the full context, LM7 in the app, LM8, LM9, the certification kit for LM12, and LM13 on the work laptop from the Store). The MSIX is 37.7 MB with Gemma's engine |
 | 41 | [Gemini 4 Hydrogen and Carbon in place of Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite and Argon](phases/41-gemini-hydrogen.md) | 19, 20, 40 | – | ☑ Done (2026-12-02, D65; live checks HY1 and CB1, and G2, A1–A4, H2 and C1 with Hydrogen and Carbon, open) |
 | 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ Built (2026-12-15, D66). Verify passes on a real resource from the app's own origin (FY1 in part). The rest of live checks FY1–FY8 and the manual rows MF1–MF8 open; colleagues get it once FY1–FY4 pass |
+| 43 | [API keys in Windows Credential Manager (desktop app)](phases/43-credential-manager.md) | 24, 34, 42 | – | ◐ In progress (Tasks 1 to 8 done 2026-12-16, D67; live checks left) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

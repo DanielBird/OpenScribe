@@ -12,6 +12,7 @@ import type {
   TranscriptionProgress,
   TranscriptionProvider,
 } from '../providers/transcription/types';
+import { resetKeysForTests } from '../storage/secrets';
 import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
@@ -81,6 +82,7 @@ describe('job store', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
     fake = fakeProvider();
     setTranscriptionProviderForTests(fake.provider);

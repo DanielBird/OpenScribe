@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetKeysForTests } from '../../storage/secrets';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
@@ -31,6 +32,7 @@ describe('GlossaryView', () => {
     // The settings and glossary stores read storage on creation.
     localStorage.clear();
     sessionStorage.clear();
+    resetKeysForTests();
     setActivePinia(createPinia());
   });
 

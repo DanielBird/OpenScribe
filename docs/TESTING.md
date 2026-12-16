@@ -177,6 +177,25 @@ Task 9, Verify's speech half, with fake replies:
 `npm run verify:single-file` fails if the HTML file contains Foundry's hosts, SDK, transcription, Settings band or Verify, or if the
 desktop CSP isn't the web list plus the two Azure wildcards.
 
+### API keys in Windows Credential Manager
+
+Phase 43, the desktop app only. Every key is fake. The specs use `src/testing/keyBridge.ts`, a stand-in for Rust that follows
+`src-tauri/src/keys/vault.rs`: change the two together. A spec that turns `__DESKTOP__` on and sets keys calls
+`resetKeysForTests()` beside `sessionStorage.clear()`.
+
+| Spec | Covers |
+|---|---|
+| `storage/secrets` | The HTML file's keys, as before. In the desktop app: edits in order, ticking and unticking, F5 and a restart; a key that couldn't be read, which only the user replaces or deletes; each failed write; moving 2.0.0's keys; everything where Credential Manager is blocked. |
+| `desktop/keys` | The commands' arguments and replies, an unreadable one, each error, and no key in an error or the console. |
+| `main` | The app is created after the keys are read in the desktop app, and at once in the HTML file. |
+| `stores/settings` | Which line is shown when there are several failures or a block, when **Forget all keys** is offered, and a start after a failed read. |
+| `SettingsView` | Each line under the checkbox, none when all is well, **Forget all keys** with only an unread key and what is announced after it, a delete tried again when the window gets focus, and About in both builds. |
+| `settings` (e2e) | The HTML file never mentions Credential Manager. |
+
+`npm run desktop:test` covers `src-tauri/src/keys/`: the commands and their order, closing while a save runs, the entry names and the
+rules with a fake store, and real entries under a random `Dtype.DeScribe.test/…` name, deleted at the end.
+`npm run verify:single-file` fails if the HTML file contains any of it, or if a text it looks for is no longer in the source.
+
 ### Project chat
 
 Phase 17's specs run the chat store against a fake `AgentProvider` (`setAgentProviderFactoryForTests`), with
@@ -361,7 +380,8 @@ on_the_real_file --test-threads 1` (the default card; `DESCRIBE_LLM_TEST_GPU=<n>
 L1–L10 (the choice on Setup, [reference/desktop.md](reference/desktop.md#transcribe-on-this-computer-the-choice-phase-36)),
 G1–G10 (the graphics card, [reference/desktop.md](reference/desktop.md#on-the-graphics-card-phase-37)),
 LM1–LM13 (Gemma, [reference/desktop.md](reference/desktop.md#gemma-on-this-computer-phase-40)),
-MF1–MF8 (Microsoft Foundry, [reference/desktop.md](reference/desktop.md#microsoft-foundry-phase-42))
+MF1–MF8 (Microsoft Foundry, [reference/desktop.md](reference/desktop.md#microsoft-foundry-phase-42)),
+CM1–CM9 (the API keys, [reference/desktop.md](reference/desktop.md#api-keys-in-windows-credential-manager-phase-43))
 and W1–W15 in [reference/desktop.md](reference/desktop.md#checklist), on the maintainer's PC and on the work laptop.
 
 **Before the first desktop release with Microsoft Foundry,** live checks FY1–FY4 must pass with a real resource

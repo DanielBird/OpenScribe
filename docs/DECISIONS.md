@@ -31,6 +31,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
   risk is the same for every key, and one choice is simpler.
 - **Consequence:** The help text must warn that in Chromium, every HTML file opened from disk shares the same
   storage, so another local HTML file could read a remembered key.
+- **The desktop app** keeps its keys elsewhere from Phase 43: D67.
 
 ### D4 — Clean verbatim transcripts, fixed
 - **Decision:** Always send `no_verbatim=true` and `tag_audio_events=false`, plus `diarize=true` and
@@ -1484,3 +1485,18 @@ summarise them.
   - Signing in with the Azure CLI (Entra ID) is left for later. `FoundryAuth` is where it goes, and Rust would run
     `az`; that is why Foundry is in the desktop app only.
   - Live checks FY1–FY8 (reference/foundry.md). Colleagues get Foundry once FY1–FY4 pass.
+
+### D67 — The desktop app keeps API keys in Windows Credential Manager (2026-12-16; Phase 43)
+- **Decision:** in the desktop app, a remembered key is a generic credential in Windows Credential Manager, one for
+  each provider, on this computer only. An unticked key stays in the app's memory until it closes. No key is in web
+  storage once the saved ones have moved over, when the app first starts. Where an organisation blocks Credential
+  Manager, remembered keys stay in `localStorage`, unencrypted, and Settings says so. The HTML file keeps D3's storage.
+- **Why:** `localStorage` is plain text in the user's profile folder: a copy, a backup or a stolen disk gives the keys
+  away. Credential Manager encrypts them under the Windows sign-in.
+- **Consequences:**
+  - It doesn't stop a program that runs as the user, or a script inside the page, which holds the keys to call the APIs.
+  - The `windows` crate, not `keyring`: no new dependency, and no roaming to other computers.
+  - The keys are read once, before the app is created, so `secrets.ts` stays synchronous.
+  - A key that couldn't be read is never taken for an empty one, so a fault can't delete it.
+  - Where it is blocked, nothing is gained over D3, but **Remember keys** still works. DPAPI could encrypt them later.
+  - Uninstalling leaves the entries: **Forget all keys** first.
