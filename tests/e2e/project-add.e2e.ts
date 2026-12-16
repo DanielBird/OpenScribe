@@ -14,6 +14,8 @@ import {
   enterProject,
   expect,
   goToGlossary,
+  INTERPRETED,
+  interpretedAnswer,
   isSummaryCall,
   mockAnthropic,
   mockElevenLabs,
@@ -138,6 +140,55 @@ test('Add to project on a new transcript: saved, translated, summarised, and its
   await expect(turn).toBeFocused();
   await expect(turn).toBeInViewport();
   await expect(turn.locator('.text')).toHaveText(words);
+});
+
+test('an interview in English and German, with German chosen, is translated before its summary (D68)', async ({
+  page,
+}) => {
+  const folder = await useProjectFolder(page, { [ROOT]: projectFiles([]) });
+  const calls = await mockAnthropic(page, interpretedAnswer);
+  // ElevenLabs reports English, although German was asked for.
+  const requests = await mockElevenLabs(page, () => ok(0, 'interpreter-mixed'));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByLabel('Language').selectOption({ label: 'German' });
+  await goToGlossary(page);
+  await run(page);
+  expect(requests[0]!.body).toMatch(/name="language_code"\r\n\r\ndeu\r\n/);
+
+  // The header shows the choice, and Translate is offered.
+  await expect(page.locator('.transcript-header')).toContainText('German');
+  await expect(page.locator('.transcript-header')).not.toContainText('English');
+  await expect(page.getByRole('button', { name: 'Translate to English' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add to project…' }).click();
+  await page
+    .getByRole('dialog', { name: 'Add to project' })
+    .getByRole('button', { name: 'Open project…' })
+    .click();
+  const ready = page.getByRole('dialog', { name: `Add to ${ROOT}` });
+  await ready.getByRole('checkbox', { name: 'Translate and summarise' }).check();
+  await ready.getByLabel('Claude (Anthropic) API key').fill('test-key');
+  await ready.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open summary' })).toBeVisible();
+
+  // Translated first, and the summary is made from the English of every turn.
+  expect(calls.map((c) => (isSummaryCall(c) ? 'summary' : 'translation'))).toEqual([
+    'translation',
+    'summary',
+  ]);
+  for (const [german, english] of Object.entries(INTERPRETED)) {
+    expect(calls[0]!.text).toContain(german);
+    expect(calls[1]!.text).toContain(english);
+    expect(calls[1]!.text).not.toContain(german);
+  }
+  expect(calls[1]!.text).toContain('For three years, but only at home.');
+
+  const files = folder.files(ROOT);
+  const [name] = sessionsDir(files, '.transcript.json');
+  const { doc } = JSON.parse(files[name!]!) as { doc: TranscriptDoc };
+  expect(doc.result.languageCode).toBe('de');
+  expect(Object.keys(doc.translations.en!.texts)).toHaveLength(doc.turns.length);
 });
 
 test('Summarise in Analyse mode translates a German session in its file, then summarises it', async ({

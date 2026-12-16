@@ -218,6 +218,25 @@ export const summaryFor: LlmAnswer = (call) => summaryReplyForInput(call.text);
 export const projectAnswer: LlmAnswer = (call, n) =>
   isSummaryCall(call) ? summaryFor(call, n) : englishFor(call, n);
 
+/** The German turns of the `interpreter-mixed` fixture, in English. Its other turns are English already. */
+export const INTERPRETED: Readonly<Record<string, string>> = {
+  'Seit wann tragen Sie Hörgeräte?': 'Since when have you worn hearing aids?',
+  'Seit drei Jahren, aber nur zu Hause.': 'For three years, but just at home.',
+  'Warum tragen Sie sie draußen nicht?': "Why don't you wear them outside?",
+  'Der Wind ist mir zu laut.': 'The wind is too noisy for me.',
+};
+
+/** As the prompt asks: German segments translated, English ones returned unchanged. Summaries as `summaryFor`. */
+export const interpretedAnswer: LlmAnswer = (call, n) =>
+  isSummaryCall(call)
+    ? summaryFor(call, n)
+    : {
+        translations: call.input.segments.map(({ id, text }) => ({
+          id,
+          text: INTERPRETED[text] ?? text,
+        })),
+      };
+
 const LLM_CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',

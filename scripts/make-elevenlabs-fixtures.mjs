@@ -214,7 +214,26 @@ write('silence', { ...response('silence', 'eng', [], 6), text: '', language_prob
   write('thirty-two-speakers', response('thirty-two-speakers', 'eng', words, end + 0.5));
 }
 
-// 9. Error bodies in the shapes ElevenLabs uses. error-401, error-400-missing-file, error-400-invalid-keyword
+// 9. An interview through an interpreter: the interviewer speaks English, the respondent German and the interpreter both.
+//    Most of the words are English, so it is reported as English (DECISIONS.md D68).
+{
+  const { words, end } = dialogue([
+    {
+      speaker: 'speaker_0',
+      text: 'Thank you for taking the time to talk to me today. How long have you been wearing hearing aids?',
+    },
+    { speaker: 'speaker_1', text: 'Seit wann tragen Sie Hörgeräte?' },
+    { speaker: 'speaker_2', text: 'Seit drei Jahren, aber nur zu Hause.' },
+    { speaker: 'speaker_1', text: 'For three years, but only at home.' },
+    { speaker: 'speaker_0', text: 'And what stops you from wearing them when you go out?' },
+    { speaker: 'speaker_1', text: 'Warum tragen Sie sie draußen nicht?' },
+    { speaker: 'speaker_2', text: 'Der Wind ist mir zu laut.' },
+    { speaker: 'speaker_1', text: 'The wind is too loud for me.' },
+  ]);
+  write('interpreter-mixed', response('interpreter-mixed', 'eng', words, end + 0.5));
+}
+
+// 10. Error bodies in the shapes ElevenLabs uses. error-401, error-400-missing-file, error-400-invalid-keyword
 //    and error-403-zero-retention were seen in the live checks of 2026-10-13 (V1–V3); only their request ids
 //    are made up. For missing permissions only the status code was observed (V3), so its message text is
 //    illustrative.

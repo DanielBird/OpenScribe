@@ -6,6 +6,8 @@ import {
   expect,
   fixture,
   goToGlossary,
+  INTERPRETED,
+  interpretedAnswer,
   mockAnthropic,
   mockElevenLabs,
   mockGemini,
@@ -140,25 +142,25 @@ test('a transcript in another language is named, translated and exported by its 
   expect((await downloading).suggestedFilename()).toBe('tone-5s - transcript (Spanish).docx');
 });
 
-test('a transcript reported as English can be translated, for the other language in it (D68)', async ({
+test('an interview in English and German, detected as English, can be translated (D68)', async ({
   page,
 }) => {
-  // Auto-detect on an interview through an interpreter: the interviewer's English is reported.
-  const english = JSON.stringify({
-    ...JSON.parse(fixture('two-speakers-short')),
-    language_code: 'eng',
-  });
-  await mockElevenLabs(page, async () => ({ status: 200, body: english }));
-  const calls = await mockAnthropic(page);
-  await openApp(page);
-  await goToGlossary(page);
-  await run(page);
-
+  const calls = await mockAnthropic(page, interpretedAnswer);
+  await transcribe(page, 'interpreter-mixed');
   await expect(page.locator('.transcript-header')).toContainText(/English \(\d+%\)/);
+  const original = await turnTexts(page).allInnerTexts();
+  expect(original).toHaveLength(8);
+
   await translate(page);
+  // The prompt doesn't say "from English".
   expect(calls[0]!.body.system).toContain('transcript segments into natural, faithful English.');
-  await expect(turnTexts(page).first()).toHaveText('English t1.');
+  // The German turns are in English, and the English ones as they were.
+  await expect(turnTexts(page)).toHaveText(original.map((text) => INTERPRETED[text] ?? text));
+  await expect(turnTexts(page).nth(2)).toHaveText('For three years, but just at home.');
+
   await expect(versions(page).getByRole('button')).toHaveText(['Original', 'English']);
+  await versions(page).getByRole('button', { name: 'Original' }).click();
+  await expect(turnTexts(page)).toHaveText(original);
 });
 
 test('translates with Gemini', async ({ page }) => {
