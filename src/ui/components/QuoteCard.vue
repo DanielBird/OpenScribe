@@ -178,6 +178,7 @@ async function onCopy(): Promise<void> {
 }
 
 .source {
+  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
 
