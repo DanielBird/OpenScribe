@@ -1,7 +1,7 @@
 {
   "name": "describe",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Single-file transcription tool: speaker-labelled transcripts via ElevenLabs, optional English translation, .docx export.",
   "license": "MIT",
   "type": "module",

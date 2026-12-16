@@ -605,7 +605,7 @@ file has none of it (`verify:single-file`'s markers, Task 8).
 |---|---|
 | `stores/localModel.ts` | Gemma's status (`ready` for the model lists), the download with its progress, Cancel, Remove, and the last request's timings and usage (`lastRun()`) for Settings. `main.ts` reads the status at launch, beside the speech pack's |
 | `LocalModelSection.vue` | Settings' band **Gemma on this computer**, after *Transcribe on this computer*: **Download Gemma** ("14.4 GB from huggingface.co") only when a card is listed, else "Gemma needs a graphics card, and DeScribe didn't find one."; **Run on** with two cards or more; **Timings** (closed); **Remove Gemma** |
-| `GemmaCredit.vue` | About's credit, beside the speech models' (from `providers/llm/local/credit.ts`, which reads `llm-pack/pack.json`) |
+| `AboutSection.vue` | Gemma's credit, beside the speech models' (from `providers/llm/local/credit.ts`, which reads `llm-pack/pack.json`) |
 | `ProjectModelSelect.vue` | **Gemma 4 (this computer)**, last; disabled as **Gemma 4 (download in Settings)** until ready, and kept as the saved choice |
 | `TranslateDialog.vue` | The third radio, **This computer**, disabled with the visible note "Download Gemma in Settings" until ready; Gemma 4 alone in the Model list; no key field or data notice |
 | `OpenSettingsButton.vue` | **Open Settings** beside every failure with `fixIn: 'settings'` |

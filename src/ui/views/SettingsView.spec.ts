@@ -224,14 +224,17 @@ describe('SettingsView', () => {
       expect(wrapper!.find('a[href="https://github.com/DanielBird/OpenScribe"]').text()).toBe(
         'open source',
       );
-      expect(text).toContain(
-        'Your recording and glossary are sent to ElevenLabs for transcription.',
-      );
-      expect(text).toContain('the transcript text and glossary (not the audio) are sent');
+      expect(wrapper!.findAll('.band h3').map((h) => h.text())).toEqual([
+        'Services and API keys',
+        'What is sent',
+        'What is saved',
+      ]);
+      expect(text).toContain('Your recording and glossary are sent to ElevenLabs.');
+      expect(text).toContain('The transcript text and glossary (not the audio) are sent');
       expect(text).toContain('its text and the project brief are sent');
       expect(text).toContain('your question, the brief, the summaries and the transcript passages');
       expect(text).toContain(
-        'Chats are saved in the project folder, where everyone who can open it can read them.',
+        'The transcripts you add to a project, and its brief, summaries and chats. Everyone who can open the folder can read them.',
       );
       expect(text.replace(/\s+/g, ' ')).toContain(
         "Your API keys (when remember keys is selected), glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage.",
@@ -241,8 +244,8 @@ describe('SettingsView', () => {
     it('says where to create each key, and links to each provider’s privacy and terms pages', () => {
       mountView();
       const text = wrapper!.text();
-      expect(text).toContain('with Speech-to-Text access.');
-      expect(text).toContain('Claude or Gemini, to translate and analyse');
+      expect(text).toContain('The key needs Speech-to-Text access.');
+      expect(text).toContain('Anthropic (Claude)Translation and analysis.');
       // The keys band has no help of its own: it's in About.
       const keysBand = wrapper!.findAll('.band')[0]!;
       expect(keysBand.findAll('a')).toHaveLength(0);
@@ -252,12 +255,12 @@ describe('SettingsView', () => {
         'https://github.com/DanielBird/OpenScribe',
         'https://dtype.app',
         'https://elevenlabs.io/app/settings/api-keys',
-        'https://console.anthropic.com',
-        'https://aistudio.google.com',
         'https://elevenlabs.io/privacy-policy',
         'https://elevenlabs.io/terms-of-use',
+        'https://console.anthropic.com',
         'https://www.anthropic.com/legal/privacy',
         'https://www.anthropic.com/legal/commercial-terms',
+        'https://aistudio.google.com',
         'https://policies.google.com/privacy',
         'https://ai.google.dev/gemini-api/terms',
       ]);
@@ -304,11 +307,8 @@ describe('SettingsView', () => {
   it('says nothing of the speech models or Hugging Face in the web build', () => {
     mountView();
     const text = wrapper!.text().replace(/\s+/g, ' ');
-    expect(text).toContain(
-      'Your recording and glossary are sent to ElevenLabs for transcription. If you choose',
-    );
-    expect(text).toContain('ElevenLabs, for cloud transcription:');
-    expect(text).not.toContain('Speech models');
+    expect(text).toContain('Your recording and glossary are sent to ElevenLabs.');
+    expect(text).not.toMatch(/speech models|Models on this computer/i);
     expect(text).not.toContain('Hugging Face');
     // Nor of Gemma (Phase 40): no band, no credit, nothing in About's data flow.
     expect(text).not.toContain('Gemma');
@@ -318,12 +318,12 @@ describe('SettingsView', () => {
     mountView();
     const text = wrapper!.text().replace(/\s+/g, ' ');
     expect(text).toContain(
-      'are sent to the provider you pick, Anthropic (Claude) or Google (Gemini), for translation.',
+      'are sent to the provider you pick: Anthropic (Claude) or Google (Gemini).',
     );
     expect(text).toContain(
-      'to the provider chosen for the project, Anthropic (Claude) or Google (Gemini). When you ask',
+      'to the provider chosen for the project: Anthropic (Claude) or Google (Gemini). When you ask',
     );
-    expect(text).toContain('are sent to the same provider. Chats are saved');
+    expect(text).toContain('are sent to the same provider.');
     expect(text).not.toMatch(/Foundry|Microsoft/);
   });
 
@@ -364,7 +364,7 @@ describe('SettingsView', () => {
     it('says the app runs on this computer and keeps its data in its own storage', () => {
       mountView();
       const text = wrapper!.text();
-      expect(text).toContain('DeScribe runs on this computer and calls public APIs to use LLMs.');
+      expect(text).toContain('DeScribe runs on this computer and calls APIs to use LLMs.');
       expect(text.replace(/\s+/g, ' ')).toContain(
         'to use LLMs. DeScribe is open source and was developed by dtype.',
       );
@@ -549,12 +549,14 @@ describe('SettingsView', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        "Your recording and glossary are sent to the service you choose on Setup, ElevenLabs or Microsoft (your own Foundry resource). With This computer, the recording is transcribed here and isn't sent anywhere.",
+        'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource).',
       );
-      expect(text).toContain('ElevenLabs, for cloud transcription:');
       expect(text).toContain(
-        'Transcribing on this computer uses NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) and NVIDIA Nemotron 3 Diarization (OpenMDW 1.1), © NVIDIA Corporation. DeScribe downloads them from Hugging Face when you click Download speech models, and sends nothing about you or your recordings. DeScribe is not affiliated with or endorsed by NVIDIA.',
+        "With This computer, the recording is transcribed on this device and isn't sent anywhere.",
       );
+      expect(text).toContain('NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), © NVIDIA Corporation');
+      expect(text).toContain('NVIDIA Nemotron 3 Diarization (OpenMDW 1.1), © NVIDIA Corporation');
+      expect(text).toContain('DeScribe is not affiliated with or endorsed by NVIDIA or Google.');
       const href = (name: string) =>
         wrapper!
           .findAll('a')
@@ -564,17 +566,20 @@ describe('SettingsView', () => {
         'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3',
       );
       expect(href('OpenMDW 1.1')).toBe('https://openmdw.ai/license/1-1/');
-      expect(text).toContain('Hugging Face (speech models and Gemma): privacy · terms');
+      expect(text).toContain(
+        'Hugging FaceThe speech models and Gemma, downloaded only when you click Download. DeScribe sends nothing about you or your recordings.Privacy · Terms',
+      );
     });
 
     it('says that Claude in Foundry sends text to Microsoft, and who runs it (Phase 42)', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        'to the provider chosen for the project, Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry). When you ask',
+        'to the provider chosen for the project: Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry). When you ask',
       );
+      expect(text).toContain('through your own Microsoft Foundry resource.');
       expect(text).toContain(
-        'Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates under its own data terms.',
+        'Claude in Foundry is a service that Anthropic operates under its own data terms.',
       );
     });
 
@@ -582,12 +587,12 @@ describe('SettingsView', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        "Microsoft Foundry: copy the endpoint and a key from your resource's Keys and Endpoint page in the Azure portal.",
+        "Copy the endpoint and a key from the resource's Keys and Endpoint page.",
       );
       expect(text).toContain(
         'For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends.',
       );
-      expect(text).toContain('Microsoft (Foundry): privacy · terms');
+      expect(text).toContain('Azure portal · Privacy · Terms');
 
       const links = wrapper!.findAll('a');
       const hrefs = links.map((a) => a.attributes('href'));
@@ -604,13 +609,13 @@ describe('SettingsView', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        'Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry), for translation, or, with This computer, translated here by Gemma and not sent anywhere.',
+        "With This computer, Gemma translates the text on this device and it isn't sent anywhere.",
       );
       expect(text).toContain(
-        "under its own data terms. With Gemma (this computer) as the project's model, nothing is sent: it all happens here. Chats are saved",
+        "With Gemma (this computer) as the project's model, nothing is sent: it all happens here.",
       );
       expect(text).toContain(
-        'Translating, summarising and the chat on this computer use Google Gemma 4 26B A4B (instruction-tuned, QAT Q4_0) (Apache 2.0), © Google LLC. DeScribe downloads it from Hugging Face when you click Download Gemma, and sends nothing about you or your recordings. DeScribe is not affiliated with or endorsed by Google.',
+        'Google Gemma 4 26B A4B (instruction-tuned, QAT Q4_0) (Apache 2.0), © Google LLC',
       );
     });
 

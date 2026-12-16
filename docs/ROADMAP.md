@@ -215,7 +215,7 @@ src/
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
                                 SpeechPackSection, LocalModelSection, FoundrySection (Settings, desktop only),
-                                GemmaCredit (About),
+                                AboutSection (Settings),
                                 OpenSettingsButton, ProjectModelSelect;
                                 Analyse mode: ProjectHeader, BriefDialog, SessionList, SessionSummary, QuoteCard,
                                 SummariseDialog, KeyDialog; the chat: ChatPane (Chat | Search),
