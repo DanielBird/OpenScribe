@@ -112,7 +112,8 @@ move between pages.
    are downloaded, [this computer](#transcribe-on-this-computer-windows-app).
 2. Choose the recording, or drop it on the page. Audio and video files work, up to 3 GB and 10 hours.
 3. Options:
-   - **Language:** pick it if you know it. Auto-detect works for most recordings. The list has the 36 languages
+   - **Language:** pick it if you know it. Auto-detect works for most recordings. With an interpreter, pick the language
+     that isn't English: **Add to project** then translates the transcript before summarising it. The list has the 36 languages
      ElevenLabs transcribes most accurately. Recordings in other languages work with Auto-detect, but expect more
      mistakes in the text.
    - **Number of speakers:** set it if you know it (for example 2 for an interview). It improves speaker separation.
@@ -232,7 +233,8 @@ The glossary is saved in this browser. To share it, use **Copy list**, and your 
 ## 6. Translate to English
 
 Use **Translate to English** on the Output step when the recording isn't in English and you need an English version.
-The button doesn't appear for English recordings.
+It is also offered when the language is shown as English, since a recording in two languages, such as an interview through
+an interpreter, can be taken for an English one. What is already in English stays as it is.
 
 1. Choose Claude or Gemini, and the model. The default is fine. In the Windows app, **Claude in Foundry** uses the Claude
    models in your [Foundry resource](#microsoft-foundry-windows-app), and **This computer** uses Gemma (below).

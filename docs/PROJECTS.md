@@ -195,7 +195,8 @@ progress, **Cancel** and **Resume** in the row. It runs these steps:
    the key for the project model's provider is missing, it can be entered there (Claude until Phase 19, then Claude or
    Gemini, D26).
 2. **Save** the transcript file. From then on, the Output tab's autosave writes to this file too.
-3. **Translate,** if **Summarise** is ticked, the language isn't English and there's no English translation yet. This uses
+3. **Translate,** if **Summarise** is ticked, the language isn't English and there's no English translation yet, or
+   turns changed since it was made (D39; in an English session too, once it is translated: D68). This uses
    `translateTranscript` with the project model and its provider (A17). An existing translation from either provider
    is kept.
 4. **Summarise** (below) and write the summary file, if **Summarise** is ticked.

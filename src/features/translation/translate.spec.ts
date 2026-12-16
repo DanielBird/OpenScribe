@@ -89,6 +89,13 @@ describe('translateTranscript', () => {
     });
   });
 
+  it('names no source language for a transcript reported as English (D68)', async () => {
+    const doc = makeDoc();
+    const { provider, requests } = fakeProvider();
+    await translateTranscript({ ...doc, result: { ...doc.result, languageCode: 'eng' } }, provider);
+    expect(requests[0]!.system).toContain('transcript segments into natural, faithful English.');
+  });
+
   it('returns trimmed texts', async () => {
     const { provider } = fakeProvider((input) => ({
       translations: input.segments.map((s) => ({ id: s.id, text: `  EN ${s.id}\n` })),

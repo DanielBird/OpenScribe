@@ -1,10 +1,27 @@
 // Which turns of an English translation are still current (DECISIONS.md D39). A translation keeps the hash of each
 // turn's text as it was translated; a turn whose text has changed since has English that is out of date.
 import { hashText } from './hash';
-import { normalizeLanguage, type Translation, type TranscriptDoc, type Turn } from './transcript';
+import {
+  languageName,
+  normalizeLanguage,
+  type Translation,
+  type TranscriptDoc,
+  type Turn,
+} from './transcript';
 
 /** The English texts of a translation, and what they were made from. */
 export type TranslationTexts = Pick<Translation, 'texts' | 'sourceHashes'>;
+
+/**
+ * The original's language as shown beside its English translation: 'German', or '' when it isn't known. Also '' for a
+ * translated transcript whose language is English: it holds another language too (DECISIONS.md D68), and 'English'
+ * would name both versions.
+ */
+export function originalLanguageName(doc: TranscriptDoc): string {
+  const { languageCode } = doc.result;
+  if (doc.translations.en && normalizeLanguage(languageCode) === 'en') return '';
+  return languageName(languageCode);
+}
 
 /** The hash of each turn's text, by turn id: what a translation of these turns is made from. */
 export function turnSourceHashes(turns: readonly Turn[]): Record<string, string> {
@@ -31,11 +48,11 @@ export function currentTexts(
 
 /**
  * The turns whose English translation is out of date: translated from a text that has changed since, or never
- * translated. Empty for an English transcript, and for one without a translation.
+ * translated. Empty for a transcript without a translation.
  */
 export function staleTurnIds(doc: TranscriptDoc): string[] {
   const en = doc.translations.en;
-  if (!en || normalizeLanguage(doc.result.languageCode) === 'en') return [];
+  if (!en) return [];
   const current = currentTexts(en, doc.turns);
   return doc.turns.filter((turn) => !Object.hasOwn(current, turn.id)).map((turn) => turn.id);
 }

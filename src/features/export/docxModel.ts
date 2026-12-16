@@ -2,12 +2,12 @@
 import {
   formatDateTime,
   formatTimestamp,
-  languageName,
   transcriptionEngineName,
   type LlmProviderId,
   type TranscriptDoc,
   type TranscriptVersion,
 } from '../../domain/transcript';
+import { originalLanguageName } from '../../domain/translation';
 import { fileBaseName } from './fileName';
 
 export interface DocModel {
@@ -43,7 +43,7 @@ function providerName(provider: string): string {
 export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocModel {
   const { source, request, result } = doc;
   const formatDate = (iso: string) => formatDateTime(iso, { timeZone: opts.timeZone });
-  const original = languageName(result.languageCode);
+  const original = originalLanguageName(doc);
 
   const translation = opts.version === 'en' ? doc.translations.en : undefined;
   if (opts.version === 'en' && !translation) throw new Error('translation incomplete');

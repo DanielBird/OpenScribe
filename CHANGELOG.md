@@ -31,6 +31,10 @@ The HTML file keeps keys as before.
 
 ### Fixed
 
+- **Translate to English** was missing when a recording in two languages, such as an interview through an interpreter, was
+  reported as English. The language you choose on Setup now counts, whatever the transcription service reports, and
+  **Translate to English** is always offered, also for transcripts you already have. If you translate one that is listed as
+  English, search, summaries and quotes use the translation.
 - **Desktop app:** transcribing with Microsoft Foundry failed if you had set **Number of speakers**. Microsoft's model doesn't
   accept a number yet, so Setup no longer asks for one with Microsoft Foundry. It still finds the speakers by itself.
 

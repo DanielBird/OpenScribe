@@ -140,6 +140,27 @@ test('a transcript in another language is named, translated and exported by its 
   expect((await downloading).suggestedFilename()).toBe('tone-5s - transcript (Spanish).docx');
 });
 
+test('a transcript reported as English can be translated, for the other language in it (D68)', async ({
+  page,
+}) => {
+  // Auto-detect on an interview through an interpreter: the interviewer's English is reported.
+  const english = JSON.stringify({
+    ...JSON.parse(fixture('two-speakers-short')),
+    language_code: 'eng',
+  });
+  await mockElevenLabs(page, async () => ({ status: 200, body: english }));
+  const calls = await mockAnthropic(page);
+  await openApp(page);
+  await goToGlossary(page);
+  await run(page);
+
+  await expect(page.locator('.transcript-header')).toContainText(/English \(\d+%\)/);
+  await translate(page);
+  expect(calls[0]!.body.system).toContain('transcript segments into natural, faithful English.');
+  await expect(turnTexts(page).first()).toHaveText('English t1.');
+  await expect(versions(page).getByRole('button')).toHaveText(['Original', 'English']);
+});
+
 test('translates with Gemini', async ({ page }) => {
   const calls = await mockGemini(page);
   await transcribe(page);
@@ -320,11 +341,4 @@ test('editing a turn marks its English out of date; Update English translates on
     'Beitrag 65, korrigiert.',
   );
   await expect(turnTexts(page).first()).toHaveText('English t1.');
-});
-
-test('an English transcript has no Translate button', async ({ page }) => {
-  await transcribe(page, 'three-speakers-en');
-  await expect(page.getByRole('button', { name: 'Download .docx' })).toBeVisible();
-  await expect(translateButton(page)).toHaveCount(0);
-  await expect(versions(page)).toHaveCount(0);
 });

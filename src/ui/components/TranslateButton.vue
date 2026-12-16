@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { normalizeLanguage, type LlmProviderId } from '../../domain/transcript';
+import type { LlmProviderId } from '../../domain/transcript';
 import { gemmaWaitText } from '../../stores/localModel';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
@@ -10,7 +10,7 @@ import OpenSettingsButton from './OpenSettingsButton.vue';
 import TranslateDialog from './TranslateDialog.vue';
 
 // "Translate to English" and, while it runs, its progress in the actions row (DECISIONS.md D14).
-// Hidden for English transcripts: there is nothing to translate (D13: hidden rather than disabled).
+// Offered for English transcripts too: a recording in two languages can be taken for an English one (D68).
 // Once turns have changed since the translation, it updates the English of those turns only (D39).
 const transcript = useTranscriptStore();
 const translation = useTranslationStore();
@@ -20,12 +20,7 @@ const mainButton = useTemplateRef<HTMLButtonElement>('mainButton');
 const statusLine = useTemplateRef<HTMLElement>('statusLine');
 const resumeButton = useTemplateRef<HTMLButtonElement>('resumeButton');
 
-const available = computed(() => {
-  const doc = transcript.doc;
-  return (
-    doc !== null && doc.turns.length > 0 && normalizeLanguage(doc.result.languageCode) !== 'en'
-  );
-});
+const available = computed(() => (transcript.doc?.turns.length ?? 0) > 0);
 const hasTranslation = computed(() => transcript.doc?.translations.en !== undefined);
 const mode = computed(() => {
   if (!hasTranslation.value) return 'new';

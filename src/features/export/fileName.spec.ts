@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeDoc } from '../../testing/transcriptDoc';
+import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
 import { exportFileName, fileBaseName, MAX_BASE_LENGTH } from './fileName';
 
 /** The German fixture doc with another source file name and/or language. */
@@ -35,6 +35,12 @@ describe('exportFileName', () => {
     expect(exportFileName(docNamed('review.wav', 'eng'), 'original')).toBe(
       'review - transcript (English).docx',
     );
+  });
+
+  it('gives the two versions of a translated English transcript different names (D68)', () => {
+    const doc = withTranslation(docNamed('review.wav', 'eng'));
+    expect(exportFileName(doc, 'original')).toBe('review - transcript.docx');
+    expect(exportFileName(doc, 'en')).toBe('review - transcript (English).docx');
   });
 
   it('names any language, and uses the code for one it has no name for', () => {

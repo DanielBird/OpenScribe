@@ -2,7 +2,7 @@
 // contain exactly the requested turn ids, or the batch is tried once more. A turn the second reply still leaves
 // empty keeps its original text (D42). The result records the text each turn was translated from (D39), so
 // English that a later edit makes out of date can be found and translated again.
-import { languageName, type TranscriptDoc } from '../../domain/transcript';
+import { languageName, normalizeLanguage, type TranscriptDoc } from '../../domain/transcript';
 import { currentTexts, turnSourceHashes, type TranslationTexts } from '../../domain/translation';
 import { ProviderError } from '../../providers/errors';
 import type { LlmProvider } from '../../providers/llm/types';
@@ -52,7 +52,11 @@ export async function translateTranscript(
   const completed = opts.resumeFrom ? currentTexts(opts.resumeFrom, doc.turns) : {};
   const sourceHashes = turnSourceHashes(doc.turns);
   const batches = makeBatches(doc.turns);
-  const system = systemPrompt(languageName(doc.result.languageCode));
+  // Translating an "English" transcript is for the other language in it, which isn't known (DECISIONS.md D68).
+  const { languageCode } = doc.result;
+  const system = systemPrompt(
+    normalizeLanguage(languageCode) === 'en' ? '' : languageName(languageCode),
+  );
   const glossary = doc.request.keyterms;
   const labels = new Map(doc.speakers.map((s) => [s.id, s.label]));
 

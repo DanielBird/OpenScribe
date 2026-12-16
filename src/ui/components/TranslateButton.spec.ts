@@ -82,11 +82,13 @@ describe('TranslateButton', () => {
     expect(dialog.props('changed')).toBe(2);
   });
 
-  it.each([
-    ['an English transcript', { result: { ...makeDoc().result, languageCode: 'eng' } }],
-    ['a transcript without speech', { speakers: [], turns: [] }],
-  ])('is not shown for %s', async (_, overrides) => {
-    await setup(makeDoc(overrides));
+  it('is shown for an English transcript, which can hold another language too (D68)', async () => {
+    await setup(makeDoc({ result: { ...makeDoc().result, languageCode: 'eng' } }));
+    expect(button('Translate to English')).toBeDefined();
+  });
+
+  it('is not shown for a transcript without speech', async () => {
+    await setup(makeDoc({ speakers: [], turns: [] }));
     expect(wrapper!.find('.translate').exists()).toBe(false);
   });
 

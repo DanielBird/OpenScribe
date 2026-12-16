@@ -9,8 +9,8 @@ export interface SessionTurn {
   speakerId: string;
   start: number; // seconds
   text: string; // original language
-  // The English translation; null for English sessions, untranslated ones, and a turn whose text changed since it
-  // was translated (DECISIONS.md D39).
+  // The English translation; null for untranslated sessions, and for a turn whose text changed since it was translated
+  // (DECISIONS.md D39). An English session has one if it was translated for the other language in it (D68).
   en: string | null;
 }
 
@@ -29,12 +29,8 @@ function isEnglish(languageCode: string): boolean {
   return normalizeLanguage(languageCode) === 'en';
 }
 
-/**
- * The turn texts of the English translation that are still current (DECISIONS.md D39), unless the session is in
- * English (then its text is the English).
- */
+/** The turn texts of the English translation that are still current (DECISIONS.md D39). */
 function translationTexts(doc: TranscriptDoc): Record<string, string> | null {
-  if (isEnglish(doc.result.languageCode)) return null;
   const en = doc.translations.en;
   return en ? currentTexts(en, doc.turns) : null;
 }
@@ -88,12 +84,17 @@ export function englishText(session: SessionText, turn: SessionTurn): string | n
   return turn.en ?? (isEnglishSession(session) ? turn.text : null);
 }
 
-/** True when the session isn't in English and some turn has no English text: it needs translating first. */
+/**
+ * True when some turn has no current English text: it needs translating first. An English session needs that only if it
+ * was translated before (DECISIONS.md D68).
+ */
 export function lacksEnglish(session: SessionText): boolean {
-  return !isEnglishSession(session) && session.turns.some((turn) => turn.en === null);
+  const { turns } = session;
+  if (isEnglishSession(session) && turns.every((turn) => turn.en === null)) return false;
+  return turns.some((turn) => turn.en === null);
 }
 
-/** True when the session isn't in English and has an English translation. */
+/** True when the session isn't in English and has an English translation: its English is "translated from" it. */
 export function isTranslatedSession(session: SessionText): boolean {
   return !isEnglishSession(session) && session.turns.some((turn) => turn.en !== null);
 }

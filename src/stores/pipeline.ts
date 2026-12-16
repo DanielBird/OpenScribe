@@ -74,12 +74,12 @@ interface JobRecord extends Omit<PipelineJob, 'progress' | 'gemma'> {
 }
 
 /**
- * True when the language isn't English and some turn has no current English text: never translated, or changed
- * since (DECISIONS.md D39).
+ * True when some turn has no current English text: never translated, or changed since (DECISIONS.md D39). An English
+ * transcript needs it only once it has a translation (D68).
  */
 export function needsTranslation(doc: TranscriptDoc): boolean {
-  if (normalizeLanguage(doc.result.languageCode) === 'en') return false;
-  return !doc.translations.en || staleTurnIds(doc).length > 0;
+  if (!doc.translations.en) return normalizeLanguage(doc.result.languageCode) !== 'en';
+  return staleTurnIds(doc).length > 0;
 }
 
 /**

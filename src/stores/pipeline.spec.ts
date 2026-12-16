@@ -173,6 +173,12 @@ describe('needsTranslation', () => {
     expect(needsTranslation(english('e'))).toBe(false);
   });
 
+  it('is true for an English transcript only once a translated turn changed (D68)', () => {
+    const translated = withSourceHashes(withTranslation(english('e')));
+    expect(needsTranslation(translated)).toBe(false);
+    expect(needsTranslation(withEditedTurn(translated, 't2', 'Danke.'))).toBe(true);
+  });
+
   it('is true when a turn changed since it was translated (D39)', () => {
     const translated = withSourceHashes(withTranslation(makeDoc()));
     expect(needsTranslation(translated)).toBe(false);

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { languageName } from '../../domain/transcript';
+import { originalLanguageName } from '../../domain/translation';
 import { useTranscriptStore } from '../../stores/transcript';
 
 // Original | English. Shown only once an English translation exists (D13: nothing to switch to before).
 const transcript = useTranscriptStore();
 
 const hasTranslation = computed(() => transcript.doc?.translations.en !== undefined);
-// "Original (German)", or "Original" when the language is not known.
+// "Original (German)", or "Original" when there is no other language to name.
 const original = computed(() => {
-  const language = transcript.doc ? languageName(transcript.doc.result.languageCode) : '';
+  const language = transcript.doc ? originalLanguageName(transcript.doc) : '';
   return language ? `Original (${language})` : 'Original';
 });
 </script>

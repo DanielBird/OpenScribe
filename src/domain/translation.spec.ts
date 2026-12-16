@@ -7,7 +7,8 @@ import {
   withTranslation,
 } from '../testing/transcriptDoc';
 import { hashText } from './hash';
-import { currentTexts, staleTurnIds, turnSourceHashes } from './translation';
+import type { TranscriptDoc } from './transcript';
+import { currentTexts, originalLanguageName, staleTurnIds, turnSourceHashes } from './translation';
 
 describe('turnSourceHashes', () => {
   it("hashes each turn's text, by turn id", () => {
@@ -62,9 +63,29 @@ describe('staleTurnIds', () => {
     expect(staleTurnIds(doc)).toEqual(['t2', 't3', 't4', 't5']);
   });
 
-  it('is empty without a translation, and for an English transcript', () => {
+  it('is empty without a translation', () => {
     expect(staleTurnIds(makeDoc())).toEqual([]);
+  });
+
+  it('lists the changed turns of a translated English transcript too (D68)', () => {
     const doc = withEditedTurn(withSourceHashes(withTranslation(makeDoc())), 't2', 'Thanks.');
-    expect(staleTurnIds({ ...doc, result: { ...doc.result, languageCode: 'en' } })).toEqual([]);
+    expect(staleTurnIds({ ...doc, result: { ...doc.result, languageCode: 'en' } })).toEqual(['t2']);
+  });
+});
+
+describe('originalLanguageName', () => {
+  const inLanguage = (doc: TranscriptDoc, languageCode: string): TranscriptDoc => ({
+    ...doc,
+    result: { ...doc.result, languageCode },
+  });
+
+  it('names the language, or nothing when it is not known', () => {
+    expect(originalLanguageName(withTranslation(makeDoc()))).toBe('German');
+    expect(originalLanguageName(inLanguage(makeDoc(), ''))).toBe('');
+  });
+
+  it('names English only without a translation (D68)', () => {
+    expect(originalLanguageName(inLanguage(makeDoc(), 'eng'))).toBe('English');
+    expect(originalLanguageName(inLanguage(withTranslation(makeDoc()), 'eng'))).toBe('');
   });
 });

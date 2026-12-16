@@ -8,8 +8,8 @@ import {
 } from './transcript';
 
 /**
- * Assembles the canonical TranscriptDoc from a provider result plus what was sent. A result without a language code
- * takes the language chosen on Setup, if one was.
+ * Assembles the canonical TranscriptDoc from a provider result plus what was sent. A language chosen on Setup wins over
+ * the one the engine reports: in an interview held through an interpreter, that can be the interviewer's (D68).
  */
 export function buildTranscriptDoc(
   norm: NormalizedTranscription,
@@ -29,8 +29,7 @@ export function buildTranscriptDoc(
     request,
     result: {
       providerTranscriptId: norm.providerTranscriptId,
-      languageCode:
-        norm.languageCode || (request.languageHint === 'auto' ? '' : request.languageHint),
+      languageCode: request.languageHint === 'auto' ? norm.languageCode : request.languageHint,
       languageProbability: norm.languageProbability,
       audioDurationSec: norm.audioDurationSec,
     },

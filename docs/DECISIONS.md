@@ -146,7 +146,7 @@ is slower, but our payloads (one transcript, a few translation batches) are smal
 - **Consequences (D13):**
   - With a translation present, the button reads **Re-translate…** and the same dialog says *"This replaces the
     English translation."*. There is no second "Replace…?" dialog.
-  - **Translate** is hidden, not disabled, for English transcripts.
+  - **Translate** is hidden, not disabled, for English transcripts. *(Changed 2026-12-16 by D68: it is always offered.)*
   - The Original | English switch appears only once a translation exists.
   - The phase file's draft had all three the other way.
 
@@ -1510,3 +1510,20 @@ summarise them.
   - Where it is blocked, nothing is gained over D3, but **Remember keys** still works. DPAPI could encrypt them later.
   - Uninstalling leaves the entries: **Forget all keys** first.
   - On a Windows account that people share, a key stays for the next person unless the box is unticked. Settings says so.
+
+### D68 — The chosen language wins, and Translate is always offered (2026-12-16)
+- **Decision:** a language chosen on Setup is the transcript's language, whatever the engine reports.
+  **Translate to English** is offered for every transcript with speech, also an English one. This replaces D14's
+  "hidden for English transcripts".
+- **Why:** the maintainer transcribed an interview held through an interpreter (English interviewer, German interpreter
+  and respondent) with German chosen. The engine reported English, which replaced the choice, so Translate was
+  hidden and the summary was made from untranslated German. One code can't describe a recording in two languages, and with
+  Auto-detect there is no choice to go by.
+- **Consequences:**
+  - An English transcript's translation counts as its English everywhere: search, summaries, quotes, and which turns are
+    out of date (D39). Its quotes don't say "translated from English".
+  - **Add to project** still translates by itself only if the language isn't English, or a translated turn has changed.
+    A two-language recording that Auto-detect calls English is translated on Output first.
+  - The translation prompt leaves out the source language when it is English, and the version switch, the export dialog and
+    the Word file call the original just "Original", so the two versions don't share a name.
+  - Transcripts saved before this keep the language that was reported.

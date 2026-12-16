@@ -56,19 +56,19 @@ describe('buildTranscriptDoc', () => {
     });
   });
 
-  it('takes the chosen language when the result has no language code, and leaves Auto empty', () => {
+  it('takes the chosen language, whatever the engine reports, and leaves Auto empty without a code', () => {
     const { language_code: _omitted, ...withoutCode } = twoSpeakers;
     const norm = toNormalized(withoutCode);
     const languageOf = (languageHint: string) =>
       buildTranscriptDoc(norm, source, { ...request, languageHint }).result.languageCode;
     expect(languageOf('de')).toBe('de');
     expect(languageOf('auto')).toBe('');
-    // A code the result has wins over the hint.
-    const german = buildTranscriptDoc(toNormalized(twoSpeakers), source, {
+    // An interview through an interpreter can be reported in the interviewer's language (D68).
+    const chosen = buildTranscriptDoc(toNormalized(twoSpeakers), source, {
       ...request,
       languageHint: 'es',
     });
-    expect(german.result.languageCode).toBe('deu');
+    expect(chosen.result.languageCode).toBe('es');
   });
 
   it('uses crypto.randomUUID and the current time by default', () => {

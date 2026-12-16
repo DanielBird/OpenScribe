@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { languageName, type TranscriptVersion } from '../../domain/transcript';
+import type { TranscriptVersion } from '../../domain/transcript';
+import { originalLanguageName } from '../../domain/translation';
 import { useExportStore } from '../../stores/export';
 import { useTranscriptStore } from '../../stores/transcript';
 import IconDownload from '../icons/IconDownload.vue';
@@ -15,9 +16,7 @@ const transcript = useTranscriptStore();
 const label = __DESKTOP__ ? 'Save as .docx' : 'Download .docx';
 
 const choosing = ref(false);
-const language = computed(() =>
-  transcript.doc ? languageName(transcript.doc.result.languageCode) : '',
-);
+const language = computed(() => (transcript.doc ? originalLanguageName(transcript.doc) : ''));
 
 function onClick(): void {
   // aria-disabled rather than disabled while busy, so the button keeps keyboard focus.

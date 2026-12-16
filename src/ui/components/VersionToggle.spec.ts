@@ -32,9 +32,12 @@ describe('VersionToggle', () => {
     expect(wrapper.find('[role="group"]').exists()).toBe(false);
   });
 
-  it('says only "Original" when the language is not known', async () => {
+  it.each([
+    ['is not known', ''],
+    ['is English, as both versions would be (D68)', 'eng'],
+  ])('says only "Original" when the language %s', async (_, languageCode) => {
     const doc = withTranslation(makeDoc());
-    await useTranscriptStore().setDoc({ ...doc, result: { ...doc.result, languageCode: '' } });
+    await useTranscriptStore().setDoc({ ...doc, result: { ...doc.result, languageCode } });
     wrapper = mount(VersionToggle);
     expect(buttons().map((b) => b.text())).toEqual(['Original', 'English']);
   });

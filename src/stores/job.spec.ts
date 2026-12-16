@@ -150,7 +150,7 @@ describe('job store', () => {
       });
       expect(doc.speakers).toHaveLength(2);
       expect(doc.turns).toHaveLength(5);
-      expect(doc.result.languageCode).toBe('deu');
+      expect(doc.result.languageCode).toBe('de');
     });
 
     it("attaches the run's file for playback", async () => {

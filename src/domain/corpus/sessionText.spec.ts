@@ -116,13 +116,19 @@ describe('toSessionText', () => {
       expect(lacksEnglish(session)).toBe(false);
     });
 
-    it('ignores a translation', () => {
+    it('uses a translation, made for the other language in it (D68)', () => {
       const session = toSessionText(withTranslation(englishDoc()));
+      // Its quotes aren't "translated from English".
       expect(isTranslatedSession(session)).toBe(false);
+      expect(lacksEnglish(session)).toBe(false);
       for (const turn of session.turns) {
-        expect(turn.en).toBeNull();
-        expect(englishText(session, turn)).toBe(turn.text);
+        expect(englishText(session, turn)).toBe(TEST_TRANSLATION_TEXTS[turn.id]);
       }
+    });
+
+    it('lacks English once a translated turn has changed (D68)', () => {
+      const doc = withSourceHashes(withTranslation(englishDoc()));
+      expect(lacksEnglish(toSessionText(withEditedTurn(doc, 't3', 'Wie lange?')))).toBe(true);
     });
 
     it.each(['en', 'eng', 'en-GB', 'EN'])('recognises the language code %s', (languageCode) => {
@@ -202,7 +208,7 @@ describe('transcriptHash', () => {
     expect(toSessionText(edited).transcriptHash).toBe(transcriptHash(edited));
   });
 
-  it('ignores a translation of an English session', () => {
-    expect(transcriptHash(withTranslation(englishDoc()))).toBe(transcriptHash(englishDoc()));
+  it('changes when an English session is translated (D68)', () => {
+    expect(transcriptHash(withTranslation(englishDoc()))).not.toBe(transcriptHash(englishDoc()));
   });
 });
