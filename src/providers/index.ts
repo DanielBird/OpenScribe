@@ -2,23 +2,22 @@
 import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcript';
 import { FOUNDRY_MESSAGES } from './foundry/errors';
 import {
+  deploymentOf,
   FOUNDRY_CLAUDE_MODELS,
-  isFoundryClaudeModel,
   type FoundryClaudeModel,
+  type FoundryClaudeSetup,
   type FoundryConnection,
-  type FoundryDeployment,
   type FoundrySetup,
 } from './foundry/types';
 import { claudeProviderOn, createClaudeProvider, verifyClaudeKey } from './llm/claude';
 import { claudeAgentOn, createClaudeAgent } from './llm/claudeAgent';
-import type { ClaudeService } from './llm/claudeService';
 import { foundryService, verifyFoundryClaude } from './llm/foundry/service';
 import { createGeminiProvider, verifyGeminiKey } from './llm/gemini';
 import { createGeminiAgent } from './llm/geminiAgent';
 import { createLocalAgent } from './llm/local/agent';
 import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
-import { createLocalLlmProvider, type LocalLlmOptions } from './llm/local/provider';
-import { recordedModel, type CatalogProviderId } from './llm/models';
+import { createLocalLlmProvider, type LocalLlmSetup } from './llm/local/provider';
+import { foundryModelId, type CatalogProviderId } from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import {
   createElevenLabsProvider,
@@ -149,81 +148,86 @@ export function setLocalLlmBridgeForTests(bridge: LocalLlmBridge | null): void {
 }
 
 /**
- * Asking for Gemma in the web build is a programming error: nothing there offers it. Each `local` case below sits
- * behind `__DESKTOP__`, as the local transcription provider's does, so the web build leaves Gemma's code out.
+ * Asking for Gemma in the web build is a programming error: nothing there offers it. Both `local` factories below sit
+ * behind `__DESKTOP__`, as the local transcription provider does, so the web build leaves Gemma's code out.
  */
 const GEMMA_IS_DESKTOP_ONLY = 'Gemma on this computer is only in the desktop app';
 
 const FOUNDRY_IS_DESKTOP_ONLY = 'Claude in Foundry is only in the desktop app';
 
-/** What one provider needs beyond a key and a model. The others ignore it. */
-export interface LlmProviderOptions {
-  /** Gemma on this computer (Phase 40): the card to run on and what the request is doing. */
-  local?: LocalLlmOptions;
-  /** Claude in Foundry (Phase 42): the resource, how to sign in to it, and its deployments. Its key isn't in `apiKey`. */
-  foundry?: FoundrySetup;
-}
-
-/** The deployment of `model`, or `null` when the user has set none up. */
-function deploymentOf(
-  { deployments }: FoundrySetup,
-  model: FoundryClaudeModel,
-): FoundryDeployment | null {
-  const name = deployments[model];
-  return name === undefined ? null : { name, model };
+/** A provider that needs only the user's key. `model` is the model that work records. */
+export interface KeyedLlmSetup {
+  apiKey: string;
+  model: string;
 }
 
 /**
- * Claude on the deployment that runs `model`, a Claude model's own id. Work records `model`, so one without a deployment
- * is a programming error: the caller says what Settings lacks before it asks.
+ * What each language model provider needs to run, its model included. Once `LlmProviderId` has a new provider, the code
+ * doesn't compile until it is here, in `llmFactories` below and in `llmSetupFor` (stores/llmRequest.ts).
  */
-function foundryServiceFor(model: string, setup: FoundrySetup | undefined): ClaudeService {
-  if (!setup) throw new Error('Claude in Foundry needs its setup');
-  const deployment = isFoundryClaudeModel(model) ? deploymentOf(setup, model) : null;
-  if (!deployment) throw new Error(`Foundry has no deployment of ${model}`);
-  return foundryService(setup, deployment);
+export interface LlmSetups {
+  claude: KeyedLlmSetup;
+  gemini: KeyedLlmSetup;
+  /** Claude in Foundry (Phase 42). Its model is the one its deployment runs. */
+  foundry: FoundryClaudeSetup;
+  /** Gemma on this computer (Phase 40): the card to run on and what the request is doing. */
+  local: LocalLlmSetup;
 }
 
-export type LlmProviderFactory = (
-  id: LlmProviderId,
-  apiKey: string,
-  model: string,
-  options?: LlmProviderOptions,
-) => LlmProvider;
+/** A provider with its own setup: one of `LlmSetups`, or the one of provider `P`. */
+export type LlmSetup<P extends LlmProviderId = LlmProviderId> = {
+  [K in P]: { id: K; setup: LlmSetups[K] };
+}[P];
 
-const createLlmProvider: LlmProviderFactory = (id, apiKey, model, options = {}) => {
-  switch (id) {
-    case 'claude':
-      return createClaudeProvider({ apiKey, model });
-    case 'gemini':
-      return createGeminiProvider({ apiKey, model });
-    case 'foundry':
-      if (__DESKTOP__) {
-        return claudeProviderOn(foundryServiceFor(model, options.foundry), model);
-      }
-      throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
-    case 'local':
-      if (__DESKTOP__) {
-        const bridge = getLocalLlmBridge();
-        if (bridge) return createLocalLlmProvider({ ...options.local, bridge, model });
-      }
-      throw new Error(GEMMA_IS_DESKTOP_ONLY);
-  }
+/** The two things a provider can be made as, from the same setup. */
+interface LlmFactories<Setup> {
+  /** For translation and summaries. */
+  provider(setup: Setup): LlmProvider;
+  /** For the project chat. */
+  agent(setup: Setup): AgentProvider;
+}
+
+const llmFactories: { [P in LlmProviderId]: LlmFactories<LlmSetups[P]> } = {
+  claude: { provider: createClaudeProvider, agent: createClaudeAgent },
+  gemini: { provider: createGeminiProvider, agent: createGeminiAgent },
+  foundry: {
+    provider(setup) {
+      if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+      return claudeProviderOn(foundryService(setup, setup.deployment), setup.deployment.model);
+    },
+    // Its model says that it runs in Foundry, so a chat started there never goes on at Anthropic, or the other way round.
+    agent(setup) {
+      if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
+      const { deployment } = setup;
+      return claudeAgentOn(foundryService(setup, deployment), foundryModelId(deployment.model));
+    },
+  },
+  local: {
+    provider(setup) {
+      const bridge = __DESKTOP__ ? getLocalLlmBridge() : null;
+      if (!__DESKTOP__ || !bridge) throw new Error(GEMMA_IS_DESKTOP_ONLY);
+      return createLocalLlmProvider({ ...setup, bridge });
+    },
+    agent(setup) {
+      const bridge = __DESKTOP__ ? getLocalLlmBridge() : null;
+      if (!__DESKTOP__ || !bridge) throw new Error(GEMMA_IS_DESKTOP_ONLY);
+      return createLocalAgent({ ...setup, bridge });
+    },
+  },
 };
 
+const createLlmProvider = <P extends LlmProviderId>(llm: LlmSetup<P>): LlmProvider =>
+  llmFactories[llm.id].provider(llm.setup);
+
+export type LlmProviderFactory = (llm: LlmSetup) => LlmProvider;
 let llmFactoryOverride: LlmProviderFactory | null = null;
 
 /**
  * Claude or Gemini (DECISIONS.md D7, D11), with the user's key; Claude in the user's Foundry resource (D66); or Gemma on
- * this computer (D63), with no key. `model` is the model that work records.
+ * this computer (D63), with no key.
  */
-export function getLlmProvider(
-  id: LlmProviderId,
-  apiKey: string,
-  model: string,
-  options?: LlmProviderOptions,
-): LlmProvider {
-  return (llmFactoryOverride ?? createLlmProvider)(id, apiKey, model, options);
+export function getLlmProvider(llm: LlmSetup): LlmProvider {
+  return (llmFactoryOverride ?? createLlmProvider)(llm);
 }
 
 /** Replaces the provider factory in tests; `null` restores the real one. */
@@ -231,32 +235,21 @@ export function setLlmProviderFactoryForTests(f: LlmProviderFactory | null): voi
   llmFactoryOverride = f;
 }
 
-export type AgentProviderFactory = (
-  id: LlmProviderId,
-  apiKey: string,
-  model: string,
-  options?: LlmProviderOptions,
-) => AgentProvider;
+const createAgentProvider = <P extends LlmProviderId>(llm: LlmSetup<P>): AgentProvider =>
+  llmFactories[llm.id].agent(llm.setup);
 
-const createAgentProvider: AgentProviderFactory = (id, apiKey, model, options = {}) => {
-  switch (id) {
-    case 'claude':
-      return createClaudeAgent({ apiKey, model });
-    case 'gemini':
-      return createGeminiAgent({ apiKey, model });
-    case 'foundry':
-      if (__DESKTOP__) {
-        return claudeAgentOn(foundryServiceFor(recordedModel(model), options.foundry), model);
-      }
-      throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
-    case 'local':
-      if (__DESKTOP__) {
-        const bridge = getLocalLlmBridge();
-        if (bridge) return createLocalAgent({ ...options.local, bridge, model });
-      }
-      throw new Error(GEMMA_IS_DESKTOP_ONLY);
-  }
-};
+export type AgentProviderFactory = (llm: LlmSetup) => AgentProvider;
+let agentFactoryOverride: AgentProviderFactory | null = null;
+
+/** The project agent (PROJECTS.md §5.5) on the same providers as `getLlmProvider` (DECISIONS.md D26, D63, D66). */
+export function getAgentProvider(llm: LlmSetup): AgentProvider {
+  return (agentFactoryOverride ?? createAgentProvider)(llm);
+}
+
+/** Replaces the agent factory in tests; `null` restores the real one. */
+export function setAgentProviderFactoryForTests(f: AgentProviderFactory | null): void {
+  agentFactoryOverride = f;
+}
 
 /** Checks a Claude or Gemini key without sending any text. Rejects only when `signal` aborts. */
 export function verifyLlmKey(
@@ -314,25 +307,4 @@ export async function verifyFoundry(
     ),
   ]);
   return { speech, claude };
-}
-
-let agentFactoryOverride: AgentProviderFactory | null = null;
-
-/**
- * The project agent (PROJECTS.md §5.5): Claude or Gemini (DECISIONS.md D26), with the user's key; Claude in the
- * user's Foundry resource (D66), where `model` is a `foundryModelId(…)`; or Gemma on this computer (D63), with
- * no key.
- */
-export function getAgentProvider(
-  id: LlmProviderId,
-  apiKey: string,
-  model: string,
-  options?: LlmProviderOptions,
-): AgentProvider {
-  return (agentFactoryOverride ?? createAgentProvider)(id, apiKey, model, options);
-}
-
-/** Replaces the agent factory in tests; `null` restores the real one. */
-export function setAgentProviderFactoryForTests(f: AgentProviderFactory | null): void {
-  agentFactoryOverride = f;
 }

@@ -25,15 +25,15 @@ export type LocalLlmActivity =
   | { state: 'reading'; done: number; total: number }
   | { state: 'writing' };
 
-export interface LocalLlmOptions {
+export interface LocalLlmSetup {
+  model: string;
   /** The saved card (`llmDevice`); null or left out is the default card (decision 5). */
   device?: GpuChoice | null;
   onActivity?: (activity: LocalLlmActivity) => void;
 }
 
-export interface LocalProviderOptions extends LocalLlmOptions {
+export interface LocalProviderOptions extends LocalLlmSetup {
   bridge: LocalLlmBridge;
-  model: string;
 }
 
 /**

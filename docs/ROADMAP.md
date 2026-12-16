@@ -109,7 +109,7 @@ src/
     settings.ts                 keys (via storage/secrets) + Verify key, prefs, selected File + file check
     glossary.ts                 term list, persisted on every change
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
-    llmRequest.ts               the same for a request to a language model
+    llmRequest.ts               the same for each language model provider
     foundryCheck.ts             Verify for Microsoft Foundry (desktop): the last check's results
     job.ts                      transcription job state machine; the last local run's timings
     transcript.ts               current TranscriptDoc (shallowRef), view version, speaker renames, text edits,
@@ -151,8 +151,8 @@ src/
     chat.ts                     ChatFile (a saved chat, D29), its file name, chatTitle, historyOf, parseChatCommand,
                                 randomAuthorName
   providers/
-    index.ts                    getTranscriptionProvider, getLlmProvider, getAgentProvider(provider, …) (+ test overrides);
-                                EngineSetups (what each engine alone needs), transcribeWith
+    index.ts                    getTranscriptionProvider, getLlmProvider(setup), getAgentProvider(setup) (+ test overrides);
+                                EngineSetups and LlmSetups (what each engine or provider alone needs), transcribeWith
     errors.ts                   ProviderError (kind, status, userMessage, retryable), redactSecret, withoutSecret
     foundry/                    the user's Foundry resource, desktop only (D66): resource.ts (its name and the two
                                 addresses), auth.ts (how both halves sign in), types.ts, errors.ts

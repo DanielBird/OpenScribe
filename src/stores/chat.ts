@@ -37,7 +37,7 @@ import {
 } from '../providers/llm/types';
 import { FolderError, type FileStat } from '../storage/folder';
 import { sameStat } from '../storage/projectFiles';
-import { llmRequestFor, missingError } from './llmRequest';
+import { llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useProjectStore, type ProjectChat } from './project';
 import { useSettingsStore } from './settings';
@@ -296,15 +296,13 @@ export const useChatStore = defineStore('chat', () => {
     return m !== null && m.role !== 'user' && m.status === 'error' && m.error?.kind === 'auth';
   });
 
-  /** The agent for the chat's model, with Settings as they are now. Throws what Foundry needs while it can't run it. */
+  /** The agent for the chat's model, with Settings as they are now. Throws what its provider still needs. */
   function agentFor(frozenModel: string, isCurrent: () => boolean): AgentProvider {
-    const id = projectProviderOf(frozenModel);
-    const missing = id === 'foundry' ? missingError(settings, id, frozenModel, 'validation') : null;
-    if (missing) throw missing;
-    const { apiKey, options } = llmRequestFor(settings, id, (wait) => {
+    const found = llmSetupFor(projectProviderOf(frozenModel), frozenModel, settings, (wait) => {
       if (isCurrent()) gemma.value = wait;
     });
-    return getAgentProvider(id, apiKey, frozenModel, options);
+    if (found.missing) throw llmMissingError(found, 'validation');
+    return getAgentProvider(found.setup);
   }
 
   /**

@@ -11,6 +11,7 @@ import { usePipelineStore } from '../../stores/pipeline';
 import { PROJECT_MESSAGES, useProjectStore, type ProjectStatus } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
+import { askedFor } from '../../testing/llmSetup';
 import {
   folderMocks,
   recentEntry,
@@ -483,9 +484,8 @@ describe('AddToProjectDialog', () => {
     });
 
     it('is locked while the pipeline works, and can still add to the open project', async () => {
-      setLlmProviderFactoryForTests((id, _key, model): LlmProvider => ({
-        id,
-        model,
+      setLlmProviderFactoryForTests((llm): LlmProvider => ({
+        ...askedFor(llm),
         generateStructured: () => new Promise(() => undefined),
       }));
       const session = { ...englishDoc(), id: 'cccccccc-0000-4000-8000-000000000000' };

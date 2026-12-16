@@ -9,7 +9,7 @@ import {
   verifyFoundry,
 } from './index';
 import { FOUNDRY_MESSAGES } from './foundry/errors';
-import type { FoundrySetup } from './foundry/types';
+import type { FoundryClaudeSetup, FoundrySetup } from './foundry/types';
 import { noDeployment } from './llm/foundry/errors';
 import { FOUNDRY_CLAUDE_OK } from './llm/foundry/service';
 import { LOCAL_MODEL } from './llm/models';
@@ -32,7 +32,11 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     deployments: { 'claude-sonnet-5-5': 'team-claude' },
   };
   const MODEL = 'claude-sonnet-5-5';
-  const CHAT_MODEL = 'foundry:claude-sonnet-5-5';
+  const setup: FoundryClaudeSetup = {
+    resource: foundry.resource,
+    auth: foundry.auth,
+    deployment: { name: 'team-claude', model: MODEL },
+  };
 
   it('transcribes in the desktop app, with one provider for every run', () => {
     vi.stubGlobal('__DESKTOP__', true);
@@ -44,8 +48,8 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   it('is not in the web build, and never another provider instead', async () => {
     const message = /only in the desktop app/;
     expect(() => getTranscriptionProvider('foundry')).toThrow(message);
-    expect(() => getLlmProvider('foundry', '', MODEL, { foundry })).toThrow(message);
-    expect(() => getAgentProvider('foundry', '', CHAT_MODEL, { foundry })).toThrow(message);
+    expect(() => getLlmProvider({ id: 'foundry', setup })).toThrow(message);
+    expect(() => getAgentProvider({ id: 'foundry', setup })).toThrow(message);
     const { signal } = new AbortController();
     await expect(verifyFoundry(foundry, signal)).rejects.toThrow(message);
   });
@@ -58,30 +62,28 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
 
   it('makes Claude on its deployment in the desktop app, named by its Claude model', () => {
     vi.stubGlobal('__DESKTOP__', true);
-    const provider = getLlmProvider('foundry', '', MODEL, { foundry });
+    const provider = getLlmProvider({ id: 'foundry', setup });
     expect([provider.id, provider.model]).toEqual(['foundry', MODEL]);
-    expect(getAgentProvider('foundry', '', CHAT_MODEL, { foundry }).model).toBe(CHAT_MODEL);
+    // A chat's model says that it runs in Foundry, so it can't go on at Anthropic.
+    expect(getAgentProvider({ id: 'foundry', setup }).model).toBe('foundry:claude-sonnet-5-5');
   });
 
-  it('refuses a model without a deployment, or no setup', () => {
-    vi.stubGlobal('__DESKTOP__', true);
-    const opus = 'claude-opus-5-5';
-    expect(() => getLlmProvider('foundry', '', opus, { foundry })).toThrow(
-      /no deployment of claude-opus/,
-    );
-    expect(() => getAgentProvider('foundry', '', `foundry:${opus}`, { foundry })).toThrow(
-      /no deployment of claude-opus/,
-    );
-    expect(() => getLlmProvider('foundry', '', MODEL)).toThrow(/needs its setup/);
-    expect(() => getAgentProvider('foundry', '', CHAT_MODEL)).toThrow(/needs its setup/);
+  it('can’t be asked for without its own setup: `npm run typecheck` fails if one of these compiles', () => {
+    const unsound = () => [
+      // @ts-expect-error: no setup
+      getLlmProvider({ id: 'foundry' }),
+      // @ts-expect-error: a key and a model are another provider's setup
+      getLlmProvider({ id: 'foundry', setup: { apiKey: 'test-key', model: MODEL } }),
+      // @ts-expect-error: no deployment, so nothing says where the model runs
+      getAgentProvider({ id: 'foundry', setup: foundry }),
+      // @ts-expect-error: Foundry's setup for a provider that needs a key
+      getAgentProvider({ id: 'claude', setup }),
+    ];
+    expect(unsound).toBeTypeOf('function');
   });
 
   it('sends each model to its own deployment', async () => {
     vi.stubGlobal('__DESKTOP__', true);
-    const both: FoundrySetup = {
-      ...foundry,
-      deployments: { 'claude-sonnet-5-5': 'team-sonnet', 'claude-opus-5-5': 'team-opus' },
-    };
     const sent: unknown[] = [];
     vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
       sent.push((JSON.parse(String(init?.body)) as { model: unknown }).model);
@@ -89,8 +91,11 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     });
     const { z } = await import('../lib/zod');
     const request = { system: 's', input: 'i', schema: z.object({}), schemaName: 'x' };
-    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
-      const provider = getLlmProvider('foundry', '', model, { foundry: both });
+    for (const deployment of [
+      { name: 'team-opus', model: 'claude-opus-5-5' },
+      { name: 'team-sonnet', model: 'claude-sonnet-5-5' },
+    ] as const) {
+      const provider = getLlmProvider({ id: 'foundry', setup: { ...setup, deployment } });
       await expect(provider.generateStructured(request)).rejects.toThrow();
     }
     expect(sent).toEqual(['team-opus', 'team-sonnet']);
@@ -194,10 +199,13 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
 });
 
 describe('Gemma in the provider factories', () => {
+  const model = LOCAL_MODEL.id;
+
   it('is not in the web build', () => {
+    const message = /only in the desktop app/;
     expect(getLocalLlmBridge()).toBeNull();
-    expect(() => getLlmProvider('local', '', LOCAL_MODEL.id)).toThrow(/only in the desktop app/);
-    expect(() => getAgentProvider('local', '', LOCAL_MODEL.id)).toThrow(/only in the desktop app/);
+    expect(() => getLlmProvider({ id: 'local', setup: { model } })).toThrow(message);
+    expect(() => getAgentProvider({ id: 'local', setup: { model } })).toThrow(message);
   });
 
   it('runs on the desktop app’s bridge, on the card it is given', async () => {
@@ -205,7 +213,7 @@ describe('Gemma in the provider factories', () => {
     const bridge = fakeLlmBridge([{ tokens: textTokens('{"a":"b"}') }]);
     setLocalLlmBridgeForTests(bridge);
     const card = { name: 'Intel UHD 770', nth: 0 };
-    const provider = getLlmProvider('local', '', LOCAL_MODEL.id, { local: { device: card } });
+    const provider = getLlmProvider({ id: 'local', setup: { model, device: card } });
     expect(provider.id).toBe('local');
     const { z } = await import('../lib/zod');
     await expect(
@@ -217,11 +225,18 @@ describe('Gemma in the provider factories', () => {
       }),
     ).resolves.toEqual({ a: 'b' });
     expect(bridge.requests[0]?.device).toEqual(card);
-    expect(getAgentProvider('local', '', LOCAL_MODEL.id).model).toBe(LOCAL_MODEL.id);
+    expect(getAgentProvider({ id: 'local', setup: { model } }).model).toBe(model);
   });
 
   it('still builds Claude and Gemini by their ids', () => {
-    expect(getLlmProvider('claude', 'test-key', 'claude-sonnet-5-5').id).toBe('claude');
-    expect(getLlmProvider('gemini', 'test-key', 'gemini-4-hydrogen').id).toBe('gemini');
+    for (const [id, name] of [
+      ['claude', 'claude-sonnet-5-5'],
+      ['gemini', 'gemini-4-hydrogen'],
+    ] as const) {
+      const llm = { id, setup: { apiKey: 'test-key', model: name } };
+      const provider = getLlmProvider(llm);
+      expect([provider.id, provider.model]).toEqual([id, name]);
+      expect(getAgentProvider(llm).model).toBe(name);
+    }
   });
 });

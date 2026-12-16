@@ -9,13 +9,14 @@ import type { TranscriptDoc } from '../domain/transcript';
 import { staleTurnIds } from '../domain/translation';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
-import type { FoundrySetup } from '../providers/foundry/types';
-import type { LocalLlmOptions } from '../providers/llm/local/provider';
+import type { FoundryClaudeSetup } from '../providers/foundry/types';
+import type { LocalLlmSetup } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { clearCorpusCache } from '../storage/corpusCache';
 import { clearLastTranscript, saveTranscriptLink } from '../storage/idb';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
+import { askedFor } from '../testing/llmSetup';
 import { rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
@@ -64,12 +65,13 @@ function fakeClaude(folder: MemoryFolder | null = null) {
   const writesAt: number[] = [];
   const state: {
     respond: Respond | null;
-    local: LocalLlmOptions | undefined;
-    foundry: FoundrySetup | undefined;
+    local: LocalLlmSetup | undefined;
+    foundry: FoundryClaudeSetup | undefined;
   } = { respond: null, local: undefined, foundry: undefined };
-  setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
-    state.local = options?.local;
-    state.foundry = options?.foundry;
+  setLlmProviderFactoryForTests((llm): LlmProvider => {
+    const { id, apiKey, model } = askedFor(llm);
+    state.local = llm.id === 'local' ? llm.setup : undefined;
+    state.foundry = llm.id === 'foundry' ? llm.setup : undefined;
     return {
       id,
       model,
@@ -844,7 +846,11 @@ describe('Summarise in Project mode', () => {
         ['foundry', 'claude-opus-5-5', ''],
         ['foundry', 'claude-opus-5-5', ''],
       ]);
-      expect(llm.state.foundry).toEqual(settings.foundry);
+      expect(llm.state.foundry).toEqual({
+        resource: 'contoso',
+        auth: { kind: 'key', key: 'test-key-foundry' },
+        deployment: { name: TEST_DEPLOYMENT, model: 'claude-opus-5-5' },
+      });
       const made = { provider: 'foundry', model: 'claude-opus-5-5' };
       expect(docOf(folder, doc).translations.en).toMatchObject(made);
       expect(summaryOf(folder, doc)).toMatchObject(made);

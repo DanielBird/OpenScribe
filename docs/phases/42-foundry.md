@@ -1311,3 +1311,18 @@ error said that it doesn't support `maxSpeakers` yet. As decision 5 planned for 
 - **`ProviderError.opts.retryOnceFixed`** replaces JobStatus's own rule for Foundry's 401, 403 and 404 and its missing setup.
 - **Two safeguards changed, neither reachable from the UI:** a run without its key or setup is refused before anything is sent, and the
   web build throws for `local` instead of using ElevenLabs.
+
+**2026-12-16, each language model provider's settings in a type of its own** (the same change for the language models; not committed).
+Earlier entries here that name `LlmProviderOptions`, `llmRequestFor` or `missingError` are history.
+- **`getLlmProvider` and `getAgentProvider` take one `LlmSetup`:** the provider's id with its own setup, model included, from `LlmSetups`
+  (`providers/index.ts`). Claude and Gemini take a key, Foundry its connection and one deployment, Gemma its card. No provider gets
+  an empty key, and a missing Foundry setup or deployment no longer compiles, so the factories' runtime checks for them are gone.
+- **The model has one meaning.** Foundry's comes from its deployment. The agent adds the `foundry:` prefix itself, for the chat.
+- **`stores/llmRequest.ts` makes the setups** (`llmSetupFor`), or says what is missing (`llmMissingError`). `settings.llmMissing` and
+  `foundryRuns` ask it too.
+- **A new provider** starts in `LlmProviderId`. The code then doesn't compile until it has a setup, its factories and an `llmSetupFor`
+  case. The rules about limits, queue stops and readiness are still spread over the stores and the dialogs.
+- **One safeguard changed, not reachable from the UI:** a chat question without the Claude or Gemini key is refused with "Enter your …
+  API key first." before a provider is made. It used to reach the SDK.
+- **`stores/llmProviders.spec.ts`** runs translation, summaries and the chat from Settings to the request, with the real factories, for
+  all four providers.

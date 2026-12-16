@@ -11,6 +11,7 @@ import { resetKeysForTests } from '../../storage/secrets';
 import { CHAT_MESSAGES, useChatStore } from '../../stores/chat';
 import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
+import { askedFor } from '../../testing/llmSetup';
 import { setUpFoundry } from '../../testing/foundry';
 import { COLLEAGUE, makeChatFile, makeProjectFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
@@ -55,7 +56,8 @@ describe('ChatPane', () => {
     held = null;
     made = [];
     let n = 0;
-    setAgentProviderFactoryForTests((id, _key, model) => {
+    setAgentProviderFactoryForTests((llm) => {
+      const { id, model } = askedFor(llm);
       made.push({ id, model });
       return {
         model,

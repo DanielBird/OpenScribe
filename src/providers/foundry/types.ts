@@ -26,7 +26,21 @@ export interface FoundryDeployment {
 /** The name of each Claude model's deployment. A model without one isn't deployed. */
 export type FoundryDeployments = Readonly<Partial<Record<FoundryClaudeModel, string>>>;
 
-/** A Foundry set up in Settings (decision 4): `settings.foundry`, and what the LLM factories take. */
+/** A Foundry set up in Settings (decision 4): `settings.foundry`. */
 export interface FoundrySetup extends FoundryConnection {
   deployments: FoundryDeployments;
+}
+
+/** The deployment of `model`, or `null` when the user has set none up. */
+export function deploymentOf(
+  { deployments }: FoundrySetup,
+  model: FoundryClaudeModel,
+): FoundryDeployment | null {
+  const name = deployments[model];
+  return name === undefined ? null : { name, model };
+}
+
+/** What Claude in Foundry needs for a request: the resource, how to sign in, and the deployment that runs the model. */
+export interface FoundryClaudeSetup extends FoundryConnection {
+  deployment: FoundryDeployment;
 }

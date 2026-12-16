@@ -9,7 +9,7 @@ import {
 } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
 import { getLlmProvider } from '../providers/index';
-import { llmRequestFor, missingError } from './llmRequest';
+import { llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
@@ -63,26 +63,26 @@ export const useTranslationStore = defineStore('translation', () => {
     progress.value = null;
     gemma.value = null;
 
+    const ctrl = new AbortController();
+    // Cancel, a newer run or another transcript makes this run stale: its results are ignored.
+    const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
+
     // Read Settings now, not at start: Resume after an auth error uses the corrected key.
-    const missing = missingError(settings, wanted.providerId, wanted.model, 'validation');
-    if (missing) {
-      error.value = missing;
+    const found = llmSetupFor(wanted.providerId, wanted.model, settings, (wait) => {
+      if (isCurrent()) gemma.value = wait;
+    });
+    if (found.missing) {
+      error.value = llmMissingError(found, 'validation');
       status.value = 'error';
       return;
     }
 
-    const ctrl = new AbortController();
     controller = ctrl;
     status.value = 'running';
     unloadGuard.hold();
-    // Cancel, a newer run or another transcript makes this run stale: its results are ignored.
-    const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
 
     try {
-      const { apiKey, options } = llmRequestFor(settings, wanted.providerId, (wait) => {
-        if (isCurrent()) gemma.value = wait;
-      });
-      const provider = getLlmProvider(wanted.providerId, apiKey, wanted.model, options);
+      const provider = getLlmProvider(found.setup);
       const result = await translateTranscript(toRaw(doc), provider, {
         signal: ctrl.signal,
         resumeFrom,

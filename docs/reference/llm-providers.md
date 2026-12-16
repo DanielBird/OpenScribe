@@ -331,8 +331,8 @@ its reply (`AgentAdapter`).
 ## Project agent with Gemini (Phase 20)
 
 `src/providers/llm/geminiAgent.ts` (`createGeminiAgent`) implements the same `AgentProvider` contract as
-`claudeAgent.ts`, on the same loop (`agentLoop.ts`); `getAgentProvider(id, key, model)` picks one by the project
-model's provider. `askProject`, the
+`claudeAgent.ts`, on the same loop (`agentLoop.ts`); `getAgentProvider(setup)` makes the one its `LlmSetup`
+names, the project model's. `askProject`, the
 tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
 
 - **Loop: manual, streamed.** `ai.models.generateContentStream` per request, with `automaticFunctionCalling: {

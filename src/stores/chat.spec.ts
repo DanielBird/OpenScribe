@@ -7,9 +7,9 @@ import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer } from '../features/agent/answer';
 import { COMPACTED_LEAD, compactedHistory, compactPrompt } from '../features/agent/compact';
 import { AGENT_LIMITS, agentBudgetLimits } from '../features/agent/limits';
-import type { FoundrySetup } from '../providers/foundry/types';
-import type { LocalLlmOptions } from '../providers/llm/local/provider';
-import { LOCAL_MODEL } from '../providers/llm/models';
+import type { FoundryClaudeSetup } from '../providers/foundry/types';
+import type { LocalLlmSetup } from '../providers/llm/local/provider';
+import { foundryModelId, LOCAL_MODEL } from '../providers/llm/models';
 import { ProviderError } from '../providers/errors';
 import { setAgentProviderFactoryForTests } from '../providers/index';
 import type {
@@ -23,6 +23,7 @@ import { chatTitle, type ChatFile, type ChatFileAnswer } from '../domain/chat';
 import { FolderError, type FileStat } from '../storage/folder';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
+import { askedFor } from '../testing/llmSetup';
 import {
   COLLEAGUE,
   FUTURE_FIELD,
@@ -74,12 +75,15 @@ function fakeAgent(runs: Run[]) {
   const requests: AgentRunRequest[] = [];
   const made: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   const resumed: (readonly AgentExchange[])[] = [];
-  const locals: (LocalLlmOptions | undefined)[] = [];
-  const setups: (FoundrySetup | undefined)[] = [];
-  setAgentProviderFactoryForTests((id, apiKey, model, options) => {
-    made.push({ id, apiKey, model });
-    locals.push(options?.local);
-    setups.push(options?.foundry);
+  const locals: (LocalLlmSetup | undefined)[] = [];
+  const setups: (FoundryClaudeSetup | undefined)[] = [];
+  setAgentProviderFactoryForTests((llm) => {
+    const asked = askedFor(llm);
+    // As the real agent's: the chat's model says that it runs in Foundry.
+    const model = llm.id === 'foundry' ? foundryModelId(llm.setup.deployment.model) : asked.model;
+    made.push({ ...asked, model });
+    locals.push(llm.id === 'local' ? llm.setup : undefined);
+    setups.push(llm.id === 'foundry' ? llm.setup : undefined);
     return {
       model,
       run: (req) => {
@@ -605,10 +609,7 @@ describe('chat store', () => {
       settings.setFoundryDeployment('claude-sonnet-5-5', 'renamed');
       expect(chat.modelChanged).toBe(false);
       await chat.ask('Two');
-      expect(setups.map((s) => s?.deployments['claude-sonnet-5-5'])).toEqual([
-        TEST_DEPLOYMENT,
-        'renamed',
-      ]);
+      expect(setups.map((s) => s?.deployment.name)).toEqual([TEST_DEPLOYMENT, 'renamed']);
     });
 
     it('saves the Claude model in the chat, never the deployment', async () => {
@@ -636,7 +637,7 @@ describe('chat store', () => {
       expect(chat.modelChanged).toBe(false);
       await chat.ask('Three');
       expect(made[2]?.model).toBe('foundry:claude-opus-5-5');
-      expect(setups[2]?.deployments['claude-opus-5-5']).toBe('team-opus');
+      expect(setups[2]?.deployment).toEqual({ name: 'team-opus', model: 'claude-opus-5-5' });
     });
 
     it('offers Settings when its model’s deployment goes, and goes on once it is back', async () => {
@@ -772,6 +773,17 @@ describe('chat store', () => {
     settings.setKey('claude', 'test-key');
     expect(chat.needsKey).toBe(false);
     await chat.ask('One');
+    expect(chat.needsKey).toBe(true);
+  });
+
+  it('a question without the key says so, and asks no provider', async () => {
+    seedProject();
+    const { made } = fakeAgent([]);
+    useSettingsStore().setKey('claude', '');
+    const chat = useChatStore();
+    await chat.ask('One');
+    expect(made).toEqual([]);
+    expect(answer(chat).error?.userMessage).toBe('Enter your Claude API key first.');
     expect(chat.needsKey).toBe(true);
   });
 

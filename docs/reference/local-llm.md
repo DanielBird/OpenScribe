@@ -566,8 +566,8 @@ making way for a transcription.
 
 ## The page's provider (Task 6)
 
-`src/providers/llm/local/`, in the desktop build only: `getLlmProvider('local', …)` and `getAgentProvider('local', …)`
-in `src/providers/index.ts`, each behind `__DESKTOP__`. None of it is in the HTML file. Its modules do no work at
+`src/providers/llm/local/`, in the desktop build only: `getLlmProvider` and `getAgentProvider` with a `local`
+setup (`LocalLlmSetup`) in `src/providers/index.ts`, each behind `__DESKTOP__`. None of it is in the HTML file. Its modules do no work at
 import (AGENTS.md rule 1).
 
 | Module | What it does |

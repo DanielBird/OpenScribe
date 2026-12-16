@@ -5,13 +5,14 @@ import type { LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
 import { setLlmProviderFactoryForTests } from '../providers/index';
 import { LOCAL_LLM_MESSAGES } from '../providers/llm/local/errors';
-import type { FoundrySetup } from '../providers/foundry/types';
-import type { LocalLlmOptions } from '../providers/llm/local/provider';
+import type { FoundryClaudeSetup } from '../providers/foundry/types';
+import type { LocalLlmSetup } from '../providers/llm/local/provider';
 import type { LlmProvider, StructuredRequest } from '../providers/llm/types';
 import { saveLastTranscript } from '../storage/idb';
 import { staleTurnIds, turnSourceHashes } from '../domain/translation';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
+import { askedFor } from '../testing/llmSetup';
 import { makeDoc, makeLargeDoc, withSourceHashes, withTranslation } from '../testing/transcriptDoc';
 import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
@@ -39,12 +40,14 @@ function fakeProviders() {
   const calls: Call[] = [];
   const created: { id: LlmProviderId; apiKey: string; model: string }[] = [];
   /** Each provider's Gemma options: the card and the activity callback. */
-  const locals: (LocalLlmOptions | undefined)[] = [];
-  const setups: (FoundrySetup | undefined)[] = [];
-  setLlmProviderFactoryForTests((id, apiKey, model, options): LlmProvider => {
-    created.push({ id, apiKey, model });
-    locals.push(options?.local);
-    setups.push(options?.foundry);
+  const locals: (LocalLlmSetup | undefined)[] = [];
+  const setups: (FoundryClaudeSetup | undefined)[] = [];
+  setLlmProviderFactoryForTests((llm): LlmProvider => {
+    const asked = askedFor(llm);
+    const { id, model } = asked;
+    created.push(asked);
+    locals.push(llm.id === 'local' ? llm.setup : undefined);
+    setups.push(llm.id === 'foundry' ? llm.setup : undefined);
     return {
       id,
       model,
@@ -261,7 +264,13 @@ describe('translation store', () => {
       await running;
 
       expect(created).toEqual([{ id: 'foundry', apiKey: '', model: 'claude-opus-5-5' }]);
-      expect(setups).toEqual([settings.foundry]);
+      expect(setups).toEqual([
+        {
+          resource: 'contoso',
+          auth: { kind: 'key', key: 'test-key-foundry' },
+          deployment: { name: TEST_DEPLOYMENT, model: 'claude-opus-5-5' },
+        },
+      ]);
       const doc = useTranscriptStore().doc!;
       expect(doc.translations.en).toMatchObject({ provider: 'foundry', model: 'claude-opus-5-5' });
       expect(JSON.stringify(doc)).not.toContain(TEST_DEPLOYMENT);

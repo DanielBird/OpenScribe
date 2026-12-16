@@ -42,7 +42,6 @@ import {
   LOCAL_MODEL,
   PROJECT_MODELS,
   projectProviderOf,
-  recordedModel,
   replacementOf,
 } from '../providers/llm/models';
 import type { AgentEffort } from '../providers/llm/types';
@@ -50,6 +49,7 @@ import type { KeyCheckResult } from '../providers/transcription/types';
 import { readJson, removeKey, writeJson } from '../storage/local';
 import * as secrets from '../storage/secrets';
 import { KEY_PROVIDERS, type KeyFault, type KeyProvider, type KeyStatus } from '../storage/secrets';
+import { llmSetupFor } from './llmRequest';
 import { useSpeechPackStore } from './speechPack';
 import {
   setupFor,
@@ -562,17 +562,20 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /** Whether `model` can run in Foundry: a Claude model's own id, or its project model's. */
   function foundryRuns(model: string): boolean {
-    const id = recordedModel(model);
-    return isFoundryClaudeModel(id) && foundry.value?.deployments[id] !== undefined;
+    return llmMissing('foundry', model) === null;
   }
 
   /**
    * What `provider` still needs before a request to `model`: its key, or for Foundry its setup, which is more than a key
    * and includes the model's deployment. `null` for Gemma, whose own errors say that it isn't downloaded.
    */
-  function llmMissing(provider: LlmProviderId, model: string): 'key' | 'setup' | null {
-    if (provider === 'foundry') return foundryRuns(model) ? null : 'setup';
-    return isCatalogProvider(provider) && keyFor(provider).trim() === '' ? 'key' : null;
+  function llmMissing(provider: LlmProviderId, model: string): MissingSetup | null {
+    return llmSetupFor(provider, model, {
+      claudeKey: claudeKey.value,
+      geminiKey: geminiKey.value,
+      foundry: foundry.value,
+      llmDevice: llmDevice.value,
+    }).missing;
   }
   /**
    * What `engine` still needs before it can transcribe: ElevenLabs its key, Foundry its setup (decision 4). `null` when

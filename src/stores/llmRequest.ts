@@ -1,13 +1,25 @@
-// What a request to a language model takes from Settings, for the stores that make one: translation, the pipeline and
-// the chat. The one place that tells the providers apart by what they need (Phase 42, task 4).
-import { isCatalogProvider } from '../providers/llm/models';
+// What each language model provider takes from Settings, for the stores that make a request (translation, the pipeline and
+// the chat) and for Settings' own `llmMissing`: the counterpart of transcriptionRequest.ts. The one place that tells the
+// providers apart by what they need. Each provider's own type says what that is, so a setup that lacks something can't be
+// made (Phase 42, task 4).
 import type { CloudLlmProviderId, LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
-import type { LlmProviderOptions } from '../providers/index';
+import { deploymentOf, isFoundryClaudeModel, type FoundrySetup } from '../providers/foundry/types';
+import type { LlmSetup } from '../providers/index';
+import { recordedModel } from '../providers/llm/models';
+import type { GpuChoice } from '../providers/transcription/types';
 import { gemmaWaitOf, type GemmaWait } from './localModel';
-import type { useSettingsStore } from './settings';
+import type { MissingSetup } from './transcriptionRequest';
 
-type Settings = ReturnType<typeof useSettingsStore>;
+/** What the setups are made from. The settings store is one. */
+export interface LlmSettings {
+  readonly claudeKey: string;
+  readonly geminiKey: string;
+  /** `null` until Foundry is set up. */
+  readonly foundry: FoundrySetup | null;
+  /** The saved card for Gemma; none means the default card. */
+  readonly llmDevice: GpuChoice | undefined;
+}
 
 export const LLM_MISSING_MESSAGES = {
   claude: 'Enter your Claude API key first.',
@@ -19,42 +31,68 @@ export const LLM_MISSING_MESSAGES = {
 export const NO_FOUNDRY_DEPLOYMENT =
   'This model has no deployment. Add it under Microsoft Foundry in Settings.';
 
+/** What Settings lacks, and what to say about it. */
+export interface LlmMissing {
+  setup: null;
+  missing: MissingSetup;
+  message: string;
+}
+export type LlmSetupResult = { setup: LlmSetup; missing: null } | LlmMissing;
+
+const ready = (setup: LlmSetup): LlmSetupResult => ({ setup, missing: null });
+const lacks = (missing: MissingSetup, message: string): LlmSetupResult => ({
+  setup: null,
+  missing,
+  message,
+});
+
 /**
- * Why `provider` can't be asked for `model` yet, or `null` when it can. Foundry needs more than a key, so its error
- * offers Settings; a missing key is asked for where the work starts.
+ * The setup of `provider` for `model` as Settings has it now, or what is missing. `model` is a Claude model in Foundry
+ * under either of its names: its own id, or its project model's. Gemma lacks nothing: its own errors say that it isn't
+ * downloaded. `onGemma` hears when Gemma waits to load or for another request (Phase 40, decision 13).
  */
-export function missingError(
-  settings: Settings,
+export function llmSetupFor(
   provider: LlmProviderId,
   model: string,
-  kind: 'auth' | 'validation',
-): ProviderError | null {
-  if (provider === 'local' || settings.llmMissing(provider, model) === null) return null;
-  if (provider !== 'foundry') return new ProviderError(kind, LLM_MISSING_MESSAGES[provider]);
-  const message = settings.foundry ? NO_FOUNDRY_DEPLOYMENT : LLM_MISSING_MESSAGES.foundry;
-  return new ProviderError(kind, message, { fixIn: 'settings' });
+  settings: LlmSettings,
+  onGemma?: (wait: GemmaWait) => void,
+): LlmSetupResult {
+  switch (provider) {
+    case 'claude':
+    case 'gemini': {
+      const apiKey = (provider === 'claude' ? settings.claudeKey : settings.geminiKey).trim();
+      return apiKey === ''
+        ? lacks('key', LLM_MISSING_MESSAGES[provider])
+        : ready({ id: provider, setup: { apiKey, model } });
+    }
+    case 'foundry': {
+      const { foundry } = settings;
+      if (!foundry) return lacks('setup', LLM_MISSING_MESSAGES.foundry);
+      const claude = recordedModel(model);
+      const deployment = isFoundryClaudeModel(claude) ? deploymentOf(foundry, claude) : null;
+      if (!deployment) return lacks('setup', NO_FOUNDRY_DEPLOYMENT);
+      const { resource, auth } = foundry;
+      return ready({ id: provider, setup: { resource, auth, deployment } });
+    }
+    case 'local':
+      return ready({
+        id: provider,
+        setup: {
+          model,
+          device: settings.llmDevice ?? null,
+          onActivity: (activity) => onGemma?.(gemmaWaitOf(activity)),
+        },
+      });
+  }
 }
 
 /**
- * The key and options for `getLlmProvider` and `getAgentProvider`, as Settings has them now. Gemma runs on the saved
- * card, and `onGemma` hears when it waits to load or for another request (Phase 40, decision 13).
+ * Why a request can't be made. Foundry needs more than a key, so its error offers Settings; a missing key is asked for
+ * where the work starts.
  */
-export function llmRequestFor(
-  settings: Settings,
-  provider: LlmProviderId,
-  onGemma: (wait: GemmaWait) => void,
-): { apiKey: string; options: LlmProviderOptions } {
-  if (provider === 'local') {
-    return {
-      apiKey: '',
-      options: {
-        local: {
-          device: settings.llmDevice ?? null,
-          onActivity: (activity) => onGemma(gemmaWaitOf(activity)),
-        },
-      },
-    };
-  }
-  if (isCatalogProvider(provider)) return { apiKey: settings.keyFor(provider).trim(), options: {} };
-  return { apiKey: '', options: { foundry: settings.foundry ?? undefined } };
+export function llmMissingError(
+  { missing, message }: LlmMissing,
+  kind: 'auth' | 'validation',
+): ProviderError {
+  return new ProviderError(kind, message, missing === 'setup' ? { fixIn: 'settings' } : {});
 }

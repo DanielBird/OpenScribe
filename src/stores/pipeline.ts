@@ -17,7 +17,7 @@ import { getLlmProvider } from '../providers/index';
 import { isCatalogProvider, recordedModel } from '../providers/llm/models';
 import type { LlmProvider } from '../providers/llm/types';
 import { FOLDER_MESSAGES, FolderError } from '../storage/folder';
-import { LLM_MISSING_MESSAGES, llmRequestFor, missingError } from './llmRequest';
+import { LLM_MISSING_MESSAGES, llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useProjectStore, type FileSummaryStatus } from './project';
 import { useSettingsStore } from './settings';
@@ -298,15 +298,16 @@ export const usePipelineStore = defineStore('pipeline', () => {
     try {
       // Only a job that translates or summarises needs the model and the key (D62).
       const needsModel = usesModel(job.steps, job.current);
-      const missing = needsModel ? missingError(settings, providerId, model, 'auth') : null;
-      if (missing) throw missing;
+      const found = needsModel
+        ? llmSetupFor(providerId, model, settings, (wait) => {
+            if (isCurrent()) gemma.value = wait;
+          })
+        : null;
+      if (found?.missing) throw llmMissingError(found, 'auth');
       if (project.status !== 'ready' || !project.project) {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
       }
-      const { apiKey, options } = llmRequestFor(settings, providerId, (wait) => {
-        if (isCurrent()) gemma.value = wait;
-      });
-      const provider = needsModel ? getLlmProvider(providerId, apiKey, model, options) : null;
+      const provider = found ? getLlmProvider(found.setup) : null;
       const first = job.current ? job.steps.indexOf(job.current) : 0;
 
       for (const step of job.steps.slice(Math.max(first, 0))) {
