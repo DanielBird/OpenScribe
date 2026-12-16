@@ -3,7 +3,6 @@ import { buildDefinition, buildFormData, type RequestOptions } from './request';
 
 const options = (overrides: Partial<RequestOptions> = {}): RequestOptions => ({
   languageHint: 'auto',
-  numSpeakers: null,
   keyterms: [],
   ...overrides,
 });
@@ -22,18 +21,14 @@ describe('the definition', () => {
     expect(buildDefinition(options())).toEqual({ diarization: { enabled: true }, ...ALWAYS });
   });
 
-  it('names the language, the speakers and the glossary', () => {
-    const set = options({ languageHint: 'no', numSpeakers: 3, keyterms: ['Oticon', 'real ear'] });
+  it('names the language and the glossary', () => {
+    const set = options({ languageHint: 'no', keyterms: ['Oticon', 'real ear'] });
     expect(buildDefinition(set)).toEqual({
       locales: ['nb'],
-      diarization: { enabled: true, maxSpeakers: 3 },
+      diarization: { enabled: true },
       phraseList: { phrases: ['Oticon', 'real ear'] },
       ...ALWAYS,
     });
-  });
-
-  it('doesn’t look for speakers when there is one', () => {
-    expect(buildDefinition(options({ numSpeakers: 1 })).diarization).toEqual({ enabled: false });
   });
 });
 

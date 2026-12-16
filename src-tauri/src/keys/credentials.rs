@@ -124,6 +124,8 @@ mod win {
   #[cfg(test)]
   mod tests {
     use super::*;
+    use crate::keys::Provider;
+    use crate::keys::vault::{LoadedKey, Vault};
     use crate::stt::recording::new_token;
 
     const COMMENT: &str = "DeScribe's tests. Safe to delete.";
@@ -183,6 +185,52 @@ mod win {
       }
       write_bytes(&entry.0, COMMENT, &mut []).unwrap();
       assert_eq!(entry.read(), Ok(None));
+    }
+
+    /// The real Credential Manager, with every entry under a scratch name, so a whole `Vault` can run on it without
+    /// touching the keys of a DeScribe on this computer.
+    #[derive(Clone)]
+    struct Under(String);
+
+    impl Under {
+      fn name(&self, entry: &str) -> String {
+        format!("{}/{entry}", self.0)
+      }
+    }
+
+    impl Credentials for Under {
+      fn read(&self, entry: &str) -> Result<Option<Secret>, WindowsError> {
+        CredentialManager.read(&self.name(entry))
+      }
+      fn write(&self, entry: &str, comment: &str, secret: &Secret) -> Result<(), WindowsError> {
+        CredentialManager.write(&self.name(entry), comment, secret)
+      }
+      fn delete(&self, entry: &str) -> Result<(), WindowsError> {
+        CredentialManager.delete(&self.name(entry))
+      }
+      fn can_keep(&self) -> Option<bool> {
+        CredentialManager.can_keep()
+      }
+    }
+
+    #[test]
+    fn only_a_ticked_key_is_in_windows_after_a_restart() {
+      let windows = Under(format!("Dtype.DeScribe.test/{}", new_token()));
+      let entry = Scratch(windows.name("Dtype.DeScribe/foundry"));
+      // A new vault has nothing in memory, as when the app starts.
+      let start = || Vault::new(Box::new(windows.clone()), true);
+      let foundry = |vault: &Vault| vault.load().keys.remove(&Provider::Foundry).unwrap();
+      let known = |remember| LoadedKey::Known { key: Secret::new("test-key"), remember, saved: true };
+
+      let mut app = start();
+      app.save(Provider::Foundry, Secret::new("test-key"), false).unwrap();
+      assert_eq!(entry.read(), Ok(None), "unticked: Windows never gets it");
+      assert!(foundry(&app) == known(false), "it works until the app closes");
+      assert!(foundry(&start()) == LoadedKey::None, "and is gone after that");
+
+      app.save(Provider::Foundry, Secret::new("test-key"), true).unwrap();
+      assert_eq!(entry.read(), Ok(Some("test-key".into())), "ticked: Windows has it");
+      assert!(foundry(&start()) == known(true), "and the next start finds it");
     }
 
     #[test]

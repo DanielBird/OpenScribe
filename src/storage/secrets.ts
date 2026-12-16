@@ -2,8 +2,8 @@
 // "Remember keys on this computer" ticked → localStorage, unticked → sessionStorage (survives a reload,
 // cleared when the tab closes). Never log a key or put it in an error message.
 //
-// The desktop app keeps them in Windows Credential Manager, or in Rust's memory, instead (D67): desktopKeys.ts, behind
-// `__DESKTOP__`. There the keys are read once, by `openKeys`, so these functions stay synchronous in both builds.
+// The desktop app keeps them in Windows Credential Manager, or in Rust's memory, instead, and its box comes ticked (D67):
+// desktopKeys.ts, behind `__DESKTOP__`. There the keys are read once, by `openKeys`, so these functions stay synchronous in both builds.
 import { createTauriKeyBridge, type KeyBridge } from '../desktop/keys';
 import { createDesktopKeys, type DesktopKeys } from './desktopKeys';
 import { readJson, removeKey, writeJson } from './local';
@@ -93,10 +93,32 @@ export function saveKey(p: KeyProvider, value: string, remember: boolean): void 
   removeKey(remember ? 'session' : 'local', storageKey(p));
 }
 
-/** Whether a key is stored "on this computer". For one that couldn't be read, the checkbox's last choice. */
+/** Whether a key is stored "on this computer". For one that couldn't be read, whether the checkbox is ticked. */
 export function isRemembered(p: KeyProvider): boolean {
   if (__DESKTOP__) return desktop().isRemembered(p);
   return readJson('local', storageKey(p), '', isString) !== '';
+}
+
+/**
+ * Whether the checkbox is ticked when the app starts: if any key is remembered. Without a key the desktop app has it as the
+ * user left it, or ticked if they never changed it, unless Credential Manager is blocked.
+ */
+export function remembersKeys(): boolean {
+  if (__DESKTOP__) return desktop().remembers();
+  return KEY_PROVIDERS.some(isRemembered);
+}
+
+/** The user ticked or unticked the checkbox. Moves no key: call `saveKey` for each. The HTML file needs no record of it. */
+export function chooseToRemember(on: boolean): void {
+  if (__DESKTOP__) desktop().choose(on);
+}
+
+/**
+ * Desktop only: whether the checkbox is ticked because the user ticked it or has a key saved, and not only because it comes
+ * ticked. Without that, no key may be stored unencrypted.
+ */
+export function choseToRemember(): boolean {
+  return __DESKTOP__ && desktop().chosen();
 }
 
 /** Deletes the key, also one that couldn't be read. */

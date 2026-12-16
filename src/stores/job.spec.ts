@@ -669,7 +669,7 @@ describe('job store', () => {
         id: 'foundry',
         model: 'MAI-Transcribe-2.5',
         needsKey: false,
-        supports: { keyterms: true, zeroRetention: false, numSpeakers: true, autoDetect: true },
+        supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
         limits: FOUNDRY_SPEECH_LIMITS,
       });
       setTranscriptionProviderForTests(foundry.provider, 'foundry');
@@ -698,7 +698,7 @@ describe('job store', () => {
         apiKey: '',
         foundry: settings.foundry,
         languageHint: 'de',
-        numSpeakers: 2,
+        numSpeakers: null, // Setup has 2, entered for ElevenLabs: MAI refuses a request with a number
         zeroRetention: false,
         device: null,
       });
@@ -715,7 +715,7 @@ describe('job store', () => {
         provider: 'foundry',
         model: 'MAI-Transcribe-2.5',
         languageHint: 'de',
-        numSpeakers: 2,
+        numSpeakers: null,
         zeroRetention: false,
         keyterms: sent().input.keyterms,
       });

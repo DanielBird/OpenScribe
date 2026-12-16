@@ -5,6 +5,7 @@ import { cardLabel } from '../../domain/gpuCard';
 import { useLocalModelStore, type LocalModelOutcome } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
 import { useConfirm } from '../composables/useConfirm';
+import AccordionBand from './AccordionBand.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ErrorDetails from './ErrorDetails.vue';
 
@@ -17,7 +18,6 @@ const { confirm, dialog: confirmDialog } = useConfirm();
 
 const id = useId();
 const ids = {
-  heading: `${id}-heading`,
   progress: `${id}-progress`,
   size: `${id}-size`,
   device: `${id}-device`,
@@ -89,6 +89,15 @@ const timings = computed(() => {
   ];
 });
 
+/** Closed each time Settings opens, like the other bands. A failure while Settings is open opens it, to show the error. */
+const open = ref(false);
+watch(
+  () => store.error,
+  (error) => {
+    if (error) open.value = true;
+  },
+);
+
 /** For screen readers only: the start and the end, not every tick. A failure is announced by its own alert. */
 const announcement = ref('');
 const DONE: Partial<Record<LocalModelOutcome, string>> = {
@@ -141,99 +150,102 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <section class="band" :aria-labelledby="ids.heading" :aria-busy="view === 'checking' || !listed">
-    <h2 :id="ids.heading">Gemma on this computer</h2>
-    <div class="band-content">
-      <div v-if="view === 'downloading'" class="downloading">
-        <p :id="ids.progress">{{ progressText }}</p>
-        <progress
-          class="progress"
-          :aria-labelledby="ids.progress"
-          :value="store.progress?.checked ?? store.progress?.received ?? 0"
-          :max="store.progress?.total || 1"
-        />
-        <div v-if="store.busy === 'downloading'">
-          <button ref="cancelButton" type="button" class="button" @click="store.cancel">
-            Cancel
-          </button>
-        </div>
+  <AccordionBand
+    v-model:open="open"
+    title="Analyse on this computer"
+    :aria-busy="view === 'checking' || !listed"
+  >
+    <div v-if="view === 'downloading'" class="downloading">
+      <p :id="ids.progress">{{ progressText }}</p>
+      <progress
+        class="progress"
+        :aria-labelledby="ids.progress"
+        :value="store.progress?.checked ?? store.progress?.received ?? 0"
+        :max="store.progress?.total || 1"
+      />
+      <div v-if="store.busy === 'downloading'">
+        <button ref="cancelButton" type="button" class="button" @click="store.cancel">
+          Cancel
+        </button>
       </div>
-
-      <template v-else-if="view === 'ready'">
-        <p>Gemma is installed.</p>
-        <fieldset v-if="showDevices" class="run-on">
-          <legend class="legend">Run on</legend>
-          <div class="choices">
-            <label v-for="option in settings.llmDeviceOptions" :key="option.id" class="choice">
-              <input
-                type="radio"
-                :name="ids.device"
-                :value="option.id"
-                :checked="option.id === settings.checkedLlmDevice?.id"
-                @change="settings.setLlmDevice(option.choice)"
-                @click="settings.setLlmDevice(option.choice)"
-              />
-              {{ option.label }}
-            </label>
-          </div>
-        </fieldset>
-        <details v-if="timings">
-          <summary>Timings</summary>
-          <dl class="timings">
-            <template v-for="item in timings" :key="item.label">
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
-            </template>
-          </dl>
-        </details>
-        <div>
-          <button
-            ref="action"
-            type="button"
-            class="button"
-            :disabled="store.busy !== null"
-            @click="remove"
-          >
-            Remove Gemma
-          </button>
-        </div>
-      </template>
-
-      <template v-else-if="view === 'cpu'">
-        <p>This computer can't run Gemma.</p>
-      </template>
-
-      <template v-else-if="view !== 'checking' && listed">
-        <p v-if="view === 'missing'">
-          Translates, summarises and answers questions without sending anything, using Google's
-          Gemma 4.
-        </p>
-        <p v-else-if="view === 'outdated'">This version of DeScribe needs a newer Gemma.</p>
-        <p v-else>Gemma's file is damaged.</p>
-        <div v-if="hasCard" class="action">
-          <button
-            ref="action"
-            type="button"
-            class="button"
-            :aria-describedby="ids.size"
-            :disabled="store.busy !== null"
-            @click="download"
-          >
-            {{ view === 'damaged' ? 'Download again' : 'Download Gemma' }}
-          </button>
-          <span :id="ids.size" class="hint">{{ store.size }} from huggingface.co</span>
-        </div>
-        <p v-else>Gemma needs a graphics card, and DeScribe didn't find one.</p>
-      </template>
-
-      <template v-if="store.error && view !== 'downloading'">
-        <p class="error" role="alert">{{ store.error.userMessage }}</p>
-        <ErrorDetails :error="store.error" />
-      </template>
     </div>
-    <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
-    <ConfirmDialog v-bind="confirmDialog" />
-  </section>
+
+    <template v-else-if="view === 'ready'">
+      <p>Gemma is installed.</p>
+      <fieldset v-if="showDevices" class="run-on">
+        <legend class="legend">Run on</legend>
+        <div class="choices">
+          <label v-for="option in settings.llmDeviceOptions" :key="option.id" class="choice">
+            <input
+              type="radio"
+              :name="ids.device"
+              :value="option.id"
+              :checked="option.id === settings.checkedLlmDevice?.id"
+              @change="settings.setLlmDevice(option.choice)"
+              @click="settings.setLlmDevice(option.choice)"
+            />
+            {{ option.label }}
+          </label>
+        </div>
+      </fieldset>
+      <details v-if="timings">
+        <summary>Timings</summary>
+        <dl class="timings">
+          <template v-for="item in timings" :key="item.label">
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </template>
+        </dl>
+      </details>
+      <div>
+        <button
+          ref="action"
+          type="button"
+          class="button"
+          :disabled="store.busy !== null"
+          @click="remove"
+        >
+          Remove Gemma
+        </button>
+      </div>
+    </template>
+
+    <template v-else-if="view === 'cpu'">
+      <p>This computer can't run Gemma.</p>
+    </template>
+
+    <template v-else-if="view !== 'checking' && listed">
+      <p v-if="view === 'missing'">
+        Translates, summarises and answers questions without sending anything, using Google's Gemma
+        4.
+      </p>
+      <p v-else-if="view === 'outdated'">This version of DeScribe needs a newer Gemma.</p>
+      <p v-else>Gemma's file is damaged.</p>
+      <div v-if="hasCard" class="action">
+        <button
+          ref="action"
+          type="button"
+          class="button"
+          :aria-describedby="ids.size"
+          :disabled="store.busy !== null"
+          @click="download"
+        >
+          {{ view === 'damaged' ? 'Download again' : 'Download Gemma' }}
+        </button>
+        <span :id="ids.size" class="hint">{{ store.size }} from huggingface.co</span>
+      </div>
+      <p v-else>Gemma needs a graphics card, and DeScribe didn't find one.</p>
+    </template>
+
+    <template v-if="store.error && view !== 'downloading'">
+      <p class="error" role="alert">{{ store.error.userMessage }}</p>
+      <ErrorDetails :error="store.error" />
+    </template>
+    <template #always>
+      <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
+      <ConfirmDialog v-bind="confirmDialog" />
+    </template>
+  </AccordionBand>
 </template>
 
 <style scoped>

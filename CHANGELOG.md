@@ -8,6 +8,12 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Changed
 
+- **Remember keys on this computer** and **Forget all keys** now have their own section at the top of Settings,
+  followed by **Clear saved data**. The other sections now open and close, and start closed.
+- **Desktop app:** the **Gemma on this computer** section in Settings is now called **Analyse on this computer**.
+- **Desktop app: Remember keys on this computer is now ticked from the start,** so you enter a key once. This also applies
+  after updating, if you had no saved keys. Untick it on a shared computer. If your organisation blocks Windows Credential
+  Manager, it starts unticked.
 - **Desktop app: API keys are saved in Windows Credential Manager,** encrypted under your Windows sign-in, when **Remember
   keys on this computer** is ticked. They used to be plain text in DeScribe's own storage. Keys you have already saved
   move over by themselves when DeScribe first starts.
@@ -22,6 +28,11 @@ All notable changes to DeScribe are recorded here. The format follows
   DeScribe's next start.
 
 The HTML file keeps keys as before.
+
+### Fixed
+
+- **Desktop app:** transcribing with Microsoft Foundry failed if you had set **Number of speakers**. Microsoft's model doesn't
+  accept a number yet, so Setup no longer asks for one with Microsoft Foundry. It still finds the speakers by itself.
 
 ## [2.0.0] - 2026-12-15
 

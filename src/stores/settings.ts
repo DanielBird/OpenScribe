@@ -386,8 +386,8 @@ export const useSettingsStore = defineStore('settings', () => {
     foundry: foundryKey,
   };
   // One setting for all keys. On if any key is already remembered; the rest then join it, so every
-  // stored key is in the same place.
-  const rememberKeys = ref(KEY_PROVIDERS.some((p) => secrets.isRemembered(p)));
+  // stored key is in the same place. In the desktop app it comes on (D67).
+  const rememberKeys = ref(secrets.remembersKeys());
   for (const p of KEY_PROVIDERS) secrets.saveKey(p, keyRefs[p].value, rememberKeys.value);
   const keyChecks = ref(perProvider<KeyCheckState>(() => ({ status: 'idle', result: null })));
   const checkControllers: Partial<Record<KeyProvider, AbortController>> = {};
@@ -420,18 +420,25 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /** Moves every key at once to where `on` says it is kept (secrets.ts). */
-  function setRememberKeys(on: boolean): void {
+  function keepKeys(on: boolean): void {
     rememberKeys.value = on;
     for (const p of KEY_PROVIDERS) secrets.saveKey(p, keyRefs[p].value, on);
   }
 
+  /** The user ticks or unticks the box. */
+  function setRememberKeys(on: boolean): void {
+    secrets.chooseToRemember(on);
+    keepKeys(on);
+  }
+
   /** Resolves once they are gone, or with `false` if Windows couldn't delete one. The fields are empty at once. */
   async function forgetAllKeys(): Promise<boolean> {
-    rememberKeys.value = false;
     for (const p of KEY_PROVIDERS) {
       keyRefs[p].value = '';
       secrets.forgetKey(p);
     }
+    // Off in the HTML file. In the desktop app the next key entered is remembered, unless the user had unticked the box.
+    rememberKeys.value = secrets.remembersKeys();
     await secrets.keysSettled();
     return undeletedKeys.value.length === 0;
   }
@@ -440,6 +447,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const keyStatus = shallowRef<KeyStatus>({ blocked: false, faults: new Map() });
   secrets.onKeyStatus((status) => {
     keyStatus.value = status;
+    // The box came ticked, and a save has now found Credential Manager blocked. Storing keys unencrypted takes the user's
+    // own tick (decision 15), so this unticks it before any is.
+    if (status.blocked && rememberKeys.value && !secrets.choseToRemember()) keepKeys(false);
   });
 
   const keyNotice = computed<KeyNotice | null>(() => {

@@ -11,6 +11,7 @@ import {
   mockElevenLabs,
   ok,
   openApp,
+  openBand,
   openHome,
   openSettings,
   reloadApp,
@@ -44,6 +45,9 @@ test('Settings opens from the footer and Back returns to where it was opened', a
   await openSettings(page);
   await expect(settingsLink(page)).toHaveCount(0);
   await expect(page.getByRole('banner')).toContainText('Settings');
+  await expect(keyInput(page)).toBeHidden();
+  await expect(page.getByLabel('Your name')).toBeHidden();
+  await openBand(page, 'About');
   await expect(
     page.getByText('DeScribe primarily runs in your browser', { exact: false }),
   ).toBeVisible();
@@ -69,6 +73,7 @@ test('Licences shows DeScribe’s licence and the HTML file’s notices, not the
 }) => {
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'About');
   await page.getByText('Licences', { exact: true }).click();
   const texts = page.getByLabel('Licence texts');
   await expect(texts).toContainText('Permission is hereby granted, free of charge');
@@ -83,6 +88,7 @@ test('Setup offers Settings while the key is missing, and Back returns to Setup'
   await expect(page.getByText('Add your ElevenLabs API key in Settings.')).toBeVisible();
   await page.getByRole('button', { name: 'Open Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
+  await openBand(page, 'API keys');
   await keyInput(page).fill('test-key');
   await backButton(page).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Setup' })).toBeFocused();
@@ -93,16 +99,19 @@ test('Setup offers Settings while the key is missing, and Back returns to Setup'
 test('an unremembered key survives a reload but not a new tab', async ({ page, context }) => {
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'API keys');
   await keyInput(page).fill('test-key');
   await expect(rememberBox(page)).not.toBeChecked();
 
   await page.reload();
   await openSettings(page);
+  await openBand(page, 'API keys');
   await expect(keyInput(page)).toHaveValue('test-key');
 
   const newTab = await context.newPage();
   await openHome(newTab);
   await openSettings(newTab);
+  await openBand(newTab, 'API keys');
   await expect(keyInput(newTab)).toHaveValue('');
   await newTab.close();
 });
@@ -113,12 +122,14 @@ test('a remembered key survives a new tab, and unticking removes it from localSt
 }) => {
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'API keys');
   await keyInput(page).fill('test-key');
   await rememberBox(page).check();
 
   const newTab = await context.newPage();
   await openHome(newTab);
   await openSettings(newTab);
+  await openBand(newTab, 'API keys');
   await expect(keyInput(newTab)).toHaveValue('test-key');
   await expect(rememberBox(newTab)).toBeChecked();
   await newTab.close();
@@ -158,6 +169,7 @@ test.describe('Verify key (mocked ElevenLabs)', () => {
     const requests = await mockKeyCheck(page, 400, fixture('error-400-missing-file'));
     await openHome(page);
     await openSettings(page);
+    await openBand(page, 'API keys');
     await keyInput(page).fill('test-key');
     await field(page, 'ElevenLabs API key').getByRole('button', { name: 'Verify key' }).click();
 
@@ -170,6 +182,7 @@ test.describe('Verify key (mocked ElevenLabs)', () => {
     await mockKeyCheck(page, 401, fixture('error-401'));
     await openHome(page);
     await openSettings(page);
+    await openBand(page, 'API keys');
     await keyInput(page).fill('test-key');
     await field(page, 'ElevenLabs API key').getByRole('button', { name: 'Verify key' }).click();
 
@@ -189,8 +202,10 @@ test('says nothing of Windows Credential Manager, which only the Windows app use
 }) => {
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'API keys');
   await rememberBox(page).check();
   await keyInput(page).fill('test-key');
+  await openBand(page, 'About');
   await expect(page.getByText("on this computer in your browser's storage")).toBeVisible();
   await expect(page.getByText('Credential Manager')).toHaveCount(0);
 });
@@ -198,10 +213,12 @@ test('says nothing of Windows Credential Manager, which only the Windows app use
 test('Forget all keys removes remembered keys, also after a reload', async ({ page }) => {
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'API keys');
   await keyInput(page).fill('test-key');
   await rememberBox(page).check();
   await page.reload();
   await openSettings(page);
+  await openBand(page, 'API keys');
   await expect(keyInput(page)).toHaveValue('test-key');
 
   await page.getByRole('button', { name: 'Forget all keys' }).click();
@@ -211,6 +228,7 @@ test('Forget all keys removes remembered keys, also after a reload', async ({ pa
 
   await page.reload();
   await openSettings(page);
+  await openBand(page, 'API keys');
   await expect(keyInput(page)).toHaveValue('');
 });
 
@@ -220,6 +238,7 @@ test('Clear saved data removes the glossary and last transcript, keeps the key',
   await mockElevenLabs(page, () => ok());
   await openHome(page);
   await openSettings(page);
+  await openBand(page, 'API keys');
   await keyInput(page).fill('test-key');
   await rememberBox(page).check();
   await backButton(page).click();
@@ -368,6 +387,7 @@ test.describe('Verify key (mocked Claude and Gemini)', () => {
       const requests = await mockModels(page, p.url, p.keyHeader, 200, p.models);
       await openHome(page);
       await openSettings(page);
+      await openBand(page, 'API keys');
       await page.getByLabel(p.label, { exact: true }).fill('test-key');
       await field(page, p.label).getByRole('button', { name: 'Verify key' }).click();
 
@@ -381,6 +401,7 @@ test.describe('Verify key (mocked Claude and Gemini)', () => {
       await mockModels(page, p.url, p.keyHeader, p.badStatus, p.badKey);
       await openHome(page);
       await openSettings(page);
+      await openBand(page, 'API keys');
       await page.getByLabel(p.label, { exact: true }).fill('test-key');
       await field(page, p.label).getByRole('button', { name: 'Verify key' }).click();
 

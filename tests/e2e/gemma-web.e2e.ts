@@ -19,9 +19,9 @@ import {
 test('Settings has no Gemma band, and About says nothing of it', async ({ page }) => {
   await openHome(page);
   await openSettings(page);
-  await expect(page.getByRole('heading', { level: 2, name: 'Gemma on this computer' })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Analyse on this computer' }),
+  ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download Gemma' })).toHaveCount(0);
   await expect(page.getByText('Gemma')).toHaveCount(0);
 });

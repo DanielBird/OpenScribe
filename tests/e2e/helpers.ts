@@ -466,9 +466,17 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
 }
 
+/** Opens one of Settings' bands, which all start closed but Key storage and Saved data. */
+export async function openBand(page: Page, name: string): Promise<void> {
+  const toggle = page.getByRole('heading', { level: 2, name, exact: true }).getByRole('button');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** Enters a key on Settings and goes Back to where Settings was opened from. */
 export async function enterKey(page: Page, label = 'ElevenLabs API key', value = 'test-key') {
   await openSettings(page);
+  await openBand(page, 'API keys');
   await page.getByLabel(label).fill(value);
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toHaveCount(0);

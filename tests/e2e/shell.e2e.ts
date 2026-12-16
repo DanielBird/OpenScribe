@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { clickInHeader, expect, openApp, openHome, openSettings, test } from './helpers';
+import { clickInHeader, expect, openApp, openBand, openHome, openSettings, test } from './helpers';
 
 const { version } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -26,8 +26,9 @@ test('loads the shell from file:// without any network requests', async ({ page 
   await expect(page.getByRole('heading', { level: 1, name: 'Setup' })).toBeVisible();
   await expect(page.getByRole('contentinfo')).toHaveText('Settings');
 
-  // The version is on Settings.
+  // The version is on Settings, in About.
   await openSettings(page);
+  await openBand(page, 'About');
   await expect(page.getByText(`v${version} · built`)).toBeVisible();
 
   expect(networkRequests).toEqual([]);

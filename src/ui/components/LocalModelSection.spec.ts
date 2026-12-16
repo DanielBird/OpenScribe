@@ -63,7 +63,7 @@ describe('LocalModelSection (Phase 40)', () => {
   it('offers the download with its size when a card is found, and asks for the cards when Settings opens', async () => {
     await mountWith(missing);
     expect(stt.calls).toContain('devices');
-    expect(wrapper!.get('h2').text()).toBe('Gemma on this computer');
+    expect(wrapper!.get('h2').text()).toBe('Analyse on this computer');
     expect(wrapper!.text()).toContain(
       "Translates, summarises and answers questions without sending anything, using Google's Gemma 4.",
     );
@@ -146,6 +146,24 @@ describe('LocalModelSection (Phase 40)', () => {
     await button('Cancel')!.trigger('click');
     await flushPromises();
     expect(live()).toBe('Download cancelled.');
+  });
+
+  it('starts closed, also during a download, and opens when one fails', async () => {
+    const toggle = () => wrapper!.get('h2 button');
+    await mountWith(missing);
+    expect(toggle().attributes('aria-expanded')).toBe('false');
+    await toggle().trigger('click');
+    await button('Download Gemma')!.trigger('click');
+    await flushPromises();
+
+    // Settings left and opened again meanwhile.
+    wrapper!.unmount();
+    await mountWith(missing);
+    expect(toggle().attributes('aria-expanded')).toBe('false');
+    llm.finish(new SpeechPackError('write', 'access denied'));
+    await flushPromises();
+    expect(toggle().attributes('aria-expanded')).toBe('true');
+    expect(wrapper!.find('[role="alert"]').exists()).toBe(true);
   });
 
   it('goes back to the download after Cancel, and shows a failure with Technical details', async () => {

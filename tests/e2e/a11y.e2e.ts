@@ -12,6 +12,7 @@ import {
   mockElevenLabs,
   ok,
   openApp,
+  openBand,
   openSettings,
   openHome,
   projectAnswer,
@@ -114,9 +115,12 @@ test('Setup, empty and filled in, with Options open', async ({ page }, testInfo)
 
   await openSettings(page);
   await expectAccessible(page, testInfo, 'Settings, empty');
+  await openBand(page, 'API keys');
+  await openBand(page, 'Chats');
+  await openBand(page, 'About');
   await page.getByText('Licences', { exact: true }).click();
   await expect(page.getByLabel('Licence texts')).toBeVisible();
-  await expectAccessible(page, testInfo, 'Settings, licences open');
+  await expectAccessible(page, testInfo, 'Settings, every band and the licences open');
   await page.getByLabel('ElevenLabs API key').fill('test-key');
   await page.getByRole('button', { name: 'Back' }).click();
   await page.locator('input[type="file"]').setInputFiles(TONE_12S_WAV);
@@ -176,6 +180,7 @@ test('Output with a playing transcript and a translation, and its dialogs', asyn
   await expect(replaceDialog).toBeHidden();
 
   await openSettings(page);
+  await openBand(page, 'API keys');
   await expectAccessible(page, testInfo, 'Settings, with a key');
   await page.getByRole('button', { name: 'Clear saved data…' }).click();
   await expect(page.getByRole('dialog', { name: 'Clear saved data?' })).toBeVisible();

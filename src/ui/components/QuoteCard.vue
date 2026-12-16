@@ -155,8 +155,11 @@ async function onCopy(): Promise<void> {
   border-left-color: var(--color-warning);
 }
 
+/* Monospaced, so the transcript's words stand apart from the text around them. SessionSummary's .quote-draft matches. */
 .text {
   margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
 

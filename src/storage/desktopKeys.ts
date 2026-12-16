@@ -67,6 +67,9 @@ export interface DesktopKeys {
   load(p: KeyProvider): string;
   save(p: KeyProvider, value: string, remember: boolean): void;
   isRemembered(p: KeyProvider): boolean;
+  remembers(): boolean;
+  choose(remember: boolean): void;
+  chosen(): boolean;
   forget(p: KeyProvider): void;
   retryDeletes(): void;
   settled(): Promise<void>;
@@ -82,6 +85,8 @@ export function createDesktopKeys(
   /** Until `open` has run, keys are in memory only. */
   let opened = false;
   let blocked = false;
+  /** **Remember keys** as the user left it, or ticked because a key is saved. `null` while it is only as it comes. */
+  let choice: boolean | null = null;
   /** The box was ticked when the app last ran, and no key has been stored unencrypted since. */
   let tickedBefore = false;
 
@@ -90,6 +95,19 @@ export function createDesktopKeys(
     if (!slot) throw new Error(`no such key: ${p}`);
     return slot;
   }
+
+  // --- The box ------------------------------------------------------------------------------------
+
+  function choose(remember: boolean | null): void {
+    choice = remember;
+    if (remember === null) removeChoice();
+    else writeChoice(remember);
+  }
+
+  /** It comes ticked, but not where that would store keys unencrypted: the user has to ask for that (decision 15). */
+  const ticked = () => choice ?? !blocked;
+
+  const remembered = (slot: Slot) => (slot.unread ? ticked() : slot.wanted.remember);
 
   // --- Status -------------------------------------------------------------------------------------
 
@@ -170,7 +188,7 @@ export function createDesktopKeys(
    */
   function untickedSinceStart({ keys }: LoadedKeys): boolean {
     return (
-      !readChoice() &&
+      !choice &&
       providers.some((p) => {
         const key = keys.get(p);
         return key?.state === 'known' && !key.remember && readCopy(p) === '';
@@ -202,7 +220,8 @@ export function createDesktopKeys(
     const { loaded, late } = await loadInTime();
     blocked = loaded.blocked;
     const newer = copiesAreNewer();
-    tickedBefore = readChoice() && !newer;
+    choice = readChoice();
+    tickedBefore = choice === true && !newer;
     const unticked = untickedSinceStart(loaded);
     const moves: KeyProvider[] = [];
     for (const p of providers) {
@@ -239,6 +258,8 @@ export function createDesktopKeys(
       }
     }
     opened = true;
+    // Such as 2.0.0's keys, which are there only because the user ticked its box.
+    if (!choice && [...slots.values()].some((slot) => slot.wanted.remember)) choose(true);
     publish();
     if (late) void takeLate(late);
     // After the app has mounted, which the caller does as soon as this resolves.
@@ -321,6 +342,8 @@ export function createDesktopKeys(
       return false;
     }
     removeCopy(p, providers);
+    // Not over the user's own: they may have unticked the box since.
+    if (choice === null) choose(true);
     return true;
   }
 
@@ -342,21 +365,32 @@ export function createDesktopKeys(
 
     save(p, value, remember) {
       const key = value.trim();
-      if (opened) writeChoice(remember);
       if (key === '' && slotOf(p).unread) return;
       request(p, key === '' ? NO_KEY : { key, remember });
     },
 
-    isRemembered(p) {
-      const slot = slotOf(p);
-      return slot.unread ? readChoice() : slot.wanted.remember;
+    isRemembered: (p) => remembered(slotOf(p)),
+
+    remembers() {
+      const all = [...slots.values()];
+      if (all.some(remembered)) return true;
+      // Unticked keys, still in Rust's memory after F5. A block that a save found may have unticked them, not the user.
+      if (all.some((slot) => slot.wanted.key !== '')) return false;
+      return ticked();
     },
+
+    choose(remember) {
+      if (opened) choose(remember);
+    },
+
+    chosen: () => choice === true,
 
     forget(p) {
       request(p, NO_KEY, true);
-      // The choice is only for keys. "Forget all keys" doesn't call `save` when every field is empty.
+      // With the last key, "Forget all keys" forgets that the box was ticked too: a later block then has no keys to report
+      // as lost. An untick stays, since the next key entered must not be saved.
       const left = [...slots.values()].some((slot) => slot.unread || slot.wanted.key !== '');
-      if (opened && !left) removeChoice();
+      if (opened && !left && choice) choose(null);
     },
 
     retryDeletes() {

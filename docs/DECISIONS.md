@@ -24,14 +24,14 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 
 ### D3 — API keys: "Remember keys on this computer" opt-in
 - **Decision:** Ticked → the keys are stored in `localStorage`. Unticked → they are stored in `sessionStorage`
-  (survives a reload, cleared when the tab closes). One checkbox, under the keys on Settings (D27),
+  (survives a reload, cleared when the tab closes). One checkbox, at the top of Settings (D27),
   applies to the ElevenLabs, Claude and Gemini keys together. It starts ticked when any key is already in
   `localStorage`, and the other keys then move there too. A key typed in the Translate dialog follows it.
 - **Why:** Balances convenience and safety. Users decide. One setting instead of one per key (2026-10-14): the
   risk is the same for every key, and one choice is simpler.
 - **Consequence:** The help text must warn that in Chromium, every HTML file opened from disk shares the same
   storage, so another local HTML file could read a remembered key.
-- **The desktop app** keeps its keys elsewhere from Phase 43: D67.
+- **The desktop app** keeps its keys elsewhere from Phase 43, and its checkbox comes ticked: D67.
 
 ### D4 — Clean verbatim transcripts, fixed
 - **Decision:** Always send `no_verbatim=true` and `tag_audio_events=false`, plus `diarize=true` and
@@ -419,6 +419,10 @@ summarise them.
   between Setup and a dialog. Asking in place keeps a dialog's work when only its key is missing.
 - **Consequence:** messages about a rejected key say "Check it in Settings". The About section on Settings is the
   data-flow text that AGENTS.md rule 2 refers to.
+- **Sections (2026-12-16):** **Key storage** (the checkbox and **Forget all keys**) and **Saved data** come first and are
+  always open. The rest is an accordion: API keys, Microsoft Foundry, the speech models, Gemma, Chats and About. All of
+  it is closed each time Settings opens. Each section opens on its own, so opening one never closes another. A model
+  download that fails while Settings is open opens its section.
 
 ### D28 — Browser Back and Forward (2026-10-22)
 - **Decision:** each page change pushes a browser history entry with `history.pushState(state, '')`: state only, no
@@ -1491,8 +1495,13 @@ summarise them.
   each provider, on this computer only. An unticked key stays in the app's memory until it closes. No key is in web
   storage once the saved ones have moved over, when the app first starts. Where an organisation blocks Credential
   Manager, remembered keys stay in `localStorage`, unencrypted, and Settings says so. The HTML file keeps D3's storage.
+- **The checkbox comes ticked** in the desktop app (maintainer, 2026-12-16), so a key is entered once. Where Credential
+  Manager is blocked it comes unticked, since storing a key unencrypted takes the user's own tick. The user's choice is
+  kept, an untick also after **Forget all keys**. The HTML file stays opt-in (D3).
 - **Why:** `localStorage` is plain text in the user's profile folder: a copy, a backup or a stolen disk gives the keys
-  away. Credential Manager encrypts them under the Windows sign-in.
+  away. Credential Manager encrypts them under the Windows sign-in. D3's reason for opt-in was that any local HTML file
+  could read a remembered key, which isn't so here. Unticked, the maintainer's own Foundry key was gone at every start,
+  while its endpoint and deployments stayed and nothing said why.
 - **Consequences:**
   - It doesn't stop a program that runs as the user, or a script inside the page, which holds the keys to call the APIs.
   - The `windows` crate, not `keyring`: no new dependency, and no roaming to other computers.
@@ -1500,3 +1509,4 @@ summarise them.
   - A key that couldn't be read is never taken for an empty one, so a fault can't delete it.
   - Where it is blocked, nothing is gained over D3, but **Remember keys** still works. DPAPI could encrypt them later.
   - Uninstalling leaves the entries: **Forget all keys** first.
+  - On a Windows account that people share, a key stays for the next person unless the box is unticked. Settings says so.

@@ -27,7 +27,6 @@ export function stitch(
   soFar: readonly StitchedWord[],
   part: Part,
   words: readonly ReplyWord[],
-  numSpeakers: number | null,
 ): StitchedWord[] {
   const { clips, main } = inRecording(part, words);
   const cut = part.newFrom === 0 ? 0 : cutAt(soFar, main, part);
@@ -40,7 +39,7 @@ export function stitch(
   const leadIn = [...clips, ...main.filter((word) => middle(word) < part.newFrom)];
   const repeated = soFar.filter((word) => part.spans.some((span) => overlaps(span, word)));
   const agreed = agreements(repeated, leadIn);
-  const speakers = matchSpeakers(soFar, agreed, [...onlyInReply.flat(), ...later], numSpeakers);
+  const speakers = matchSpeakers(soFar, agreed, [...onlyInReply.flat(), ...later]);
   const named = (words: readonly ReplyWord[]) =>
     words.map((word) => ({ ...word, speaker: speakers.get(word.speaker)! }));
   return [...insert(earlier, onlyInReply.map(named)), ...insert(named(later), onlyBefore)];
@@ -132,7 +131,6 @@ function matchSpeakers(
   soFar: readonly StitchedWord[],
   agreed: readonly Agreement[],
   kept: readonly ReplyWord[],
-  numSpeakers: number | null,
 ): Map<Label, number> {
   const known = new Set(soFar.map((word) => word.speaker));
   const found = new Map<Label, number>();
@@ -148,14 +146,6 @@ function matchSpeakers(
 
   // Only labels that end up in the transcript need a speaker.
   const unknown = [...new Set(kept.map((word) => word.speaker))].filter((l) => !found.has(l));
-  const unheard = [...known].filter((speaker) => !taken.has(speaker));
-  const everyoneKnown = numSpeakers !== null && known.size >= numSpeakers;
-  // A label that agrees with somebody already matched is a second label for them, not the one nobody was heard as.
-  const isSecond = agreed.some(({ label }) => label === unknown[0]);
-  if (everyoneKnown && unknown.length === 1 && unheard.length === 1 && !isSecond) {
-    match(unknown[0]!, unheard[0]!);
-    return found;
-  }
   let next = known.size === 0 ? 0 : Math.max(...known) + 1;
   for (const label of unknown) match(label, next++);
   return found;

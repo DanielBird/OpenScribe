@@ -138,7 +138,7 @@ describe('the Foundry provider', () => {
       id: 'foundry',
       model: 'MAI-Transcribe-2.5',
       needsKey: false,
-      supports: { keyterms: true, zeroRetention: false, numSpeakers: true, autoDetect: true },
+      supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
       limits: { maxDurationSec: 36_000, maxSpeakers: 35 },
     });
     expect(provider.languages).toContain('no');
@@ -147,7 +147,7 @@ describe('the Foundry provider', () => {
 
   it('converts, uploads and transcribes a recording, and deletes the copy', async () => {
     const { run, sent, progress, release } = setUp({ answer: always(200, german) });
-    const result = await run({ languageHint: 'de', numSpeakers: 2, keyterms: ['Projekt'] });
+    const result = await run({ languageHint: 'de', keyterms: ['Projekt'] });
     expect(progress).toEqual([
       { phase: 'converting', doneSec: 0, totalSec: null },
       { phase: 'converting', doneSec: 5, totalSec: 10 },
@@ -161,7 +161,7 @@ describe('the Foundry provider', () => {
         seconds: 10,
         definition: {
           locales: ['de'],
-          diarization: { enabled: true, maxSpeakers: 2 },
+          diarization: { enabled: true },
           phraseList: { phrases: ['Projekt'] },
         },
       },

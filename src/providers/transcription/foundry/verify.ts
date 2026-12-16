@@ -35,7 +35,6 @@ export async function verifyFoundrySpeech(
   // As a real run's, but with a language: there is none to detect in silence, which Microsoft can answer with an error.
   const form = buildFormData(oneSecondOfSilence(), 'audio.wav', {
     languageHint: 'en',
-    numSpeakers: null,
     keyterms: [],
   });
   try {

@@ -246,17 +246,16 @@ describe('settings store', () => {
       expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
     });
 
-    it('Forget all keys deletes them, and the box stays unticked at the next start', async () => {
+    it('Forget all keys deletes them, and the next key entered is remembered', async () => {
       const { bridge, settings } = await storeWithUnread(...ALL);
       settings.forgetAllKeys();
       await settle();
       expect(bridge.entries.size).toBe(0);
-
-      bridge.restart();
-      resetKeysForTests(bridge);
-      await openKeys();
-      setActivePinia(createPinia());
-      expect(useSettingsStore().rememberKeys).toBe(false);
+      expect(settings.rememberKeys).toBe(true);
+      bridge.works();
+      settings.setKey('foundry', 'test-key-new');
+      await settle();
+      expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-new' });
     });
   });
 
@@ -288,6 +287,59 @@ describe('settings store', () => {
       settings.setKey('foundry', 'test-key-f');
       await settle();
       expect(settings.keyNotice).toBeNull();
+    });
+
+    it('remembers a key without being asked to, and one that was unticked never', async () => {
+      const bridge = fakeKeyBridge();
+      const settings = await started(bridge);
+      expect(settings.rememberKeys).toBe(true);
+      settings.setKey('foundry', 'test-key-f');
+      await settle();
+      expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
+
+      settings.setRememberKeys(false);
+      await settle();
+      expect(bridge.entries.size).toBe(0);
+      await settings.forgetAllKeys();
+      expect(settings.rememberKeys).toBe(false);
+      settings.setKey('claude', 'test-key-c');
+      await settle();
+      bridge.restart();
+      const restarted = await started(bridge);
+      expect([restarted.rememberKeys, restarted.claudeKey]).toEqual([false, '']);
+      expect(bridge.entries.size).toBe(0);
+    });
+
+    it('stores no key unencrypted unless the user ticks the box, also if only a save finds the block', async () => {
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'save';
+      const settings = await started(bridge);
+      expect(settings.rememberKeys).toBe(true);
+      settings.setKey('foundry', 'test-key-f');
+      settings.setKey('claude', 'test-key-c');
+      await settle();
+      expect([settings.rememberKeys, settings.keyNotice]).toEqual([false, 'blocked']);
+      expect([settings.foundryKey, settings.claudeKey]).toEqual(['test-key-f', 'test-key-c']);
+      expect([localKey('foundry'), localKey('claude')]).toEqual([null, null]);
+      // They work until the app closes.
+      expect(bridge.memory.get('foundry')).toEqual({ key: 'test-key-f', remember: false });
+      expect(bridge.memory.get('claude')).toEqual({ key: 'test-key-c', remember: false });
+
+      settings.setRememberKeys(true);
+      await settle();
+      expect(settings.rememberKeys).toBe(true);
+      expect(localKey('foundry')).toBe('"test-key-f"');
+      await settings.forgetAllKeys();
+      expect(settings.rememberKeys).toBe(false);
+    });
+
+    it('keeps the keys of 2.0.0 where they are if it is blocked', async () => {
+      localStorage.setItem('describe.v1.key.claude', '"test-key-c"');
+      const bridge = fakeKeyBridge();
+      bridge.blocked = 'load';
+      const settings = await started(bridge);
+      expect([settings.rememberKeys, settings.claudeKey]).toEqual([true, 'test-key-c']);
+      expect(localKey('claude')).toBe('"test-key-c"');
     });
 
     it('one failure at a time: save, delete, read, move', async () => {
@@ -1363,10 +1415,8 @@ describe('settings store', () => {
       expect(settings.missingRequirements).toEqual(['Set up Microsoft Foundry in Settings.']);
       setUpFoundry(settings);
       expect(settings.missingRequirements).toEqual([]);
-      settings.numSpeakers = 36;
-      expect(settings.missingRequirements).toEqual([
-        'Number of speakers must be a whole number from 1 to 35.',
-      ]);
+      settings.numSpeakers = 40; // not asked for: MAI takes no number
+      expect(settings.missingRequirements).toEqual([]);
     });
 
     it('says what each provider still needs', () => {

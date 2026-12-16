@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { KeyBridgeError, type LoadedKey, type LoadedKeys } from '../desktop/keys';
 import { fakeKeyBridge, type FakeKeyBridge } from '../testing/keyBridge';
 import {
+  chooseToRemember,
+  choseToRemember,
   forgetKey,
   isRemembered,
   KEY_PROVIDERS,
@@ -9,6 +11,7 @@ import {
   loadKey,
   onKeyStatus,
   openKeys,
+  remembersKeys,
   resetKeysForTests,
   retryKeyDeletes,
   saveKey,
@@ -167,8 +170,13 @@ describe('storage/secrets, in the desktop app', () => {
   };
   const faults = () => status().faults;
   /** What the settings store does when it is created, or its box is changed. */
-  const saveAll = (remember = KEY_PROVIDERS.some(isRemembered)) => {
+  const saveAll = (remember = remembersKeys()) => {
     for (const p of KEY_PROVIDERS) saveKey(p, loadKey(p), remember);
+  };
+  /** What it does when the user ticks or unticks the box. */
+  const tick = (on: boolean) => {
+    chooseToRemember(on);
+    saveAll(on);
   };
   const forgetAll = () => {
     for (const p of KEY_PROVIDERS) forgetKey(p);
@@ -276,11 +284,11 @@ describe('storage/secrets, in the desktop app', () => {
       await open();
       saveKey('claude', 'test-key-c', false);
       saveKey('foundry', 'test-key-f', false);
-      saveAll(true);
+      tick(true);
       await settle();
       expect(entries()).toEqual({ claude: 'test-key-c', foundry: 'test-key-f' });
       expect(choice()).toBe('true');
-      saveAll(false);
+      tick(false);
       await settle();
       expect(entries()).toEqual({});
       expect(choice()).toBe('false');
@@ -390,7 +398,7 @@ describe('storage/secrets, in the desktop app', () => {
       expect(entries()).toEqual({ claude: 'test-key-c' });
     });
 
-    it('is deleted by Forget all keys, which leaves the box unticked', async () => {
+    it('is deleted by Forget all keys, and the box is then as it comes', async () => {
       bridge = fakeKeyBridge(saved);
       for (const p of KEY_PROVIDERS) bridge.fails('read', p);
       localStorage.setItem('describe.v1.rememberKeys', 'true');
@@ -401,14 +409,13 @@ describe('storage/secrets, in the desktop app', () => {
       expect(entries()).toEqual({});
       expect(faults()).toEqual({});
       expect(choice()).toBeNull();
-      await restart(); // still unreadable
-      expect(KEY_PROVIDERS.some(isRemembered)).toBe(false);
+      expect(remembersKeys()).toBe(true);
     });
 
     it.each([
       ['true', true],
       ['false', false],
-      [null, false],
+      [null, true], // as the box comes
     ])('has the box’s last choice: %s', async (last, expected) => {
       bridge = fakeKeyBridge(saved);
       bridge.fails('read', 'foundry');
@@ -418,7 +425,7 @@ describe('storage/secrets, in the desktop app', () => {
       expect(isRemembered('foundry')).toBe(expected);
       expect(isRemembered('gemini')).toBe(false);
       saveAll();
-      saveKey('claude', 'test-key-new', KEY_PROVIDERS.some(isRemembered));
+      saveKey('claude', 'test-key-new', remembersKeys());
       await settle();
       expect(entries()).toEqual({
         foundry: 'test-key-f',
@@ -787,6 +794,105 @@ describe('storage/secrets, in the desktop app', () => {
       await restart();
       expect(loadKey('claude')).toBe('');
       expect(entries()).toEqual({});
+    });
+  });
+
+  describe('whether the box is ticked', () => {
+    it('it is on a new computer, and that isn’t recorded as the user’s choice', async () => {
+      await open();
+      expect(remembersKeys()).toBe(true);
+      expect(choseToRemember()).toBe(false);
+      saveAll();
+      await settle();
+      expect(choice()).toBeNull();
+      expect(writes()).toEqual([]);
+    });
+
+    it('it is the user’s from the first key that is saved', async () => {
+      await open();
+      saveKey('foundry', 'test-key', true);
+      expect(choice()).toBeNull();
+      await settle();
+      expect(choice()).toBe('true');
+      expect(choseToRemember()).toBe(true);
+    });
+
+    it('a save that ends after the user unticked the box doesn’t tick it', async () => {
+      await open();
+      const release = bridge.hold();
+      saveKey('foundry', 'test-key', true);
+      tick(false);
+      release();
+      await settle();
+      expect(choice()).toBe('false');
+      expect(entries()).toEqual({});
+    });
+
+    it('it stays as the user left it, over F5 and a restart', async () => {
+      await open();
+      saveKey('foundry', 'test-key', true);
+      tick(false);
+      await settle();
+      await open();
+      expect(loadKey('foundry')).toBe('test-key');
+      expect(remembersKeys()).toBe(false);
+      await restart();
+      expect(remembersKeys()).toBe(false);
+      tick(true);
+      await restart();
+      expect(remembersKeys()).toBe(true);
+    });
+
+    it('Forget all keys keeps an untick, and forgets a tick', async () => {
+      for (const [on, left] of [
+        [false, 'false'],
+        [true, null],
+      ] as const) {
+        await open();
+        tick(on);
+        saveKey('foundry', 'test-key', on);
+        await settle();
+        forgetAll();
+        await settle();
+        expect(choice()).toBe(left);
+        expect(remembersKeys()).toBe(on);
+      }
+    });
+
+    it('it isn’t where Credential Manager is blocked, until the user ticks it', async () => {
+      bridge.blocked = 'load';
+      await open();
+      expect(remembersKeys()).toBe(false);
+      tick(true);
+      await restart();
+      expect(remembersKeys()).toBe(true);
+    });
+
+    it('it isn’t over F5 when a block that a save found had unticked it', async () => {
+      bridge.blocked = 'save';
+      await open();
+      saveKey('foundry', 'test-key', false); // the settings store's answer, which isn't the user's choice
+      await settle();
+      await open();
+      expect(loadKey('foundry')).toBe('test-key');
+      expect(remembersKeys()).toBe(false);
+      expect(choice()).toBeNull();
+    });
+
+    it('it is for the keys of 2.0.0, which only a tick left there, also where it is blocked', async () => {
+      bridge.blocked = 'load';
+      copy('claude', 'test-key-c');
+      await open();
+      expect(remembersKeys()).toBe(true);
+      expect(choseToRemember()).toBe(true);
+    });
+
+    it('it is while a key is saved, also if the user unticked it when that key couldn’t be read', async () => {
+      bridge = fakeKeyBridge({ foundry: 'test-key' });
+      localStorage.setItem('describe.v1.rememberKeys', 'false');
+      await open();
+      expect(remembersKeys()).toBe(true);
+      expect(choice()).toBe('true');
     });
   });
 

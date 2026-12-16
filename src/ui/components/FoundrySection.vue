@@ -4,17 +4,17 @@ import { FOUNDRY_CLAUDE_MODELS, type FoundryClaudeModel } from '../../providers/
 import { projectModelLabel } from '../../providers/llm/models';
 import { useFoundryCheckStore } from '../../stores/foundryCheck';
 import { useSettingsStore } from '../../stores/settings';
+import AccordionBand from './AccordionBand.vue';
 import ApiKeyField from './ApiKeyField.vue';
 
 // Settings' band for the user's Microsoft Foundry resource (Phase 42, decisions 2–4), desktop only: SettingsView
-// renders it only when `__DESKTOP__` is true. **Remember keys** and **Forget all keys**, in the band above, cover its
+// renders it only when `__DESKTOP__` is true. **Remember keys** and **Forget all keys**, in the first band, cover its
 // key too.
 const settings = useSettingsStore();
 const checker = useFoundryCheckStore();
 
 const id = useId();
 const ids = {
-  heading: `${id}-heading`,
   endpoint: `${id}-endpoint`,
   endpointError: `${id}-endpoint-error`,
   deployments: `${id}-deployments`,
@@ -103,100 +103,93 @@ function verify(): void {
 </script>
 
 <template>
-  <section class="band" :aria-labelledby="ids.heading">
-    <h2 :id="ids.heading">Microsoft Foundry</h2>
-    <div class="band-content">
-      <div class="field">
-        <!-- The error is beside the label: below the box it would move what the user is clicking as they leave the box. -->
-        <div class="field-head">
-          <label :for="ids.endpoint" class="label">Endpoint</label>
-          <p v-if="endpoint.refused" :id="ids.endpointError" class="bad" role="alert">
-            Paste the endpoint from your resource's Keys and Endpoint page.
-          </p>
-        </div>
-        <input
-          :id="ids.endpoint"
-          ref="endpointInput"
-          v-model="endpoint.text"
-          type="text"
-          class="control"
-          :aria-invalid="endpoint.refused"
-          :aria-describedby="endpoint.refused ? ids.endpointError : undefined"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          @input="endpoint.onInput"
-          @change="endpoint.commit"
-        />
+  <AccordionBand title="Microsoft Foundry">
+    <div class="field">
+      <!-- The error is beside the label: below the box it would move what the user is clicking as they leave the box. -->
+      <div class="field-head">
+        <label :for="ids.endpoint" class="label">Endpoint</label>
+        <p v-if="endpoint.refused" :id="ids.endpointError" class="bad" role="alert">
+          Paste the endpoint from your resource's Keys and Endpoint page.
+        </p>
       </div>
+      <input
+        :id="ids.endpoint"
+        ref="endpointInput"
+        v-model="endpoint.text"
+        type="text"
+        class="control"
+        :aria-invalid="endpoint.refused"
+        :aria-describedby="endpoint.refused ? ids.endpointError : undefined"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        @input="endpoint.onInput"
+        @change="endpoint.commit"
+      />
+    </div>
 
-      <ApiKeyField provider="foundry" label="API key" />
+    <ApiKeyField provider="foundry" label="API key" />
 
-      <!-- An empty name means the one Foundry gives a deployment by default, which the placeholder shows. -->
-      <div role="group" :aria-labelledby="ids.deployments">
-        <div class="field-head deployments-head">
-          <p :id="ids.deployments" class="label">Claude deployments</p>
-          <template v-for="d in deployed" :key="d.model">
-            <p v-if="d.name.refused" :id="d.errorId" class="bad" role="alert">
-              {{ d.label }}: this looks like an API key. Enter the deployment's name.
-            </p>
-          </template>
-        </div>
-        <div v-for="d in deployments" :key="d.model" class="deployment">
-          <label class="choice">
-            <input
-              type="checkbox"
-              :checked="isDeployed(d.model)"
-              @change="setDeployed(d, $event)"
-            />
-            {{ d.label }}
-          </label>
-          <template v-if="isDeployed(d.model)">
-            <label :for="d.inputId" class="visually-hidden">{{ d.label }} deployment name</label>
-            <input
-              :id="d.inputId"
-              ref="deploymentInputs"
-              v-model="d.name.text"
-              type="text"
-              class="control"
-              :placeholder="d.model"
-              :aria-invalid="d.name.refused"
-              :aria-describedby="d.name.refused ? d.errorId : undefined"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              @input="d.name.onInput"
-              @change="d.name.commit"
-            />
-          </template>
-        </div>
-      </div>
-      <div class="verify">
-        <!-- aria-disabled rather than disabled while it checks, so it keeps keyboard focus. -->
-        <button
-          type="button"
-          class="button"
-          :disabled="!canVerify"
-          :aria-disabled="checking || undefined"
-          @click="verify"
-        >
-          Verify
-        </button>
-        <div role="status">
-          <p v-if="checking">Checking…</p>
-          <p
-            v-for="check in checks"
-            :key="check.what"
-            :class="check.ok ? 'ok' : 'bad'"
-            data-testid="foundry-check"
-          >
-            <span aria-hidden="true">{{ check.ok ? '✓' : '✗' }}</span>
-            {{ check.what }}: {{ check.message }}
+    <!-- An empty name means the one Foundry gives a deployment by default, which the placeholder shows. -->
+    <div role="group" :aria-labelledby="ids.deployments">
+      <div class="field-head deployments-head">
+        <p :id="ids.deployments" class="label">Claude deployments</p>
+        <template v-for="d in deployed" :key="d.model">
+          <p v-if="d.name.refused" :id="d.errorId" class="bad" role="alert">
+            {{ d.label }}: this looks like an API key. Enter the deployment's name.
           </p>
-        </div>
+        </template>
+      </div>
+      <div v-for="d in deployments" :key="d.model" class="deployment">
+        <label class="choice">
+          <input type="checkbox" :checked="isDeployed(d.model)" @change="setDeployed(d, $event)" />
+          {{ d.label }}
+        </label>
+        <template v-if="isDeployed(d.model)">
+          <label :for="d.inputId" class="visually-hidden">{{ d.label }} deployment name</label>
+          <input
+            :id="d.inputId"
+            ref="deploymentInputs"
+            v-model="d.name.text"
+            type="text"
+            class="control"
+            :placeholder="d.model"
+            :aria-invalid="d.name.refused"
+            :aria-describedby="d.name.refused ? d.errorId : undefined"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            @input="d.name.onInput"
+            @change="d.name.commit"
+          />
+        </template>
       </div>
     </div>
-  </section>
+    <div class="verify">
+      <!-- aria-disabled rather than disabled while it checks, so it keeps keyboard focus. -->
+      <button
+        type="button"
+        class="button"
+        :disabled="!canVerify"
+        :aria-disabled="checking || undefined"
+        @click="verify"
+      >
+        Verify
+      </button>
+      <div role="status">
+        <p v-if="checking">Checking…</p>
+        <p
+          v-for="check in checks"
+          :key="check.what"
+          :class="check.ok ? 'ok' : 'bad'"
+          data-testid="foundry-check"
+        >
+          <span aria-hidden="true">{{ check.ok ? '✓' : '✗' }}</span>
+          {{ check.what }}: {{ check.message }}
+        </p>
+      </div>
+    </div>
+  </AccordionBand>
 </template>
 
 <style scoped>

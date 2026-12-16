@@ -12,6 +12,7 @@ import {
   mockElevenLabs,
   ok,
   openApp,
+  openBand,
   openSettings,
   reloadApp,
   run,
@@ -179,6 +180,7 @@ test.describe('offline', () => {
     await goOffline(page, ['https://api.elevenlabs.io']);
     await openApp(page);
     await openSettings(page);
+    await openBand(page, 'API keys');
     await page.getByLabel('ElevenLabs API key').fill('test-key');
     await page
       .locator('.key-field')

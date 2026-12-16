@@ -297,7 +297,7 @@ describe('SetupView', () => {
           'Transcribe with',
           'Options',
         ]);
-        expect(byLabel('Number of speakers').attributes('max')).toBe('35');
+        expect(wrapper!.text()).not.toContain('Number of speakers');
         expect(wrapper!.text()).not.toContain('Zero retention');
         const languages = byLabel('Language')
           .findAll('option')

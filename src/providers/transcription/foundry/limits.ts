@@ -8,6 +8,7 @@ export const FOUNDRY_SPEECH_LIMITS = {
   maxFileBytes: Number.POSITIVE_INFINITY,
   maxDurationSec: 10 * 3600,
   minDurationSec: 0.1,
+  /** Fast transcription's. Nothing is published for MAI, so this only sizes the room for clips in a part. */
   maxSpeakers: 35,
   // Only a total is published: "up to 10,000 words". A term has at least one word.
   keyterms: {
@@ -18,9 +19,6 @@ export const FOUNDRY_SPEECH_LIMITS = {
     maxTotalWords: 10_000,
   },
 } as const;
-
-/** The range of `diarization.maxSpeakers` starts here. */
-export const MIN_DIARIZED_SPEAKERS = 2;
 
 /** One request's file must be under 250 MB. */
 export const MAX_PART_BYTES = 249_000_000;

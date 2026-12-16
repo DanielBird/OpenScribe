@@ -5,6 +5,7 @@ import desktopNotices from '../../../THIRD-PARTY-NOTICES-DESKTOP.txt?raw';
 import notices from '../../../THIRD-PARTY-NOTICES.txt?raw';
 import { useLocalModelStore } from '../../stores/localModel';
 import { useSpeechPackStore } from '../../stores/speechPack';
+import AccordionBand from './AccordionBand.vue';
 
 // Settings' About band (D27): the services and their keys, what is sent where (AGENTS.md rule 2), what is saved, the
 // models that run on this computer, and the licences. What only the desktop app does is in constants behind
@@ -115,138 +116,135 @@ const licencesOpen = ref(false);
 </script>
 
 <template>
-  <section class="band" aria-labelledby="settings-about">
-    <h2 id="settings-about">About</h2>
-    <div class="band-content">
-      <p>
-        <template v-if="SENT">DeScribe runs on this computer and calls APIs to use LLMs.</template>
-        <template v-else
-          >DeScribe primarily runs in your browser but makes calls to public APIs to make use of
-          LLMs.</template
-        >
-        DeScribe is
-        <a href="https://github.com/DanielBird/OpenScribe" target="_blank" rel="noopener noreferrer"
-          >open source</a
-        >
-        and was developed by
-        <a href="https://dtype.app" target="_blank" rel="noopener noreferrer">dtype</a>.
-      </p>
+  <AccordionBand title="About">
+    <p>
+      <template v-if="SENT">DeScribe runs on this computer and calls APIs to use LLMs.</template>
+      <template v-else
+        >DeScribe primarily runs in your browser but makes calls to public APIs to make use of
+        LLMs.</template
+      >
+      DeScribe is
+      <a href="https://github.com/DanielBird/OpenScribe" target="_blank" rel="noopener noreferrer"
+        >open source</a
+      >
+      and was developed by
+      <a href="https://dtype.app" target="_blank" rel="noopener noreferrer">dtype</a>.
+    </p>
 
-      <div class="part">
-        <h3>Services and API keys</h3>
-        <dl>
-          <div v-for="service in services" :key="service.name">
-            <dt>{{ service.name }}</dt>
-            <dd>
-              <p>{{ service.about }}</p>
-              <p>
-                <template v-if="service.key"
-                  ><a :href="service.key.href" target="_blank" rel="noopener noreferrer">{{
-                    service.key.label
-                  }}</a>
-                  ·
-                </template>
-                <a :href="service.privacy" target="_blank" rel="noopener noreferrer">Privacy</a> ·
-                <a :href="service.terms" target="_blank" rel="noopener noreferrer">Terms</a>
-              </p>
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      <div class="part">
-        <h3>What is sent</h3>
-        <dl>
-          <div>
-            <dt>Transcribe</dt>
-            <dd>
-              <template v-if="SENT">
-                <p>{{ SENT.transcribe }}</p>
-                <p>With <strong>This computer</strong>, {{ SENT.transcribeHere }}</p>
+    <div class="part">
+      <h3>Services and API keys</h3>
+      <dl>
+        <div v-for="service in services" :key="service.name">
+          <dt>{{ service.name }}</dt>
+          <dd>
+            <p>{{ service.about }}</p>
+            <p>
+              <template v-if="service.key"
+                ><a :href="service.key.href" target="_blank" rel="noopener noreferrer">{{
+                  service.key.label
+                }}</a>
+                ·
               </template>
-              <p v-else>Your recording and glossary are sent to ElevenLabs.</p>
-            </dd>
-          </div>
-          <div>
-            <dt>Translate</dt>
-            <dd>
-              <p>
-                The transcript text and glossary (not the audio) are sent to the provider you pick:
-                {{ LLM_PROVIDERS }}.
-              </p>
-              <p v-if="SENT">With <strong>This computer</strong>, {{ SENT.translateHere }}</p>
-            </dd>
-          </div>
-          <div>
-            <dt>Analyse</dt>
-            <dd>
-              <p>
-                To translate and summarise a session, its text and the project brief are sent to the
-                provider chosen for the project: {{ LLM_PROVIDERS }}. When you ask about a project,
-                your question, the brief, the summaries and the transcript passages the model reads
-                are sent to the same provider.
-              </p>
-              <p v-if="SENT">{{ SENT.analyseHere }}</p>
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      <div class="part">
-        <h3>What is saved</h3>
-        <dl>
-          <div>
-            <dt>{{ SAVED_HERE ? 'On this computer' : 'In this browser' }}</dt>
-            <dd>
-              <p v-if="SAVED_HERE">
-                Your glossary, settings and last transcript, links to your recent project folders,
-                and a copy of the projects' transcript text {{ SAVED_HERE }}
-              </p>
-              <p v-else>
-                Your API keys (when remember keys is selected), glossary, settings and last
-                transcript, links to your recent project folders, and a copy of the projects'
-                transcript text are saved on this computer in your browser's storage.
-              </p>
-            </dd>
-          </div>
-          <div>
-            <dt>In the project folder</dt>
-            <dd>
-              <p>
-                The transcripts you add to a project, and its brief, summaries and chats. Everyone
-                who can open the folder can read them.
-              </p>
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      <div v-if="MODELS" class="part">
-        <h3>{{ MODELS.title }}</h3>
-        <dl>
-          <div v-for="use in MODELS.uses" :key="use.name">
-            <dt>{{ use.name }}</dt>
-            <dd>
-              <p v-for="model in use.credits" :key="model.name">
-                <a :href="model.card" target="_blank" rel="noopener noreferrer">{{ model.name }}</a>
-                (<a :href="model.licence.url" target="_blank" rel="noopener noreferrer">{{
-                  model.licence.name
-                }}</a
-                >), {{ model.copyright }}
-              </p>
-            </dd>
-          </div>
-        </dl>
-        <p>{{ MODELS.disclaimer }}</p>
-      </div>
-
-      <details class="licences" @toggle="licencesOpen = ($event.target as HTMLDetailsElement).open">
-        <summary>Licences</summary>
-        <pre v-if="licencesOpen" tabindex="0" aria-label="Licence texts">{{ licences }}</pre>
-      </details>
-      <p class="hint">v{{ version }} · built {{ buildDate }}</p>
+              <a :href="service.privacy" target="_blank" rel="noopener noreferrer">Privacy</a> ·
+              <a :href="service.terms" target="_blank" rel="noopener noreferrer">Terms</a>
+            </p>
+          </dd>
+        </div>
+      </dl>
     </div>
-  </section>
+
+    <div class="part">
+      <h3>What is sent</h3>
+      <dl>
+        <div>
+          <dt>Transcribe</dt>
+          <dd>
+            <template v-if="SENT">
+              <p>{{ SENT.transcribe }}</p>
+              <p>With <strong>This computer</strong>, {{ SENT.transcribeHere }}</p>
+            </template>
+            <p v-else>Your recording and glossary are sent to ElevenLabs.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>Translate</dt>
+          <dd>
+            <p>
+              The transcript text and glossary (not the audio) are sent to the provider you pick:
+              {{ LLM_PROVIDERS }}.
+            </p>
+            <p v-if="SENT">With <strong>This computer</strong>, {{ SENT.translateHere }}</p>
+          </dd>
+        </div>
+        <div>
+          <dt>Analyse</dt>
+          <dd>
+            <p>
+              To translate and summarise a session, its text and the project brief are sent to the
+              provider chosen for the project: {{ LLM_PROVIDERS }}. When you ask about a project,
+              your question, the brief, the summaries and the transcript passages the model reads
+              are sent to the same provider.
+            </p>
+            <p v-if="SENT">{{ SENT.analyseHere }}</p>
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="part">
+      <h3>What is saved</h3>
+      <dl>
+        <div>
+          <dt>{{ SAVED_HERE ? 'On this computer' : 'In this browser' }}</dt>
+          <dd>
+            <p v-if="SAVED_HERE">
+              Your glossary, settings and last transcript, links to your recent project folders, and
+              a copy of the projects' transcript text {{ SAVED_HERE }}
+            </p>
+            <p v-else>
+              Your API keys (when remember keys is selected), glossary, settings and last
+              transcript, links to your recent project folders, and a copy of the projects'
+              transcript text are saved on this computer in your browser's storage.
+            </p>
+          </dd>
+        </div>
+        <div>
+          <dt>In the project folder</dt>
+          <dd>
+            <p>
+              The transcripts you add to a project, and its brief, summaries and chats. Everyone who
+              can open the folder can read them.
+            </p>
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <div v-if="MODELS" class="part">
+      <h3>{{ MODELS.title }}</h3>
+      <dl>
+        <div v-for="use in MODELS.uses" :key="use.name">
+          <dt>{{ use.name }}</dt>
+          <dd>
+            <p v-for="model in use.credits" :key="model.name">
+              <a :href="model.card" target="_blank" rel="noopener noreferrer">{{ model.name }}</a>
+              (<a :href="model.licence.url" target="_blank" rel="noopener noreferrer">{{
+                model.licence.name
+              }}</a
+              >), {{ model.copyright }}
+            </p>
+          </dd>
+        </div>
+      </dl>
+      <p>{{ MODELS.disclaimer }}</p>
+    </div>
+
+    <details class="licences" @toggle="licencesOpen = ($event.target as HTMLDetailsElement).open">
+      <summary>Licences</summary>
+      <pre v-if="licencesOpen" tabindex="0" aria-label="Licence texts">{{ licences }}</pre>
+    </details>
+    <p class="hint">v{{ version }} · built {{ buildDate }}</p>
+  </AccordionBand>
 </template>
 
 <style scoped>

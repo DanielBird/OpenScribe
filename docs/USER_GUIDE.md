@@ -68,19 +68,21 @@ Claude, without an ElevenLabs, Claude or Gemini key. You can also use it only to
 4. Click **Verify**. It checks **Transcription** and each model separately, and costs next to nothing.
 
 You can then choose **Microsoft Foundry** on Setup, **Claude in Foundry** in the Translate dialog, and **Sonnet 5.5 in
-Foundry** or **Opus 5.5 in Foundry** as a project's model. A model you haven't ticked is greyed out. Without **Remember keys on this computer**, enter the key again each time you start DeScribe: your choice stays, and
+Foundry** or **Opus 5.5 in Foundry** as a project's model. A model you haven't ticked is greyed out. With **Remember keys on this computer** unticked, enter the key again each time you start DeScribe: your choice stays, and
 DeScribe never sends your work to another provider instead.
 
 Everything is billed to the Azure subscription.
 
 ### Remember keys on this computer
 
-This checkbox is under the keys on Settings, and applies to all your keys.
+This checkbox is at the top of Settings, and applies to all your keys.
 
 - **Ticked:** the keys are saved on this computer until you forget them.
 - **Unticked:** the keys are kept only until you close the tab, or the Windows app.
 
-**Leave it unticked on shared computers.** To remove one key, clear its box. To remove all keys, choose **Forget all
+It starts ticked in the Windows app, and unticked in the HTML file.
+
+**Keep it unticked on shared computers.** To remove one key, clear its box. To remove all keys, choose **Forget all
 keys** on Settings.
 
 **In the HTML file,** the keys are saved in this browser. Any web page you open from a file on this computer can read
@@ -93,8 +95,8 @@ them.
 - **Keys saved by version 2.0.0 or earlier** weren't encrypted. DeScribe moves them when it first starts, but traces can
   stay on the disk for a while. To be safe, create new keys with each provider, enter them, and delete the old ones there.
 - **"Your organisation blocks Windows Credential Manager…"** under the checkbox means that remembered keys are saved
-  unencrypted in the app's own storage instead. The checkbox works as usual. If you'd rather not save them that way,
-  leave it unticked and enter the keys each time. If the message says that Windows can't open keys you saved before, enter
+  unencrypted in the app's own storage instead. The checkbox then starts unticked. If you'd rather not save them that way,
+  keep it unticked and enter the keys each time. If the message says that Windows can't open keys you saved before, enter
   them again.
 
 ## 3. Transcribe a recording
@@ -142,7 +144,7 @@ What's different from ElevenLabs:
   someone is, they become a new speaker. Give both the same name under **Speakers**.
 - **Up to 10 hours,** and no limit on the file's size.
 - **65 languages,** with Auto-detect. Belarusian isn't one of them.
-- **Up to 35 speakers.**
+- **No Number of speakers.** Microsoft's model doesn't accept one: it works out by itself how many people speak.
 - **No Zero retention.** See [Privacy](#9-privacy).
 - **100 hours of audio a day** for each resource, shared by everyone who uses it. The count starts again at midnight UTC.
   Whoever manages the resource can ask Microsoft for more.
@@ -249,7 +251,7 @@ The Windows app can translate, summarise sessions and answer questions about a p
 computer. Nothing is sent anywhere, no Claude or Gemini key is needed, and it costs nothing. It needs a graphics card:
 a laptop's built-in graphics will do.
 
-1. **Download it once:** on **Settings → Gemma on this computer**, click **Download Gemma** (14.4 GB from Hugging
+1. **Download it once:** on **Settings → Analyse on this computer**, click **Download Gemma** (14.4 GB from Hugging
    Face). You can leave Settings while it downloads. If it's interrupted, click it again: it carries on where it
    stopped, if your network allows it. Without a graphics card, Settings says Gemma needs one, and there's no
    download.
@@ -500,7 +502,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, start a **New chat**, or choose Claude or Gemini. |
 | "The graphics card (…) stopped while Gemma was working" | Try again (**Try again** in the chat, **Resume** or **Regenerate** for a summary). If it keeps happening, update the card's driver, or choose another card under **Run on**. |
 | "Gemma sent a reply that DeScribe couldn't read" or "Gemma had a problem on this computer" | Try again, as above. |
-| "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude deployment is missing. Without **Remember keys on this computer**, the key is gone each time you start DeScribe: enter it again. |
+| "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude deployment is missing. With **Remember keys on this computer** unticked, the key is gone each time you start DeScribe: tick it, and enter the key again. |
 | "Paste the endpoint from your resource's Keys and Endpoint page" | **Endpoint** takes an address like `https://<name>.cognitiveservices.azure.com/` or `https://<name>.services.ai.azure.com/`, or just the name. It doesn't take the key. |
 | "Couldn't reach your Foundry resource" or "Microsoft Foundry didn't answer in time" | Check the endpoint in Settings and your connection. On a company network, ask IT to allow `<name>.cognitiveservices.azure.com` and `<name>.services.ai.azure.com`, with your resource's name. |
 | "Microsoft Foundry doesn't accept this key" or "couldn't find this resource" | Copy the key and the endpoint again from the resource's **Keys and Endpoint** page. Both must be the same resource's. Then click **Try again**. |

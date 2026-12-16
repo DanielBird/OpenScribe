@@ -189,7 +189,7 @@ Phase 43, the desktop app only. Every key is fake. The specs use `src/testing/ke
 | `desktop/keys` | The commands' arguments and replies, an unreadable one, each error, and no key in an error or the console. |
 | `main` | The app is created after the keys are read in the desktop app, and at once in the HTML file. |
 | `stores/settings` | Which line is shown when there are several failures or a block, when **Forget all keys** is offered, and a start after a failed read. |
-| `SettingsView` | Each line under the checkbox, none when all is well, **Forget all keys** with only an unread key and what is announced after it, a delete tried again when the window gets focus, and About in both builds. |
+| `SettingsView` | Which sections start open, and that each opens on its own. Each line under the checkbox, none when all is well, **Forget all keys** with only an unread key and what is announced after it, a delete tried again when the window gets focus, and About in both builds. |
 | `settings` (e2e) | The HTML file never mentions Credential Manager. |
 
 `npm run desktop:test` covers `src-tauri/src/keys/`: the commands and their order, closing while a save runs, the entry names and the

@@ -2,7 +2,11 @@ import 'fake-indexeddb/auto';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLocalLlmBridgeForTests, setLocalSttBridgeForTests } from '../../providers';
+import {
+  setLocalLlmBridgeForTests,
+  setLocalSttBridgeForTests,
+  type verifyFoundry,
+} from '../../providers';
 import * as idb from '../../storage/idb';
 import { openKeys, resetKeysForTests } from '../../storage/secrets';
 import { useGlossaryStore } from '../../stores/glossary';
@@ -14,6 +18,12 @@ import { fakeLocalBridge } from '../../testing/localBridge';
 import { fakeLlmBridge, TEST_LLM_PACK } from '../../testing/localLlmBridge';
 import { makeDoc } from '../../testing/transcriptDoc';
 import SettingsView from './SettingsView.vue';
+
+const mocks = vi.hoisted(() => ({ verifyFoundry: vi.fn<typeof verifyFoundry>() }));
+vi.mock('../../providers', async (original) => ({
+  ...(await original<typeof import('../../providers')>()),
+  verifyFoundry: mocks.verifyFoundry,
+}));
 
 describe('SettingsView', () => {
   let wrapper: VueWrapper | null = null;
@@ -42,21 +52,45 @@ describe('SettingsView', () => {
     return wrapper!.get<HTMLInputElement>(`#${label?.attributes('for')}`);
   };
 
-  it('shows the sections in order: API keys, chats, saved data, about', () => {
+  it('shows the sections in order: key storage, saved data, API keys, chats, about', () => {
     mountView();
     expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
+      'Key storage',
+      'Saved data',
       'API keys',
       'Chats',
-      'Saved data',
       'About',
     ]);
     expect(wrapper!.findAll('label').map((l) => l.text())).toEqual([
+      'Remember keys on this computer',
       'ElevenLabs API key',
       'Claude (Anthropic) API key',
       'Gemini (Google) API key',
-      'Remember keys on this computer',
       'Your name',
     ]);
+  });
+
+  it('keeps Key storage and Saved data open, and starts with the rest closed', async () => {
+    mountView();
+    const toggles = wrapper!.findAll('.band > h2 button');
+    expect(toggles.map((t) => [t.text(), t.attributes('aria-expanded')])).toEqual([
+      ['API keys', 'false'],
+      ['Chats', 'false'],
+      ['About', 'false'],
+    ]);
+    const panel = (i: number) =>
+      wrapper!.get<HTMLElement>(`#${toggles[i]!.attributes('aria-controls')}`).element;
+    expect(panel(0).style.display).toBe('none');
+    expect(panel(1).style.display).toBe('none');
+
+    // Opening one leaves the others as they are.
+    await toggles[0]!.trigger('click');
+    await toggles[1]!.trigger('click');
+    expect(panel(0).style.display).toBe('');
+    expect(panel(1).style.display).toBe('');
+    await toggles[0]!.trigger('click');
+    expect(toggles[0]!.attributes('aria-expanded')).toBe('false');
+    expect(panel(0).style.display).toBe('none');
   });
 
   it('saves Your name, with the name made up for this browser shown until then', async () => {
@@ -126,6 +160,7 @@ describe('SettingsView', () => {
       settings.setRememberKeys(true);
       settings.setKey('claude', 'test-key');
       mountView();
+      await buttonNamed('API keys')!.trigger('click');
       await buttonNamed('Forget all keys')!.trigger('click');
       await flushPromises();
       expect(settings.elevenLabsKey).toBe('');
@@ -135,6 +170,15 @@ describe('SettingsView', () => {
       expect(wrapper!.get('[aria-live="polite"]').text()).toBe('Keys forgotten.');
       expect(buttonNamed('Forget all keys')).toBeUndefined();
     });
+  });
+
+  it('moves focus to the checkbox after Forget all keys while API keys is closed', async () => {
+    useSettingsStore().setKey('claude', 'test-key');
+    mountView();
+    buttonNamed('Forget all keys')!.element.focus();
+    await buttonNamed('Forget all keys')!.trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(byLabel('Remember keys on this computer').element);
   });
 
   describe('Clear saved data', () => {
@@ -246,9 +290,10 @@ describe('SettingsView', () => {
       const text = wrapper!.text();
       expect(text).toContain('The key needs Speech-to-Text access.');
       expect(text).toContain('Anthropic (Claude)Translation and analysis.');
-      // The keys band has no help of its own: it's in About.
-      const keysBand = wrapper!.findAll('.band')[0]!;
-      expect(keysBand.findAll('a')).toHaveLength(0);
+      // The bands down to the keys have no help of their own: it's in About.
+      for (const band of wrapper!.findAll('.band').slice(0, 3)) {
+        expect(band.findAll('a')).toHaveLength(0);
+      }
 
       const links = wrapper!.findAll('a');
       expect(links.map((a) => a.attributes('href'))).toEqual([
@@ -351,12 +396,13 @@ describe('SettingsView', () => {
     it('adds Microsoft Foundry, the speech models and Gemma after the keys', () => {
       mountView();
       expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
+        'Key storage',
+        'Saved data',
         'API keys',
         'Microsoft Foundry',
         'Transcribe on this computer',
-        'Gemma on this computer',
+        'Analyse on this computer',
         'Chats',
-        'Saved data',
         'About',
       ]);
     });
@@ -502,6 +548,7 @@ describe('SettingsView', () => {
         // It was there when Settings opened, so it may not have been announced.
         expect(describedBy()).toContain(notice().attributes('id'));
 
+        await buttonNamed('API keys')!.trigger('click');
         const release = bridge.hold();
         buttonNamed(FORGET)!.element.focus();
         await buttonNamed(FORGET)!.trigger('click');
@@ -542,6 +589,124 @@ describe('SettingsView', () => {
         await settle();
         expect(announced()).toBe('Keys forgotten.');
         expect(buttonNamed(FORGET)).toBeUndefined();
+      });
+    });
+
+    // The whole way, as a user goes it: nothing here sets the store, or ticks a box without saying so.
+    describe('a Foundry set up in Settings, after the app closes and starts again (Phase 43)', () => {
+      const WORKS = { ok: true, message: 'It works.' };
+      const REMEMBER = 'Remember keys on this computer';
+      const deployment = (name: string) =>
+        wrapper!
+          .findAll('label')
+          .find((l) => l.text() === name)!
+          .get<HTMLInputElement>('input');
+      const settle = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await flushPromises();
+      };
+
+      beforeEach(() => {
+        mocks.verifyFoundry.mockReset().mockResolvedValue({
+          speech: WORKS,
+          claude: [
+            { model: 'claude-sonnet-5-5', result: WORKS },
+            { model: 'claude-opus-5-5', result: WORKS },
+          ],
+        });
+      });
+      afterEach(() => resetKeysForTests());
+
+      /** The app starts on `bridge`, and the user opens Settings. */
+      async function started(bridge: ReturnType<typeof fakeKeyBridge>) {
+        resetKeysForTests(bridge);
+        await openKeys();
+        setActivePinia(createPinia());
+        mountView();
+        await settle();
+      }
+
+      /** Rust's memory and the page go. Credential Manager and localStorage stay. */
+      async function restarted(bridge: ReturnType<typeof fakeKeyBridge>) {
+        wrapper!.unmount();
+        bridge.restart();
+        sessionStorage.clear();
+        await started(bridge);
+      }
+
+      async function setUpAndVerify() {
+        await byLabel('Endpoint').setValue('https://contoso.cognitiveservices.azure.com/');
+        await byLabel('API key').setValue('test-key-f');
+        await deployment('Sonnet 5.5').setValue(true);
+        await deployment('Opus 5.5').setValue(true);
+        await buttonNamed('Verify')!.trigger('click');
+        await settle();
+        const checks = wrapper!.findAll('[data-testid="foundry-check"]').map((c) => c.text());
+        expect(checks).toEqual([
+          '✓ Transcription: It works.',
+          '✓ Sonnet 5.5: It works.',
+          '✓ Opus 5.5: It works.',
+        ]);
+        expect(useSettingsStore().foundry).not.toBeNull();
+      }
+
+      /** What is left of it on the page. */
+      const left = () => ({
+        endpoint: byLabel('Endpoint').element.value,
+        deployments: [
+          deployment('Sonnet 5.5').element.checked,
+          deployment('Opus 5.5').element.checked,
+        ],
+        key: byLabel('API key').element.value,
+        ready: useSettingsStore().foundry !== null,
+      });
+
+      it('keeps all of it, without the user ticking Remember keys', async () => {
+        const bridge = fakeKeyBridge();
+        await started(bridge);
+        expect(byLabel(REMEMBER).element.checked).toBe(true);
+        await setUpAndVerify();
+        expect(bridge.calls).toEqual(['load', 'save foundry test-key-f ticked']);
+        expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
+
+        await restarted(bridge);
+        expect(left()).toEqual({
+          endpoint: 'contoso',
+          deployments: [true, true],
+          key: 'test-key-f',
+          ready: true,
+        });
+      });
+
+      it('loses only the key if the user unticked the box', async () => {
+        const bridge = fakeKeyBridge();
+        await started(bridge);
+        await byLabel(REMEMBER).setValue(false);
+        await setUpAndVerify();
+        expect(bridge.calls).toEqual(['load', 'save foundry test-key-f unticked']);
+        expect(bridge.entries.size).toBe(0);
+
+        await restarted(bridge);
+        expect(byLabel(REMEMBER).element.checked).toBe(false);
+        expect(left()).toEqual({
+          endpoint: 'contoso',
+          deployments: [true, true],
+          key: '',
+          ready: false,
+        });
+      });
+
+      it('keeps the key if the box is ticked only after Verify', async () => {
+        const bridge = fakeKeyBridge();
+        await started(bridge);
+        await byLabel(REMEMBER).setValue(false);
+        await setUpAndVerify();
+        await byLabel(REMEMBER).setValue(true);
+        await settle();
+        expect(Object.fromEntries(bridge.entries)).toEqual({ foundry: 'test-key-f' });
+
+        await restarted(bridge);
+        expect(left()).toMatchObject({ key: 'test-key-f', ready: true });
       });
     });
 
@@ -624,7 +789,7 @@ describe('SettingsView', () => {
       const help = wrapper!.get(
         `#${byLabel('Remember keys on this computer').attributes('aria-describedby')}`,
       );
-      expect(help.text()).toBe('Leave unticked on shared computers.');
+      expect(help.text()).toBe('Untick on shared computers.'); // it comes ticked (D67)
     });
 
     it('asks to clear the saved data from this app', async () => {

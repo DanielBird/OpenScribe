@@ -69,6 +69,8 @@ test('the full flow works from the keyboard, with visible focus throughout', asy
   await tabTo(page, page.getByRole('button', { name: 'Open Settings' }));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
+  await tabTo(page, page.getByRole('button', { name: 'API keys', exact: true }));
+  await page.keyboard.press('Enter');
   await tabTo(page, page.getByLabel('ElevenLabs API key'));
   await page.keyboard.type('test-key');
   await tabTo(page, page.getByRole('button', { name: 'Back' }));

@@ -64,7 +64,7 @@ export function createFoundryProvider(
     model: FOUNDRY_SPEECH_MODEL,
     // `needsKey` means the ElevenLabs key. Foundry's comes in `foundry`.
     needsKey: false,
-    supports: { keyterms: true, zeroRetention: false, numSpeakers: true, autoDetect: true },
+    supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
     limits: FOUNDRY_SPEECH_LIMITS,
     languages: FOUNDRY_LANGUAGES.map(fromFoundryLocale),
 
@@ -148,12 +148,12 @@ async function inOnePiece({ deliver, options, now }: Run, file: File): Promise<T
   });
   if (!outcome.ok) throw oggOpusError(outcome.failure, outcome.secret, now());
   const { words, durationSec } = readReply(outcome.bodyText);
-  return { words: stitch([], wholePart(), words, options.numSpeakers), durationSec };
+  return { words: stitch([], wholePart(), words), durationSec };
 }
 
 /** The converted recording, one part after another: a part's lead-in needs the speakers of those before it. */
 async function inParts(run: Run, audio: PreparedAudio): Promise<Transcript> {
-  const { options, now } = run;
+  const { now } = run;
   const durationSec = durationOf(audio);
   let words: StitchedWord[] = [];
   let maxNewSec = firstNewSec(audio);
@@ -167,7 +167,7 @@ async function inParts(run: Run, audio: PreparedAudio): Promise<Transcript> {
     const outcome = await sendPart(run, audio, part, { reached, part: which });
     reached ||= outcome.ok || outcome.failure.status !== 0;
     if (outcome.ok) {
-      words = stitch(words, part, readReply(outcome.bodyText).words, options.numSpeakers);
+      words = stitch(words, part, readReply(outcome.bodyText).words);
       from = part.newTo;
       index++;
       continue;

@@ -608,14 +608,28 @@ watch(
   gap: var(--space-2);
 }
 
+/* Added to the article's gap, so sections stand further apart than the themes or questions inside them. */
+.section,
+.details {
+  margin-top: var(--space-4);
+}
+
+/* Larger than the subheadings (respondents, questions, themes), smaller than the title, and blue to stand apart. */
 .section h3 {
-  font-size: var(--font-size-md);
+  color: var(--color-accent);
+  font-size: var(--font-size-lg);
   font-weight: 600;
+  line-height: 1.3;
 }
 
 .respondent {
   display: grid;
   gap: var(--space-1);
+}
+
+/* With the section's gap, as far apart as the themes and questions. */
+.respondent + .respondent {
+  margin-top: var(--space-4);
 }
 
 .respondent-name {
@@ -627,8 +641,16 @@ watch(
 .attributes,
 .themes {
   display: grid;
-  gap: var(--space-1);
   margin: 0;
+}
+
+.attributes {
+  gap: var(--space-1);
+}
+
+.themes,
+.questions {
+  gap: var(--space-5);
 }
 
 .attributes div {
@@ -653,7 +675,6 @@ watch(
 .themes > div {
   display: grid;
   gap: 0.125rem;
-  padding-bottom: var(--space-2);
 }
 
 .themes dt {
@@ -682,10 +703,6 @@ watch(
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.questions {
-  gap: var(--space-3);
 }
 
 /* An entry's quotes, under its finding or description. */
@@ -752,6 +769,8 @@ watch(
   border-left: 3px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
 }
 
 .quote-draft:focus {

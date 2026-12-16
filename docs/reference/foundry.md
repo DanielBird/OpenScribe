@@ -47,19 +47,19 @@ version with a reference page.
 | `enhancedMode.modelOptions.timestamps` | `"word"`, `"segment"`, `"none"` | Default `none` |
 | `enhancedMode.modelOptions.transcribeStyle` | `"verbatim"`, `"clean"` | Default `verbatim` |
 | `diarization.enabled` | `true`, `false` | Default `false` |
-| `diarization.maxSpeakers` | 2–35 | **Not in MAI's table.** Fast transcription's. The range is from the Python sample, which calls it a hint. With more speakers than this, the service can merge some. |
+| `diarization.maxSpeakers` | 2–35 | **Not in MAI's table.** Fast transcription's, with the range from the Python sample. **MAI refuses a request that has it** (FY2, 2026-12-16): the error says that it doesn't support `maxSpeakers` yet. Not sent. |
 | `phraseList.phrases` | strings | "Up to 10,000 words" for 2.5 |
 | `locales` | one code from [the list](#languages) | Default: automatic. "A very strong hint": only when certain. |
 | `profanityFilterMode` | `None`, `Masked`, `Removed`, `Tags` | **Not in MAI's table.** Fast transcription's, default `Masked`. |
 | `channels` | – | MAI doesn't do separate channels. Not sent. |
 
-**What DeScribe sends** (`src/providers/transcription/foundry/request.ts`; MAI accepts it without `maxSpeakers` and `phraseList`, as Verify
+**What DeScribe sends** (`src/providers/transcription/foundry/request.ts`; MAI accepts it without `phraseList`, as Verify
 sends it; the rest is FY2):
 
 ```json
 {
   "locales": ["nb"],
-  "diarization": { "enabled": true, "maxSpeakers": 3 },
+  "diarization": { "enabled": true },
   "phraseList": { "phrases": ["DeScribe"] },
   "profanityFilterMode": "None",
   "enhancedMode": {
@@ -70,8 +70,8 @@ sends it; the rest is FY2):
 }
 ```
 
-- `locales` only for a language chosen in Setup, `maxSpeakers` only for a number chosen there, and `phraseList` only with a glossary.
-- One speaker in Setup sends `"diarization": { "enabled": false }`, since `maxSpeakers` starts at 2.
+- `locales` only for a language chosen in Setup, and `phraseList` only with a glossary.
+- Never `maxSpeakers`, so Setup doesn't ask for the number of speakers with Foundry.
 - The file is named `audio.wav` (`audio.ogg` for Ogg Opus), never the recording's own name.
 - 408, 429 (not the daily limit), 500, 502, 503, 504 and a broken connection are sent again after 5 s, then after 30 s.
 
@@ -315,7 +315,7 @@ With the maintainer's resource and key, given at the time (AGENTS.md *External A
 | Id | Check | Result |
 |---|---|---|
 | FY1 | CORS on both hosts, then both real requests from the app | **In part** (the maintainer, 2026-12-15, a debug build with the shipped CSP): Verify passes both halves, with `Origin: http://tauri.localhost` on the requests. So both hosts allow the app's origin, and the CSP lets them through. *Left:* a transcription and a streamed Claude request (a translation, summary or question) from that build. |
-| FY2 | The resource's key on the speech host; `maxSpeakers` and `profanityFilterMode` with MAI; the reply's `speaker`, `locale` and punctuation in `words` | **In part** (2026-12-15): the resource's key works on the speech host, and MAI accepts `profanityFilterMode: "None"` (Verify sends it). *Left:* whether it honours that, `maxSpeakers`, and the reply's shape. |
+| FY2 | The resource's key on the speech host; `maxSpeakers` and `profanityFilterMode` with MAI; the reply's `speaker`, `locale` and punctuation in `words` | **In part** (2026-12-15): the resource's key works on the speech host, and MAI accepts `profanityFilterMode: "None"` (Verify sends it). **MAI refuses `maxSpeakers`** (the maintainer, 2026-12-16), so it isn't sent. *Left:* whether it honours the filter mode, and the reply's shape. |
 | FY3 | 30 min, 1 h and just under 2 h in one request, with diarization; then a 3-hour recording in parts, with and without speaker clips | *Pending*. It sets the length of the parts, and shows whether speakers match across them. |
 | FY4 | Claude through `AnthropicFoundry`: structured output, effort, thinking, caching, streaming, tools, `countTokens`; what a reply's `model` names | **In part** (2026-12-15): `countTokens` works. *Left:* the rest. |
 | FY5 | One resource serves both, with Claude hosted on Azure: Sweden Central, then East US. Try Sonnet 5.5 as a Global deployment | **In part** (2026-12-15): one resource serves both. *Left:* record its region, the Claude model, and that the deployment is hosted on Azure ([Regions for both](#regions-for-both)). |

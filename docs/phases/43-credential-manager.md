@@ -15,7 +15,8 @@ in Windows Credential Manager via DeScribe … the user pastes the key into DeSc
 saves it to Credential Manager behind the scenes"). The request was about the Microsoft Foundry key. The planner widened
 it to all four keys (decision 1). Everything under *Decided in this file* is the planner's, and the maintainer can change
 it. It becomes DECISIONS.md **D67**. All UI text here is a draft (D13). Revised the same day after an audit against the code:
-decisions 6 to 11, and 15. Decision 15 is the maintainer's (2026-12-16).
+decisions 6 to 11, and 15. Decision 15 is the maintainer's (2026-12-16). So is the box that comes ticked (decision 13),
+added the same day after the phase was built.
 
 **Depends on:** Phases 24 (the desktop app), 34 (its commands and capability) and 42 (the Foundry key). Branch
 `phase-43-credential-manager` from `main`.
@@ -116,9 +117,9 @@ Both are out of scope (below).
      save that failed is tried again.
    - **The box keeps the user's last choice.** If it came up unticked after a failed read, a key entered again wouldn't be
      remembered, and the entry would be deleted. So the desktop app also writes the choice, which is no secret, to
-     `localStorage` as `describe.v1.rememberKeys`. It is used for an unread key: `isRemembered` then returns it, or
-     `false` if it's missing. It also decides the F5 case above. **Clear saved data** leaves it alone. It is removed once no provider has a key or an unread
-     one, so **Forget all keys** leaves the box unticked also when every key was unread.
+     `localStorage` as `describe.v1.rememberKeys`: when the user changes the box, and as ticked once a key is saved. If it's
+     missing, the box is as it comes (decision 13). It is used for an unread key, and decides the F5 case above. **Clear
+     saved data** leaves it alone. **Forget all keys** removes it if it says ticked, and keeps an untick.
 9. **Writes go in order, and closing waits for them.** The key field saves on every keystroke.
    - In the page, one write runs at a time for each key, and a newer value replaces one that is waiting. There is no delay
      before a write, so a paste goes to Rust at once.
@@ -160,8 +161,15 @@ Both are out of scope (below).
       next start would bring back a key the user had removed.
 12. **Deleting the old copy doesn't scrub the disk.** Chromium's storage files can hold deleted text until they are
     rewritten, and DeScribe can't force that. The changelog advises replacing the keys with new ones at the provider.
-13. **The checkbox keeps its name, its help and its meaning.** **Forget all keys** deletes the entries, and **Clear saved
-    data** still leaves keys alone.
+13. **The checkbox keeps its name and its meaning, and comes ticked** (the maintainer, 2026-12-16; it was opt-in at first, as
+    D3 has it). The HTML file's stays opt-in. **Clear saved data** still leaves keys alone.
+    - **Where Credential Manager is blocked it comes unticked.** If only a save finds the block, a box that the user hasn't
+      ticked is unticked before any key reaches `localStorage`, and the key stays in memory.
+    - **Once a key is saved, the box counts as ticked by the user,** as 2.0.0's keys do: it was opt-in there. So if a block
+      comes later the box stays ticked, and decision 15's message shows.
+    - **Forget all keys** deletes the entries and leaves the box as it comes, or unticked if the user had unticked it.
+      Unticking it there would lose the next key entered.
+    - **Its help** is "Untick on shared computers."
 14. **After uninstalling, the entries are expected to stay** (CM5), where today's storage is deleted. An MSIX package
     can't run code on uninstall. The User Guide and PRIVACY.md say to choose **Forget all keys** first. Keys left behind
     are found again after a reinstall.
@@ -366,6 +374,12 @@ export interface KeyStatus {
 export function openKeys(): Promise<void>;
 /** Calls `listener` now and on each change. Returns a function that stops it. */
 export function onKeyStatus(listener: (status: KeyStatus) => void): () => void;
+/** Whether the checkbox is ticked when the app starts (decision 13). */
+export function remembersKeys(): boolean;
+/** The user ticked or unticked the checkbox. Moves no key. */
+export function chooseToRemember(on: boolean): void;
+/** Desktop only: ticked by the user or because a key is saved, and not only because it comes ticked. */
+export function choseToRemember(): boolean;
 /** Desktop only: tries again to delete what Windows couldn't. */
 export function retryKeyDeletes(): void;
 /** Resolves once everything asked for has been stored or deleted, or has failed. */
@@ -668,5 +682,19 @@ decisions 6, 10 and 15 and *Contracts* corrected above:
   fails there is no reply to learn from, so there it still does;
 - `verify:single-file` fails if one of DeScribe's own markers is no longer in the source, so Task 7's warning about changing
   them no longer applies.
+
+**The box comes ticked (2026-12-16, the agent; fake keys only)**
+- **Why:** the maintainer's Foundry key was gone at every start of the installed 2.1.0, with no entry in Credential Manager.
+  Nothing had failed. The box was unticked, as it came, so the key was only in memory. The endpoint and the deployments stayed,
+  **Verify** passed, and nothing said that the key wouldn't. The specs that cover a restart all ticked the box first.
+- **Changed, as the maintainer decided:** decisions 8 and 13 above, and D67. `describe.v1.rememberKeys` is no longer written at
+  each start, only when the user changes the box or a key is saved.
+- **A profile that has run the first 2.1.0 build has `false` there,** written by that build at its first start, and not told
+  apart from a user's own untick. So the box stays unticked in it until the user ticks it once.
+- **Tests:** `SettingsView.spec.ts` sets Foundry up and restarts, as a user does. `credentials.rs` runs the vault on the real
+  Credential Manager, under scratch names. Each new rule was broken in turn, and a test failed, but for one, which has a test now.
+- **Checked in the real app,** the release exe over CDP on scratch profiles: a key entered without touching the box is back
+  after a restart; with the box unticked there is no entry, and it stays unticked. **Forget all keys** keeps both as they were.
+- *Not checked: the installed package, and a computer where Credential Manager really is blocked (fakes only).*
 
 *(Still to come: the rest of CM3–CM8, and any change to decision 4's encoding.)*

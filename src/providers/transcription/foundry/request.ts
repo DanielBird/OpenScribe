@@ -2,15 +2,16 @@
 // goes in a header.
 import type { TranscriptionInput } from '../types';
 import { toFoundryLanguage } from './languages';
-import { FOUNDRY_SPEECH_MODEL, MIN_DIARIZED_SPEAKERS } from './limits';
+import { FOUNDRY_SPEECH_MODEL } from './limits';
 
-export type RequestOptions = Pick<TranscriptionInput, 'languageHint' | 'numSpeakers' | 'keyterms'>;
+export type RequestOptions = Pick<TranscriptionInput, 'languageHint' | 'keyterms'>;
 
-/** What is optional is left out when unset: the language for Auto-detect, the speakers for Auto, an empty glossary. */
-export function buildDefinition({ languageHint, numSpeakers, keyterms }: RequestOptions) {
+/** What is optional is left out when unset: the language for Auto-detect, an empty glossary. */
+export function buildDefinition({ languageHint, keyterms }: RequestOptions) {
   return {
     ...(languageHint === 'auto' ? {} : { locales: [toFoundryLanguage(languageHint)] }),
-    diarization: diarization(numSpeakers),
+    // Never `maxSpeakers`: MAI refuses the whole request (live check FY2).
+    diarization: { enabled: true },
     ...(keyterms.length === 0 ? {} : { phraseList: { phrases: keyterms } }),
     // The default masks swear words; a transcript for research keeps every word.
     profanityFilterMode: 'None',
@@ -20,13 +21,6 @@ export function buildDefinition({ languageHint, numSpeakers, keyterms }: Request
       modelOptions: { timestamps: 'word', transcribeStyle: 'verbatim' },
     },
   };
-}
-
-/** With one speaker there is nobody to tell apart, and `maxSpeakers` doesn't take 1. */
-function diarization(numSpeakers: number | null) {
-  if (numSpeakers === null) return { enabled: true };
-  if (numSpeakers < MIN_DIARIZED_SPEAKERS) return { enabled: false };
-  return { enabled: true, maxSpeakers: numSpeakers };
 }
 
 /** `fileName` is a fixed name, never the recording's own, which can contain a participant's. */

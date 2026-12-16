@@ -2,7 +2,8 @@
 // - `key.<provider>`: a key 2.0.0 left there, until it has moved to Credential Manager, or a remembered key where the
 //   user's organisation blocks that.
 // - `keysUnencrypted`: a copy was written because of such a block, so the copies are newer than any entry.
-// - `rememberKeys`: the checkbox's last choice, for a key that couldn't be read.
+// - `rememberKeys`: the checkbox as the user left it, or `true` once a key has been saved with it ticked. Missing while it
+//   is only as it comes.
 import { readJson, removeKey, writeJson } from './local';
 
 const NEWER = 'keysUnencrypted';
@@ -34,9 +35,10 @@ export function copiesAreNewer(): boolean {
   return readJson('local', NEWER, false, isBoolean);
 }
 
-/** The checkbox's last choice. `false` if it was never saved. */
-export function readChoice(): boolean {
-  return readJson('local', CHOICE, false, isBoolean);
+/** The checkbox's last choice. `null` if there is none. */
+export function readChoice(): boolean | null {
+  const choice = readJson<unknown>('local', CHOICE, null);
+  return isBoolean(choice) ? choice : null;
 }
 
 export function writeChoice(remember: boolean): void {

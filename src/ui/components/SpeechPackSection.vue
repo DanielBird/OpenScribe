@@ -7,6 +7,7 @@ import { useJobStore, type LocalRunRecord } from '../../stores/job';
 import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore, type SpeechPackOutcome } from '../../stores/speechPack';
 import { useConfirm } from '../composables/useConfirm';
+import AccordionBand from './AccordionBand.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ErrorDetails from './ErrorDetails.vue';
 
@@ -20,7 +21,6 @@ const { confirm, dialog: confirmDialog } = useConfirm();
 
 const id = useId();
 const ids = {
-  heading: `${id}-heading`,
   progress: `${id}-progress`,
   size: `${id}-size`,
   device: `${id}-device`,
@@ -99,6 +99,15 @@ const lastRun = computed(() => {
   };
 });
 
+/** Closed each time Settings opens, like the other bands. A failure while Settings is open opens it, to show the error. */
+const open = ref(false);
+watch(
+  () => store.error,
+  (error) => {
+    if (error) open.value = true;
+  },
+);
+
 /** For screen readers only: the start and the end, not every tick. A failure is announced by its own alert. */
 const announcement = ref('');
 const DONE: Partial<Record<SpeechPackOutcome, string>> = {
@@ -143,100 +152,103 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <section class="band" :aria-labelledby="ids.heading" :aria-busy="view === 'checking'">
-    <h2 :id="ids.heading">Transcribe on this computer</h2>
-    <div class="band-content">
-      <div v-if="view === 'downloading'" class="downloading">
-        <p :id="ids.progress">{{ progressText }}</p>
-        <progress
-          class="progress"
-          :aria-labelledby="ids.progress"
-          :value="store.progress?.received ?? 0"
-          :max="store.progress?.total || 1"
-        />
-        <div v-if="store.busy === 'downloading'">
-          <button ref="cancelButton" type="button" class="button" @click="store.cancel">
-            Cancel
-          </button>
-        </div>
+  <AccordionBand
+    v-model:open="open"
+    title="Transcribe on this computer"
+    :aria-busy="view === 'checking'"
+  >
+    <div v-if="view === 'downloading'" class="downloading">
+      <p :id="ids.progress">{{ progressText }}</p>
+      <progress
+        class="progress"
+        :aria-labelledby="ids.progress"
+        :value="store.progress?.received ?? 0"
+        :max="store.progress?.total || 1"
+      />
+      <div v-if="store.busy === 'downloading'">
+        <button ref="cancelButton" type="button" class="button" @click="store.cancel">
+          Cancel
+        </button>
       </div>
-
-      <template v-else-if="view === 'ready'">
-        <p>Speech models are installed.</p>
-        <fieldset v-if="showDevices" class="run-on">
-          <legend class="legend">Run on</legend>
-          <div class="choices">
-            <label v-for="option in settings.deviceOptions" :key="option.id" class="choice">
-              <input
-                type="radio"
-                :name="ids.device"
-                :value="option.id"
-                :checked="option.id === settings.checkedDevice.id"
-                @change="settings.setLocalDevice(option.choice)"
-                @click="settings.setLocalDevice(option.choice)"
-              />
-              {{ option.label }}
-            </label>
-          </div>
-        </fieldset>
-        <div v-if="lastRun" class="last-run">
-          <p>{{ lastRun.line }}</p>
-          <details>
-            <summary>Timings</summary>
-            <dl class="timings">
-              <template v-for="item in lastRun.timings" :key="item.label">
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </template>
-            </dl>
-          </details>
-        </div>
-        <div>
-          <button
-            ref="action"
-            type="button"
-            class="button"
-            :disabled="store.busy !== null"
-            @click="remove"
-          >
-            Remove models
-          </button>
-        </div>
-      </template>
-
-      <template v-else-if="view === 'cpu'">
-        <p>This computer can't run the speech models.</p>
-      </template>
-
-      <template v-else-if="view !== 'checking'">
-        <p v-if="view === 'missing'">
-          Transcribes without ElevenLabs, using speech models from NVIDIA.
-        </p>
-        <p v-else-if="view === 'outdated'">This version of DeScribe needs newer speech models.</p>
-        <p v-else>The speech models are damaged.</p>
-        <div class="action">
-          <button
-            ref="action"
-            type="button"
-            class="button"
-            :aria-describedby="ids.size"
-            :disabled="store.busy !== null"
-            @click="download"
-          >
-            {{ view === 'damaged' ? 'Download again' : 'Download speech models' }}
-          </button>
-          <span :id="ids.size" class="hint">{{ store.size }} from huggingface.co</span>
-        </div>
-      </template>
-
-      <template v-if="store.error && view !== 'downloading'">
-        <p class="error" role="alert">{{ store.error.userMessage }}</p>
-        <ErrorDetails :error="store.error" />
-      </template>
     </div>
-    <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
-    <ConfirmDialog v-bind="confirmDialog" />
-  </section>
+
+    <template v-else-if="view === 'ready'">
+      <p>Speech models are installed.</p>
+      <fieldset v-if="showDevices" class="run-on">
+        <legend class="legend">Run on</legend>
+        <div class="choices">
+          <label v-for="option in settings.deviceOptions" :key="option.id" class="choice">
+            <input
+              type="radio"
+              :name="ids.device"
+              :value="option.id"
+              :checked="option.id === settings.checkedDevice.id"
+              @change="settings.setLocalDevice(option.choice)"
+              @click="settings.setLocalDevice(option.choice)"
+            />
+            {{ option.label }}
+          </label>
+        </div>
+      </fieldset>
+      <div v-if="lastRun" class="last-run">
+        <p>{{ lastRun.line }}</p>
+        <details>
+          <summary>Timings</summary>
+          <dl class="timings">
+            <template v-for="item in lastRun.timings" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
+            </template>
+          </dl>
+        </details>
+      </div>
+      <div>
+        <button
+          ref="action"
+          type="button"
+          class="button"
+          :disabled="store.busy !== null"
+          @click="remove"
+        >
+          Remove models
+        </button>
+      </div>
+    </template>
+
+    <template v-else-if="view === 'cpu'">
+      <p>This computer can't run the speech models.</p>
+    </template>
+
+    <template v-else-if="view !== 'checking'">
+      <p v-if="view === 'missing'">
+        Transcribes without ElevenLabs, using speech models from NVIDIA.
+      </p>
+      <p v-else-if="view === 'outdated'">This version of DeScribe needs newer speech models.</p>
+      <p v-else>The speech models are damaged.</p>
+      <div class="action">
+        <button
+          ref="action"
+          type="button"
+          class="button"
+          :aria-describedby="ids.size"
+          :disabled="store.busy !== null"
+          @click="download"
+        >
+          {{ view === 'damaged' ? 'Download again' : 'Download speech models' }}
+        </button>
+        <span :id="ids.size" class="hint">{{ store.size }} from huggingface.co</span>
+      </div>
+    </template>
+
+    <template v-if="store.error && view !== 'downloading'">
+      <p class="error" role="alert">{{ store.error.userMessage }}</p>
+      <ErrorDetails :error="store.error" />
+    </template>
+    <template #always>
+      <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
+      <ConfirmDialog v-bind="confirmDialog" />
+    </template>
+  </AccordionBand>
 </template>
 
 <style scoped>

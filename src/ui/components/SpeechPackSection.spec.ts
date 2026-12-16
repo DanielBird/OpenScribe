@@ -297,6 +297,24 @@ describe('SpeechPackSection', () => {
     expect(document.activeElement?.textContent?.trim()).toBe('Remove models');
   });
 
+  it('starts closed, also during a download, and opens when one fails', async () => {
+    const toggle = () => wrapper!.get('h2 button');
+    await mountWith({ state: 'missing', pack: TEST_PACK });
+    expect(toggle().attributes('aria-expanded')).toBe('false');
+    await toggle().trigger('click');
+    await button('Download speech models')!.trigger('click');
+    await flushPromises();
+
+    // Settings left and opened again meanwhile.
+    wrapper!.unmount();
+    await mountWith({ state: 'missing', pack: TEST_PACK });
+    expect(toggle().attributes('aria-expanded')).toBe('false');
+    bridge.finish(new SpeechPackError('write', 'access denied'));
+    await flushPromises();
+    expect(toggle().attributes('aria-expanded')).toBe('true');
+    expect(wrapper!.find('[role="alert"]').exists()).toBe(true);
+  });
+
   it('goes back to the download after Cancel, with no error', async () => {
     await mountWith({ state: 'missing', pack: TEST_PACK });
     await button('Download speech models')!.trigger('click');

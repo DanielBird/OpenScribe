@@ -4,6 +4,7 @@ import { useNavStore } from '../../stores/nav';
 import { useSavedDataStore } from '../../stores/savedData';
 import { useSettingsStore, type KeyNotice, type KeyProvider } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
+import AccordionBand from '../components/AccordionBand.vue';
 import AboutSection from '../components/AboutSection.vue';
 import ApiKeyField from '../components/ApiKeyField.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
@@ -30,7 +31,10 @@ const ids = {
 };
 /** The desktop app (D35) keeps its data in its own storage, not a browser's. */
 const desktop = __DESKTOP__;
-const keysEl = useTemplateRef<HTMLElement>('keys');
+/** The API keys band. Like every band that opens, it starts closed each time Settings opens. */
+const keysOpen = ref(false);
+const firstKey = useTemplateRef<InstanceType<typeof ApiKeyField>>('firstKey');
+const rememberEl = useTemplateRef<HTMLInputElement>('remember');
 const forgetEl = useTemplateRef<HTMLElement>('forget');
 /** Microsoft Foundry's band (D66): desktop only, in the same way as the bands below. */
 const FoundrySection = __DESKTOP__ ? FoundrySectionImpl : null;
@@ -78,11 +82,14 @@ if (__DESKTOP__) {
 /** For screen readers only: results that aren't visible where focus is. */
 const announcement = ref('');
 
-/** The button disappears with the keys. If it had focus, that moves to the first key field. */
+/** The button disappears with the keys. If it had focus, that moves to the first key field, or while those are closed
+    to the checkbox beside it. */
 async function keepFocus(): Promise<void> {
   await nextTick();
   const lost = !document.activeElement || document.activeElement === document.body;
-  if (lost && !forgetEl.value) keysEl.value?.querySelector('input')?.focus();
+  if (!lost || forgetEl.value) return;
+  const keyInput = (firstKey.value?.$el as HTMLElement | undefined)?.querySelector('input');
+  (keysOpen.value ? keyInput : rememberEl.value)?.focus();
 }
 
 async function forgetAllKeys(): Promise<void> {
@@ -122,17 +129,14 @@ async function clearSavedData(): Promise<void> {
     <!-- The top row shows the title; this heading names the view and takes focus on a mode change. -->
     <h1 id="settings-title" class="visually-hidden" tabindex="-1">Settings</h1>
 
-    <div class="sheet">
-      <section class="band" aria-labelledby="settings-keys">
-        <h2 id="settings-keys">API keys</h2>
-        <div ref="keys" class="band-content">
-          <ApiKeyField provider="elevenlabs" label="ElevenLabs API key" verifiable />
-          <ApiKeyField provider="claude" label="Claude (Anthropic) API key" verifiable />
-          <ApiKeyField provider="gemini" label="Gemini (Google) API key" verifiable />
-
+    <div class="sheet" :class="{ desktop }">
+      <section class="band" aria-labelledby="settings-key-storage">
+        <h2 id="settings-key-storage">Key storage</h2>
+        <div class="band-content">
           <div class="remember">
             <input
               :id="ids.rememberKeys"
+              ref="remember"
               type="checkbox"
               :checked="settings.rememberKeys"
               :aria-describedby="
@@ -146,7 +150,7 @@ async function clearSavedData(): Promise<void> {
                 <template v-if="!desktop"
                   >Any web page you open from a file on this computer can read them.</template
                 >
-                Leave unticked on shared computers.
+                {{ desktop ? 'Untick' : 'Leave unticked' }} on shared computers.
               </p>
               <!-- Always there, so that a screen reader announces what appears in it. What was there when Settings
                    opened may not be announced, so it also describes the checkbox. -->
@@ -160,37 +164,16 @@ async function clearSavedData(): Promise<void> {
                 {{ keyNotice }}
               </p>
             </div>
-          </div>
-
-          <div v-if="settings.canForgetKeys">
-            <button ref="forget" type="button" class="button" @click="forgetAllKeys">
+            <!-- Beside the checkbox, not below it: it appears with the first key, and mustn't move the field being typed in. -->
+            <button
+              v-if="settings.canForgetKeys"
+              ref="forget"
+              type="button"
+              class="button forget"
+              @click="forgetAllKeys"
+            >
               Forget all keys
             </button>
-          </div>
-        </div>
-      </section>
-
-      <component :is="FoundrySection" v-if="FoundrySection" />
-      <component :is="SpeechPackSection" v-if="SpeechPackSection" />
-      <component :is="LocalModelSection" v-if="LocalModelSection" />
-
-      <section class="band" aria-labelledby="settings-chats">
-        <h2 id="settings-chats">Chats</h2>
-        <div class="band-content">
-          <div class="name-field">
-            <label :for="ids.userName" class="label">Your name</label>
-            <input
-              :id="ids.userName"
-              v-model="settings.userName"
-              type="text"
-              class="control"
-              :placeholder="settings.generatedName"
-              :aria-describedby="ids.userNameHelp"
-              autocomplete="name"
-            />
-            <p :id="ids.userNameHelp" class="hint">
-              Colleagues see it on the chats you save in a project.
-            </p>
           </div>
         </div>
       </section>
@@ -203,6 +186,34 @@ async function clearSavedData(): Promise<void> {
           </div>
         </div>
       </section>
+
+      <AccordionBand v-model:open="keysOpen" title="API keys">
+        <ApiKeyField ref="firstKey" provider="elevenlabs" label="ElevenLabs API key" verifiable />
+        <ApiKeyField provider="claude" label="Claude (Anthropic) API key" verifiable />
+        <ApiKeyField provider="gemini" label="Gemini (Google) API key" verifiable />
+      </AccordionBand>
+
+      <component :is="FoundrySection" v-if="FoundrySection" />
+      <component :is="SpeechPackSection" v-if="SpeechPackSection" />
+      <component :is="LocalModelSection" v-if="LocalModelSection" />
+
+      <AccordionBand title="Chats">
+        <div class="name-field">
+          <label :for="ids.userName" class="label">Your name</label>
+          <input
+            :id="ids.userName"
+            v-model="settings.userName"
+            type="text"
+            class="control"
+            :placeholder="settings.generatedName"
+            :aria-describedby="ids.userNameHelp"
+            autocomplete="name"
+          />
+          <p :id="ids.userNameHelp" class="hint">
+            Colleagues see it on the chats you save in a project.
+          </p>
+        </div>
+      </AccordionBand>
 
       <AboutSection />
     </div>
@@ -242,15 +253,27 @@ async function clearSavedData(): Promise<void> {
   gap: var(--space-6);
 }
 
+/* The desktop app's longest name, Transcribe on this computer, fits on one line. The HTML file's names are short. */
+.sheet.desktop {
+  --band-name-width: 14rem;
+}
+
 .remember {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: minmax(calc(2.25rem + 2px), auto); /* room for the button, before it shows */
   align-items: center;
   gap: var(--space-1) var(--space-2);
 }
 
 .remember-notes {
-  grid-column: 2;
+  grid-row: 2;
+  grid-column: 2 / -1;
+}
+
+.forget {
+  grid-row: 1;
+  grid-column: 3;
 }
 
 .key-notice {

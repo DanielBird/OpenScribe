@@ -155,17 +155,17 @@ tables here, where they differ.
    dialog list Foundry disabled, with a link to Settings (`OpenSettingsButton`), as Gemma before its download. In the model
    menus, each Claude model in Foundry is disabled until Foundry is set up with a deployment of it.
 5. **Transcription request.** `definition` is
-   `{ locales?, diarization: { enabled: true, maxSpeakers? }, phraseList?, profanityFilterMode: "None", enhancedMode:
+   `{ locales?, diarization: { enabled: true }, phraseList?, profanityFilterMode: "None", enhancedMode:
    { enabled: true, model: "MAI-Transcribe-2.5", modelOptions: { timestamps: "word", transcribeStyle: "verbatim" } } }`:
    - `locales` only when Setup names a language (`[<code>]`: one code as MAI's table lists them, from the provider's
      `languages.ts`); Auto-detect sends none;
-   - `maxSpeakers` only when Setup sets a number of speakers. MAI's table doesn't list it: if FY2 shows MAI ignores
-     it, `supports.numSpeakers` becomes false and the field goes;
+   - never `maxSpeakers`: MAI refuses a request that has it (FY2, 2026-12-16), so `supports.numSpeakers` is false and
+     Setup doesn't show the field;
    - `phraseList` only when the glossary has valid terms;
    - `profanityFilterMode: "None"`: a research transcript keeps every word (the default masks them). Also not in MAI's
      table: if FY2 shows MAI rejects it, it goes, and the Handoff says whether MAI masks anything;
    - `verbatim`, as ElevenLabs writes: fillers stay. The `clean` style is out of scope.
-   - The provider's `supports`: `keyterms`, `numSpeakers` (unless FY2 shows otherwise) and `autoDetect` true,
+   - The provider's `supports`: `keyterms` and `autoDetect` true, `numSpeakers` false (above),
      `zeroRetention` false (Foundry has no such request; the data is the colleague's own Azure resource's, under their
      agreement).
 6. **Conversion: always, in the speech worker.** Before every Foundry run, Rust decodes the recording with
@@ -273,9 +273,7 @@ tables here, where they differ.
 
       The lead-in shows which of the new labels is which known speaker: the pair that agrees for the most seconds is
       matched first, one label to one speaker. They must agree for at least 1 s, and for at least half of what the label
-      says in the lead-in (task 7). A label that matches nobody is a new speaker. If Setup's number of speakers
-      is already reached, and exactly one label and one known speaker are unmatched, the label is that speaker, unless it
-      agreed with somebody who was matched to another label (audit of task 7).
+      says in the lead-in (task 7). A label that matches nobody is a new speaker.
     - **When in doubt, a new speaker.** The user can give two speakers the same name, but can't separate two people who
       were joined (reassigning a turn is F3 in `future.md`).
     - **Words.** The two transcripts meet inside the overlap, at the longest pause that isn't within 30 s of its ends. The
@@ -642,7 +640,6 @@ export function stitch(
   soFar: readonly StitchedWord[],
   part: Part,
   words: readonly ReplyWord[],
-  numSpeakers: number | null,
 ): StitchedWord[];
 ```
 
@@ -703,7 +700,7 @@ real speech (FY3), and the Definition of Done for the commit.
     only for speakers who are quiet in the overlap; no part over 1 h or 250 MB, with 35 speakers and at 48 kHz; a part's
     bytes are a valid WAV with the right samples; time conversion both ways.
   - `stitch.spec.ts`: labels swapped between parts; a speaker heard only in a clip; a new speaker in a later part; two
-    labels that claim one speaker; a reply without `speaker`; the rule for Setup's number of speakers; every word kept
+    labels that claim one speaker; a reply without `speaker`; every word kept
     exactly once at a cut, with times that differ slightly between the two replies; an overlap with no pause or no words;
     clip words never in the result. Also a generated 3-hour conversation, cut, relabelled at random and stitched back to
     the original.
@@ -780,8 +777,8 @@ converting line; the Windows App Certification Kit still passes.
 - **Long synchronous requests (FY3).** Each part is one HTTP request with no job to poll. If a gateway cuts long
   requests off, the parts get shorter (decision 15).
 - **The daily quota:** 100 audio hours a day per resource for MAI-Transcribe-2.5, shared by everyone on the resource.
-- **MAI's parameters (FY2):** MAI's table lists neither `maxSpeakers` nor `profanityFilterMode`. If MAI ignores the
-  first, Foundry loses Setup's number of speakers; if it rejects the second, its default may mask words.
+- **MAI's parameters (FY2):** MAI's table lists neither `maxSpeakers` nor `profanityFilterMode`. It refuses the first
+  (2026-12-16), so Foundry has no number of speakers. It accepts the second; whether it honours it is open.
 - **The converted copy:** if another program has it open when the run ends, Windows may refuse the delete, and the copy
   stays until the next start (decision 6).
 - **The SDK:** `@anthropic-ai/foundry-sdk` in WebView2, in Vite's desktop bundle, and with the installed
@@ -1292,3 +1289,14 @@ the contracts above are amended): every model menu offers **Sonnet 5.5 in Foundr
 
 *Checked* against faked replies, and by eye in the dev server's desktop mode with a made-up resource. Nothing has run against a real
 resource since the change: Verify with both models, and a request to each, are for MF1, MF6 and FY4.
+
+**2026-12-16, MAI refuses `maxSpeakers` (FY2):** the maintainer's transcription failed whenever Setup had a number of speakers. MAI's
+error said that it doesn't support `maxSpeakers` yet. As decision 5 planned for this:
+- **`supports.numSpeakers` is false for Foundry.** Setup hides the field, as it does for This computer. A number entered for
+  ElevenLabs isn't sent, doesn't hold up **Next**, and the transcript records none.
+- **What went with it:** `diarization: { enabled: false }` for one speaker, and the rule in `stitch.ts` that settled the last
+  unmatched label by Setup's number (decision 15). Earlier entries here that name them are history.
+- **If MAI takes a number one day:** set `supports.numSpeakers`, send `maxSpeakers` from 2 up, and take the rule back from git.
+- `FOUNDRY_SPEECH_LIMITS.maxSpeakers` (35) now only sizes the room for clips in a part.
+
+*Checked* against faked replies only. A transcription with the real resource is still to be run.

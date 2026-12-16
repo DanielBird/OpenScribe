@@ -10,7 +10,7 @@ import { wholePart } from './parts';
 import { stitch } from './stitch';
 
 const read = (reply: unknown) => readReply(JSON.stringify(reply));
-const stitched = (reply: unknown) => stitch([], wholePart(), read(reply).words, null);
+const stitched = (reply: unknown) => stitch([], wholePart(), read(reply).words);
 /** "speaker: text" of each turn, as the transcript shows them. */
 const turns = (reply: unknown) =>
   buildTurns(toTokens(stitched(reply))).turns.map((t) => `${t.speakerId}: ${t.text}`);

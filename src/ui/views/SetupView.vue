@@ -240,7 +240,7 @@ const optionsSummary = computed(() => {
   gap: var(--space-6);
 }
 
-/* The band layout itself is in base.css, shared with Settings. */
+/* The band layout itself and its toggle are in base.css, shared with Settings. */
 
 /* The height of a field's control, which its label is centred against. */
 .view {
@@ -331,56 +331,6 @@ const optionsSummary = computed(() => {
   gap: var(--space-3);
 }
 
-.band-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-weight: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.band-toggle:hover {
-  color: var(--color-accent);
-}
-
-/* A collapsed band opens from anywhere on its row, summary included. */
-.band-toggle[aria-expanded='false']::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-}
-
-/* Chevrons drawn with two borders: down when closed, up when open. */
-.band-toggle::before {
-  flex: none;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-right: 1.5px solid;
-  border-bottom: 1.5px solid;
-  color: var(--color-text-muted);
-  content: '';
-  transform: translateY(-25%) rotate(45deg);
-  transition: transform 0.2s ease-out;
-}
-
-/* After the label, not before it. */
-.band-toggle::before {
-  order: 1;
-}
-
-.band-toggle[aria-expanded='true']::before {
-  transform: translateY(25%) rotate(-135deg);
-}
-
-.band-toggle:hover::before {
-  color: var(--color-accent);
-}
-
 /* Label (and hint, if any) on the left; the control on the right, centred against both. */
 .field {
   display: grid;
@@ -449,8 +399,7 @@ const optionsSummary = computed(() => {
 @media (prefers-reduced-motion: reduce) {
   .reveal-enter-active,
   .reveal-leave-active,
-  .band-summary,
-  .band-toggle::before {
+  .band-summary {
     transition: none;
   }
 }
