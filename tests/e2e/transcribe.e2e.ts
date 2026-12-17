@@ -287,9 +287,11 @@ test('on Output, the step nav stays at the top while the transcript scrolls', as
   await expect(page.locator('li.turn')).toHaveCount(70);
 
   const nav = page.getByRole('navigation', { name: 'Steps' });
+  const atTop = await page.locator('.app-header').boundingBox();
   await page.locator('li.turn').nth(40).scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  expect((await nav.boundingBox())?.y).toBe(0);
+  // Exactly where it was before scrolling.
+  expect(await page.locator('.app-header').boundingBox()).toEqual(atTop);
   await expect(nav.getByRole('button', { name: 'Output' })).toBeInViewport();
 
   // Only Output pins it.
