@@ -1,11 +1,6 @@
 // What the editor's buttons do to the document (Phase 46): **Add theme**, **Remove theme**, **Remove quote**. Each is
 // one change, so one Ctrl+Z takes it back.
-import {
-  Selection,
-  TextSelection,
-  type Command,
-  type Transaction,
-} from '@tiptap/pm/state';
+import { Selection, TextSelection, type Command, type Transaction } from '@tiptap/pm/state';
 
 /** The end of the text above `pos`, after a change: where the caret goes when what it was in has gone. */
 export const textAbove = (tr: Transaction, pos: number) =>

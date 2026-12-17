@@ -164,6 +164,11 @@ defineExpose({ editor, focusStart });
   border-radius: var(--radius-sm);
 }
 
+/* A theme's gap is between its name and description, as when read: not again above a quote. */
+.summary-editor :deep(.theme-body > .quote-node) {
+  margin-top: calc(var(--space-2) - 0.125rem);
+}
+
 .summary-editor :deep(.quote-node.ProseMirror-selectednode) {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;

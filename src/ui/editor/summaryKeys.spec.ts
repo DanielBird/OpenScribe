@@ -104,7 +104,11 @@ describe('enterInLine', () => {
     );
     expect(where(first)).toBe('field: ');
     // Not from the middle of a value, or from a name that has details.
-    expect(run(enterInLine, stateAt(at('67', 1)))!.doc.child(2).eq(doc.child(2))).toBe(true);
+    expect(
+      run(enterInLine, stateAt(at('67', 1)))!
+        .doc.child(2)
+        .eq(doc.child(2)),
+    ).toBe(true);
     expect(run(enterInLine, stateAt(at('Anna', 4)))!.doc.eq(doc)).toBe(true);
   });
 
@@ -184,9 +188,7 @@ describe('arrowAcross', () => {
   });
 
   it('crosses with Left and Right only at the very start or end', () => {
-    expect(where(run(arrow('left'), stateAt(fieldStart('overview')))!)).toBe(
-      'synopsis: Synopsis.',
-    );
+    expect(where(run(arrow('left'), stateAt(fieldStart('overview')))!)).toBe('synopsis: Synopsis.');
     expect(run(arrow('left'), stateAt(at('Synopsis', 1)))).toBeNull();
     expect(where(run(arrow('right'), stateAt(at('Synopsis.', 9)))!)).toBe('overview: ');
   });
@@ -206,9 +208,11 @@ describe('tabInList', () => {
       'listItem(paragraph("by bed"), bulletList(listItem(paragraph("nested")), listItem(paragraph("in hall"))))',
     );
     expect(run(tabInList(false), stateAt(at('by bed')))!.doc.eq(doc)).toBe(true);
-    expect(run(tabInList(true), stateAt(at('nested')))!.doc.child(1).toString()).toContain(
-      'listItem(paragraph("nested"))',
-    );
+    expect(
+      run(tabInList(true), stateAt(at('nested')))!
+        .doc.child(1)
+        .toString(),
+    ).toContain('listItem(paragraph("nested"))');
     expect(run(tabInList(false), stateAt(at('Synopsis')))).toBeNull();
   });
 });

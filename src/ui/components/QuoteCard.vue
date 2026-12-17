@@ -71,6 +71,10 @@ const quoteStart = computed(() => {
 const copyLabel = computed(() => `Copy quote: ${quoteStart.value}`);
 const openLabel = computed(() => `Open in transcript: ${quoteStart.value}`);
 const removeLabel = computed(() => `Remove quote: ${quoteStart.value}`);
+/** How many buttons the card has when read: Remove takes as much room, so the card is as tall (Phase 46). */
+const readButtons = computed(
+  () => Number(flag.value === null && props.citation !== null) + Number(props.at != null),
+);
 
 async function onOpen(): Promise<void> {
   const at = props.at;
@@ -98,7 +102,11 @@ async function onCopy(): Promise<void> {
     <figcaption class="caption">
       <span class="source">{{ source }}</span>
       <span v-if="flag !== null" class="flag">{{ flag }}</span>
-      <span v-if="removable" class="actions">
+      <span
+        v-if="removable"
+        class="actions remove"
+        :style="{ '--read-buttons': Math.max(readButtons, 1) }"
+      >
         <button type="button" class="icon-button" :aria-label="removeLabel" @click="emit('remove')">
           <IconRemove class="icon" />
           <span class="icon-tip" aria-hidden="true">Remove</span>
@@ -194,6 +202,14 @@ async function onCopy(): Promise<void> {
   margin: calc(-1 * var(--space-1));
   margin-left: auto;
   transition: opacity 0.15s;
+}
+
+/* As wide as the buttons the card has when read. */
+.actions.remove {
+  justify-content: flex-end;
+  min-width: calc(
+    var(--read-buttons) * (1.25em + 2 * var(--space-1)) + (var(--read-buttons) - 1) * var(--space-1)
+  );
 }
 
 /*

@@ -1,8 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
-import { closeHistory } from '@tiptap/pm/history';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionText } from '../../domain/corpus/sessionText';
 import { NOT_DISCUSSED, type SessionSummaryFile } from '../../domain/summary';
@@ -23,6 +21,7 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import QuoteCard from './QuoteCard.vue';
 import ReplaceDialog from './ReplaceDialog.vue';
 import SummaryEditor from '../editor/SummaryEditor.vue';
+import { placeEditorCaret, startNewUndo } from '../editor/testing';
 import SessionSummary from './SessionSummary.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -549,18 +548,7 @@ describe('SessionSummary', () => {
     const title = () => wrapper!.get('h2').element as HTMLElement;
     const focused = () => document.activeElement;
 
-    /** The caret in the document, `offset` characters into the first `text`. */
-    function caretAt(text: string, offset = 0): void {
-      const { state } = view();
-      let at = -1;
-      state.doc.descendants((node, pos) => {
-        const i = at < 0 && node.isText ? node.text!.indexOf(text) : -1;
-        if (i >= 0) at = pos + i + offset;
-      });
-      if (at < 0) throw new Error(`No "${text}"`);
-      view().dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
-      view().focus();
-    }
+    const caretAt = (text: string, offset = 0) => placeEditorCaret(editor(), text, offset);
 
     /** The text of the field the caret is in, up to the caret. */
     function caretText(): string {
@@ -711,7 +699,7 @@ describe('SessionSummary', () => {
       expect(wrapper!.get('.synopsis p').attributes('data-placeholder')).toBe('Synopsis');
     });
 
-    it('Remove quote removes a quote, and Backspace on a selected one does too', async () => {
+    it('Remove quote removes a quote, and puts the caret at the end of its text', async () => {
       const { edit } = await editing();
       await wrapper!.findAll('.quote-node button[aria-label^="Remove quote"]')[0]!.trigger('click');
       await flushPromises();
@@ -720,13 +708,10 @@ describe('SessionSummary', () => {
       expect(focused()).toBe(view().dom);
       expect(caretText()).toBe('By the bed.');
 
-      caretAt('Part of bedtime.', 16);
-      const st = view().state; const tr = st.tr.setSelection(NodeSelection.create(st.doc, 183));
-      console.warn('DBG0', st.doc.nodeAt(183)?.type.name, editor().isEditable);
-      view().dispatch(tr); console.warn('DBG1', view().state.selection.toJSON());
-      await flushPromises(); console.warn('DBG2', view().state.selection.toJSON());
-      expect(view().state.selection).toBeInstanceOf(NodeSelection);
-      await press('Backspace');
+      // Backspace on a selected quote (summaryKeys.spec.ts, and in Chromium: summary-edit.e2e.ts). happy-dom fires
+      // `selectionchange` while ProseMirror is still selecting the quote, and ProseMirror then reads a caret back.
+      await wrapper!.get('.quote-node button[aria-label^="Remove quote"]').trigger('click');
+      await flushPromises();
       expect(edit.draft!.themes[0]!.quotes).toEqual([]);
       expect(caretText()).toBe('Part of bedtime.');
     });
@@ -739,7 +724,7 @@ describe('SessionSummary', () => {
       expect(focused()).toBe(view().dom);
       expect(view().state.selection.$head.parent.type.name).toBe('themeName');
       // Each its own undo, as when they are seconds apart.
-      view().dispatch(closeHistory(view().state.tr));
+      startNewUndo(editor());
       await wrapper!.get('button[aria-label="Remove theme: charging routines"]').trigger('click');
       await flushPromises();
       expect(edit.draft!.themes.map((t) => t.name)).toEqual(['']);

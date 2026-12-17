@@ -11,8 +11,8 @@ import {
 } from './helpers';
 import { germanSession, translated } from './sessionDocs';
 
-// Editing a summary by hand in Project mode (Phase 39, DECISIONS.md D60): typed in place, autosaved to its file with
-// the change check, read back after a reload.
+// Editing a summary by hand in Project mode (Phase 39, D60; Phase 46, D76): one document typed in where the summary is
+// read, autosaved to its file with the change check, read back after a reload.
 
 const ROOT = 'Hearing at home';
 const doc = translated(germanSession(7));
@@ -28,7 +28,7 @@ const seeded: SessionSummaryFile = {
         question: 'How do people fit charging into their day?',
         finding: 'Charging is part of the bedtime routine.',
         turnIds: ['t2'],
-        quotes: [],
+        quotes: [{ turnId: 't4', text: 'always take the charger with me' }],
       },
     ],
   },
@@ -56,22 +56,72 @@ const saved = (folder: ProjectFolderHarness) =>
   };
 
 const box = (page: Page, name: string | RegExp) => page.getByRole('textbox', { name });
+const summary = (page: Page) => box(page, 'Summary');
 
-async function replaceText(page: Page, name: string | RegExp, text: string): Promise<void> {
-  const block = box(page, name);
-  await block.click();
-  await block.press('Control+a');
-  await page.keyboard.type(text);
+async function edit(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(summary(page)).toBeVisible();
+}
+
+/** Selects a paragraph's text (three clicks, as a user would) and types over it. */
+async function typeOver(page: Page, text: string, typed: string): Promise<void> {
+  await summary(page).getByText(text, { exact: true }).click({ clickCount: 3 });
+  await page.keyboard.type(typed);
+}
+
+/** The caret right after `text`, as a click there would put it. */
+async function caretAfter(page: Page, text: string): Promise<void> {
+  await selectAcross(page, text, text, text.length, text.length);
+}
+
+/**
+ * Selects from `skip` characters into `from` to `length` characters into `to`, as a drag with the mouse would. Each is
+ * in one piece of text.
+ */
+async function selectAcross(
+  page: Page,
+  from: string,
+  to: string,
+  length: number,
+  skip = 0,
+): Promise<void> {
+  await page.evaluate(
+    ([a, b, n, k]) => {
+      const textNode = (text: string) => {
+        const walker = document.createTreeWalker(
+          document.querySelector('.ProseMirror')!,
+          NodeFilter.SHOW_TEXT,
+        );
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.textContent!.indexOf(text);
+          if (at >= 0) return [node, at] as const;
+        }
+        throw new Error(`No "${text}"`);
+      };
+      const [start, startAt] = textNode(a);
+      const [end, endAt] = textNode(b);
+      (document.querySelector('.ProseMirror') as HTMLElement).focus();
+      document.getSelection()!.setBaseAndExtent(start, startAt + k, end, endAt + n);
+    },
+    [from, to, length, skip] as const,
+  );
 }
 
 test('edits are typed in place, saved to the file, and there after a reload', async ({ page }) => {
   const folder = await openSummary(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const headings = page.locator('.session-summary h3');
+  await expect(headings).toHaveText(['Overview', 'Respondents', 'Research questions', 'Themes']);
+  await edit(page);
   await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
   await expect(box(page, 'Title')).toHaveAttribute('contenteditable', 'plaintext-only');
+  // The same headings, in the document, and not to be typed in.
+  await expect(headings).toHaveText(['Overview', 'Respondents', 'Research questions', 'Themes']);
+  await expect(summary(page).locator('h3').first()).toHaveAttribute('contenteditable', 'false');
 
-  await replaceText(page, 'Title', 'P07 – edited');
-  await replaceText(page, /^Finding: How do people fit/, 'They charge by the bed.');
+  await box(page, 'Title').click();
+  await box(page, 'Title').press('Control+a');
+  await page.keyboard.type('P07 – edited');
+  await typeOver(page, 'Charging is part of the bedtime routine.', 'They charge by the bed.');
   await expect.poll(() => saved(folder).summary.title).toBe('P07 – edited');
   await expect
     .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
@@ -84,7 +134,11 @@ test('edits are typed in place, saved to the file, and there after a reload', as
     model: seeded.model,
     futureField: 'kept',
   });
-  expect(file.summary.researchQuestions[0]?.turnIds).toEqual(['t2']);
+  expect(file.summary.researchQuestions[0]).toMatchObject({
+    turnIds: ['t2'],
+    quotes: seeded.summary.researchQuestions[0]!.quotes,
+  });
+  expect(file.summary.overview).toBe(seeded.summary.overview);
   await expect(page.getByRole('listbox').getByRole('option').first()).toContainText('P07 – edited');
 
   await page.getByRole('button', { name: 'Done' }).click();
@@ -98,91 +152,136 @@ test('edits are typed in place, saved to the file, and there after a reload', as
   await expect(page.getByText('They charge by the bed.')).toBeVisible();
 });
 
-test('the arrow keys cross blocks, Enter splits a paragraph, and Escape stays in the summary', async ({
+test('Return keeps to its text, the keys cross fields, and Escape goes to Done', async ({
   page,
 }) => {
   const folder = await openSummary(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await edit(page);
+  const file = () => saved(folder).summary;
 
-  const title = box(page, 'Title');
-  await title.click();
-  await title.press('End');
-  await page.keyboard.press('ArrowDown');
-  await expect(box(page, 'Synopsis')).toBeFocused();
-  await page.keyboard.press('ArrowUp');
-  await expect(title).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(box(page, 'Synopsis')).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await expect(title).toBeFocused();
-
-  const first = box(page, 'Overview, paragraph 1');
-  await first.click();
-  await first.press('End');
+  // Return: a new paragraph, and Shift+Return a line break, in the same text.
+  await caretAfter(page, 'The first paragraph.');
   await page.keyboard.press('Enter');
-  await expect(box(page, 'Overview, paragraph 2')).toBeFocused();
   await page.keyboard.type('A new paragraph.');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('On a line.');
   await expect
-    .poll(() => saved(folder).summary.overview)
-    .toBe('The first paragraph.\n\nA new paragraph.\n\nThe second paragraph.');
-  await expect(box(page, 'Overview, paragraph 3')).toHaveText('The second paragraph.');
+    .poll(() => file().overview)
+    .toBe('The first paragraph.\n\nA new paragraph.  \nOn a line.\n\nThe second paragraph.');
 
-  // Backspace at a paragraph's start joins it to the one above.
+  // In a line of its own, Return goes on to the next field.
+  await caretAfter(page, 'Country');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('In ');
+  await expect.poll(() => file().respondents[0]?.attributes[0]?.value).toBe('In Germany');
+
+  // Backspace at a text's start goes to the end of the one above and joins nothing; ↓ comes back.
+  await summary(page).getByText('The first paragraph.').click();
   await page.keyboard.press('Home');
   await page.keyboard.press('Backspace');
-  await expect
-    .poll(() => saved(folder).summary.overview)
-    .toBe('The first paragraph. A new paragraph.\n\nThe second paragraph.');
+  await page.keyboard.type('!');
+  await expect.poll(() => file().synopsis).toBe(`${seeded.summary.synopsis}!`);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('>');
+  await expect.poll(() => file().overview).toMatch(/^>The first paragraph\./);
+
+  // ↑ from the first line goes to the title, and Return or ↓ from there back into the document.
+  await summary(page)
+    .getByText(seeded.summary.synopsis + '!')
+    .click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  await expect(box(page, 'Title')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(summary(page)).toBeFocused();
+  await page.keyboard.type('<');
+  await expect.poll(() => file().synopsis).toMatch(/^<A short session/);
+
+  // Tab in a list's first item, which can't go in further, stays in the document.
+  await typeOver(page, 'The second paragraph.', '- one');
+  await page.keyboard.press('Tab');
+  await expect(summary(page)).toBeFocused();
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Done' })).toBeFocused();
-  await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(box(page, 'Title')).toBeVisible();
+  expect(file().title).toBe(seeded.summary.title);
 });
 
-test('a quote is added by pasting its words, and removed', async ({ page }) => {
+test('a selection across sections is cut or typed over field by field, and undone at once', async ({
+  page,
+}) => {
   const folder = await openSummary(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await edit(page);
+  const file = () => saved(folder).summary;
 
-  await page.getByRole('button', { name: 'Add quote' }).first().click();
-  const draft = box(page, 'New quote');
-  await expect(draft).toBeFocused();
-  await page.evaluate(() => {
-    const data = new DataTransfer();
-    data.setData('text/plain', '<b>always take</b> the charger\nwith me');
-    document.activeElement?.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
-    );
-  });
-  await expect(draft).toHaveText('<b>always take</b> the charger with me');
-  await replaceText(page, 'New quote', 'always take the charger with me');
-  await page.keyboard.press('Enter');
+  // From the synopsis into the overview: each keeps what is outside the selection.
+  await selectAcross(page, 'A short session', 'The first paragraph.', 4);
+  await page.keyboard.press('Control+x');
+  await expect.poll(() => file().synopsis).toBe('');
+  expect(file().overview).toBe('first paragraph.\n\nThe second paragraph.');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => file().overview).toBe(seeded.summary.overview);
+  expect(file().synopsis).toBe(seeded.summary.synopsis);
 
+  await selectAcross(page, 'session about', 'The second', 4);
+  await page.keyboard.type('X');
+  await expect.poll(() => file().synopsis).toBe('A short X');
+  expect(file().overview).toBe('second paragraph.');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => file().synopsis).toBe(seeded.summary.synopsis);
+  expect(file().overview).toBe(seeded.summary.overview);
+
+  // An input method's text goes in the same way (Japanese, through Chromium's own input).
+  const cdp = await page.context().newCDPSession(page);
+  await selectAcross(page, 'session about', 'The second', 4);
+  await cdp.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '仮名' });
+  await expect.poll(() => file().synopsis).toBe('A short 仮名');
+  expect(file().overview).toBe('second paragraph.');
+  expect(file().respondents).toEqual(seeded.summary.respondents);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => file().synopsis).toBe(seeded.summary.synopsis);
+});
+
+test('a quote is shown as its card, selected with the arrows, and removed', async ({ page }) => {
+  const folder = await openSummary(page);
+  await edit(page);
   const question = page.locator('.questions > li').first();
   const card = question.locator('.quote-card');
-  await expect(card).toHaveCount(1);
   await expect(card).toContainText('always take the charger with me');
-  await expect(card).toContainText('Speaker 2');
-  await expect
-    .poll(() => saved(folder).summary.researchQuestions[0]?.quotes)
-    .toEqual([{ turnId: 't4', text: 'always take the charger with me' }]);
+  await expect(page.getByRole('button', { name: 'Add quote' })).toHaveCount(0);
 
   await card.getByRole('button', { name: /^Remove quote/ }).click();
   await expect(card).toHaveCount(0);
   await expect.poll(() => saved(folder).summary.researchQuestions[0]?.quotes).toEqual([]);
+  await page.keyboard.press('Control+z');
+  await expect(card).toHaveCount(1);
+
+  // ↓ at the end of the finding stops on the quote, and Backspace removes it.
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await page.keyboard.press('ArrowDown');
+  await expect(question.locator('.ProseMirror-selectednode')).toHaveCount(1);
+  await page.keyboard.press('Backspace');
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => saved(folder).summary.researchQuestions[0]?.quotes).toEqual([]);
+  await page.keyboard.type(' Typed.');
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe('Charging is part of the bedtime routine. Typed.');
 });
 
 test('a file someone else changed stops saving, and Keep mine overwrites theirs', async ({
   page,
 }) => {
   const folder = await openSummary(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await edit(page);
   await folder.put(
     ROOT,
     summaryFile,
     JSON.stringify({ ...seeded, summary: { ...seeded.summary, synopsis: 'Theirs.' } }),
   );
-  await replaceText(page, 'Synopsis', 'Mine.');
+  await typeOver(page, seeded.summary.synopsis, 'Mine.');
   await expect(page.getByText("The project's copy of this summary has changed.")).toBeVisible();
   expect(saved(folder).summary.synopsis).toBe('Theirs.');
 
@@ -190,6 +289,29 @@ test('a file someone else changed stops saving, and Keep mine overwrites theirs'
   await expect(page.getByText("The project's copy of this summary has changed.")).toHaveCount(0);
   expect(saved(folder).summary.synopsis).toBe('Mine.');
 });
+
+for (const width of [375, 1280]) {
+  test(`nothing moves when Edit is pressed (${width}px wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openSummary(page);
+    const places = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '.session-summary :is(h3, .question, .respondent-name, .quote-card)',
+          ),
+        ].map((el) => {
+          const box = el.getBoundingClientRect();
+          return `${el.textContent!.slice(0, 20)} ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}`;
+        }),
+      );
+    const read = await places();
+    expect(read.length).toBeGreaterThan(7);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(summary(page)).toBeVisible();
+    expect(await places()).toEqual(read);
+  });
+}
 
 test('Find and replace changes the summary without Edit, saves it, and leaves the questions (D74)', async ({
   page,
@@ -256,17 +378,24 @@ test('a line break and bold italic are read as they are, and kept by an edit (Ph
   expect(await finding.locator('.formatted-text > p').evaluate(read)).toBe(
     'By the bed,\nevery single night.',
   );
-  expect(await finding.getByRole('listitem').evaluate(read)).toBe('Cost\nand time');
+  expect(await finding.locator('.formatted-text').getByRole('listitem').evaluate(read)).toBe(
+    'Cost\nand time',
+  );
   await expect(finding.locator('strong > em')).toHaveText('single');
 
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await box(page, /^Finding: How do people fit/).click();
-  await page.keyboard.press('Control+End');
+  await edit(page);
+  // Shown in the document as when read.
+  await expect(finding.locator('strong > em')).toHaveText('single');
+  await caretAfter(page, 'and time');
   await page.keyboard.type(' too');
   await page.getByRole('button', { name: 'Done' }).click();
+  // A changed text is written in the format's own way: a list on the line after its paragraph (Phase 46, Task 1).
   await expect
     .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
-    .toBe('By the bed,  \nevery ***single*** night.\n\n- Cost  \n  and time too');
+    .toBe('By the bed,  \nevery ***single*** night.\n- Cost  \n  and time too');
+  expect(await finding.locator('.formatted-text').getByRole('listitem').evaluate(read)).toBe(
+    'Cost\nand time too',
+  );
   expect(await finding.locator('.formatted-text > p').evaluate(read)).toBe(
     'By the bed,\nevery single night.',
   );
@@ -283,36 +412,33 @@ test('a list in the text is shown as one, and edited and replaced with its lines
     researchQuestions: [{ ...seeded.summary.researchQuestions[0]!, finding: list }],
   });
   const finding = page.locator('.questions > li').first();
-  await expect(finding.getByRole('listitem')).toHaveText([
-    'How we talk to customers',
-    'Our landing page',
-    'Our portfolio planning process',
-  ]);
+  const items = ['How we talk to customers', 'Our landing page', 'Our portfolio planning process'];
+  await expect(finding.locator('.formatted-text').getByRole('listitem')).toHaveText(items);
 
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  const block = box(page, /^Finding: How do people fit/);
-  // A line per item, with nothing else between them.
-  expect(await block.evaluate((el: HTMLElement) => el.innerText)).toBe(list);
-  await block.click();
-  await page.keyboard.press('Control+End');
+  await edit(page);
+  await expect(finding.locator('.formatted-text').getByRole('listitem')).toHaveText(items);
+  await finding.getByText('Our portfolio planning process').click();
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Our prices');
   await expect
     .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
     .toBe(`${list}\n- Our prices`);
-  await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowUp');
-  await expect(block).toBeFocused();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Enter');
-  await expect(block).not.toBeFocused();
+  // Tab and Shift+Tab move an item in and out.
+  await page.keyboard.press('Tab');
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe(`${list}\n  - Our prices`);
+  await page.keyboard.press('Shift+Tab');
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe(`${list}\n- Our prices`);
 
   // Typing in one paragraph of the overview leaves the list in the next one.
-  await replaceText(page, 'Overview, paragraph 1', 'Changed.');
+  await typeOver(page, 'First.', 'Changed.');
   await expect.poll(() => saved(folder).summary.overview).toBe(`Changed.\n\n${list}`);
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(finding.getByRole('listitem')).toHaveCount(4);
+  await expect(finding.locator('.formatted-text').getByRole('listitem')).toHaveCount(4);
 
   await page.getByRole('button', { name: 'Find and replace…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Find and replace' });
@@ -323,7 +449,7 @@ test('a list in the text is shown as one, and edited and replaced with its lines
     .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
     .toBe(`${list}\n- Our costs`);
   await page.keyboard.press('Escape');
-  await expect(finding.getByRole('listitem')).toHaveCount(4);
+  await expect(finding.locator('.formatted-text').getByRole('listitem')).toHaveCount(4);
 });
 
 for (const width of [1280, 600]) {
@@ -374,10 +500,12 @@ for (const width of [1280, 600]) {
     expect(await scrolled()).toBe(600);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
-    await box(page, 'Overview, paragraph 20').click();
+    await summary(page).getByText('Paragraph 20 of the overview.').click();
     for (let i = 20; i > 4; i--) await page.keyboard.press('ArrowUp');
-    const block = box(page, 'Overview, paragraph 4');
-    await expect(block).toBeFocused();
+    await page.keyboard.press('Home');
+    await page.keyboard.type('>');
+    const block = summary(page).getByText('>Paragraph 4 of the overview.');
+    await expect(block).toBeVisible();
     const bar = (await actions.boundingBox())!;
     expect((await block.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   });

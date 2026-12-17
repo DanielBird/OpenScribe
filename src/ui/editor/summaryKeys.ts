@@ -52,12 +52,16 @@ function caretField(state: EditorState): { $caret: ResolvedPos; field: Field } |
 const near = (doc: ProseMirrorNode, pos: number, dir: -1 | 1, textOnly = false) =>
   Selection.findFrom(doc.resolve(pos), dir, textOnly);
 
-
 /** The entry a field belongs to when it is a theme or a detail row, with nothing in it. */
-function emptyEntry($caret: ResolvedPos, field: Field): { node: ProseMirrorNode; pos: number } | null {
+function emptyEntry(
+  $caret: ResolvedPos,
+  field: Field,
+): { node: ProseMirrorNode; pos: number } | null {
   const depth = field.depth - 1;
   const entry = $caret.node(depth);
-  const blank = entry.children.every((child) => child.type.isInGroup('field') && child.textContent === '');
+  const blank = entry.children.every(
+    (child) => child.type.isInGroup('field') && child.textContent === '',
+  );
   if (!blank || !['theme', 'attribute'].includes(entry.type.name)) return null;
   return { node: entry, pos: $caret.before(depth) };
 }
