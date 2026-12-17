@@ -10,17 +10,17 @@ import { useTranslationStore } from '../../stores/translation';
 import AddToProjectButton from '../components/AddToProjectButton.vue';
 import AudioBar from '../components/AudioBar.vue';
 import ExportButton from '../components/ExportButton.vue';
+import FindReplace from '../components/FindReplace.vue';
 import FolderNotice from '../components/FolderNotice.vue';
 import IconEdit from '../icons/IconEdit.vue';
-import IconSearch from '../icons/IconSearch.vue';
 import JobStatus from '../components/JobStatus.vue';
-import ReplaceDialog from '../components/ReplaceDialog.vue';
 import SpeakerPanel from '../components/SpeakerPanel.vue';
 import StepFooter from '../components/StepFooter.vue';
 import TranscriptHeader from '../components/TranscriptHeader.vue';
 import TranslateButton from '../components/TranslateButton.vue';
 import TurnList from '../components/TurnList.vue';
 import VersionToggle from '../components/VersionToggle.vue';
+import { transcriptReplaceSource } from '../composables/replaceSource';
 
 const job = useJobStore();
 const transcript = useTranscriptStore();
@@ -74,29 +74,7 @@ function toggleEditing(): void {
 }
 
 // Find and replace (DECISIONS.md D59) works on the version on screen. Offered when Edit text is, and not while editing.
-const replacing = ref(false);
-const initialFind = ref('');
-
-/** The longest selection that fills Find: a name, not a passage. */
-const MAX_SELECTED_FIND = 100;
-
-/** The text selected inside one turn's text, on one line and short enough to be a name; otherwise ''. */
-function selectedFind(): string {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return '';
-  const range = selection.getRangeAt(0);
-  const textOf = (node: Node) =>
-    (node instanceof Element ? node : node.parentElement)?.closest('[data-turn-id] .text');
-  const start = textOf(range.startContainer);
-  if (!start || start !== textOf(range.endContainer)) return '';
-  const text = selection.toString().trim();
-  return text.length <= MAX_SELECTED_FIND && !/[\r\n]/.test(text) ? text : '';
-}
-
-function openReplace(): void {
-  initialFind.value = selectedFind();
-  replacing.value = true;
-}
+const replaceSource = transcriptReplaceSource(() => transcript.view);
 
 // The focused button (Cancel, Try again) can disappear with a status change. Keep keyboard and
 // screen-reader users in the view instead of at the top of the page.
@@ -134,16 +112,11 @@ watch(
             <IconEdit />
             <span class="icon-tip" aria-hidden="true">{{ editLabel }}</span>
           </button>
-          <button
+          <FindReplace
             v-if="!editing && !translation.isRunning && !pipelineWorking"
-            type="button"
-            class="button button-icon"
-            aria-label="Find and replace…"
-            @click="openReplace"
-          >
-            <IconSearch />
-            <span class="icon-tip" aria-hidden="true">Find and replace</span>
-          </button>
+            :source="replaceSource"
+            selectable="[data-turn-id] .text"
+          />
           <template v-if="!editing">
             <TranslateButton v-if="!pipelineWorking" />
             <VersionToggle />
@@ -179,12 +152,6 @@ watch(
           @reassign="(turnId, speakerId) => transcript.setTurnSpeaker(turnId, speakerId)"
         />
         <AudioBar />
-        <ReplaceDialog
-          :open="replacing"
-          :version="transcript.view"
-          :initial-find="initialFind"
-          @close="replacing = false"
-        />
       </template>
       <p v-else class="empty">No speech was detected in this recording.</p>
     </template>

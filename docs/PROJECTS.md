@@ -434,6 +434,7 @@ DeScribe                                                    Hearing at home 2026
   - **Open transcript**, which loads the transcript on the Output tab and saves edits back to the folder (§5.2);
   - **Edit** (Phase 39, D60): the summary is edited in place, as a document, and autosaved with the change check
     (§5.2); **Done** ends it;
+  - **Find and replace…** (D74): Output's dialog, over the text **Edit** can change;
   - **Regenerate**.
 
   **Escape** returns to the conversation, which is kept in memory meanwhile.

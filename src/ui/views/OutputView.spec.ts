@@ -315,7 +315,7 @@ describe('OutputView', () => {
 
       await replaceButton()!.trigger('click');
       expect(dialog().props('open')).toBe(true);
-      expect(dialog().props('version')).toBe('en');
+      expect(dialog().text()).toContain('In the English translation');
       expect(dialog().props('initialFind')).toBe('');
 
       dialog().vm.$emit('close');

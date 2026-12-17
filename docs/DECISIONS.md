@@ -1582,3 +1582,16 @@ summarise them.
     them ends it. Undoing an edit back to the dismissed text hides the notice again.
   - It is saved per computer, under the new key `describe.v1.dismissedStale`, not in the project folder: colleagues still
     see the notice. **Clear saved data** removes it. A new key with a default, so D18 doesn't apply.
+
+### D74 — Find and replace in a summary (2026-12-17; at the maintainer's request)
+- **Decision** (maintainer): a session's summary in Analyse has **Find and replace…**, beside **Edit**. It is the same button
+  and dialog as on Output (D59): one component, `FindReplace.vue`, given a `ReplaceSource` for the transcript or the summary.
+- **Why:** taking a name out of a transcript left it in the summary, where each place had to be edited by hand.
+- **Consequences:**
+  - It searches the text **Edit** can change (D60). A quote's words are the transcript's and a research question's are the
+    brief's, so both are left out: a name there stays until the quote is removed or the brief is changed. "Not discussed in
+    this session." is left out too, since the app looks for those exact words.
+  - It doesn't turn editing on. The replacement goes through the edit store's draft, with the same save, change check and
+    notice. The draft closes by itself once the file has it.
+  - As on Output, it is hidden while editing and while the pipeline works on the session, and there is no undo.
+  - A renamed theme is new unless another session uses the name, as after an edit by hand.

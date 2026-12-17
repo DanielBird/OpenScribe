@@ -13,7 +13,7 @@ import type { Word } from './transcript';
 
 /** The matched text of each match of `find` in one turn's `text`. */
 function found(text: string, find: string): string[] {
-  return findMatches([{ turnId: 't1', text }], find).map((m) => text.slice(m.start, m.end));
+  return findMatches([{ textId: 't1', text }], find).map((m) => text.slice(m.start, m.end));
 }
 
 function word(text: string, start: number, logprob: number | null = -0.1): Word {
@@ -55,16 +55,16 @@ describe('findMatches', () => {
   it('finds several matches in one turn, in transcript order across turns', () => {
     const matches = findMatches(
       [
-        { turnId: 't1', text: 'Anna asked Anna.' },
-        { turnId: 't2', text: 'Nobody here.' },
-        { turnId: 't3', text: 'Thanks, anna.' },
+        { textId: 't1', text: 'Anna asked Anna.' },
+        { textId: 't2', text: 'Nobody here.' },
+        { textId: 't3', text: 'Thanks, anna.' },
       ],
       'Anna',
     );
     expect(matches).toEqual([
-      { turnId: 't1', start: 0, end: 4 },
-      { turnId: 't1', start: 11, end: 15 },
-      { turnId: 't3', start: 8, end: 12 },
+      { textId: 't1', start: 0, end: 4 },
+      { textId: 't1', start: 11, end: 15 },
+      { textId: 't3', start: 8, end: 12 },
     ]);
   });
 
@@ -77,7 +77,7 @@ describe('findMatches', () => {
 describe('replaceInText', () => {
   it('replaces several ranges in one turn, given in any order, and leaves the rest alone', () => {
     const text = 'Anna asked Anna, then anna left.';
-    const matches = findMatches([{ turnId: 't1', text }], 'anna').reverse();
+    const matches = findMatches([{ textId: 't1', text }], 'anna').reverse();
     expect(replaceInText(text, matches, 'Participant 1')).toBe(
       'Participant 1 asked Participant 1, then Participant 1 left.',
     );
@@ -85,7 +85,7 @@ describe('replaceInText', () => {
 
   it("keeps what follows the match in a word: Anna's", () => {
     const text = "It was Anna's idea.";
-    expect(replaceInText(text, findMatches([{ turnId: 't1', text }], 'Anna'), 'P1')).toBe(
+    expect(replaceInText(text, findMatches([{ textId: 't1', text }], 'Anna'), 'P1')).toBe(
       "It was P1's idea.",
     );
   });
@@ -196,7 +196,7 @@ describe('hiddenInWords', () => {
 describe('withoutReplacements', () => {
   it('leaves out the ranges inside an occurrence of the replacement, as typed', () => {
     const text = 'Anna B. and Anna and ANNA B.';
-    const ranges = findMatches([{ turnId: 't1', text }], 'Anna');
+    const ranges = findMatches([{ textId: 't1', text }], 'Anna');
     expect(withoutReplacements(text, ranges, 'Anna B.').map((r) => r.start)).toEqual([12, 21]);
     expect(withoutReplacements(text, ranges, '')).toEqual(ranges);
   });
@@ -206,7 +206,7 @@ describe('snippet', () => {
   const text =
     'one two three four five six seven eight nine ten Anna eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen.';
   const at = (t: string, find: string): TextMatch =>
-    findMatches([{ turnId: 't1', text: t }], find)[0]!;
+    findMatches([{ textId: 't1', text: t }], find)[0]!;
 
   it('shows eight words either side, with … where it cuts', () => {
     expect(snippet(text, at(text, 'Anna'))).toEqual({
@@ -226,22 +226,22 @@ describe('snippet', () => {
 
 describe('shiftMatches', () => {
   it('drops the replaced match and moves the later ones in its turn', () => {
-    const replaced = { turnId: 't1', start: 0, end: 4 };
+    const replaced = { textId: 't1', start: 0, end: 4 };
     const remaining = [
-      { turnId: 't1', start: 0, end: 4 },
-      { turnId: 't1', start: 11, end: 15 },
-      { turnId: 't2', start: 0, end: 4 },
+      { textId: 't1', start: 0, end: 4 },
+      { textId: 't1', start: 11, end: 15 },
+      { textId: 't2', start: 0, end: 4 },
     ];
     expect(shiftMatches(remaining, replaced, 'Participant 1')).toEqual([
-      { turnId: 't1', start: 20, end: 24 },
-      { turnId: 't2', start: 0, end: 4 },
+      { textId: 't1', start: 20, end: 24 },
+      { textId: 't2', start: 0, end: 4 },
     ]);
   });
 
   it('leaves earlier matches in the turn where they are', () => {
-    const replaced = { turnId: 't1', start: 11, end: 15 };
-    expect(shiftMatches([{ turnId: 't1', start: 0, end: 4 }, replaced], replaced, 'P1')).toEqual([
-      { turnId: 't1', start: 0, end: 4 },
+    const replaced = { textId: 't1', start: 11, end: 15 };
+    expect(shiftMatches([{ textId: 't1', start: 0, end: 4 }, replaced], replaced, 'P1')).toEqual([
+      { textId: 't1', start: 0, end: 4 },
     ]);
   });
 });

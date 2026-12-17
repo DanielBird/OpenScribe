@@ -38,6 +38,13 @@ describe('last transcript in IndexedDB', () => {
     await expect(loadLastTranscript()).resolves.toEqual(doc);
   });
 
+  it("commits the save at once, so it isn't dropped when the page goes away", async () => {
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit');
+    await saveLastTranscript(makeDoc());
+    expect(commit).toHaveBeenCalledOnce();
+    commit.mockRestore();
+  });
+
   it('keeps fields a newer build added (D38)', async () => {
     const doc = withFutureFields(withTranslation(makeDoc()));
     await writeRaw(doc);

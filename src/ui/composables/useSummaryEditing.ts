@@ -146,7 +146,7 @@ export function useSummaryEditing(options: {
   const edit = useSummaryEditStore();
   const nav = useBlockNavigation(options.container, options.geometry);
 
-  const editing = computed(() => edit.sessionId === options.sessionId() && edit.draft !== null);
+  const editing = computed(() => edit.isEditing(options.sessionId()));
   /** Bumped when blocks are added, removed, split or joined, so each block shows its text again. */
   const structure = ref(0);
   const version = computed(() => `${edit.generation}:${structure.value}`);

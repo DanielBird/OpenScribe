@@ -440,6 +440,14 @@ test('Add to project, its progress and error, the folder notice, and a summary',
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Find and replace…' }).click();
+  const replaceDialog = page.getByRole('dialog', { name: 'Find and replace' });
+  await replaceDialog.getByRole('textbox', { name: 'Find' }).fill('the');
+  await expect(replaceDialog.getByRole('option').first()).toBeVisible();
+  await expectAccessible(page, testInfo, 'Analyse, Find and replace in a summary');
+  await page.keyboard.press('Escape');
+  await expect(replaceDialog).toBeHidden();
+
   await page.getByRole('button', { name: /^Summarise all/ }).click();
   await expect(page.getByRole('dialog', { name: 'Summarise all' })).toBeVisible();
   await expectAccessible(page, testInfo, 'Analyse, Summarise all');

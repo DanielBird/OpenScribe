@@ -25,6 +25,7 @@ import { projectModelLabel } from '../../providers/llm/models';
 import { usePipelineStore } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
+import { summaryReplaceSource } from '../composables/replaceSource';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import { useSummaryEditing, vBlockText } from '../composables/useSummaryEditing';
 import IconEdit from '../icons/IconEdit.vue';
@@ -32,6 +33,7 @@ import IconOpen from '../icons/IconOpen.vue';
 import IconAdd from '../icons/IconAdd.vue';
 import IconRemove from '../icons/IconRemove.vue';
 import ErrorDetails from './ErrorDetails.vue';
+import FindReplace from './FindReplace.vue';
 import FolderNotice from './FolderNotice.vue';
 import OpenSettingsButton from './OpenSettingsButton.vue';
 import PipelineStatus from './PipelineStatus.vue';
@@ -41,7 +43,8 @@ import SummariseDialog from './SummariseDialog.vue';
 // The selected session's summary in Project mode (PROJECTS.md §5.6): its status and what to do about it, then the
 // summary itself. **Regenerate** makes a new one. Every quote is checked against the transcript as it is now, and only
 // a quote that is found can be copied (T13). **Edit** (Phase 39, D60) makes the summary a document the user types in,
-// as in Word: each piece of text becomes editable where it stands (useSummaryEditing), and **Done** ends it.
+// as in Word: each piece of text becomes editable where it stands (useSummaryEditing), and **Done** ends it. **Find and
+// replace…** (D74) changes the same text without turning editing on.
 const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ back: [] }>();
 
@@ -83,8 +86,10 @@ const {
   done: editButton,
 });
 
-/** The summary on screen: the draft while editing, the file's otherwise. */
-const summary = computed(() => (editing.value ? edit.draft : (file.value?.summary ?? null)));
+/** The summary on screen: the draft while there is one (editing, or a replacement being saved), or the file's. */
+const summary = computed(() => edit.summaryOf(props.sessionId));
+/** The draft has changes that **Regenerate** would replace: **Done**, or the notice for a failed save, comes first. */
+const keepsChanges = computed(() => edit.needsUser(props.sessionId));
 
 const turns = computed(() => new Map((text.value?.turns ?? []).map((t) => [t.id, t])));
 const speakerLabel = (speakerId: string) =>
@@ -201,9 +206,12 @@ async function toggleEditing(): Promise<void> {
   if (await edit.start(props.sessionId)) announcement.value = 'Editing';
 }
 
-// Selecting another session or leaving Project mode ends editing, once what was typed is saved.
+// Offered when **Edit** is, and not while editing, as on Output.
+const replaceSource = summaryReplaceSource(() => props.sessionId);
+
+// Selecting another session or leaving Project mode ends editing, once what was typed or replaced is saved.
 onBeforeUnmount(() => {
-  if (edit.isEditing(props.sessionId)) void edit.stop();
+  if (edit.hasDraft(props.sessionId)) void edit.stop();
 });
 
 // --- Actions --------------------------------------------------------------------------------------
@@ -248,7 +256,7 @@ watch(
   (_, before) => {
     openError.value = '';
     announcement.value = '';
-    if (before !== undefined && edit.isEditing(before)) void edit.stop();
+    if (before !== undefined && edit.hasDraft(before)) void edit.stop();
     void focusHeading();
   },
 );
@@ -271,7 +279,7 @@ watch(
       <h2
         :id="`${id}-title`"
         ref="heading"
-        v-block-text="{ text: (editing && summary?.title) || session.title, version }"
+        v-block-text="{ text: summary?.title || session.title, version }"
         class="title"
         :tabindex="editing ? undefined : -1"
         v-bind="blockAttrs({ kind: 'title' }, 'Title')"
@@ -301,26 +309,35 @@ watch(
           <IconEdit />
           <span class="icon-tip" aria-hidden="true">{{ editing ? 'Done' : 'Edit' }}</span>
         </button>
+        <FindReplace
+          v-if="file && !working && !editing"
+          :source="replaceSource"
+          selectable=".session-summary :is(h2, h4, p, dt, dd, blockquote)"
+        />
       </div>
       <p v-if="openError" class="error" role="alert">{{ openError }}</p>
       <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
     </header>
 
-    <FolderNotice v-if="editing" source="summary" />
+    <FolderNotice v-if="edit.hasDraft(sessionId)" source="summary" />
 
     <div v-if="working" class="status">
       <PipelineStatus :session-id="sessionId" :show-failure="false" />
     </div>
     <div v-else-if="status === 'failed' && failure" class="status status-failed">
       <p role="alert">{{ failure.error.userMessage }}</p>
-      <button v-if="!editing" type="button" class="button" @click="summarise">Try again</button>
+      <button v-if="!keepsChanges" type="button" class="button" @click="summarise">
+        Try again
+      </button>
       <OpenSettingsButton :error="failure.error" />
       <ErrorDetails :error="failure.error" />
     </div>
     <div v-else-if="status === 'stale' && !staleDismissed" class="status">
       <p>Out of date: the transcript or the brief has changed.</p>
       <div class="status-actions">
-        <button v-if="!editing" type="button" class="button" @click="summarise">Regenerate</button>
+        <button v-if="!keepsChanges" type="button" class="button" @click="summarise">
+          Regenerate
+        </button>
         <button type="button" class="button" @click="dismissStale">Dismiss</button>
       </div>
     </div>
@@ -521,7 +538,7 @@ watch(
           <p v-for="copy in session.copies" :key="copy">
             Another copy: <span class="file">{{ copy }}</span>
           </p>
-          <div v-if="(status === 'ok' || staleDismissed) && !editing">
+          <div v-if="(status === 'ok' || staleDismissed) && !keepsChanges">
             <button type="button" class="button" @click="summarise">Regenerate</button>
           </div>
         </div>

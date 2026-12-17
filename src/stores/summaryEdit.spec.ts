@@ -403,4 +403,105 @@ describe('summaryEdit', () => {
     await pipeline.summarise([doc.id]);
     expect(pipeline.statusOf(doc.id)).toBe('stale');
   });
+
+  describe('replaceMatches (D74)', () => {
+    /** Replaces the title's "Summary" without Edit. */
+    const inTitle = [{ textId: 'title', start: 0, end: 7 }];
+    const rest = () => `of ${doc.source.fileName}`;
+
+    it('saves a replacement without turning editing on, and the draft goes once saved', async () => {
+      const { project, edit } = await ready();
+      expect(edit.replaceMatches(doc.id, inTitle, ' Notes ', 'summary')).toBe(1);
+      expect(edit.isEditing(doc.id)).toBe(false);
+      expect(edit.hasDraft(doc.id)).toBe(true);
+      expect(edit.needsUser(doc.id)).toBe(false);
+      expect(edit.summaryOf(doc.id)!.title).toBe(`Notes ${rest()}`);
+      expect(asksBeforeLeaving()).toBe(true);
+
+      await edit.flush();
+      expect(fileOnDisk()).toMatchObject({
+        futureField: 1,
+        createdAt: makeSummaryFile(doc).createdAt,
+        summary: { title: `Notes ${rest()}` },
+      });
+      expect(edit.hasDraft(doc.id)).toBe(false);
+      expect(asksBeforeLeaving()).toBe(false);
+      expect(edit.summaryOf(doc.id)!.title).toBe(`Notes ${rest()}`);
+      expect(project.session(doc.id)).toMatchObject({ title: `Notes ${rest()}`, status: 'ok' });
+
+      // The next one starts from the file as it is then.
+      const again = [{ textId: 'title', start: 0, end: 5 }];
+      expect(edit.replaceMatches(doc.id, again, 'P1', 'Notes')).toBe(1);
+      await edit.flush();
+      expect(edit.conflict).toBe(false);
+      expect(fileOnDisk().summary.title).toBe(`P1 ${rest()}`);
+    });
+
+    it('does nothing for an empty replacement, a stale match, no change or no summary', async () => {
+      const { edit } = await ready();
+      expect(edit.replaceMatches(doc.id, inTitle, ' \n ', 'Summary')).toBe(0);
+      expect(edit.replaceMatches(doc.id, inTitle, 'P1', 'Other')).toBe(0);
+      expect(edit.replaceMatches('nobody', inTitle, 'P1', 'Summary')).toBe(0);
+      expect(edit.replaceMatches(doc.id, inTitle, 'Summary', 'Summary')).toBe(1);
+      expect(edit.hasDraft(doc.id)).toBe(false);
+      vi.spyOn(usePipelineStore(), 'statusOf').mockReturnValue('running');
+      expect(edit.replaceMatches(doc.id, inTitle, 'P1', 'Summary')).toBe(0);
+      expect(edit.hasDraft(doc.id)).toBe(false);
+    });
+
+    it("keeps the draft when someone else changed the file; Keep mine saves it, and it's done", async () => {
+      folder.put(summaryPath(doc), summaryFileText(doc, { transcriptHash: 'older text' }));
+      const { edit } = await ready();
+      const pipeline = usePipelineStore();
+      folder.put(summaryPath(doc), summaryFileText(doc, { model: 'theirs' }));
+      edit.replaceMatches(doc.id, inTitle, 'P1', 'Summary');
+      // While it's only waiting to be saved, Summarise all still counts the session.
+      expect(pipeline.summariseAllIds).toEqual([doc.id]);
+      await edit.flush();
+      expect(edit.folderNotice).toEqual({ kind: 'conflict' });
+      expect(edit.needsUser(doc.id)).toBe(true);
+      expect(pipeline.summariseAllIds).toEqual([]);
+      expect(fileOnDisk().model).toBe('theirs');
+
+      await edit.resolveConflict('keep');
+      expect(fileOnDisk().summary.title).toBe(`P1 ${rest()}`);
+      expect(edit.hasDraft(doc.id)).toBe(false);
+    });
+
+    it('Reload drops the replacement and shows their version', async () => {
+      const { edit } = await ready();
+      const theirs = { ...makeSummaryFile(doc).summary, title: 'Theirs' };
+      folder.put(summaryPath(doc), summaryFileText(doc, { summary: theirs }));
+      edit.replaceMatches(doc.id, inTitle, 'P1', 'Summary');
+      await edit.flush();
+      await edit.resolveConflict('reload');
+      expect(edit.hasDraft(doc.id)).toBe(false);
+      expect(edit.folderNotice).toBeNull();
+      expect(edit.summaryOf(doc.id)!.title).toBe('Theirs');
+      expect(fileOnDisk().summary.title).toBe('Theirs');
+    });
+
+    it('Edit goes on from a replacement that is not saved yet, and then stays on', async () => {
+      const { edit } = await ready();
+      edit.replaceMatches(doc.id, inTitle, 'P1', 'Summary');
+      expect(await edit.start(doc.id)).toBe(true);
+      expect(edit.isEditing(doc.id)).toBe(true);
+      expect(edit.draft!.title).toBe(`P1 ${rest()}`);
+      await edit.flush();
+      expect(fileOnDisk().summary.title).toBe(`P1 ${rest()}`);
+      expect(edit.isEditing(doc.id)).toBe(true);
+    });
+
+    it("leaves another session's draft alone", async () => {
+      const other = withTranslation(
+        makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } }),
+      );
+      folder.put(transcriptPath(other), transcriptFileText(other));
+      folder.put(summaryPath(other), summaryFileText(other));
+      const { edit } = await ready();
+      await edit.start(doc.id);
+      expect(edit.replaceMatches('other', inTitle, 'P1', 'Summary')).toBe(0);
+      expect(edit.sessionId).toBe(doc.id);
+    });
+  });
 });

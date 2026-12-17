@@ -1,7 +1,10 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
+import type { TextMatch } from '../domain/replace';
 import type { SessionSummary, SessionSummaryFile } from '../domain/summary';
 import { tidySummary } from '../domain/summaryEdit';
+import { replaceInSummary } from '../domain/summaryReplace';
+import { cleanTurnText } from '../domain/transcript';
 import { themeKey } from '../features/summary/themes';
 import type { FileStat } from '../storage/folder';
 import { createFolderSave, type FolderNotice, type FolderWrite } from './folderSave';
@@ -15,12 +18,16 @@ const unloadGuard = createUnloadGuard();
 // on screen is a draft held here (a shallowRef, replaced immutably: T4), not the file as last read: a rescan that
 // reads a newer file doesn't replace it, and the next save's change check finds it. Changes are saved as the
 // transcript's are (folderSave.ts), into the file the summary was read from, with every other field of the file kept.
+// A find and replace (D74) is saved through the same draft without turning editing on: that draft goes once the file
+// has it.
 export const useSummaryEditStore = defineStore('summaryEdit', () => {
   const project = useProjectStore();
 
-  /** The session whose summary is being edited, or `null`. */
+  /** The session the draft is of, or `null` when there is none. */
   const sessionId = ref<string | null>(null);
   const draft = shallowRef<SessionSummary | null>(null);
+  /** The draft is typed in (**Edit**), until **Done**. Otherwise it only holds a replacement until it's saved. */
+  const typing = ref(false);
   /** Bumped when the draft is replaced from outside the editor (start, **Reload**): the editor shows it anew. */
   const generation = ref(0);
   /** Saves the draft to its file. The unload guard asks before the page is left while there are unsaved changes. */
@@ -35,14 +42,11 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     sessionId.value === null ? null : folder.notice(project.projectName ?? ''),
   );
 
-  /** The theme names the project's other sessions use, as `themeKey`s (A3). */
-  const otherThemes = computed(
-    () =>
-      new Set(
-        sessionId.value === null
-          ? []
-          : project.themesExcept(sessionId.value).map((t) => themeKey(t.name)),
-      ),
+  /** The theme names the project's sessions other than `id` use, as `themeKey`s (A3). */
+  const themesBeside = (id: string) =>
+    new Set(project.themesExcept(id).map((t) => themeKey(t.name)));
+  const otherThemes = computed(() =>
+    sessionId.value === null ? new Set<string>() : themesBeside(sessionId.value),
   );
 
   /** Whether another session's summary uses this theme name: a renamed or added theme is new unless it does. */
@@ -51,8 +55,24 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     return key !== '' && otherThemes.value.has(key);
   }
 
+  /** Whether the session's summary is being edited by hand (**Edit**). */
   function isEditing(id: string): boolean {
+    return sessionId.value === id && typing.value;
+  }
+
+  /** Whether the session's summary has a draft: it's being edited, or a replacement isn't saved yet. */
+  function hasDraft(id: string): boolean {
     return sessionId.value === id;
+  }
+
+  /** Whether the user has to finish with the draft first: **Done**, or the notice for a save that stopped. */
+  function needsUser(id: string): boolean {
+    return hasDraft(id) && (typing.value || folderNotice.value !== null);
+  }
+
+  /** A session's summary as it is now: its draft, or the file's. */
+  function summaryOf(id: string): SessionSummary | null {
+    return hasDraft(id) ? draft.value : (project.session(id)?.summary?.summary ?? null);
   }
 
   // --- Saving -------------------------------------------------------------------------------------
@@ -86,19 +106,46 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     return folder.save();
   }
 
-  // Sync: the guard is up as soon as there is something to lose.
-  watch(unsaved, (now) => (now ? unloadGuard.hold() : unloadGuard.release()), { flush: 'sync' });
+  // Sync: the guard is up as soon as there is something to lose. A replacement's draft goes once the file has it (or
+  // **Reload** dropped it), so the next one starts from the file as it is then.
+  watch(
+    unsaved,
+    (now) => {
+      if (now) {
+        unloadGuard.hold();
+        return;
+      }
+      unloadGuard.release();
+      if (sessionId.value !== null && !typing.value) clear();
+    },
+    { flush: 'sync' },
+  );
   onScopeDispose(() => unloadGuard.release());
 
   // --- Editing ------------------------------------------------------------------------------------
 
   function clear(): void {
-    folder.cancelWait();
-    folder.reset();
     sessionId.value = null;
     draft.value = null;
+    typing.value = false;
     base = null;
     baseStat = null;
+    folder.cancelWait();
+    folder.reset();
+  }
+
+  /** Makes the draft from the session's file. Refuses as `start` does. */
+  function open(id: string): boolean {
+    const status = usePipelineStore().statusOf(id);
+    if (status === 'queued' || status === 'running') return false;
+    const session = project.session(id);
+    if (!session?.summary || !session.summaryFile) return false;
+    folder.reset();
+    sessionId.value = id;
+    base = session.summary;
+    baseStat = session.summaryFile.stat;
+    draft.value = session.summary.summary;
+    return true;
   }
 
   /**
@@ -106,17 +153,11 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
    * when it has no summary. Editing another session first ends that one.
    */
   async function start(id: string): Promise<boolean> {
-    if (sessionId.value === id) return true;
-    if (sessionId.value !== null) await stop();
-    const status = usePipelineStore().statusOf(id);
-    if (status === 'queued' || status === 'running') return false;
-    const session = project.session(id);
-    if (!session?.summary || !session.summaryFile) return false;
-    sessionId.value = id;
-    base = session.summary;
-    baseStat = session.summaryFile.stat;
-    draft.value = session.summary.summary;
-    folder.reset();
+    if (isEditing(id)) return true;
+    if (sessionId.value !== null && sessionId.value !== id) await stop();
+    // A replacement's draft that isn't saved yet is gone on with.
+    if (sessionId.value !== id && !open(id)) return false;
+    typing.value = true;
     generation.value++;
     return true;
   }
@@ -127,6 +168,31 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     draft.value = next;
     unsaved.value = true;
     if (!conflict.value) folder.schedule();
+  }
+
+  /**
+   * Replaces matches of `find` in a session's summary (D74), as `transcript.replaceMatches` does in a transcript: the
+   * replacement is cleaned, and a match that no longer points at `find` is skipped. Saved as an edit is, without
+   * turning editing on. Does nothing while the pipeline works on the session, or while another session's draft is
+   * still being saved. Returns how many of `matches` were replaced.
+   */
+  function replaceMatches(
+    id: string,
+    matches: readonly TextMatch[],
+    replacement: string,
+    find: string,
+  ): number {
+    const text = cleanTurnText(replacement);
+    const current = summaryOf(id);
+    if (!current || text === '' || (sessionId.value !== null && !hasDraft(id))) return 0;
+    const known = themesBeside(id);
+    const { summary, replaced } = replaceInSummary(current, matches, text, find, (name) =>
+      known.has(themeKey(name)),
+    );
+    if (summary === current) return replaced;
+    if (!hasDraft(id) && !open(id)) return 0;
+    change(summary);
+    return replaced;
   }
 
   /**
@@ -212,8 +278,12 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     folderNotice,
     isKnownTheme,
     isEditing,
+    hasDraft,
+    needsUser,
+    summaryOf,
     start,
     change,
+    replaceMatches,
     flush: folder.flush,
     done,
     stop,

@@ -190,3 +190,51 @@ test('a file someone else changed stops saving, and Keep mine overwrites theirs'
   await expect(page.getByText("The project's copy of this summary has changed.")).toHaveCount(0);
   expect(saved(folder).summary.synopsis).toBe('Mine.');
 });
+
+test('Find and replace changes the summary without Edit, saves it, and leaves the questions (D74)', async ({
+  page,
+}) => {
+  const folder = await openSummary(page);
+  const opener = page.getByRole('button', { name: 'Find and replace…' });
+  await page
+    .locator('.questions > li p')
+    .nth(1)
+    .dblclick({ position: { x: 5, y: 5 } });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Find and replace' });
+  await expect(dialog.getByRole('textbox', { name: 'Find' })).toHaveValue('Charging');
+
+  await dialog.getByRole('textbox', { name: 'Find' }).fill('paragraph');
+  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('part');
+  await expect(dialog.getByRole('option')).toHaveCount(2);
+  await expect(dialog.getByRole('option').first()).toContainText('Overview');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect
+    .poll(() => saved(folder).summary.overview)
+    .toBe('The first paragraph.\n\nThe second part.');
+
+  await dialog.getByRole('textbox', { name: 'Find' }).fill('CHARGING');
+  const matches = await dialog.getByRole('option').count();
+  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('Powering up');
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await expect(dialog.locator('.count')).toHaveText(/^\d+ replaced$/);
+  expect(matches).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  await expect(page.locator('[contenteditable]')).toHaveCount(0);
+
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0])
+    .toMatchObject({
+      question: 'How do people fit charging into their day?',
+      finding: 'Powering up is part of the bedtime routine.',
+    });
+  expect(saved(folder)).toMatchObject({ createdAt: seeded.createdAt, futureField: 'kept' });
+
+  await page.reload();
+  await enterProject(page);
+  await page.getByRole('listbox').getByRole('option').filter({ hasText: 'P07' }).click();
+  await expect(page.getByText('Powering up is part of the bedtime routine.')).toBeVisible();
+});

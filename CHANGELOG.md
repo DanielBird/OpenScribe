@@ -16,6 +16,8 @@ All notable changes to DeScribe are recorded here. The format follows
   the page.
 - **Dismiss an out-of-date notice:** in Analyse, a summary's "Out of date" notice has a **Dismiss** button. The notice
   comes back when the transcript or the brief is edited again.
+- **Find and replace in a summary:** in Analyse, the search button beside **Edit** replaces a name or word throughout a
+  session's summary, as on Output. Quotes and research questions keep their wording.
 
 ### Changed
 
@@ -48,6 +50,7 @@ The HTML file keeps keys as before.
   English, search, summaries and quotes use the translation.
 - **Desktop app:** transcribing with Microsoft Foundry failed if you had set **Number of speakers**. Microsoft's model doesn't
   accept a number yet, so Setup no longer asks for one with Microsoft Foundry. It still finds the speakers by itself.
+- A change made to a transcript less than half a second before the page was reloaded or closed was lost. It is now saved.
 - An edit made to a transcript while **Keep mine** was saving could be missing from the project's file. It is now saved
   too.
 

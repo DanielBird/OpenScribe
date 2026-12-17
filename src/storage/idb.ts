@@ -1,7 +1,7 @@
 // The latest transcript, autosaved to IndexedDB (DECISIONS.md D10). Audio is never stored.
 // IndexedDB can be missing or fail (blocked site data, private mode, quota), so nothing here throws:
 // loading falls back to `null` and saving reports whether it worked.
-import { createStore, del, get, set, type UseStore } from 'idb-keyval';
+import { createStore, del, get, promisifyRequest, set, type UseStore } from 'idb-keyval';
 import type { TranscriptDoc } from '../domain/transcript';
 import { z } from '../lib/zod';
 import type { FileStat } from './folder';
@@ -61,12 +61,25 @@ export async function loadLastTranscript(): Promise<TranscriptDoc | null> {
   }
 }
 
+/**
+ * idb-keyval's `set`, committed at once instead of when the browser next gets to it: a transaction still open when the
+ * page goes away is dropped, and with it a change saved on `pagehide` (a reload within the autosave's delay).
+ */
+function setCommitted(key: string, value: unknown, s: UseStore): Promise<void> {
+  return s('readwrite', (objects) => {
+    objects.put(value, key);
+    const { transaction } = objects;
+    transaction.commit();
+    return promisifyRequest(transaction);
+  });
+}
+
 /** Returns whether the transcript was saved. */
 export async function saveLastTranscript(doc: TranscriptDoc): Promise<boolean> {
   try {
     const s = keyvalStore();
     if (!s) return false;
-    await set(LAST_TRANSCRIPT_KEY, doc, s);
+    await setCommitted(LAST_TRANSCRIPT_KEY, doc, s);
     return true;
   } catch {
     return false;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionText } from '../../domain/corpus/sessionText';
 import { NOT_DISCUSSED, type SessionSummaryFile } from '../../domain/summary';
 import { ProviderError } from '../../providers/errors';
+import { FolderError } from '../../storage/folder';
 import { useNavStore } from '../../stores/nav';
 import { usePipelineStore, type PipelineFailure } from '../../stores/pipeline';
 import { useProjectStore, type FileSummaryStatus } from '../../stores/project';
@@ -19,6 +20,7 @@ import { placeCaret } from '../composables/useBlockNavigation';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import ConfirmDialog from './ConfirmDialog.vue';
 import QuoteCard from './QuoteCard.vue';
+import ReplaceDialog from './ReplaceDialog.vue';
 import SessionSummary from './SessionSummary.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -553,7 +555,7 @@ describe('SessionSummary', () => {
       ]);
       expect(block('Overview, paragraph 1').attributes('aria-multiline')).toBe('true');
       expect(block('Synopsis').text()).toBe('Anna charges her aids every night.');
-      expect(wrapper!.get('.head [aria-live="polite"]').text()).toBe('Editing');
+      expect(wrapper!.get('.head > [aria-live="polite"]').text()).toBe('Editing');
       // A quote's words can't be edited, and the question's wording is the brief's.
       expect(wrapper!.find('.quote-card [contenteditable]').exists()).toBe(false);
       expect(wrapper!.get('.question').attributes('contenteditable')).toBeUndefined();
@@ -562,7 +564,7 @@ describe('SessionSummary', () => {
       await flushPromises();
       expect(wrapper!.find('[contenteditable]').exists()).toBe(false);
       expect(button('Edit')).toBeDefined();
-      expect(wrapper!.get('.head [aria-live="polite"]').text()).toBe('Editing finished');
+      expect(wrapper!.get('.head > [aria-live="polite"]').text()).toBe('Editing finished');
     });
 
     it('sends what is typed to the draft, and saves it', async () => {
@@ -704,6 +706,95 @@ describe('SessionSummary', () => {
       vi.spyOn(usePipelineStore(), 'statusOf').mockReturnValue('running');
       show();
       expect(button('Edit')).toBeUndefined();
+    });
+  });
+
+  describe('Find and replace (D74)', () => {
+    const opener = () => wrapper!.find('button[aria-label="Find and replace…"]');
+    const dialog = () => wrapper!.getComponent(ReplaceDialog);
+    const dialogButton = (name: string) =>
+      dialog()
+        .findAll('.actions button')
+        .find((b) => b.text() === name)!;
+
+    it('comes right after Edit, and is hidden while editing, while working and with no summary', async () => {
+      show();
+      const names = () =>
+        wrapper!.findAll('.head-actions > button').map((b) => b.attributes('aria-label'));
+      expect(names()).toEqual(['Open transcript', 'Edit', 'Find and replace…']);
+      await button('Edit')!.trigger('click');
+      await flushPromises();
+      expect(names()).toEqual(['Open transcript', 'Done']);
+      await button('Done')!.trigger('click');
+      await flushPromises();
+      expect(opener().exists()).toBe(true);
+
+      wrapper!.unmount();
+      show({ summary: false });
+      expect(opener().exists()).toBe(false);
+      wrapper!.unmount();
+      vi.spyOn(usePipelineStore(), 'statusOf').mockReturnValue('running');
+      show();
+      expect(opener().exists()).toBe(false);
+    });
+
+    it('starts from the selected text, replaces in the summary, and saves it without Edit', async () => {
+      const { project } = show();
+      const save = vi
+        .spyOn(project, 'saveEditedSummary')
+        .mockResolvedValue({ size: 1, lastModified: 2 });
+      const range = document.createRange();
+      const synopsis = wrapper!.get('.synopsis').element.firstChild!;
+      range.setStart(synopsis, 0);
+      range.setEnd(synopsis, 4);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      await opener().trigger('click');
+      await flushPromises();
+      window.getSelection()!.removeAllRanges();
+
+      expect(dialog().props('open')).toBe(true);
+      expect(dialog().props('initialFind')).toBe('Anna');
+      expect(dialog().find('.note').exists()).toBe(false);
+      expect(
+        dialog()
+          .findAll('.meta')
+          .map((m) => m.text()),
+      ).toEqual(['Synopsis', 'Respondent 1']);
+
+      await dialog().findAll('input')[1]!.setValue('P1');
+      await dialogButton('Replace').trigger('click');
+      expect(wrapper!.get('.synopsis').text()).toBe('P1 charges her aids every night.');
+      expect(wrapper!.get('h4').text()).toBe('Anna');
+      await dialogButton('Replace all').trigger('click');
+      await flushPromises();
+      await dialogButton('Replace all').trigger('click');
+      await flushPromises();
+      expect(dialog().get('.count').text()).toBe('2 replaced');
+      expect(wrapper!.get('h4').text()).toBe('P1');
+
+      expect(wrapper!.find('[contenteditable]').exists()).toBe(false);
+      await useSummaryEditStore().flush();
+      expect(save.mock.lastCall![1].summary).toMatchObject({
+        synopsis: 'P1 charges her aids every night.',
+        respondents: [{ label: 'P1' }],
+      });
+    });
+
+    it('shows the notice when a replacement could not be saved, and Regenerate waits for it', async () => {
+      const { project } = show({ status: 'stale' });
+      vi.spyOn(project, 'saveEditedSummary').mockRejectedValue(
+        new FolderError('changed', 'Changed.'),
+      );
+      const edit = useSummaryEditStore();
+      edit.replaceMatches('session-7', [{ textId: 'synopsis', start: 0, end: 4 }], 'P1', 'Anna');
+      await flushPromises();
+      expect(button('Regenerate')).toBeDefined();
+      await edit.flush();
+      await flushPromises();
+      expect(button('Keep mine')).toBeDefined();
+      expect(button('Regenerate')).toBeUndefined();
+      expect(wrapper!.get('.synopsis').text()).toBe('P1 charges her aids every night.');
     });
   });
 });

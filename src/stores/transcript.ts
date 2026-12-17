@@ -293,10 +293,10 @@ export const useTranscriptStore = defineStore('transcript', () => {
     let replaced = 0;
 
     const byTurn = new Map<string, TextMatch[]>();
-    for (const m of matches) byTurn.set(m.turnId, [...(byTurn.get(m.turnId) ?? []), m]);
+    for (const m of matches) byTurn.set(m.textId, [...(byTurn.get(m.textId) ?? []), m]);
     /** Every match of `find` in `source` now, and those of them that were asked for. */
     const check = (turnId: string, source: string) => {
-      const now = findMatches([{ turnId, text: source }], find);
+      const now = findMatches([{ textId: turnId, text: source }], find);
       const wanted = byTurn.get(turnId) ?? [];
       const keep = now.filter((n) => wanted.some((w) => w.start === n.start && w.end === n.end));
       return { now, keep };

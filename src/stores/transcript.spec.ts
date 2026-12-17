@@ -451,7 +451,7 @@ describe('transcript store', () => {
     const matchesIn = (doc: TranscriptDoc, find: string, english = false) =>
       findMatches(
         doc.turns.map((t) => ({
-          turnId: t.id,
+          textId: t.id,
           text: english ? (doc.translations.en?.texts[t.id] ?? '') : t.text,
         })),
         find,
@@ -571,7 +571,7 @@ describe('transcript store', () => {
 
     it('does nothing for an empty replacement, no matches, a stale offset or no change', async () => {
       const store = useTranscriptStore();
-      store.replaceMatches('original', [{ turnId: 't1', start: 0, end: 4 }], 'P1', 'Anna', 'one');
+      store.replaceMatches('original', [{ textId: 't1', start: 0, end: 4 }], 'P1', 'Anna', 'one');
       expect(store.doc).toBeNull();
 
       useFakeTimeouts();
@@ -586,13 +586,13 @@ describe('transcript store', () => {
         store.replaceMatches('en', [], 'P1', 'Anna', 'all'),
         store.replaceMatches(
           'original',
-          [{ turnId: 't99', start: 0, end: 4 }],
+          [{ textId: 't99', start: 0, end: 4 }],
           'P1',
           'Anna',
           'one',
         ),
-        store.replaceMatches('original', [{ turnId: 't1', start: 1, end: 5 }], 'P1', 'Anna', 'one'),
-        store.replaceMatches('en', [{ turnId: 't1', start: 0, end: 5 }], 'P1', 'Guten', 'all'),
+        store.replaceMatches('original', [{ textId: 't1', start: 1, end: 5 }], 'P1', 'Anna', 'one'),
+        store.replaceMatches('en', [{ textId: 't1', start: 0, end: 5 }], 'P1', 'Guten', 'all'),
       ];
       expect(counts).toEqual([0, 0, 0, 0, 0, 0]);
       // Already the replacement: counted as replaced, and nothing changes.
@@ -608,7 +608,7 @@ describe('transcript store', () => {
       await store.setDoc(before);
       const matches = [
         ...matchesIn(before, 'Anna', true),
-        { turnId: 't2', start: 0, end: 4 }, // shows its Original
+        { textId: 't2', start: 0, end: 4 }, // shows its Original
       ];
       expect(store.replaceMatches('en', matches, 'P1', 'Anna', 'all')).toBe(1);
       expect(store.doc?.translations.en?.texts).toEqual({ t1: 'Good afternoon, P1.' });

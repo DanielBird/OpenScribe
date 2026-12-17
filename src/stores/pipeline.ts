@@ -179,7 +179,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   /**
    * Sessions that **Summarise all** would summarise: no summary, out of date, or failed. Not one whose summary is
-   * being edited by hand (Phase 39): **Done** comes first.
+   * being edited by hand (Phase 39), or has changes that couldn't be saved: **Done**, or the notice, comes first.
    */
   const summariseAllIds = computed(() =>
     project.sessions
@@ -194,7 +194,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   /** The edit store is asked when needed, not at setup: it asks this store in turn. */
   function isBeingEdited(sessionId: string): boolean {
-    return useSummaryEditStore().isEditing(sessionId);
+    return useSummaryEditStore().needsUser(sessionId);
   }
 
   /** A job as the UI sees it: only the running one has progress and Gemma's wait. */

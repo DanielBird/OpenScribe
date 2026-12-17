@@ -5,9 +5,9 @@
 import { matchString, normalizeForMatch, wordsWithOffsets } from './corpus/normalize';
 import type { Word } from './transcript';
 
-/** A match of Find in one turn's text: offsets in that text. */
+/** A match of Find in one text (a turn's, or a piece of a summary's): offsets in that text. */
 export interface TextMatch {
-  turnId: string;
+  textId: string;
   start: number;
   end: number;
 }
@@ -72,14 +72,14 @@ function matchesAt(
 
 /** The matches of `find` in `texts`, in their order. None for a `find` without letters or digits. */
 export function findMatches(
-  texts: readonly { turnId: string; text: string }[],
+  texts: readonly { textId: string; text: string }[],
   find: string,
 ): TextMatch[] {
   const pattern = compile(find);
   if (!pattern) return [];
   const matches: TextMatch[] = [];
-  for (const { turnId, text } of texts) {
-    for (const { start, end } of matchRanges(text, pattern)) matches.push({ turnId, start, end });
+  for (const { textId, text } of texts) {
+    for (const { start, end } of matchRanges(text, pattern)) matches.push({ textId, start, end });
   }
   return matches;
 }
@@ -175,7 +175,7 @@ export function replaceInWords(
     const segment = joined.slice(base, from[b]! + last.text.length);
     const text = replaceInText(
       segment,
-      inRun.map((r) => ({ turnId: '', start: r.start - base, end: r.end - base })),
+      inRun.map((r) => ({ textId: '', start: r.start - base, end: r.end - base })),
       replacement,
     );
     if (a === b && text === first.text) continue; // "Anna" for "Anna"
@@ -243,7 +243,7 @@ export function shiftMatches(
   const delta = replacement.length - (replaced.end - replaced.start);
   const out: TextMatch[] = [];
   for (const m of remaining) {
-    if (m.turnId !== replaced.turnId) {
+    if (m.textId !== replaced.textId) {
       out.push(m);
     } else if (m.start === replaced.start && m.end === replaced.end) {
       continue;

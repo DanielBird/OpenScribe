@@ -11,31 +11,26 @@ import {
 } from 'vue';
 import {
   findMatches,
-  hiddenInWords,
   shiftMatches,
   snippet,
   withoutReplacements,
   type TextMatch,
 } from '../../domain/replace';
-import {
-  cleanTurnText,
-  formatTimestamp,
-  type TranscriptDoc,
-  type TranscriptVersion,
-} from '../../domain/transcript';
-import { useTranscriptStore } from '../../stores/transcript';
+import { cleanTurnText } from '../../domain/transcript';
+import type { ReplaceSource, ReplaceText } from '../composables/replaceSource';
 import { useModalDialog } from '../composables/useModalDialog';
 import { useRovingListbox } from '../composables/useRovingListbox';
 import { useSmoothHeight } from '../composables/useSmoothHeight';
 
-// Find and replace a name in the version on screen (Phase 38, DECISIONS.md D59). The matches are a snapshot taken
-// when Find changes (debounced), not searched again after each replacement: a replaced match leaves the list, the
-// later ones in its turn are moved (`shiftMatches`), and a skipped one stays. The list is one Tab stop
-// (`useRovingListbox`); its selected option is the current match.
+// Find and replace a name in the transcript's version on screen (Phase 38, DECISIONS.md D59) or in a session's summary
+// (D74): `source` has the texts and replaces in them. The matches are a snapshot taken when Find changes (debounced),
+// not searched again after each replacement: a replaced match leaves the list, the later ones in its text are moved
+// (`shiftMatches`), and a skipped one stays. The list is one Tab stop (`useRovingListbox`); its selected option is the
+// current match.
 const props = defineProps<{
   open: boolean;
-  version: TranscriptVersion;
-  /** Fills Find when the dialog opens, e.g. the text selected in a turn. */
+  source: ReplaceSource;
+  /** Fills Find when the dialog opens, e.g. the text selected on the page. */
   initialFind?: string;
 }>();
 const emit = defineEmits<{ close: [] }>();
@@ -46,16 +41,15 @@ const SEARCH_DELAY_MS = 150;
 interface Row {
   id: string;
   match: TextMatch;
-  time: string;
   label: string;
+  detail: string;
   snippet: { before: string; match: string; after: string };
 }
 
-const transcript = useTranscriptStore();
 const id = useId();
 const ids = {
   title: `${id}-title`,
-  version: `${id}-version`,
+  note: `${id}-note`,
   find: `${id}-find`,
   replace: `${id}-replace`,
 };
@@ -81,20 +75,18 @@ const announcement = ref('');
 let nextRowId = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+const note = computed(() => (props.open ? props.source.note() : null));
 const replacement = computed(() => cleanTurnText(replaceWith.value));
 
 /**
- * Once the text has no match left: how many times the Original's words still have Find, which the text no longer
- * shows (after Edit text). Replace all takes those out too, so the name isn't left in the saved file (decision 10).
+ * Once the text has no match left: how many times Find is still saved where the text doesn't show it (a transcript's
+ * words, after Edit text). Replace all takes those out too, so the name isn't left in the saved file (decision 10).
  */
-const hidden = computed(() => {
-  const doc = transcript.doc;
-  if (!props.open || props.version !== 'original' || rows.value.length > 0 || !doc) return 0;
-  if (searchedFor.value.trim() === '') return 0;
-  let n = 0;
-  for (const turn of doc.turns) n += hiddenInWords(turn.text, turn.words, searchedFor.value);
-  return n;
-});
+const hidden = computed(() =>
+  props.open && rows.value.length === 0 && searchedFor.value.trim() !== ''
+    ? props.source.hidden(searchedFor.value)
+    : 0,
+);
 
 /** What Replace all would replace: the matches listed, or else those only the words have. */
 const allCount = computed(() => (rows.value.length > 0 ? rows.value.length : hidden.value));
@@ -129,22 +121,6 @@ const {
 
 // --- The text searched ------------------------------------------------------------------------------
 
-/** The texts of the version on screen. In the English view, only the turns that have their own English. */
-function sourcesOf(doc: TranscriptDoc): { turnId: string; text: string }[] {
-  if (props.version === 'original') return doc.turns.map((t) => ({ turnId: t.id, text: t.text }));
-  const texts = doc.translations.en?.texts ?? {};
-  return doc.turns
-    .filter((t) => Object.hasOwn(texts, t.id))
-    .map((t) => ({ turnId: t.id, text: texts[t.id]! }));
-}
-
-function textOf(turnId: string): string {
-  const doc = transcript.doc;
-  if (!doc) return '';
-  if (props.version === 'en') return doc.translations.en?.texts[turnId] ?? '';
-  return doc.turns.find((t) => t.id === turnId)?.text ?? '';
-}
-
 function search(): void {
   clearTimeout(timer);
   timer = undefined;
@@ -153,56 +129,44 @@ function search(): void {
   current.value = 0;
   focusId.value = null;
   searchedFor.value = find.value;
-  const doc = transcript.doc;
-  if (!doc) {
-    rows.value = [];
-    return;
-  }
-  const sources = sourcesOf(doc);
-  const matches = findMatches(sources, find.value);
-  rows.value = matches.length === 0 ? [] : toRows(matches, doc, sources);
+  const texts = props.source.texts();
+  rows.value = toRows(matchesIn(texts, find.value), texts);
 }
 
-/** The rows for `matches`, found in `sources` (the texts of the version on screen). */
-function toRows(
-  matches: readonly TextMatch[],
-  doc: TranscriptDoc,
-  sources: readonly { turnId: string; text: string }[],
-): Row[] {
-  const texts = new Map(sources.map((s) => [s.turnId, s.text]));
-  const turns = new Map(doc.turns.map((t) => [t.id, t]));
-  const labels = new Map(doc.speakers.map((s) => [s.id, s.label]));
+const matchesIn = (texts: readonly ReplaceText[], text: string) =>
+  findMatches(
+    texts.map((t) => ({ textId: t.id, text: t.text })),
+    text,
+  );
+
+/** The rows for `matches`, found in `texts`. */
+function toRows(matches: readonly TextMatch[], texts: readonly ReplaceText[]): Row[] {
+  const byId = new Map(texts.map((t) => [t.id, t]));
   return matches.map((match) => {
-    const turn = turns.get(match.turnId)!;
-    return {
-      id: String(nextRowId++),
-      match,
-      time: formatTimestamp(turn.start),
-      label: labels.get(turn.speakerId) ?? turn.speakerId,
-      snippet: snippet(texts.get(match.turnId)!, match),
-    };
+    const { label, detail, text } = byId.get(match.textId)!;
+    return { id: String(nextRowId++), match, label, detail, snippet: snippet(text, match) };
   });
 }
 
 /**
- * Lists these turns' matches again, from their text now, leaving out the ones inside a replacement. For when a
+ * Lists these texts' matches again, as they are now, leaving out the ones inside a replacement. For when a
  * replacement didn't go in where the list said (the text there no longer reads as Find), so the rows point at the
  * text again instead of at nothing.
  */
-function relist(turnIds: ReadonlySet<string>): void {
-  const doc = transcript.doc;
-  if (!doc) return;
-  const sources = sourcesOf(doc).filter((s) => turnIds.has(s.turnId));
-  const fresh = sources.flatMap((s) =>
-    withoutReplacements(s.text, findMatches([s], searchedFor.value), replacement.value),
-  );
-  const order = new Map(doc.turns.map((t, i) => [t.id, i]));
+function relist(textIds: ReadonlySet<string>): void {
+  const texts = props.source.texts();
+  const fresh = texts
+    .filter((t) => textIds.has(t.id))
+    .flatMap((t) =>
+      withoutReplacements(t.text, matchesIn([t], searchedFor.value), replacement.value),
+    );
+  const order = new Map(texts.map((t, i) => [t.id, i]));
   rows.value = [
-    ...rows.value.filter((r) => !turnIds.has(r.match.turnId)),
-    ...toRows(fresh, doc, sources),
+    ...rows.value.filter((r) => !textIds.has(r.match.textId) && order.has(r.match.textId)),
+    ...toRows(fresh, texts),
   ].sort(
     (a, b) =>
-      order.get(a.match.turnId)! - order.get(b.match.turnId)! || a.match.start - b.match.start,
+      order.get(a.match.textId)! - order.get(b.match.textId)! || a.match.start - b.match.start,
   );
 }
 
@@ -237,7 +201,8 @@ onBeforeUnmount(() => clearTimeout(timer));
 /** Says the current match, or the count once none are left. Cleared first, so the same text is read again. */
 async function announce(): Promise<void> {
   const row = rows.value[current.value];
-  const text = row ? `${countText.value}: ${row.label}, ${row.time}` : countText.value;
+  const place = row && [row.label, row.detail].filter(Boolean).join(', ');
+  const text = place ? `${countText.value}: ${place}` : countText.value;
   announcement.value = '';
   await nextTick();
   announcement.value = text;
@@ -273,15 +238,9 @@ async function replaceCurrent(): Promise<void> {
   if (!row || text === '') return;
   // The last match left changes the words as Replace all does, so a name only they still have doesn't stay.
   const scope = rows.value.length === 1 ? 'all' : 'one';
-  const done = transcript.replaceMatches(
-    props.version,
-    [row.match],
-    text,
-    searchedFor.value,
-    scope,
-  );
+  const done = props.source.replace([row.match], text, searchedFor.value, scope);
   if (done === 0) {
-    relist(new Set([row.match.turnId]));
+    relist(new Set([row.match.textId]));
   } else {
     const rest = rows.value.filter((r) => r !== row);
     const shifted = shiftMatches(
@@ -289,10 +248,10 @@ async function replaceCurrent(): Promise<void> {
       row.match,
       text,
     );
-    const turnText = textOf(row.match.turnId);
+    const now = props.source.texts().find((t) => t.id === row.match.textId)?.text ?? '';
     rows.value = rest.map((r, i) =>
-      r.match.turnId === row.match.turnId
-        ? { ...r, match: shifted[i]!, snippet: snippet(turnText, shifted[i]!) }
+      r.match.textId === row.match.textId
+        ? { ...r, match: shifted[i]!, snippet: snippet(now, shifted[i]!) }
         : r,
     );
     replaced.value += done;
@@ -330,8 +289,7 @@ async function replaceAll(): Promise<void> {
   const listed = rows.value;
   const count = allCount.value;
   if (text === '' || count === 0) return;
-  const done = transcript.replaceMatches(
-    props.version,
+  const done = props.source.replace(
     listed.map((r) => r.match),
     text,
     searchedFor.value,
@@ -344,7 +302,7 @@ async function replaceAll(): Promise<void> {
     replaced.value += count - hidden.value; // only the words had them
   } else {
     replaced.value += done;
-    if (done < listed.length) relist(new Set(listed.map((r) => r.match.turnId)));
+    if (done < listed.length) relist(new Set(listed.map((r) => r.match.textId)));
   }
   void announce();
   await nextTick();
@@ -374,7 +332,7 @@ watch(
     ref="dialog"
     class="replace-dialog"
     :aria-labelledby="ids.title"
-    :aria-describedby="open && version === 'en' ? ids.version : undefined"
+    :aria-describedby="note ? ids.note : undefined"
     @cancel="onCancelEvent"
     @close="onClose"
   >
@@ -382,9 +340,7 @@ watch(
       <header class="head">
         <div class="heading">
           <h2 :id="ids.title" class="title">Find and replace</h2>
-          <p v-if="open && version === 'en'" :id="ids.version" class="version">
-            In the English translation
-          </p>
+          <p v-if="note" :id="ids.note" class="note">{{ note }}</p>
         </div>
         <button type="button" class="icon-button" aria-label="Close" @click="emit('close')">
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
@@ -440,8 +396,8 @@ watch(
           @keydown="onListKeydown($event, index, row.id)"
         >
           <span class="meta">
-            <span class="speaker">{{ row.label }}</span>
-            <span class="time">{{ row.time }}</span>
+            <span class="place">{{ row.label }}</span>
+            <span v-if="row.detail" class="detail">{{ row.detail }}</span>
           </span>
           <span class="snippet"
             >{{ row.snippet.before }}<mark>{{ row.snippet.match }}</mark
@@ -536,7 +492,7 @@ watch(
   line-height: 1.25;
 }
 
-.version {
+.note {
   margin-top: var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -669,12 +625,12 @@ watch(
   font-size: var(--font-size-sm);
 }
 
-.speaker {
+.place {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.time {
+.detail {
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }

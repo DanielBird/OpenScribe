@@ -215,7 +215,8 @@ replace…** above the transcript. If you select the name in a turn first, it's 
 
 It changes the version on screen. If there is an English translation, switch to **English** and replace the name
 there too. The Word file and the project get the new text, but the speaker names, the recording's file name and the
-audio keep the name: rename speakers in the speaker panel.
+audio keep the name: rename speakers in the speaker panel. A summary made before keeps it too: replace it there as well
+(*Correct a summary*), or make the summary again.
 
 ## 5. Glossary tips
 
@@ -400,6 +401,9 @@ project folder as you type. Click **Done** when you have finished.
   a finding or a theme opens a quote: paste or type the respondent's words, then click elsewhere. DeScribe finds them
   in the transcript and shows the speaker and time; words it can't find are kept and marked **Not found**.
 - The research questions are the brief's, and can only be changed there.
+- **Find and replace…**, beside **Edit**, replaces a name or word throughout the summary, and works as it does for a
+  transcript (see *Replace a name*). It doesn't change the quotes or the research questions. To take a name out of a
+  quote, remove the quote.
 - If a colleague changed the summary while you were editing it, saving stops. **Reload** shows their version, and
   **Keep mine** saves yours over it.
 - **Regenerate** makes a new summary and replaces your changes.

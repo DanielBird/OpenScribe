@@ -9,6 +9,7 @@ import {
 } from '../../domain/transcript';
 import { useTranscriptStore } from '../../stores/transcript';
 import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { transcriptReplaceSource } from '../composables/replaceSource';
 import ReplaceDialog from './ReplaceDialog.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -77,7 +78,7 @@ describe('ReplaceDialog', () => {
     wrapper = mount(ReplaceDialog, {
       props: {
         open: true,
-        version: options.version ?? 'original',
+        source: transcriptReplaceSource(() => options.version ?? 'original'),
         initialFind: options.initialFind,
       },
       attachTo: document.body,
@@ -137,8 +138,8 @@ describe('ReplaceDialog', () => {
     expect(count().text()).toBe('1 of 3');
     const t3 = doc.turns[2]!;
     const label = doc.speakers.find((s) => s.id === t3.speakerId)!.label;
-    expect(rows()[2]!.get('.time').text()).toBe(formatTimestamp(t3.start));
-    expect(rows()[2]!.get('.speaker').text()).toBe(label);
+    expect(rows()[2]!.get('.detail').text()).toBe(formatTimestamp(t3.start));
+    expect(rows()[2]!.get('.place').text()).toBe(label);
     expect(rows()[2]!.get('.snippet').text()).toBe('Wie lange arbeitet ANNA schon an dem Projekt?');
     expect(currentRow()).toHaveLength(1);
     expect(currentRow()[0]!.element).toBe(rows()[0]!.element);
@@ -448,7 +449,7 @@ describe('ReplaceDialog', () => {
 
   it('has no English line in the Original', async () => {
     await open();
-    expect(wrapper!.find('.version').exists()).toBe(false);
+    expect(wrapper!.find('.note').exists()).toBe(false);
     expect(wrapper!.get('dialog').attributes('aria-describedby')).toBeUndefined();
   });
 
@@ -469,7 +470,7 @@ describe('ReplaceDialog', () => {
     await wrapper!.setProps({ open: false });
     expect(rows()).toHaveLength(0);
     expect(count().exists()).toBe(false);
-    expect(wrapper!.find('.version').exists()).toBe(false);
+    expect(wrapper!.find('.note').exists()).toBe(false);
     expect(input('Find').element.value).toBe('');
   });
 
