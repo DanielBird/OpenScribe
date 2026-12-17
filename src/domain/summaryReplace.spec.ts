@@ -107,6 +107,18 @@ describe('replaceInSummary', () => {
     expect(summary.themes[0]?.description).toBe('Helpers:\n- P1\n- Ben');
   });
 
+  it('keeps line breaks (Phase 46)', () => {
+    const base = makeSummary();
+    const before = {
+      ...base,
+      overview: 'Anna,  \nthen Ben.\n\n- Anna  \n  and Ben',
+      synopsis: 'Ben  \nand Anna.',
+    };
+    const { summary } = replaceInSummary(before, matchesIn(before, 'Anna'), 'P1', 'Anna', known);
+    expect(summary.overview).toBe('P1,  \nthen Ben.\n\n- P1  \n  and Ben');
+    expect(summary.synopsis).toBe('Ben  \nand P1.');
+  });
+
   it('skips a match that no longer points at Find, and an unknown text', () => {
     const before = makeSummary();
     const stale = [

@@ -145,8 +145,8 @@ const PLANTS: readonly Plant[] = [
   },
 ];
 
-// mulberry32: a small seeded PRNG.
-function prng(seed: number): () => number {
+/** mulberry32: a small seeded PRNG. */
+export function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

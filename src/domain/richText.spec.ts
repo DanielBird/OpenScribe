@@ -1,13 +1,35 @@
 import { describe, expect, it } from 'vitest';
+import { prng } from '../testing/corpus';
 import {
   continueList,
   finishLines,
+  formatText,
   parseInlines,
   parseText,
   tidyLines,
   type Inline,
+  type ListBlock,
   type TextBlock,
 } from './richText';
+
+const text = (t: string): Inline => ({ kind: 'text', text: t });
+const bold = (t: string): Inline => ({ kind: 'bold', text: t });
+const italic = (t: string): Inline => ({ kind: 'italic', text: t });
+const boldItalic = (t: string): Inline => ({ kind: 'boldItalic', text: t });
+const paragraph = (...inlines: Inline[]): TextBlock => ({ kind: 'paragraph', inlines });
+const item = (inlines: Inline[], ...lists: ListBlock[]) => ({ inlines, lists });
+const bullets = (...items: ListBlock['items']): ListBlock => ({
+  kind: 'list',
+  ordered: false,
+  start: 1,
+  items,
+});
+const numbers = (start: number, ...items: ListBlock['items']): ListBlock => ({
+  kind: 'list',
+  ordered: true,
+  start,
+  items,
+});
 
 const plain = (inlines: Inline[]) => inlines.map((i) => i.text).join('');
 
@@ -132,11 +154,48 @@ describe('parseText', () => {
     ]);
     expect(parseText(' \n ')).toEqual([]);
   });
+
+  it('breaks a line after two spaces, in a paragraph and in an item', () => {
+    expect(parseText('By the bed,  \nevery night. \nSometimes.   \r\nNot always.')).toEqual([
+      paragraph(text('By the bed,\nevery night. Sometimes.\nNot always.')),
+    ]);
+    expect(parseText('- **Cost**  \n  too high\n  for most\n- Time')).toEqual([
+      bullets(item([bold('Cost'), text('\ntoo high for most')]), item([text('Time')])),
+    ]);
+    expect(parseText('**by the  \nbed**')).toEqual([paragraph(bold('by the\nbed'))]);
+  });
+
+  it('keeps the break after a list that was written on one line', () => {
+    expect(parseText('1. We need: - Cost - Time  \n  and help')).toEqual([
+      numbers(
+        1,
+        item([text('We need:')], bullets(item([text('Cost')]), item([text('Time\nand help')]))),
+      ),
+    ]);
+  });
+
+  it('has no break where a block ends anyway', () => {
+    expect(parse('One  ', '', 'Two  ', '- a  ', '- b  ', '## c  ', 'd  ')).toEqual([
+      'p: One',
+      'p: Two',
+      '- a',
+      '- b',
+      'h: c',
+      'p: d',
+    ]);
+    expect(parse('- a  ', '', '  b')).toEqual(['- a b']);
+    expect(parse('- a  ', 'b')).toEqual(['- a', 'p: b']);
+  });
+
+  it('has a heading’s level', () => {
+    expect(parseText('# One\n### Three')).toEqual([
+      { kind: 'heading', level: 1, inlines: [text('One')] },
+      { kind: 'heading', level: 3, inlines: [text('Three')] },
+    ]);
+  });
 });
 
 describe('parseInlines', () => {
-  const text = (t: string) => ({ kind: 'text', text: t });
-
   it('parses bold and italic, and leaves unmatched markers as text', () => {
     expect(
       parseInlines('A **routine**, *mostly* at _night_; 2 * 3 and snake_case_name **open'),
@@ -148,6 +207,22 @@ describe('parseInlines', () => {
       text(' at '),
       { kind: 'italic', text: 'night' },
       text('; 2 * 3 and snake_case_name **open'),
+    ]);
+  });
+
+  it('parses bold italic, beside bold and italic too', () => {
+    expect(parseInlines('a ***b c*** d')).toEqual([text('a '), boldItalic('b c'), text(' d')]);
+    expect(parseInlines('**a*****b****c***d**')).toEqual([
+      bold('a'),
+      boldItalic('b'),
+      italic('c'),
+      bold('d'),
+    ]);
+    // Three markers that don't close are read as they were before.
+    expect(parseInlines('***a** b* and ***c***')).toEqual([
+      bold('*a'),
+      text(' b* and '),
+      boldItalic('c'),
     ]);
   });
 });
@@ -166,6 +241,13 @@ describe('tidyLines', () => {
     expect(tidyLines('- We need: 1. Cost 2. Time')).toBe('- We need:\n  1. Cost\n  2. Time');
   });
 
+  it('keeps a line break, as two spaces and a newline', () => {
+    expect(tidyLines('One    \r\n  two\nthree.')).toBe('One  \ntwo three.');
+    expect(tidyLines('- a  \n  b\n  c\n- d')).toBe('- a  \n  b c\n- d');
+    // After an empty item's marker there is no line to break.
+    expect(tidyLines('-  \n  a')).toBe('- a');
+  });
+
   it('doesn’t trim, so a space or a new item can be typed', () => {
     expect(tidyLines('  Two\nlines ')).toBe('  Two lines ');
     expect(tidyLines('- a\n- ')).toBe('- a\n- ');
@@ -176,6 +258,9 @@ describe('tidyLines', () => {
     '1. a: - B - C\n2. d\n\n   e\nf',
     'x\n\n\n- a\n\n- b\n# h\ny',
     '• a • b',
+    'One   \ntwo  \n\nthree  \n- a  \n  b  \nc',
+    '- We need: 1. Cost 2. Time  \n  and help',
+    '- a\n-  \n  b',
   ])('gives the same text again: %j', (text) => {
     const once = tidyLines(text);
     expect(tidyLines(once)).toBe(once);
@@ -188,6 +273,8 @@ describe('finishLines', () => {
     expect(finishLines(' We need:\n- a\n- \n- b\n-  ')).toBe('We need:\n- a\n- b');
     expect(finishLines('1. a\n2. ')).toBe('1. a');
     expect(finishLines('  ')).toBe('');
+    expect(finishLines('- a  \n  b\n- \n- c  \n  d\n- ')).toBe('- a  \n  b\n- c  \n  d');
+    expect(finishLines('One  \ntwo  \n')).toBe('One  \ntwo');
     // An item's indentation says what list it is in.
     expect(finishLines('\n   - a ')).toBe('   - a');
   });
@@ -208,5 +295,148 @@ describe('continueList', () => {
     expect(continueList('- cost', 0)).toBeNull();
     expect(continueList('- cost\n- ', 9)).toBeNull();
     expect(continueList('No list.', 4)).toBeNull();
+  });
+});
+
+describe('formatText', () => {
+  it('writes paragraphs, headings, lists and line breaks', () => {
+    const blocks = [
+      { kind: 'heading' as const, level: 2, inlines: [text('Cost')] },
+      paragraph(text('It is '), bold('high'), text(',\nand '), italic('rising'), text(':')),
+      bullets(
+        item([text('Batteries\nand '), boldItalic('repairs')], numbers(3, item([text('a\nb')]))),
+        item([text('Time')]),
+      ),
+      numbers(9, item([text('Nine')]), item([text('Ten')])),
+      paragraph(text('That is all.')),
+    ];
+    const written = [
+      '## Cost',
+      '',
+      'It is **high**,  ',
+      'and *rising*:',
+      '- Batteries  ',
+      '  and ***repairs***',
+      '  3. a  ',
+      '    b',
+      '- Time',
+      '',
+      '9. Nine',
+      '10. Ten',
+      '',
+      'That is all.',
+    ].join('\n');
+    expect(formatText(blocks)).toBe(written);
+    expect(parseText(written)).toEqual(blocks);
+  });
+
+  it('leaves out what has no text', () => {
+    expect(formatText([])).toBe('');
+    expect(
+      formatText([
+        paragraph(),
+        paragraph(text(' \n '), bold(' ')),
+        { kind: 'heading', level: 1, inlines: [] },
+        bullets(item([])),
+        numbers(1, item([text('a')]), item([text(' ')]), item([text('b')])),
+        paragraph(text('c')),
+      ]),
+    ).toBe('1. a\n2. b\n\nc');
+    // The list in an item with no text takes its place.
+    const nested = [bullets(item([], bullets(item([text('a')]))))];
+    expect(formatText(nested)).toBe('- a');
+  });
+
+  it('puts the spaces at the edges of bold and italic outside the markers', () => {
+    expect(
+      formatText([paragraph(text('a'), bold(' b '), italic('c '), boldItalic(' '), text('d'))]),
+    ).toBe('a **b** *c*  d');
+    expect(formatText([paragraph(bold(' a\n'), text('b '))])).toBe('**a**  \nb');
+    expect(formatText([paragraph(bold('a'), text(''), bold('b'))])).toBe('**ab**');
+  });
+
+  it('makes an empty line a new paragraph, or one line break in an item, and keeps a heading on one line', () => {
+    const inlines = [bold('a\n \nb'), text('\n\nc')];
+    expect(formatText([paragraph(...inlines)])).toBe('**a**\n\n**b**\n\nc');
+    expect(formatText([bullets(item(inlines))])).toBe('- **a**  \n  **b**  \n  c');
+    expect(formatText([{ kind: 'heading', level: 3, inlines }])).toBe('### **a** **b** c');
+  });
+
+  it('writes text that looks like a list or formatting as it is, so it becomes that', () => {
+    expect(formatText([paragraph(text('We need: - Cost - Time'))])).toBe('We need: - Cost - Time');
+  });
+
+  describe('then parseText', () => {
+    const WORDS = [
+      'charger',
+      'the',
+      'bed',
+      'P07',
+      '2.5',
+      'well-known',
+      '–',
+      'a_b',
+      '<b>',
+      '71.',
+      'x:y',
+      'é',
+    ];
+    const KINDS = ['text', 'bold', 'italic', 'boldItalic'] as const;
+
+    /** Blocks as parseText gives them: no spaces at an edge, and no two inlines of a kind in a row. */
+    function generate(seed: number): TextBlock[] {
+      const random = prng(seed);
+      const upTo = (max: number) => 1 + Math.floor(random() * max);
+      const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
+      // A word that can't be taken for a marker comes first on each line.
+      const words = (space: string) =>
+        Array.from({ length: upTo(4) }, (_, i) => (i === 0 ? 'So' : pick(WORDS))).join(space);
+      const inlines = (breaks: boolean): Inline[] => {
+        const out: Inline[] = [];
+        for (let n = upTo(5); n > 0; n--) {
+          const last = out.at(-1);
+          const kind = pick(KINDS.filter((k) => k !== last?.kind));
+          const line = words(' ') + (breaks && random() < 0.3 ? `\n${words(' ')}` : '');
+          // Between two inlines: nothing, a space or a line break, which belongs to the plain one.
+          const gap = last ? pick(breaks ? ['', ' ', '\n'] : ['', ' ']) : '';
+          if (kind === 'text') out.push(text(gap + line));
+          else if (last?.kind === 'text') {
+            last.text += gap;
+            out.push({ kind, text: line });
+          } else if (gap) out.push(text(gap), { kind, text: line });
+          else out.push({ kind, text: line });
+        }
+        return out;
+      };
+      const list = (depth: number, ordered: boolean): ListBlock => ({
+        kind: 'list',
+        ordered,
+        start: ordered ? upTo(120) : 1,
+        items: Array.from({ length: upTo(3) }, () => {
+          const first = random() < 0.5;
+          const lists = depth < 3 && random() < 0.4 ? [first, !first].slice(0, upTo(2)) : [];
+          return item(inlines(true), ...lists.map((o) => list(depth + 1, o)));
+        }),
+      });
+      const blocks: TextBlock[] = [];
+      for (let n = upTo(6); n > 0; n--) {
+        const last = blocks.at(-1);
+        const kind = random();
+        if (kind < 0.4) blocks.push(paragraph(...inlines(true)));
+        else if (kind < 0.6)
+          blocks.push({ kind: 'heading', level: upTo(6), inlines: inlines(false) });
+        else blocks.push(list(0, last?.kind === 'list' ? !last.ordered : random() < 0.5));
+      }
+      return blocks;
+    }
+
+    it('gives the same blocks, and text that tidying doesn’t change', () => {
+      for (let seed = 1; seed <= 500; seed++) {
+        const blocks = generate(seed);
+        const written = formatText(blocks);
+        expect(parseText(written), `seed ${seed}:\n${written}`).toEqual(blocks);
+        expect(tidyLines(written), `seed ${seed}`).toBe(written);
+      }
+    });
   });
 });

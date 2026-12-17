@@ -239,6 +239,39 @@ test('Find and replace changes the summary without Edit, saves it, and leaves th
   await expect(page.getByText('Powering up is part of the bedtime routine.')).toBeVisible();
 });
 
+test('a line break and bold italic are read as they are, and kept by an edit (Phase 46)', async ({
+  page,
+}) => {
+  const folder = await openSummary(page, {
+    ...seeded.summary,
+    researchQuestions: [
+      {
+        ...seeded.summary.researchQuestions[0]!,
+        finding: 'By the bed,  \nevery ***single*** night.\n\n- Cost  \n  and time',
+      },
+    ],
+  });
+  const finding = page.locator('.questions > li').first();
+  const read = (el: HTMLElement) => el.innerText;
+  expect(await finding.locator('.formatted-text > p').evaluate(read)).toBe(
+    'By the bed,\nevery single night.',
+  );
+  expect(await finding.getByRole('listitem').evaluate(read)).toBe('Cost\nand time');
+  await expect(finding.locator('strong > em')).toHaveText('single');
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await box(page, /^Finding: How do people fit/).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' too');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe('By the bed,  \nevery ***single*** night.\n\n- Cost  \n  and time too');
+  expect(await finding.locator('.formatted-text > p').evaluate(read)).toBe(
+    'By the bed,\nevery single night.',
+  );
+});
+
 test('a list in the text is shown as one, and edited and replaced with its lines (D75)', async ({
   page,
 }) => {

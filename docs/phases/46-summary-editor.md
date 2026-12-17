@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Not built.
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Task 1 is built (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -267,4 +267,21 @@ summary; an input method, such as the Windows emoji panel and a Japanese IME, ov
 
 ## Handoff
 
-_Not started._
+### Task 1, the text format (2026-12-17, uncommitted)
+
+`richText.ts` reads line breaks and bold italic, a heading has its `level`, and `formatText` writes blocks back. `RichTextBlock.vue`
+shows both. The chat's answers gained them too. Nothing uses `formatText` yet: `docToSummary` (Task 2) will.
+
+What `formatText` does that this file didn't say, and Task 2 needs to know:
+- **Two line breaks in a row** start a new paragraph. In an item they are one break, and in a heading any break is a space.
+- **A list in an item with no text of its own takes that item's place.** "1." alone on a line is read as the end of a sentence, so it
+  couldn't be saved as an empty item.
+- **Two lists of a kind in a row become one,** because a list goes on after a blank line.
+- **Spaces at the edges of bold and italic** go outside the markers, so a document's marks can come back a space shorter.
+- A list follows its paragraph or heading on the next line, as `overviewParagraphs` expects. Other blocks have a blank line between them.
+
+In an item, a line break's next line has to be indented: unindented, it is a new paragraph, as before. Beyond the text in decision 19, a
+line that starts with `# ` or a list's marker after a line break is read as a heading or an item.
+
+`prng` in `src/testing/corpus.ts` is exported, for the generated texts. `summary-edit.e2e.ts` has one test more, for a break and bold
+italic in the old editor; Task 4 rewrites it with the rest.
