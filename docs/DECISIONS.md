@@ -1610,3 +1610,17 @@ summarise them.
     Enter in an item starts the next one; in an empty item it does what Enter did before.
   - The prompts and the files' shape don't change. Summaries already saved are shown with their lists, unless an edit had put a
     list on one line with no colon before it.
+
+### D76 — Summaries are edited as one document, with Tiptap (Phase 46, 2026-12-17; being built)
+- **Decision** (maintainer): **Edit** opens the summary as one document in a Tiptap editor, in place of a `contenteditable` for each
+  piece of text (D60). Return starts a paragraph and Shift+Return a line break. Bold, italic and lists are shown as they are read.
+  Selection and undo cover the whole document, except the title.
+- **Why:** people edit summaries for long periods. D60's blocks were made for small corrections: no selection or undo across them, and
+  Return moved on.
+- **Consequences:**
+  - New runtime dependencies: `@tiptap/*` (MIT), over ProseMirror. About 350 KB more in both builds. Only `src/ui/editor/` imports them.
+  - The research questions and the respondents can't be deleted. A guard clears a selection across sections field by field.
+  - The file's shape doesn't change. The texts stay in D75's Markdown subset, which gains line breaks (two spaces and a newline) and
+    bold italic. Older versions show a space, and a stray asterisk.
+  - A text that isn't changed is saved as it was.
+  - Quotes are still the transcript's words (T13), and pasted text never becomes a quote by itself.

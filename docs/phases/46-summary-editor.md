@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Task 1 is built (see the Handoff).
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 3 are built (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -177,8 +177,9 @@ export function docToSummary(
 ): SessionSummary;
 
 // src/ui/editor/acrossFields.ts
-/** Clears a selection that covers more than one field. False, with nothing done, for any other selection. */
-export function clearAcrossFields(tr: Transaction): boolean;
+/** Clears a selection that covers more than one field. False, with nothing done, for any other selection.
+ *  `keepStart` when text will take its place: the entry it starts in then stays, emptied. */
+export function clearAcrossFields(tr: Transaction, keepStart?: boolean): boolean;
 ```
 
 ## Tasks
@@ -267,7 +268,7 @@ summary; an input method, such as the Windows emoji panel and a Japanese IME, ov
 
 ## Handoff
 
-### Task 1, the text format (2026-12-17, uncommitted)
+### Task 1, the text format (2026-12-17)
 
 `richText.ts` reads line breaks and bold italic, a heading has its `level`, and `formatText` writes blocks back. `RichTextBlock.vue`
 shows both. The chat's answers gained them too. Nothing uses `formatText` yet: `docToSummary` (Task 2) will.
@@ -285,3 +286,62 @@ line that starts with `# ` or a list's marker after a line break is read as a he
 
 `prng` in `src/testing/corpus.ts` is exported, for the generated texts. `summary-edit.e2e.ts` has one test more, for a break and bold
 italic in the old editor; Task 4 rewrites it with the rest.
+
+### Task 2, the document (2026-12-17, uncommitted)
+
+Tiptap 3.35.2 is installed, every package pinned to that version. `summarySchema.ts` has the nodes and marks (`summaryNodes`;
+`getSchema(summaryNodes)` in a spec), and `summaryDoc.ts` the conversion both ways. The app doesn't use either yet, so the builds and the
+notices are the same size as before: run `npm run notices` once Task 4 imports the editor.
+
+What differs from the plan, or that it didn't say:
+- **`doc` has an `entry` too,** the summary it was loaded from. `docToSummary` needs the synopsis and the overview as they were.
+- **A text keeps its string when it would be saved the same,** not only when its node is equal. So an added empty paragraph changes nothing.
+- **A theme with a description and no name** is saved with the name it was loaded with at once, not only on **Done**. The document still
+  shows the name empty.
+- **An entry the user adds** (a theme, a detail row) has `entry: null`, and `docToSummary` fills in the rest. A question or respondent
+  without one is left out: the guard never lets one in.
+- **One-line texts are trimmed as they are saved,** so typing a space at the end changes nothing.
+- A list item holds one paragraph, then lists (`paragraph list*`): the file has no place for a second paragraph in an item.
+
+For the next tasks:
+- **Task 3:** the fields, the groups and the quote are `isolating` already, and every attribute has a default.
+- **Task 4:** our own nodes have no `renderHTML` yet, so an `Editor` can't show the document until they have that or a node view.
+- **Task 9:** D76 is in DECISIONS.md already, because AGENTS.md wants an entry with the dependency, and so are AGENTS.md's two lines. Take
+  "being built" out of D76's heading at the end.
+
+### Task 3, the guard (2026-12-17, uncommitted)
+
+`acrossFields.ts` has `clearAcrossFields`, `keepsEntries` (the last check) and `AcrossFields`, the Tiptap extension that runs them on
+every path: keys, typing, paste, cut, an input method, `beforeinput` for the rest (the emoji panel, dictation), and `filterTransaction`.
+Its priority puts it before Tiptap's own Backspace. The spec tries every pair of fields, at the start, middle and end of each, both
+ways round, deleting and typing over. A throwaway page outside the repo, running the real extension in Chromium 156 and Edge 159,
+had one undo for each path. It ran Backspace, Delete, Enter, cut, paste, typing, an input method (CDP `Input.imeSetComposition`),
+`Input.insertText` and Ctrl+A. Without the guard, Tiptap loses the question there.
+
+Decided while building it (the maintainer approved the plan):
+- **Typing, pasting or an input method over a whole theme or detail row keeps the one the selection starts in,** emptied, for the
+  new text. Otherwise the text would land in the next entry. Delete, Backspace, Enter and cut remove it with its quotes, as decision 5 says.
+- **The caret stays where the selection started,** or goes to the end of the field above when that entry is gone.
+- **Enter over such a selection only clears it.**
+- **A text that is wholly selected becomes one empty paragraph,** not an empty heading or item.
+- **In the field where the selection ends, the delete starts at the field's start,** not at its first text position: otherwise what
+  is left of a paragraph or an item became the heading above it.
+- **Dragging a selection across fields does nothing.** ProseMirror removed the text and didn't put it anywhere.
+
+What else changed in `summarySchema.ts`:
+- The fields are in a `field` group, which the guard asks for.
+- Only quotes, and what is inside a text, can be selected whole. Ctrl+click still climbs to a node's parent without asking whether it can be
+  selected, so the last check also refuses such a selection.
+- Every node has a plain `renderHTML` (`<div data-node="…">`), so an `Editor` opens and copying works. There is no `parseHTML`, so pasted
+  HTML never makes one.
+
+For the next tasks:
+- **Task 4:** add `AcrossFields` to the editor. The page's checks above should become e2e tests: Playwright can drive an input method
+  through CDP. `keepStart` ends with an empty step at the caret, so undo groups what is typed next with the clear. Keep that if
+  you change it.
+- **Task 5:** try the list buttons on a selection across fields. The guard doesn't cover commands.
+- **Task 6:** dragging across fields, which is turned off. Also, ProseMirror writes the attributes of the nodes around a copied selection into
+  the HTML (`data-pm-slice`), our `entry` included, when the selection is inside one entry. Pasted back, ProseMirror can rebuild those nodes from
+  it (`addContext`). The last check would refuse a rebuilt question or respondent, but not a theme with a copy of its entry. Not tried.
+  Drop that context on paste.
+

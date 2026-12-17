@@ -22,6 +22,14 @@ const NO_FOUNDRY_SDK = {
   message: 'Use src/providers/llm/foundry/client.ts (DECISIONS.md D66).',
 };
 
+// Only the summary editor imports Tiptap, and ProseMirror only through @tiptap/pm (DECISIONS.md D76). Every
+// no-restricted-imports block repeats these too.
+const NO_PROSEMIRROR = { group: ['prosemirror-*'], message: 'Use @tiptap/pm (DECISIONS.md D76).' };
+const NO_TIPTAP = {
+  group: ['@tiptap/*'],
+  message: 'Use src/ui/editor/ (AGENTS.md rule 4, DECISIONS.md D76).',
+};
+
 // Only src/storage/folder.ts calls the File System Access API (AGENTS.md rule 4).
 const FOLDER_ACCESS = 'Use src/storage/folder.ts (AGENTS.md rule 4).';
 const NO_FOLDER_PICKER = { name: 'showDirectoryPicker', message: FOLDER_ACCESS };
@@ -86,7 +94,24 @@ export default withVueTs(
     rules: {
       'no-restricted-imports': [
         'error',
-        { paths: [NO_DIRECT_ZOD], patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK] },
+        {
+          paths: [NO_DIRECT_ZOD],
+          patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK, NO_TIPTAP, NO_PROSEMIRROR],
+        },
+      ],
+    },
+  },
+  {
+    // The one folder that may import Tiptap. Everything else the block above restricts still is.
+    name: 'describe/summary-editor',
+    files: ['src/ui/editor/**/*.ts', 'src/ui/editor/**/*.vue'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [NO_DIRECT_ZOD],
+          patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK, NO_PROSEMIRROR],
+        },
       ],
     },
   },
@@ -113,6 +138,8 @@ export default withVueTs(
               message: `src/domain is pure TypeScript. ${LAYERING}`,
             },
             NO_ZOD_SUBPATHS,
+            NO_TIPTAP,
+            NO_PROSEMIRROR,
             NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
@@ -153,6 +180,8 @@ export default withVueTs(
               message: LAYERING,
             },
             NO_ZOD_SUBPATHS,
+            NO_TIPTAP,
+            NO_PROSEMIRROR,
             NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
@@ -171,6 +200,8 @@ export default withVueTs(
           patterns: [
             { group: ['**/ui/**', '*.vue'], message: `Stores don't import the UI. ${LAYERING}` },
             NO_ZOD_SUBPATHS,
+            NO_TIPTAP,
+            NO_PROSEMIRROR,
             NO_FOUNDRY_SDK,
             NO_TAURI,
           ],
@@ -209,6 +240,8 @@ export default withVueTs(
               message: LAYERING,
             },
             NO_ZOD_SUBPATHS,
+            NO_TIPTAP,
+            NO_PROSEMIRROR,
             NO_FOUNDRY_SDK,
           ],
         },
@@ -231,6 +264,8 @@ export default withVueTs(
               message: LAYERING,
             },
             NO_ZOD_SUBPATHS,
+            NO_TIPTAP,
+            NO_PROSEMIRROR,
             NO_TAURI,
           ],
         },

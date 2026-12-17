@@ -1,6 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
+import { closeHistory } from '@tiptap/pm/history';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionText } from '../../domain/corpus/sessionText';
 import { NOT_DISCUSSED, type SessionSummaryFile } from '../../domain/summary';
@@ -16,11 +18,11 @@ import { makeProjectFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
 import { makeSummaryReply } from '../../testing/summary';
 import { makeDoc } from '../../testing/transcriptDoc';
-import { placeCaret } from '../composables/useBlockNavigation';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import ConfirmDialog from './ConfirmDialog.vue';
 import QuoteCard from './QuoteCard.vue';
 import ReplaceDialog from './ReplaceDialog.vue';
+import SummaryEditor from '../editor/SummaryEditor.vue';
 import SessionSummary from './SessionSummary.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -119,7 +121,9 @@ describe('SessionSummary', () => {
     setActivePinia(createPinia());
     writeText.mockReset();
     writeText.mockResolvedValue(undefined);
-    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    // With what the editor reads (Tiptap: the platform, for its keys).
+    const { userAgent, platform } = navigator;
+    vi.stubGlobal('navigator', { userAgent, platform, clipboard: { writeText } });
   });
 
   afterEach(() => {
@@ -528,71 +532,83 @@ describe('SessionSummary', () => {
     expect(wrapper!.getComponent(SessionSummary).emitted('back')).toHaveLength(1);
   });
 
-  describe('Edit (Phase 39)', () => {
+  describe('Edit (Phase 46)', () => {
     /** Shows the summary and turns Edit on, with saves to the folder resolved. */
     async function editing(options: Parameters<typeof show>[0] = {}) {
       const shown = show(options);
       vi.spyOn(shown.project, 'saveEditedSummary').mockResolvedValue({ size: 1, lastModified: 2 });
       await button('Edit')!.trigger('click');
       await flushPromises();
+      // happy-dom has no layout: every line is a field's first and last.
+      vi.spyOn(view(), 'endOfTextblock').mockReturnValue(true);
       return { ...shown, edit: useSummaryEditStore() };
     }
 
-    const block = (name: string) => {
-      const el = wrapper!.find(`[aria-label="${name}"]`);
-      if (!el.exists()) throw new Error(`no block named ${name}`);
-      return el;
-    };
-    const blockNames = () =>
-      wrapper!.findAll('[role="textbox"]').map((b) => b.attributes('aria-label'));
-    const focused = () => document.activeElement?.getAttribute('aria-label') ?? null;
+    const editor = () => wrapper!.getComponent(SummaryEditor).vm.editor;
+    const view = () => editor().view;
+    const title = () => wrapper!.get('h2').element as HTMLElement;
+    const focused = () => document.activeElement;
 
-    /** Types into a block as the browser would: the text changes, then `input`. */
-    async function type(name: string, text: string) {
-      const el = block(name);
-      (el.element as HTMLElement).focus();
-      await el.trigger('focus');
-      el.element.textContent = text;
-      await el.trigger('input');
+    /** The caret in the document, `offset` characters into the first `text`. */
+    function caretAt(text: string, offset = 0): void {
+      const { state } = view();
+      let at = -1;
+      state.doc.descendants((node, pos) => {
+        const i = at < 0 && node.isText ? node.text!.indexOf(text) : -1;
+        if (i >= 0) at = pos + i + offset;
+      });
+      if (at < 0) throw new Error(`No "${text}"`);
+      view().dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
+      view().focus();
     }
 
-    /** A key in a block, with the caret at `at`. */
-    async function key(name: string, key: string, at: number | 'start' | 'end' = 'end') {
-      const el = block(name).element as HTMLElement;
-      el.focus();
-      placeCaret(el, at);
-      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    /** The text of the field the caret is in, up to the caret. */
+    function caretText(): string {
+      const { $head } = view().state.selection;
+      return $head.parent.textBetween(0, $head.parentOffset);
+    }
+
+    async function press(key: string, init: KeyboardEventInit = {}, on?: HTMLElement) {
+      const target = on ?? view().dom;
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      await flushPromises();
+      return event;
+    }
+
+    async function typeText(text: string): Promise<void> {
+      view().dispatch(view().state.tr.insertText(text));
       await flushPromises();
     }
 
-    it('makes each piece of text an editable block where it stands, and Done ends it', async () => {
+    it('makes the title a field, and the rest one document in its place; Done ends it', async () => {
       await editing();
       expect(wrapper!.get('h2').attributes()).toMatchObject({
         contenteditable: 'plaintext-only',
         role: 'textbox',
         'aria-label': 'Title',
       });
-      expect(blockNames()).toEqual([
-        'Title',
-        'Synopsis',
-        'Overview, paragraph 1',
-        'Overview, paragraph 2',
-        'Respondent',
-        'Detail of Anna',
-        'Age of Anna',
-        'Detail of Anna',
-        'Country of Anna',
-        'Finding: How do people charge?',
-        'Finding: Who helps?',
-        'Name of theme 1',
-        'Description of charging routines',
+      const doc = wrapper!.get('[role="textbox"][aria-label="Summary"]');
+      expect(doc.attributes()).toMatchObject({ contenteditable: 'true', 'aria-multiline': 'true' });
+      expect(doc.get('.synopsis').text()).toBe('Anna charges her aids every night.');
+      expect(doc.findAll('h3').map((h) => h.text())).toEqual([
+        'Overview',
+        'Respondents',
+        'Research questions',
+        'Themes',
       ]);
-      expect(block('Overview, paragraph 1').attributes('aria-multiline')).toBe('true');
-      expect(block('Synopsis').text()).toBe('Anna charges her aids every night.');
       expect(wrapper!.get('.head > [aria-live="polite"]').text()).toBe('Editing');
-      // A quote's words can't be edited, and the question's wording is the brief's.
-      expect(wrapper!.find('.quote-card [contenteditable]').exists()).toBe(false);
-      expect(wrapper!.get('.question').attributes('contenteditable')).toBeUndefined();
+      // The headings, a question's wording and a quote's words can't be typed in.
+      for (const fixed of doc.findAll('h3, .question')) {
+        expect(fixed.attributes('contenteditable')).toBe('false');
+      }
+      expect(doc.get('.quote-node').attributes('contenteditable')).toBe('false');
+      // A quote is its card, as when read. Each is a Vue tree of its own, so it is found by its element.
+      expect(doc.findAll('.quote-node .quote-card').map((c) => c.get('.text').text())).toEqual([
+        '“I put them on the charger by the bed”',
+        '“My daughter helps me”',
+      ]);
+      expect(button('Add quote')).toBeUndefined();
 
       await button('Done')!.trigger('click');
       await flushPromises();
@@ -603,162 +619,153 @@ describe('SessionSummary', () => {
 
     it('sends what is typed to the draft, and saves it', async () => {
       const { edit, project } = await editing();
-      await type('Synopsis', 'She charges them by the bed.');
-      expect(edit.draft!.synopsis).toBe('She charges them by the bed.');
-      await type('Name of theme 1', 'Bedtime');
-      expect(edit.draft!.themes[0]).toMatchObject({ name: 'Bedtime', isNew: true });
+      caretAt('every night.', 12);
+      await typeText(' Always.');
+      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night. Always.');
+      caretAt('charging routines', 17);
+      await typeText(' at night');
+      expect(edit.draft!.themes[0]).toMatchObject({
+        name: 'charging routines at night',
+        isNew: true,
+      });
+      // What wasn't changed keeps its own text.
+      expect(edit.draft!.overview).toBe('First paragraph.\n\nSecond paragraph.');
       await edit.flush();
       expect(project.saveEditedSummary).toHaveBeenCalled();
     });
 
-    it('gives an emptied title back its text, and makes an emptied finding "not discussed"', async () => {
+    it('takes the title as plain text, and gives an emptied one back the text it had', async () => {
       const { edit } = await editing();
-      await type('Title', '');
-      await block('Title').trigger('blur');
+      const h2 = wrapper!.get('h2');
+      title().focus();
+      await h2.trigger('focus');
+      title().textContent = 'P07';
+      await h2.trigger('input');
+      expect(edit.draft!.title).toBe('P07');
+      title().textContent = '';
+      await h2.trigger('input');
+      await h2.trigger('blur');
       expect(edit.draft!.title).toBe('P07 – home visit, Hamburg');
-      expect(block('Title').text()).toBe('P07 – home visit, Hamburg');
-      await type('Finding: How do people charge?', '  ');
-      await block('Finding: How do people charge?').trigger('blur');
-      expect(edit.draft!.researchQuestions[0]!.finding).toBe(NOT_DISCUSSED);
+      expect(title().textContent).toBe('P07 – home visit, Hamburg');
     });
 
-    it('Enter splits an overview paragraph, and Backspace at its start joins it again', async () => {
+    it('goes from the title into the document and back, and Escape goes to Done', async () => {
+      await editing();
+      title().focus();
+      await press('Enter', {}, title());
+      expect(focused()).toBe(view().dom);
+      expect(caretText()).toBe('');
+      expect(view().state.selection.$head.parent.textContent).toBe(
+        'Anna charges her aids every night.',
+      );
+      await press('ArrowUp');
+      expect(focused()).toBe(title());
+      await press('ArrowDown', {}, title());
+      expect(focused()).toBe(view().dom);
+      await press('Escape');
+      expect(focused()).toBe(button('Done')!.element);
+      title().focus();
+      await press('Escape', {}, title());
+      expect(focused()).toBe(button('Done')!.element);
+    });
+
+    it('keeps Return in its field: a new paragraph in a text, the next field from a line', async () => {
       const { edit } = await editing();
-      await key('Overview, paragraph 1', 'Enter', 5);
+      caretAt('First paragraph.', 5);
+      await press('Enter');
       expect(edit.draft!.overview).toBe('First\n\nparagraph.\n\nSecond paragraph.');
-      expect(block('Overview, paragraph 1').text()).toBe('First');
-      expect(focused()).toBe('Overview, paragraph 2');
-      await key('Overview, paragraph 2', 'Backspace', 'start');
-      expect(edit.draft!.overview).toBe('First paragraph.\n\nSecond paragraph.');
-      expect(blockNames().filter((n) => n?.startsWith('Overview'))).toHaveLength(2);
-    });
-
-    it('Enter in a list starts the next item, and in an empty one ends the list (D75)', async () => {
-      const { edit } = await editing();
-      const finding = 'Finding: How do people charge?';
-      await type(finding, 'By the bed:\n- at night');
-      await key(finding, 'Enter');
-      expect(block(finding).element.textContent).toBe('By the bed:\n- at night\n- ');
-      expect(focused()).toBe(finding);
-      await key(finding, 'Enter');
-      expect(focused()).toBe('Finding: Who helps?');
-      expect(edit.draft!.researchQuestions[0]!.finding).toBe('By the bed:\n- at night');
-      expect(block(finding).element.textContent).toBe('By the bed:\n- at night');
-
-      await type('Overview, paragraph 1', '1. One');
-      await key('Overview, paragraph 1', 'Enter');
-      await type('Overview, paragraph 1', '1. One\n2. Two');
-      expect(edit.draft!.overview).toBe('1. One\n2. Two\n\nSecond paragraph.');
-      expect(block(finding).attributes('aria-multiline')).toBe('true');
-      expect(block('Title').attributes('aria-multiline')).toBeUndefined();
-    });
-
-    it('pastes a list as a list, on a line of its own', async () => {
-      const { edit } = await editing();
-      const el = block('Synopsis').element as HTMLElement;
-      el.focus();
-      placeCaret(el, 'end');
-      const paste = new Event('paste', { bubbles: true, cancelable: true });
-      Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '- a\r\n- b\r\n' } });
-      el.dispatchEvent(paste);
-      await flushPromises();
-      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night.\n- a\n- b');
-      expect(el.textContent).toBe('Anna charges her aids every night.\n- a\n- b');
-    });
-
-    it('Enter at the end of a description adds a theme, and Backspace in it removes it', async () => {
-      const { edit } = await editing();
-      await key('Description of charging routines', 'Enter');
-      expect(edit.draft!.themes).toHaveLength(2);
-      expect(focused()).toBe('Name of theme 2');
-      await key('Name of theme 2', 'Backspace', 'start');
-      expect(edit.draft!.themes).toHaveLength(1);
-      expect(focused()).toBe('Description of charging routines');
-    });
-
-    it('Enter at the end of a detail adds a row; elsewhere it goes on to the next block', async () => {
-      const { edit } = await editing();
-      await key('Age of Anna', 'Enter');
+      caretAt('Age', 3);
+      expect(await press('Enter')).toHaveProperty('defaultPrevented', true);
+      expect(view().state.selection.$head.parent.type.name).toBe('value');
+      caretAt('71', 2);
+      await press('Enter');
       expect(edit.draft!.respondents[0]!.attributes.map((a) => a.field)).toEqual([
         'Age',
         '',
         'Country',
       ]);
-      expect(focused()).toBe('Detail of Anna');
-      await key('Synopsis', 'Enter', 'start');
-      expect(focused()).toBe('Overview, paragraph 1');
-      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night.');
+      expect(view().state.selection.$head.parent.type.name).toBe('field');
     });
 
-    it('the arrow keys cross from block to block, and Escape goes to Done', async () => {
+    it('crosses fields with the arrows and Backspace, joining nothing', async () => {
+      const { edit } = await editing();
+      caretAt('Part of bedtime.');
+      await press('Backspace');
+      expect(caretText()).toBe('charging routines');
+      await press('ArrowDown');
+      expect(caretText()).toBe('');
+      expect(view().state.selection.$head.parent.textContent).toBe('Part of bedtime.');
+      expect(edit.draft!.themes[0]).toMatchObject({
+        name: 'charging routines',
+        description: 'Part of bedtime.',
+      });
+    });
+
+    it('shows a hint in an empty field', async () => {
       await editing();
-      await key('Title', 'ArrowRight', 'end');
-      expect(focused()).toBe('Synopsis');
-      await key('Synopsis', 'ArrowLeft', 'start');
-      expect(focused()).toBe('Title');
-      await key('Title', 'ArrowLeft', 'end');
-      expect(focused()).toBe('Title');
-      await key('Synopsis', 'Escape');
-      expect(document.activeElement).toBe(button('Done')!.element);
-    });
-
-    it('pastes plain text on one line', async () => {
-      const { edit } = await editing();
-      const el = block('Synopsis').element as HTMLElement;
-      el.focus();
-      placeCaret(el, 'end');
-      const paste = new Event('paste', { bubbles: true, cancelable: true });
-      Object.defineProperty(paste, 'clipboardData', { value: { getData: () => ' More\nlines.' } });
-      el.dispatchEvent(paste);
+      caretAt('Anna charges');
+      const { state } = view();
+      const synopsis = state.selection.$head;
+      view().dispatch(state.tr.delete(synopsis.start(), synopsis.end()));
       await flushPromises();
-      expect(paste.defaultPrevented).toBe(true);
-      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night. More lines.');
+      expect(wrapper!.get('.synopsis p').attributes('data-placeholder')).toBe('Synopsis');
     });
 
-    it('removes a quote, and adds one from its words: found in its turn, or kept and marked', async () => {
+    it('Remove quote removes a quote, and Backspace on a selected one does too', async () => {
       const { edit } = await editing();
-      const card = wrapper!.findAllComponents(QuoteCard)[0]!;
-      await card.get('button[aria-label^="Remove quote"]').trigger('click');
+      await wrapper!.findAll('.quote-node button[aria-label^="Remove quote"]')[0]!.trigger('click');
       await flushPromises();
       expect(edit.draft!.researchQuestions[0]!.quotes).toEqual([]);
       expect(edit.draft!.researchQuestions[0]!.turnIds).toEqual(['t2']);
+      expect(focused()).toBe(view().dom);
+      expect(caretText()).toBe('By the bed.');
 
-      await button('Add quote')!.trigger('click');
-      await flushPromises();
-      expect(focused()).toBe('New quote');
-      block('New quote').element.textContent = 'charger by the bed, every night';
-      await block('New quote').trigger('blur');
-      expect(edit.draft!.researchQuestions[0]!.quotes).toEqual([
-        { turnId: 't2', text: 'charger by the bed, every night.' },
-      ]);
-
-      await button('Add quote')!.trigger('click');
-      await flushPromises();
-      block('New quote').element.textContent = 'words nobody said';
-      await block('New quote').trigger('blur');
-      await flushPromises();
-      expect(edit.draft!.researchQuestions[0]!.quotes[1]).toEqual({
-        turnId: '',
-        text: 'words nobody said',
-      });
-      expect(wrapper!.text()).toContain('Not found in the transcript');
+      caretAt('Part of bedtime.', 16);
+      const st = view().state; const tr = st.tr.setSelection(NodeSelection.create(st.doc, 183));
+      console.warn('DBG0', st.doc.nodeAt(183)?.type.name, editor().isEditable);
+      view().dispatch(tr); console.warn('DBG1', view().state.selection.toJSON());
+      await flushPromises(); console.warn('DBG2', view().state.selection.toJSON());
+      expect(view().state.selection).toBeInstanceOf(NodeSelection);
+      await press('Backspace');
+      expect(edit.draft!.themes[0]!.quotes).toEqual([]);
+      expect(caretText()).toBe('Part of bedtime.');
     });
 
-    it('hides Add quote at 3 quotes, and Remove theme removes a theme', async () => {
+    it('Add theme adds one to type in, Remove theme removes one, and each can be undone', async () => {
       const { edit } = await editing();
-      const draft = edit.draft!;
-      const three = [1, 2, 3].map(() => ({ turnId: 't3', text: 'My daughter helps me' }));
-      edit.change({ ...draft, themes: [{ ...draft.themes[0]!, quotes: three }] });
+      await button('Add theme')!.trigger('click');
       await flushPromises();
-      expect(wrapper!.findAll('.themes button').map((b) => b.text())).not.toContain('Add quote');
-      // Remove theme is on the theme's name row.
-      const remove = wrapper!.get(
-        '.themes dt button[aria-label="Remove theme: charging routines"]',
-      );
-      await remove.trigger('click');
+      expect(edit.draft!.themes).toHaveLength(2);
+      expect(focused()).toBe(view().dom);
+      expect(view().state.selection.$head.parent.type.name).toBe('themeName');
+      // Each its own undo, as when they are seconds apart.
+      view().dispatch(closeHistory(view().state.tr));
+      await wrapper!.get('button[aria-label="Remove theme: charging routines"]').trigger('click');
       await flushPromises();
-      expect(edit.draft!.themes).toEqual([]);
-      expect(button('Add theme')).toBeDefined();
+      expect(edit.draft!.themes.map((t) => t.name)).toEqual(['']);
+      expect(wrapper!.find('button[aria-label="Remove theme: theme 1"]').exists()).toBe(true);
+      editor().commands.undo();
+      await flushPromises();
+      expect(edit.draft!.themes.map((t) => t.name)).toEqual(['charging routines', '']);
+      editor().commands.undo();
+      await flushPromises();
+      expect(edit.draft!.themes.map((t) => t.name)).toEqual(['charging routines']);
+    });
+
+    it('starts a new document, and a new undo, when the summary is replaced', async () => {
+      const { edit } = await editing();
+      const before = editor();
+      caretAt('every night.', 12);
+      await typeText(' Always.');
+      edit.change({ ...edit.draft!, synopsis: 'Replaced.' });
+      await flushPromises();
+      // A change from outside the editor isn't shown until it is new: Reload makes it so.
+      expect(editor()).toBe(before);
+      edit.generation++;
+      await flushPromises();
+      expect(editor()).not.toBe(before);
+      expect(wrapper!.get('.synopsis').text()).toBe('Replaced.');
+      expect(editor().can().undo()).toBe(false);
     });
 
     it('hides Regenerate while editing, and Edit while the pipeline works on the session', async () => {
