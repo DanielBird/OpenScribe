@@ -11,6 +11,7 @@ import { useProjectStore, type FileSummaryStatus } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
+import { makeProjectFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
 import { makeSummaryReply } from '../../testing/summary';
 import { makeDoc } from '../../testing/transcriptDoc';
@@ -327,6 +328,25 @@ describe('SessionSummary', () => {
     expect(wrapper!.get('.status').text()).toContain('Out of date');
     await wrapper!.get('.status button').trigger('click');
     expect(summarise).toHaveBeenCalledWith(['session-7']);
+  });
+
+  it('out of date: Dismiss hides the notice until the next edit, and Regenerate moves to the details', async () => {
+    const { project, text } = show({ status: 'stale' });
+    project.project = makeProjectFile();
+    await button('Dismiss')!.trigger('click');
+    expect(wrapper!.find('.status').exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper!.get('h2').element);
+    expect(wrapper!.get('details').find('button').text()).toBe('Regenerate');
+
+    project.sessions = [
+      makeProjectSession({ ...text, transcriptHash: 'edited again' }, [], {
+        file: summaryFile(text),
+        status: 'stale',
+      }),
+    ];
+    await flushPromises();
+    expect(wrapper!.get('.status').text()).toContain('Out of date');
+    expect(wrapper!.get('details').find('button').exists()).toBe(false);
   });
 
   it('no summary: offers Summarise', async () => {
@@ -675,6 +695,7 @@ describe('SessionSummary', () => {
     it('hides Regenerate while editing, and Edit while the pipeline works on the session', async () => {
       await editing({ status: 'stale' });
       expect(button('Regenerate')).toBeUndefined();
+      expect(button('Dismiss')).toBeDefined();
       await button('Done')!.trigger('click');
       await flushPromises();
       expect(button('Regenerate')).toBeDefined();

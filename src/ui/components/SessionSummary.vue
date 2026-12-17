@@ -58,6 +58,10 @@ const session = computed(() => project.session(props.sessionId) ?? null);
 const status = computed(() => pipeline.statusOf(props.sessionId));
 const failure = computed(() => pipeline.failureFor(props.sessionId));
 const file = computed(() => session.value?.summary ?? null);
+/** The out-of-date notice was dismissed (D73): hidden until the transcript or the brief is edited again. */
+const staleDismissed = computed(
+  () => status.value === 'stale' && project.isStaleDismissed(props.sessionId),
+);
 const text = computed(() => session.value?.text ?? null);
 
 const {
@@ -216,6 +220,12 @@ function summarise(): void {
   void pipeline.summarise([props.sessionId]);
 }
 
+/** The button goes with the notice, so focus moves on: to the title or, while editing, to **Done**. */
+function dismissStale(): void {
+  project.dismissStale(props.sessionId);
+  (editing.value ? editButton.value : heading.value)?.focus();
+}
+
 function onKeyConfirmed(): void {
   keyDialog.value = false;
   void pipeline.summarise([props.sessionId]);
@@ -307,9 +317,12 @@ watch(
       <OpenSettingsButton :error="failure.error" />
       <ErrorDetails :error="failure.error" />
     </div>
-    <div v-else-if="status === 'stale'" class="status">
+    <div v-else-if="status === 'stale' && !staleDismissed" class="status">
       <p>Out of date: the transcript or the brief has changed.</p>
-      <button v-if="!editing" type="button" class="button" @click="summarise">Regenerate</button>
+      <div class="status-actions">
+        <button v-if="!editing" type="button" class="button" @click="summarise">Regenerate</button>
+        <button type="button" class="button" @click="dismissStale">Dismiss</button>
+      </div>
     </div>
     <div v-else-if="status === 'none'" class="status">
       <p>No summary yet.</p>
@@ -508,7 +521,7 @@ watch(
           <p v-for="copy in session.copies" :key="copy">
             Another copy: <span class="file">{{ copy }}</span>
           </p>
-          <div v-if="status === 'ok' && !editing">
+          <div v-if="(status === 'ok' || staleDismissed) && !editing">
             <button type="button" class="button" @click="summarise">Regenerate</button>
           </div>
         </div>
@@ -587,6 +600,12 @@ watch(
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   --color-button: var(--color-bg);
+}
+
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .status-failed {

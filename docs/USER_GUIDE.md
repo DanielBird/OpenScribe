@@ -409,7 +409,8 @@ project folder as you type. Click **Done** when you have finished.
 ### When a summary is out of date
 
 A summary is out of date (⟳) when its transcript or the project's brief has changed since it was made. It's still
-shown, with **Regenerate**. If you corrected a translated transcript, Regenerate first translates the turns you
+shown, with **Regenerate**. If the change doesn't matter to the summary, **Dismiss** hides the notice on this computer
+until the transcript or the brief is edited again. **Regenerate** is then under **Details**. If you corrected a translated transcript, Regenerate first translates the turns you
 changed, so the summary and its quotes use the corrected English. **Summarise all (N)** at the foot of the list makes every missing, out-of-date or failed
 summary, one session at a time; it asks first, with the number of sessions and hours. A missing or wrong key, or
 an exhausted quota, stops it, and so does a rate limit with a Gemini model or Claude in Foundry; any other failure is marked on that
@@ -464,8 +465,8 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 - Your glossary, settings and last transcript are saved in this browser. **Settings → Clear saved data** deletes them.
   Your API keys stay until you choose **Forget all keys**, also if you uninstall the Windows app.
 - If you open a project, DeScribe reads and writes only the folder you chose. This browser keeps a link to it, a
-  copy of the transcripts' text (so the project opens quickly), and which project file the last transcript belongs
-  to. **Clear saved data** removes them, never the files in the folder.
+  copy of the transcripts' text (so the project opens quickly), which project file the last transcript belongs
+  to, and which out-of-date notices you dismissed. **Clear saved data** removes them, never the files in the folder.
 - See [Remember keys on this computer](#remember-keys-on-this-computer) before you save a key on a shared computer.
 - **Microsoft Foundry** (Windows app): the recording's audio and the glossary go to Microsoft, in your own resource.
   Microsoft says it keeps neither the audio nor the transcript once it has replied. Claude in Foundry gets what Claude would.

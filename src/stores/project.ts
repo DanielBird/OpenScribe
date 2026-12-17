@@ -15,6 +15,7 @@ import {
   type SessionText,
 } from '../domain/corpus/sessionText';
 import type { ChatFile } from '../domain/chat';
+import { hashParts } from '../domain/hash';
 import { briefHash, cleanLines, type ProjectBrief, type ProjectFile } from '../domain/project';
 import { classifySessionFile, PROJECT_FILE, sessionFileName } from '../domain/sessionFiles';
 import type { SessionSummaryFile } from '../domain/summary';
@@ -45,6 +46,7 @@ import {
   type ProjectFolder,
   type RecentFolder,
 } from '../storage/folder';
+import { readJson, removeKey, writeJson } from '../storage/local';
 import {
   createProject,
   listSessionFiles,
@@ -121,6 +123,17 @@ export const REFRESH_DELAY_MS = 300;
 export const RESCAN_INTERVAL_MS = 120_000;
 /** How many project folders the recent list keeps (D49). */
 export const MAX_RECENT_PROJECTS = 10;
+
+/** The out-of-date notices dismissed on this computer (D73): project and session → what was out of date with what. */
+const DISMISSED_STALE_KEY = 'dismissedStale';
+
+const isStringRecord = (v: unknown): v is Record<string, string> =>
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.values(v).every((value) => typeof value === 'string');
+
+const readDismissedStale = () => readJson('local', DISMISSED_STALE_KEY, {}, isStringRecord);
 
 export const PROJECT_MESSAGES = {
   notAProject:
@@ -354,6 +367,8 @@ export const useProjectStore = defineStore('project', () => {
   const currentBriefHash = computed(() => (project.value ? briefHash(project.value.brief) : ''));
   /** Every theme name in the project's summaries, with how often it is used (A3). */
   const themeVocabulary = computed(() => vocabularyOf(summariesOf(sessions.value)));
+
+  const dismissedStale = shallowRef(readDismissedStale());
 
   let handle: FileSystemDirectoryHandle | null = null;
   let folder: ProjectFolder | null = null;
@@ -1140,6 +1155,34 @@ export const useProjectStore = defineStore('project', () => {
     return sessionMap.value.get(sessionId);
   }
 
+  // --- Dismissing the out-of-date notice (D73) -------------------------------------------------------
+
+  /** What a dismissal holds for: this summary, with the transcript and the brief as they are now. */
+  function staleMark(sessionId: string): { key: string; value: string } | null {
+    const s = session(sessionId);
+    if (!project.value || !s?.summary || s.status !== 'stale') return null;
+    return {
+      key: `${project.value.id}/${sessionId}`,
+      value: hashParts([s.summary.createdAt, s.text.transcriptHash, currentBriefHash.value]),
+    };
+  }
+
+  /** Whether the notice was dismissed and neither the transcript nor the brief has been edited since. */
+  function isStaleDismissed(sessionId: string): boolean {
+    const mark = staleMark(sessionId);
+    return mark !== null && dismissedStale.value[mark.key] === mark.value;
+  }
+
+  /** Hides the notice until the next edit. The summary stays out of date (`status`). */
+  function dismissStale(sessionId: string): void {
+    const mark = staleMark(sessionId);
+    if (!mark) return;
+    // Read again first, so a dismissal in another window is kept.
+    const next = { ...dismissedStale.value, ...readDismissedStale(), [mark.key]: mark.value };
+    dismissedStale.value = next;
+    writeJson('local', DISMISSED_STALE_KEY, next);
+  }
+
   /** Whether the last listing (with Describe's own writes since) has this file, readable or not. */
   function hasSessionFile(name: string): boolean {
     return listing.some((f) => f.name === name);
@@ -1184,7 +1227,7 @@ export const useProjectStore = defineStore('project', () => {
 
   // --- Clear saved data ----------------------------------------------------------------------------
 
-  /** Forgets the folder and empties the text cache. The folder's files are never touched. */
+  /** Forgets the folder and the dismissed notices, and empties the text cache. The folder's files are never touched. */
   async function forget(): Promise<void> {
     seq++;
     if (refreshTimer !== null) clearTimeout(refreshTimer);
@@ -1200,6 +1243,8 @@ export const useProjectStore = defineStore('project', () => {
     progress.value = { done: 0, total: 0 };
     status.value = isFolderAccessSupported() ? 'none' : 'unsupported';
     recent.value = [];
+    dismissedStale.value = {};
+    removeKey('local', DISMISSED_STALE_KEY);
     await Promise.all([forgetFolderHandle(), forgetRecentFolders(), clearCorpusCache()]);
   }
 
@@ -1241,6 +1286,8 @@ export const useProjectStore = defineStore('project', () => {
     search,
     searchSession,
     session,
+    isStaleDismissed,
+    dismissStale,
     hasSessionFile,
     sessionTitle,
     speakerLabel,

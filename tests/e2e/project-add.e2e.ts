@@ -446,6 +446,48 @@ test('an edit on Output reaches the file, the summary goes out of date, and Rege
   expect(calls.find(isSummaryCall)!.text).toContain('Interviewer (speaker_0)');
 });
 
+test('Dismiss hides the out-of-date notice, also after a reload, until the next edit', async ({
+  page,
+}) => {
+  const doc = translated(germanSession(7));
+  const folder = await useProjectFolder(page, {
+    [ROOT]: {
+      ...projectFiles([doc]),
+      [summaryPath(doc)]: summaryFileText(doc, { transcriptHash: 'older text' }),
+    },
+  });
+  const notice = page.getByText('Out of date: the transcript or the brief has changed.');
+  await openProject(page);
+  await sessions(page).first().click();
+  await expect(notice).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: /^Summary of P07/ })).toBeFocused();
+  // The summary is still out of date.
+  await expect(sessions(page).first()).toContainText('Summary out of date');
+
+  // Loads the page again; the project reopens by itself.
+  await openHome(page);
+  await enterProject(page);
+  await sessions(page).first().click();
+  await expect(page.getByRole('button', { name: 'Open transcript' })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Open transcript' }).click();
+  await page.getByLabel('Name for Speaker 1').fill('Interviewer');
+  await expect
+    .poll(
+      () =>
+        (JSON.parse(folder.files(ROOT)[transcriptPath(doc)]!) as { doc: TranscriptDoc }).doc
+          .speakers[0]!.label,
+    )
+    .toBe('Interviewer');
+  await clickInHeader(page, 'Home');
+  await enterProject(page);
+  await sessions(page).first().click();
+  await expect(notice).toBeVisible();
+});
+
 test("a file changed behind DeScribe's back stops the saves until Keep mine", async ({ page }) => {
   const doc = translated(germanSession(7));
   const folder = await useProjectFolder(page, { [ROOT]: projectFiles([doc]) });

@@ -1570,3 +1570,15 @@ summarise them.
   - Merging two of the four speakers of a 3-hour transcript takes about 100 to 130 ms (docs/TESTING.md). Its target is 300 ms, not
     a rename's 100 ms: it is one click, not a keystroke.
   - Neighbouring turns of the merged speaker aren't joined (future.md F3).
+
+### D73 — A summary's out-of-date notice can be dismissed (2026-12-17; at the maintainer's request)
+- **Decision:** the "Out of date" notice above a summary has **Dismiss**. It hides the notice for that session until its
+  transcript or the project's brief is edited again.
+- **Why:** many edits, such as a corrected typo, don't change what the summary says.
+- **Consequences:**
+  - Only the notice goes. The summary is still out of date (D21): the list tells screen readers so, and **Summarise all**
+    includes it. **Regenerate** moves to **Details**, as for a summary that is up to date.
+  - A dismissal is a hash of the summary's `createdAt`, the transcript's hash and the brief's hash, so any change to one of
+    them ends it. Undoing an edit back to the dismissed text hides the notice again.
+  - It is saved per computer, under the new key `describe.v1.dismissedStale`, not in the project folder: colleagues still
+    see the notice. **Clear saved data** removes it. A new key with a default, so D18 doesn't apply.

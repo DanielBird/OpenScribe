@@ -14,6 +14,8 @@ All notable changes to DeScribe are recorded here. The format follows
 - **Merge speakers:** if one person was reported as several speakers, give them the same name under **Speakers** on
   Output and click the merge icon beside it. All their turns then belong to one speaker. You can undo it until you leave
   the page.
+- **Dismiss an out-of-date notice:** in Analyse, a summary's "Out of date" notice has a **Dismiss** button. The notice
+  comes back when the transcript or the brief is edited again.
 
 ### Changed
 

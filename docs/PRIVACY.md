@@ -1,6 +1,6 @@
 # DeScribe privacy statement
 
-*Last updated: 16 December 2026*
+*Last updated: 17 December 2026*
 
 This statement explains what personal data DeScribe handles, where it goes, and how you control it. It covers the
 DeScribe desktop app from the Microsoft Store and the single-file version that runs in Edge or Chrome. DeScribe is
@@ -143,8 +143,8 @@ the right people can access.
 
 - **Settings → Forget all keys** deletes your saved API keys, also from Windows Credential Manager.
 - **Settings → Clear saved data** deletes your glossary, settings (including your name and the name of your Microsoft
-  Foundry resource), last transcript, the link to your project and the copy of its text from this computer. It doesn't
-  touch your project folder, the speech models or Gemma.
+  Foundry resource), last transcript, the link to your project, the copy of its text and the list of out-of-date
+  notices you dismissed, all from this computer. It doesn't touch your project folder, the speech models or Gemma.
 - **Settings → Transcribe on this computer → Remove** deletes the speech models.
 - **Settings → Analyse on this computer → Remove Gemma** deletes Gemma.
 - **Your project folder** is yours to manage. Delete or move its files as you would any others.
