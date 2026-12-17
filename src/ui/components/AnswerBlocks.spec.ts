@@ -46,6 +46,26 @@ describe('AnswerBlocks', () => {
     expect(wrapper!.findAll('ol li').map((li) => li.text())).toEqual(['first', 'second']);
   });
 
+  it('breaks out a list written on one line, nests lists, and goes on with the numbers', () => {
+    show(
+      [
+        'We need to improve: - How we talk to customers - Our landing page',
+        '',
+        '1. Cost',
+        '   - Batteries',
+        '<quote ref="s1/t4">Every night.</quote>',
+        '2. Time',
+      ].join('\n'),
+    );
+    expect(wrapper!.get('p').text()).toBe('We need to improve:');
+    expect(wrapper!.findAll('.answer-blocks > ul > li').map((li) => li.text())).toEqual([
+      'How we talk to customers',
+      'Our landing page',
+    ]);
+    expect(wrapper!.get('ol > li > ul > li').text()).toBe('Batteries');
+    expect(wrapper!.findAll('ol').map((ol) => ol.attributes('start'))).toEqual([undefined, '2']);
+  });
+
   it('shows text that looks like HTML as text, never as elements', () => {
     show('Try <script>alert(1)</script> and <b>bold</b> or <img src=x onerror=alert(1)>.');
     const p = wrapper!.get('p');

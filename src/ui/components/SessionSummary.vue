@@ -17,8 +17,9 @@ import {
   isTranslatedSession,
   lacksEnglish,
 } from '../../domain/corpus/sessionText';
+import { tidyLines } from '../../domain/richText';
 import { NOT_DISCUSSED, type SummaryQuote } from '../../domain/summary';
-import { overviewParagraphs, type QuotePlace } from '../../domain/summaryEdit';
+import type { QuotePlace } from '../../domain/summaryEdit';
 import { formatDate, formatTimestamp, languageName } from '../../domain/transcript';
 import { SUMMARY_LIMITS } from '../../features/summary/check';
 import { projectModelLabel } from '../../providers/llm/models';
@@ -35,6 +36,7 @@ import IconRemove from '../icons/IconRemove.vue';
 import ErrorDetails from './ErrorDetails.vue';
 import FindReplace from './FindReplace.vue';
 import FolderNotice from './FolderNotice.vue';
+import FormattedText from './FormattedText.vue';
 import OpenSettingsButton from './OpenSettingsButton.vue';
 import PipelineStatus from './PipelineStatus.vue';
 import QuoteCard from './QuoteCard.vue';
@@ -44,7 +46,8 @@ import SummariseDialog from './SummariseDialog.vue';
 // summary itself. **Regenerate** makes a new one. Every quote is checked against the transcript as it is now, and only
 // a quote that is found can be copied (T13). **Edit** (Phase 39, D60) makes the summary a document the user types in,
 // as in Word: each piece of text becomes editable where it stands (useSummaryEditing), and **Done** ends it. **Find and
-// replace…** (D74) changes the same text without turning editing on.
+// replace…** (D74) changes the same text without turning editing on. The longer texts can have lists (D75): read, they
+// are FormattedText; edited, plain text with a line per item.
 const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ back: [] }>();
 
@@ -120,11 +123,8 @@ const meta = computed(() => {
     .join(' · ');
 });
 
-/** The overview's paragraphs: while editing, the editor's (an emptied one stays until it's left). */
-const overview = computed(() =>
-  editing.value
-    ? paragraphs.value
-    : overviewParagraphs(summary.value?.overview ?? '').map((text, i) => ({ id: i, text })),
+const hasOverview = computed(() =>
+  editing.value ? paragraphs.value.length > 0 : (summary.value?.overview ?? '').trim() !== '',
 );
 
 /** An entry's quotes as cards, each checked against the transcript as it is now. */
@@ -312,7 +312,7 @@ watch(
         <FindReplace
           v-if="file && !working && !editing"
           :source="replaceSource"
-          selectable=".session-summary :is(h2, h4, p, dt, dd, blockquote)"
+          selectable=".session-summary :is(h2, h4, p, li, dt, dd, blockquote)"
         />
       </div>
       <p v-if="openError" class="error" role="alert">{{ openError }}</p>
@@ -348,21 +348,26 @@ watch(
 
     <template v-if="summary">
       <p
-        v-block-text="{ text: summary.synopsis, version }"
+        v-if="editing"
+        v-block-text="{ text: tidyLines(summary.synopsis), version }"
         class="synopsis"
         v-bind="blockAttrs({ kind: 'synopsis' }, 'Synopsis')"
         v-on="blockEvents"
       />
+      <FormattedText v-else class="synopsis" :text="summary.synopsis" />
 
-      <section v-if="overview.length > 0" class="section" :aria-labelledby="`${id}-overview`">
+      <section v-if="hasOverview" class="section" :aria-labelledby="`${id}-overview`">
         <h3 :id="`${id}-overview`">Overview</h3>
-        <p
-          v-for="(paragraph, i) in overview"
-          :key="paragraph.id"
-          v-block-text="{ text: paragraph.text, version }"
-          v-bind="blockAttrs({ kind: 'overview', index: i }, `Overview, paragraph ${i + 1}`, true)"
-          v-on="blockEvents"
-        />
+        <template v-if="editing">
+          <p
+            v-for="(paragraph, i) in paragraphs"
+            :key="paragraph.id"
+            v-block-text="{ text: paragraph.text, version }"
+            v-bind="blockAttrs({ kind: 'overview', index: i }, `Overview, paragraph ${i + 1}`)"
+            v-on="blockEvents"
+          />
+        </template>
+        <FormattedText v-else :text="summary.overview" />
       </section>
 
       <section
@@ -413,12 +418,18 @@ watch(
           <li v-for="(q, i) in questions" :key="i">
             <p class="question">{{ q.question }}</p>
             <p
-              v-block-text="{ text: q.finding, version }"
+              v-if="editing"
+              v-block-text="{ text: tidyLines(q.finding), version }"
               :class="{ muted: q.finding === NOT_DISCUSSED }"
               v-bind="
                 blockAttrs({ kind: 'finding', index: i }, `Finding: ${shortQuestion(q.question)}`)
               "
               v-on="blockEvents"
+            />
+            <FormattedText
+              v-else
+              :class="{ muted: q.finding === NOT_DISCUSSED }"
+              :text="q.finding"
             />
             <ul v-if="q.cards.length > 0 || pendingAt(q.place)" class="quotes">
               <li v-for="(c, k) in q.cards" :key="c.key">
@@ -482,7 +493,8 @@ watch(
             </dt>
             <dd>
               <div
-                v-block-text="{ text: t.description, version }"
+                v-if="editing"
+                v-block-text="{ text: tidyLines(t.description), version }"
                 v-bind="
                   blockAttrs(
                     { kind: 'themeDescription', index: i },
@@ -491,6 +503,7 @@ watch(
                 "
                 v-on="blockEvents"
               />
+              <FormattedText v-else :text="t.description" />
               <ul v-if="t.cards.length > 0 || pendingAt(t.place)" class="quotes">
                 <li v-for="(c, k) in t.cards" :key="c.key">
                   <QuoteCard
@@ -785,6 +798,11 @@ watch(
     box-shadow 0.15s;
 }
 
+/* A list has a line per item, each starting with its marker. */
+[data-block][aria-multiline] {
+  white-space: pre-wrap;
+}
+
 /* Pointed at: a light grey shows which piece of text a click goes into. */
 @media (hover: hover) {
   [data-block]:hover:not(:focus) {
@@ -802,7 +820,6 @@ watch(
 .quote-draft {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   font-family: var(--font-mono);

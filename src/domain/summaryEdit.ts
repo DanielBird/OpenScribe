@@ -2,6 +2,7 @@
 // which returns the same object when nothing changes and keeps the identity of the entries it doesn't touch. Entries
 // are copied with spread, so fields this build doesn't know are kept (D38). Turn ids, the research questions' wording
 // and respondents' speaker ids are never changed here: they are the model's, checked when it wrote them.
+import { finishLines, startsWithItem, tidyLines, trimLines } from './richText';
 import {
   NOT_DISCUSSED,
   type RespondentAttribute,
@@ -30,24 +31,29 @@ export type QuotePlace = { kind: 'question'; index: number } | { kind: 'theme'; 
  */
 export type IsKnownTheme = (name: string) => boolean;
 
-/** Text as a block keeps it: one line. Line breaks (from a paste or a drop) become spaces. */
+/** The blocks whose text can have paragraphs and lists (D75). The others are one line. */
+const LINED: ReadonlySet<string> = new Set(['synopsis', 'overview', 'finding', 'themeDescription']);
+
+export const keepsLines = (block: { kind: string }) => LINED.has(block.kind);
+
+/** Text as a one-line block keeps it. Line breaks (from a paste or a drop) become spaces. */
 export function cleanBlockText(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/g, ' ');
 }
 
-/** Pasted text for an overview paragraph: one paragraph per run of text between blank lines, each on one line. */
+/** Pasted text for an overview paragraph: one paragraph per run of text between blank lines, with its lists. */
 export function splitPastedParagraphs(text: string): string[] {
   return text
     .split(/\r?\n\s*\r?\n/)
-    .map((p) => cleanBlockText(p).trim())
+    .map(finishLines)
     .filter(Boolean);
 }
 
-/** The overview's paragraphs, as the summary view shows them. */
+/** The overview's paragraphs, as they are edited: a list is part of the paragraph it follows. */
 export function overviewParagraphs(overview: string): string[] {
   return overview
     .split(/\n\s*\n/)
-    .map((p) => p.trim())
+    .map(trimLines)
     .filter(Boolean);
 }
 
@@ -56,10 +62,7 @@ export function setOverviewParagraphs(
   s: SessionSummary,
   paragraphs: readonly string[],
 ): SessionSummary {
-  const overview = paragraphs
-    .map((p) => cleanBlockText(p).trim())
-    .filter(Boolean)
-    .join('\n\n');
+  const overview = paragraphs.map(finishLines).filter(Boolean).join('\n\n');
   return overview === s.overview ? s : { ...s, overview };
 }
 
@@ -74,13 +77,13 @@ export function splitParagraph(
 ): { paragraphs: string[]; caret: { index: number; offset: number } } {
   const text = paragraphs[index] ?? '';
   const next = paragraphs.slice();
-  next.splice(index, 1, text.slice(0, at).trimEnd(), text.slice(at).trimStart());
+  next.splice(index, 1, finishLines(text.slice(0, at)), text.slice(at).trimStart());
   return { paragraphs: next, caret: { index: index + 1, offset: 0 } };
 }
 
 /**
- * Joins paragraph `index` to the one above it, with a space between them when neither has one. The caret goes to the
- * join. `null` for the first paragraph, which has nothing above it.
+ * Joins paragraph `index` to the one above it, with a space between them when neither has one, or a line break before
+ * a list. The caret goes to the join. `null` for the first paragraph, which has nothing above it.
  */
 export function joinParagraphs(
   paragraphs: readonly string[],
@@ -89,7 +92,8 @@ export function joinParagraphs(
   if (index <= 0 || index >= paragraphs.length) return null;
   const above = (paragraphs[index - 1] ?? '').trimEnd();
   const below = (paragraphs[index] ?? '').trimStart();
-  const joined = above && below ? `${above} ${below}` : above + below;
+  const between = startsWithItem(below) ? '\n' : ' ';
+  const joined = above && below ? above + between + below : above + below;
   const next = paragraphs.slice();
   next.splice(index - 1, 2, joined);
   return {
@@ -146,8 +150,8 @@ function setTheme(s: SessionSummary, index: number, patch: Partial<SummaryTheme>
 }
 
 /**
- * Sets a block's text, made one line (`cleanBlockText`), but not trimmed: the block is trimmed when it is left
- * (`leaveBlock`). A theme that is renamed is new unless `isKnownTheme` knows its name.
+ * Sets a block's text, tidied (`tidyLines`, or one line: `cleanBlockText`) but not trimmed: that is done when the
+ * block is left (`leaveBlock`). A theme that is renamed is new unless `isKnownTheme` knows its name.
  */
 export function setBlockText(
   s: SessionSummary,
@@ -155,7 +159,7 @@ export function setBlockText(
   text: string,
   isKnownTheme: IsKnownTheme,
 ): SessionSummary {
-  const value = cleanBlockText(text);
+  const value = keepsLines(block) ? tidyLines(text) : cleanBlockText(text);
   if (blockText(s, block) === value || blockText(s, block) === null) return s;
   switch (block.kind) {
     case 'title':
@@ -204,7 +208,7 @@ export function leaveBlock(
 ): SessionSummary {
   const text = blockText(s, block);
   if (text === null) return s;
-  let next = text.trim();
+  let next = keepsLines(block) ? finishLines(text) : text.trim();
   if (next === '') {
     if (block.kind === 'title') next = textOnFocus.trim();
     else if (block.kind === 'finding') next = NOT_DISCUSSED;

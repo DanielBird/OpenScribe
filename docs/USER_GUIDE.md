@@ -396,6 +396,8 @@ project folder as you type. Click **Done** when you have finished.
 - **Enter** in the overview starts a new paragraph, and **Backspace** at the start of one joins it to the one above.
   Enter at the end of a theme's description adds a theme, and at the end of a respondent's detail adds a detail.
   Anywhere else, Enter moves on.
+- A list has a line for each item, starting with `-` or a number. **Enter** in an item starts the next one; press it again
+  in an empty item to end the list. To start a list, begin a new paragraph in the overview with `- `.
 - **Add theme** adds a theme at the end, and the button at the end of a theme removes it with its quotes.
 - A quote's words are the transcript's, so they can't be edited. The button on a quote removes it. **Add quote** under
   a finding or a theme opens a quote: paste or type the respondent's words, then click elsewhere. DeScribe finds them

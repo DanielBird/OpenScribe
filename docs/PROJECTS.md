@@ -373,8 +373,9 @@ Two notices cover the rest:
   Changing the frozen context would invalidate the cache.
 
 **Answers.**
-- **Rendering:** our own code turns a small Markdown subset (paragraphs, short headings, lists, bold, italic) into
-  Vue nodes. Never use `v-html`: the CSP allows inline script, so model output must never become HTML.
+- **Rendering:** our own code (`domain/richText.ts`, which the summaries share: D75) turns a small Markdown subset
+  (paragraphs, short headings, lists, bold, italic) into Vue nodes. Never use `v-html`: the CSP allows inline
+  script, so model output must never become HTML.
 - **Quotes:** `<quote ref="s12/t412">…</quote>` becomes a quote card.
 - **The quote check** (`domain/corpus/quoteCheck.ts`): the quote is split at `…`. Each part, normalised as for
   search, must appear in order in the turn's English text. For English sessions it's the original text. With an
@@ -467,7 +468,7 @@ src/
   features/
     summary/       schema.ts, prompt.ts, check.ts, themes.ts, summarise.ts
     agent/         instructions.ts, context.ts (brief + session cards), corpus.ts (CorpusReader), tools.ts,
-                   answer.ts (parses quote tags and the Markdown subset into blocks), limits.ts, ask.ts
+                   answer.ts (parses quote tags and text into blocks), limits.ts, ask.ts
   storage/
     folder.ts      File System Access wrapper behind a ProjectFolder interface; in-memory fake for tests
     projectFiles.ts schemas, reading and writing the three file kinds, grouping conflict copies

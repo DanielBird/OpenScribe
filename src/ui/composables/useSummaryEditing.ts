@@ -6,6 +6,7 @@
 import { computed, nextTick, ref, watch, type Directive, type Ref } from 'vue';
 import { findQuoteTurn } from '../../domain/corpus/quoteCheck';
 import type { SessionText } from '../../domain/corpus/sessionText';
+import { continueList, finishLines, startsWithItem, tidyLines } from '../../domain/richText';
 import type { SessionSummary } from '../../domain/summary';
 import {
   addAttribute,
@@ -16,6 +17,7 @@ import {
   isEmptyAttribute,
   isEmptyTheme,
   joinParagraphs,
+  keepsLines,
   leaveBlock,
   overviewParagraphs,
   removeAttribute,
@@ -161,7 +163,7 @@ export function useSummaryEditing(options: {
     () => [editing.value, edit.generation] as const,
     ([on]) => {
       if (!on || !edit.draft) return;
-      const texts = overviewParagraphs(edit.draft.overview);
+      const texts = overviewParagraphs(edit.draft.overview).map(tidyLines);
       paragraphs.value = toParagraphs(texts.length > 0 ? texts : ['']);
     },
     { immediate: true },
@@ -196,6 +198,18 @@ export function useSummaryEditing(options: {
     structure.value++;
     await nextTick();
     if (id === null || !nav.focusById(id, at)) options.done.value?.focus();
+  }
+
+  /** Sets a block's text with its line breaks, from here rather than from typing, and puts the caret at `at`. */
+  async function setLines(block: EditorBlock, text: string, at: number): Promise<void> {
+    const current = draft();
+    if (!current || block.kind === 'quote') return;
+    if (block.kind === 'overview') {
+      setParagraphs(paragraphs.value.map((p, i) => (i === block.index ? { ...p, text } : p)));
+    } else {
+      change(setBlockText(current, block, text, isKnownTheme));
+    }
+    await restructure(blockId(block), at);
   }
 
   const blockOf = (el: HTMLElement) => parseBlockId(el.dataset.block);
@@ -234,7 +248,7 @@ export function useSummaryEditing(options: {
       const list = paragraphs.value;
       const here = list[block.index];
       if (!here) return;
-      const text = cleanBlockText(here.text).trim();
+      const text = finishLines(here.text);
       if (text === '' && list.length > 1) {
         setParagraphs(list.filter((p) => p !== here));
       } else {
@@ -260,7 +274,20 @@ export function useSummaryEditing(options: {
       void pasteParagraphs(el, block.index, pieces);
       return;
     }
-    insertText(el, cleanBlockText(pasted));
+    const text = keepsLines(block) ? tidyLines(pasted) : cleanBlockText(pasted);
+    if (text.includes('\n')) void pasteLines(el, block, text);
+    else insertText(el, text);
+  }
+
+  /** Text with a list in it, pasted at the caret. The list starts on a line of its own. */
+  async function pasteLines(el: HTMLElement, block: EditorBlock, pasted: string): Promise<void> {
+    document.getSelection()?.deleteFromDocument();
+    const text = el.textContent ?? '';
+    const at = caretOffset(el) ?? text.length;
+    const before = text.slice(0, at);
+    const onNewLine = startsWithItem(pasted) && before.trim() !== '' && !before.endsWith('\n');
+    const above = before + (onNewLine ? '\n' : '') + pasted;
+    await setLines(block, above + text.slice(at), above.length);
   }
 
   /** Text pasted into an overview paragraph splits into paragraphs at its blank lines. */
@@ -317,12 +344,19 @@ export function useSummaryEditing(options: {
   const atEnd = (el: HTMLElement) => caretOffset(el) === (el.textContent?.length ?? 0);
 
   /**
-   * Enter: splits an overview paragraph; at the end of a theme's description adds a theme, and at the end of a
-   * respondent's detail adds a detail row; elsewhere goes on to the next block. Text never gets a line break.
+   * Enter: in a list's item starts the next one, until an item is left empty; splits an overview paragraph; at the
+   * end of a theme's description adds a theme, and at the end of a respondent's detail adds a detail row; elsewhere
+   * goes on to the next block. Text gets no other line breaks.
    */
   async function onEnter(el: HTMLElement, block: EditorBlock): Promise<void> {
     const current = draft();
     if (!current) return;
+    const caret = keepsLines(block) ? caretOffset(el) : null;
+    const item = caret === null ? null : continueList(el.textContent ?? '', caret);
+    if (item) {
+      await setLines(block, item.text, item.at);
+      return;
+    }
     if (block.kind === 'overview') {
       const list = paragraphs.value;
       const here = list[block.index];
@@ -487,13 +521,13 @@ export function useSummaryEditing(options: {
   // --- The template's side -------------------------------------------------------------------------
 
   /** A block's attributes while editing; nothing while reading. */
-  function blockAttrs(block: EditorBlock, label: string, multiline = false): BlockAttrs {
+  function blockAttrs(block: EditorBlock, label: string): BlockAttrs {
     if (!editing.value) return {};
     return {
       contenteditable: 'plaintext-only',
       role: 'textbox',
       'aria-label': label,
-      'aria-multiline': multiline ? 'true' : undefined,
+      'aria-multiline': keepsLines(block) ? 'true' : undefined,
       spellcheck: true,
       'data-block': blockId(block),
     };

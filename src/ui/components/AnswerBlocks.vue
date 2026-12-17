@@ -3,9 +3,9 @@ import { formatCitation } from '../../domain/corpus/citation';
 import type { AnswerBlock } from '../../features/agent/answer';
 import type { CorpusReader } from '../../features/agent/corpus';
 import QuoteCard from './QuoteCard.vue';
+import RichTextBlock from './RichTextBlock.vue';
 
-// An answer from the project agent (PROJECTS.md §5.5), as template elements only. The model's text never becomes
-// HTML (no v-html: the CSP allows inline script), so anything that looks like a tag shows as text.
+// An answer from the project agent (PROJECTS.md §5.5): its text, and its quotes as cards.
 defineProps<{
   blocks: readonly AnswerBlock[];
   /** The chat's corpus, for the session title of a quote that wasn't verified. */
@@ -24,29 +24,7 @@ const at = (block: QuoteBlock) =>
 <template>
   <div class="answer-blocks">
     <template v-for="(block, i) in blocks" :key="i">
-      <p v-if="block.kind === 'paragraph'">
-        <template v-for="(inline, j) in block.inlines" :key="j">
-          <strong v-if="inline.kind === 'bold'">{{ inline.text }}</strong>
-          <em v-else-if="inline.kind === 'italic'">{{ inline.text }}</em>
-          <template v-else>{{ inline.text }}</template>
-        </template>
-      </p>
-      <h3 v-else-if="block.kind === 'heading'">
-        <template v-for="(inline, j) in block.inlines" :key="j">
-          <strong v-if="inline.kind === 'bold'">{{ inline.text }}</strong>
-          <em v-else-if="inline.kind === 'italic'">{{ inline.text }}</em>
-          <template v-else>{{ inline.text }}</template>
-        </template>
-      </h3>
-      <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'">
-        <li v-for="(item, j) in block.items" :key="j">
-          <template v-for="(inline, k) in item" :key="k">
-            <strong v-if="inline.kind === 'bold'">{{ inline.text }}</strong>
-            <em v-else-if="inline.kind === 'italic'">{{ inline.text }}</em>
-            <template v-else>{{ inline.text }}</template>
-          </template>
-        </li>
-      </component>
+      <RichTextBlock v-if="block.kind !== 'quote'" :block="block" />
       <QuoteCard
         v-else-if="block.citation"
         :text="block.citation.text"
@@ -77,24 +55,5 @@ const at = (block: QuoteBlock) =>
   display: grid;
   gap: var(--space-3);
   line-height: var(--line-height);
-}
-
-h3 {
-  margin-top: var(--space-2);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-}
-
-ul,
-ol {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding-left: var(--space-5);
-}
-
-p,
-li {
-  overflow-wrap: anywhere;
 }
 </style>

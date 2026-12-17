@@ -234,6 +234,38 @@ describe('SessionSummary', () => {
     expect(wrapper!.find('.status').exists()).toBe(false);
   });
 
+  it('shows the lists in the model’s text as lists (D75)', () => {
+    const list = 'We need to improve:\n- How we talk to customers\n- Our landing page';
+    const { project, text } = show();
+    const file = summaryFile(text);
+    const { summary } = file;
+    project.sessions = [
+      makeProjectSession(text, [], {
+        file: {
+          ...file,
+          summary: {
+            ...summary,
+            synopsis: list,
+            overview: `First **paragraph**.\n\n${list}`,
+            researchQuestions: [{ ...summary.researchQuestions[0]!, finding: list }],
+            themes: [{ ...summary.themes[0]!, description: list.replaceAll('\n', ' ') }],
+          },
+        },
+        status: 'ok',
+      }),
+    ];
+    wrapper!.unmount();
+    wrapper = mount(SessionSummary, { props: { sessionId: text.sessionId } });
+    const items = (within: string) =>
+      wrapper!.findAll(`${within} .formatted-text li`).map((li) => li.text());
+    const expected = ['How we talk to customers', 'Our landing page'];
+    expect(wrapper!.findAll('.synopsis li').map((li) => li.text())).toEqual(expected);
+    expect(items('.section:first-of-type')).toEqual(expected);
+    expect(wrapper!.get('.section strong').text()).toBe('paragraph');
+    expect(items('.questions')).toEqual(expected);
+    expect(items('.themes')).toEqual(expected);
+  });
+
   it("shows each quote under its finding or theme, in the transcript's own words, with its citation", () => {
     show();
     const cards = wrapper!.findAllComponents(QuoteCard);
@@ -599,6 +631,39 @@ describe('SessionSummary', () => {
       expect(blockNames().filter((n) => n?.startsWith('Overview'))).toHaveLength(2);
     });
 
+    it('Enter in a list starts the next item, and in an empty one ends the list (D75)', async () => {
+      const { edit } = await editing();
+      const finding = 'Finding: How do people charge?';
+      await type(finding, 'By the bed:\n- at night');
+      await key(finding, 'Enter');
+      expect(block(finding).element.textContent).toBe('By the bed:\n- at night\n- ');
+      expect(focused()).toBe(finding);
+      await key(finding, 'Enter');
+      expect(focused()).toBe('Finding: Who helps?');
+      expect(edit.draft!.researchQuestions[0]!.finding).toBe('By the bed:\n- at night');
+      expect(block(finding).element.textContent).toBe('By the bed:\n- at night');
+
+      await type('Overview, paragraph 1', '1. One');
+      await key('Overview, paragraph 1', 'Enter');
+      await type('Overview, paragraph 1', '1. One\n2. Two');
+      expect(edit.draft!.overview).toBe('1. One\n2. Two\n\nSecond paragraph.');
+      expect(block(finding).attributes('aria-multiline')).toBe('true');
+      expect(block('Title').attributes('aria-multiline')).toBeUndefined();
+    });
+
+    it('pastes a list as a list, on a line of its own', async () => {
+      const { edit } = await editing();
+      const el = block('Synopsis').element as HTMLElement;
+      el.focus();
+      placeCaret(el, 'end');
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '- a\r\n- b\r\n' } });
+      el.dispatchEvent(paste);
+      await flushPromises();
+      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night.\n- a\n- b');
+      expect(el.textContent).toBe('Anna charges her aids every night.\n- a\n- b');
+    });
+
     it('Enter at the end of a description adds a theme, and Backspace in it removes it', async () => {
       const { edit } = await editing();
       await key('Description of charging routines', 'Enter');
@@ -744,7 +809,9 @@ describe('SessionSummary', () => {
         .spyOn(project, 'saveEditedSummary')
         .mockResolvedValue({ size: 1, lastModified: 2 });
       const range = document.createRange();
-      const synopsis = wrapper!.get('.synopsis').element.firstChild!;
+      const synopsis = [...wrapper!.get('.synopsis p').element.childNodes].find(
+        (n) => n.textContent !== '',
+      )!;
       range.setStart(synopsis, 0);
       range.setEnd(synopsis, 4);
       window.getSelection()!.removeAllRanges();

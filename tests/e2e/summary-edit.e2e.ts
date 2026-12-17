@@ -35,11 +35,11 @@ const seeded: SessionSummaryFile = {
 };
 const summaryFile = summaryPath(doc);
 
-async function openSummary(page: Page): Promise<ProjectFolderHarness> {
+async function openSummary(page: Page, summary = seeded.summary): Promise<ProjectFolderHarness> {
   const folder = await useProjectFolder(page, {
     [ROOT]: {
       ...projectFiles([doc]),
-      [summaryFile]: `${JSON.stringify({ ...seeded, futureField: 'kept' }, null, 2)}\n`,
+      [summaryFile]: `${JSON.stringify({ ...seeded, summary, futureField: 'kept' }, null, 2)}\n`,
     },
   });
   await openHome(page);
@@ -237,4 +237,58 @@ test('Find and replace changes the summary without Edit, saves it, and leaves th
   await enterProject(page);
   await page.getByRole('listbox').getByRole('option').filter({ hasText: 'P07' }).click();
   await expect(page.getByText('Powering up is part of the bedtime routine.')).toBeVisible();
+});
+
+test('a list in the text is shown as one, and edited and replaced with its lines (D75)', async ({
+  page,
+}) => {
+  const list =
+    'We need to improve:\n- How we talk to customers\n- Our landing page\n- Our portfolio planning process';
+  const folder = await openSummary(page, {
+    ...seeded.summary,
+    overview: `First.\n\n${list}`,
+    researchQuestions: [{ ...seeded.summary.researchQuestions[0]!, finding: list }],
+  });
+  const finding = page.locator('.questions > li').first();
+  await expect(finding.getByRole('listitem')).toHaveText([
+    'How we talk to customers',
+    'Our landing page',
+    'Our portfolio planning process',
+  ]);
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const block = box(page, /^Finding: How do people fit/);
+  // A line per item, with nothing else between them.
+  expect(await block.evaluate((el: HTMLElement) => el.innerText)).toBe(list);
+  await block.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Our prices');
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe(`${list}\n- Our prices`);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  await expect(block).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(block).not.toBeFocused();
+
+  // Typing in one paragraph of the overview leaves the list in the next one.
+  await replaceText(page, 'Overview, paragraph 1', 'Changed.');
+  await expect.poll(() => saved(folder).summary.overview).toBe(`Changed.\n\n${list}`);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(finding.getByRole('listitem')).toHaveCount(4);
+
+  await page.getByRole('button', { name: 'Find and replace…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Find and replace' });
+  await dialog.getByRole('textbox', { name: 'Find' }).fill('prices');
+  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('costs');
+  await dialog.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect
+    .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
+    .toBe(`${list}\n- Our costs`);
+  await page.keyboard.press('Escape');
+  await expect(finding.getByRole('listitem')).toHaveCount(4);
 });

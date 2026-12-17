@@ -146,13 +146,12 @@ async function onCopy(): Promise<void> {
   gap: var(--space-2);
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
 
 .unverified {
-  border-left-color: var(--color-warning);
+  border-left: 3px solid var(--color-warning);
 }
 
 /* Monospaced, so the transcript's words stand apart from the text around them. SessionSummary's .quote-draft matches. */

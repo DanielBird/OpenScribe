@@ -95,6 +95,18 @@ describe('replaceInSummary', () => {
     });
   });
 
+  it('keeps the lines of a list (D75)', () => {
+    const base = makeSummary();
+    const before = {
+      ...base,
+      overview: 'Who helps:\n- Anna\n- Ben\n\nBye, Anna.',
+      themes: [{ ...base.themes[0]!, description: 'Helpers: - Anna - Ben' }],
+    };
+    const { summary } = replaceInSummary(before, matchesIn(before, 'Anna'), 'P1', 'Anna', known);
+    expect(summary.overview).toBe('Who helps:\n- P1\n- Ben\n\nBye, P1.');
+    expect(summary.themes[0]?.description).toBe('Helpers:\n- P1\n- Ben');
+  });
+
   it('skips a match that no longer points at Find, and an unknown text', () => {
     const before = makeSummary();
     const stale = [

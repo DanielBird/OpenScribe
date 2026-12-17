@@ -2,9 +2,11 @@
 // text **Edit** can change. Left out: a quote's words (the transcript's, D60), a research question's wording (the
 // brief's), and `NOT_DISCUSSED`, which is the app's marker, not a finding.
 import { findMatches, replaceInText, type TextMatch } from './replace';
+import { tidyLines } from './richText';
 import { NOT_DISCUSSED, type SessionSummary } from './summary';
 import {
   cleanBlockText,
+  keepsLines,
   overviewParagraphs,
   setBlockText,
   setOverviewParagraphs,
@@ -22,13 +24,13 @@ export interface SummaryText {
 
 type Piece = SummaryText & { block: SummaryBlock | { kind: 'overview'; index: number } };
 
-/** The pieces in the order the summary shows them, each on one line, as an edit leaves it. */
+/** The pieces in the order the summary shows them, each with the line breaks an edit keeps. */
 function piecesOf(s: SessionSummary): Piece[] {
   const pieces: Piece[] = [];
   const add = (block: Piece['block'], text: string, label: string, detail = '') =>
     pieces.push({
       id: Object.values(block).join('-'),
-      text: cleanBlockText(text),
+      text: keepsLines(block) ? tidyLines(text) : cleanBlockText(text),
       label,
       detail,
       block,

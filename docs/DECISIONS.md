@@ -1595,3 +1595,18 @@ summarise them.
     notice. The draft closes by itself once the file has it.
   - As on Output, it is hidden while editing and while the pipeline works on the session, and there is no undo.
   - A renamed theme is new unless another session uses the name, as after an edit by hand.
+
+### D75 — Lists in a model's text are shown as lists (2026-12-17; at the maintainer's request)
+- **Decision:** a summary's synopsis, overview, findings and theme descriptions are read through the same small Markdown subset
+  as the chat's answers: paragraphs, headings, lists, bold and italic. One parser, `src/domain/richText.ts`, serves both.
+- **Why:** models write lists in these texts. The summary showed them as one run-on line ("We need: - Cost - Time"), and an edit
+  or a replacement saved them that way.
+- **Consequences:**
+  - A list written on one line is broken out, but only after a colon, or on a line that starts with •. Elsewhere a dash is taken
+    as part of the sentence.
+  - Lists nest by indentation. A numbered list goes on after a blank line, a quote or a paragraph, with its own numbers.
+  - **Edit** (D60) still shows plain text, with the markers, and now a line per item. These four texts keep the line breaks
+    around items, headings and paragraphs; other line breaks still become spaces, and the other texts are still one line.
+    Enter in an item starts the next one; in an empty item it does what Enter did before.
+  - The prompts and the files' shape don't change. Summaries already saved are shown with their lists, unless an edit had put a
+    list on one line with no colon before it.

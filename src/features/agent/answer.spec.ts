@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { makeAgentCorpus } from '../../testing/agentCorpus';
-import { parseAnswer, parseInlines, type AnswerBlock } from './answer';
+import { parseAnswer, type AnswerBlock } from './answer';
 
 const corpus = makeAgentCorpus();
 const parse = (text: string, streaming = false) => parseAnswer(text, corpus, { streaming });
 const text = (t: string) => ({ kind: 'text', text: t });
+const item = (t: string) => ({ inlines: [text(t)], lists: [] });
 
 describe('parseAnswer', () => {
   it('parses paragraphs, headings and lists', () => {
@@ -31,25 +32,21 @@ describe('parseAnswer', () => {
       {
         kind: 'list',
         ordered: false,
-        items: [[text('Partners remind them')], [text('Some use an alarm every evening')]],
+        start: 1,
+        items: [item('Partners remind them'), item('Some use an alarm every evening')],
       },
-      { kind: 'list', ordered: true, items: [[text('First')], [text('Second')]] },
+      { kind: 'list', ordered: true, start: 1, items: [item('First'), item('Second')] },
       { kind: 'heading', inlines: [text('Gaps')] },
       { kind: 'paragraph', inlines: [text('Not read: P03.')] },
     ]);
   });
 
-  it('parses bold and italic, and leaves unmatched markers as text', () => {
-    expect(
-      parseInlines('A **routine**, *mostly* at _night_; 2 * 3 and snake_case_name **open'),
-    ).toEqual([
-      text('A '),
-      { kind: 'bold', text: 'routine' },
-      text(', '),
-      { kind: 'italic', text: 'mostly' },
-      text(' at '),
-      { kind: 'italic', text: 'night' },
-      text('; 2 * 3 and snake_case_name **open'),
+  it('goes on with a numbered list after a quote between its items', () => {
+    const blocks = parse('1. Mary\n<quote ref="s1/t4">Every night.</quote>\n2. Anna');
+    expect(blocks).toMatchObject([
+      { kind: 'list', ordered: true, start: 1, items: [item('Mary')] },
+      { kind: 'quote' },
+      { kind: 'list', ordered: true, start: 2, items: [item('Anna')] },
     ]);
   });
 

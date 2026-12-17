@@ -90,6 +90,21 @@ describe('setBlockText', () => {
     expect(s.title).toBe('Two lines ');
   });
 
+  it('keeps the lines of a list in a finding, a description and the synopsis, and not in a name (D75)', () => {
+    const list = 'We need:\n- cost,\n  at first\n- time';
+    const tidy = 'We need:\n- cost, at first\n- time';
+    let s = setBlockText(makeSummary(), { kind: 'finding', index: 0 }, list, known);
+    s = setBlockText(s, { kind: 'themeDescription', index: 0 }, list, known);
+    s = setBlockText(s, { kind: 'synopsis' }, list, known);
+    s = setBlockText(s, { kind: 'themeName', index: 0 }, list, known);
+    expect(s.researchQuestions[0]?.finding).toBe(tidy);
+    expect(s.themes[0]).toMatchObject({
+      description: tidy,
+      name: 'We need: - cost, at first - time',
+    });
+    expect(s.synopsis).toBe(tidy);
+  });
+
   it('marks a renamed theme new unless the other sessions use its name', () => {
     const s = makeSummary();
     expect(
@@ -141,6 +156,12 @@ describe('leaveBlock', () => {
     );
   });
 
+  it('leaves out a list item with nothing in it', () => {
+    const finding = { kind: 'finding', index: 0 } as const;
+    const s = setBlockText(makeSummary(), finding, '1. cost\n2. ', known);
+    expect(leaveBlock(s, finding, '', known).researchQuestions[0]?.finding).toBe('1. cost');
+  });
+
   it('allows an empty synopsis', () => {
     const s = setBlockText(makeSummary(), { kind: 'synopsis' }, '', known);
     expect(leaveBlock(s, { kind: 'synopsis' }, 'Anna charges at night.', known).synopsis).toBe('');
@@ -153,6 +174,25 @@ describe('the overview', () => {
     expect(overviewParagraphs(s.overview)).toEqual(['First paragraph.', 'Second paragraph.']);
     expect(setOverviewParagraphs(s, ['First paragraph.', 'Second paragraph.'])).toBe(s);
     expect(setOverviewParagraphs(s, ['One', ' ', 'Two\nlines']).overview).toBe('One\n\nTwo lines');
+  });
+
+  it('keeps a paragraph’s list, and an item’s indentation (D75)', () => {
+    const overview = 'We need:\n- cost\n- time\n\n1. One\n\n   - inside\n\n2. Two';
+    const s = { ...makeSummary(), overview };
+    const paragraphs = overviewParagraphs(overview);
+    expect(paragraphs).toEqual(['We need:\n- cost\n- time', '1. One', '   - inside', '2. Two']);
+    expect(setOverviewParagraphs(s, paragraphs)).toBe(s);
+    expect(splitPastedParagraphs('We need:\r\n- cost\r\n- time')).toEqual([
+      'We need:\n- cost\n- time',
+    ]);
+  });
+
+  it('splits after an empty item without keeping it, and joins a list on its own line', () => {
+    expect(splitParagraph(['1. One\n2. '], 0, 10).paragraphs).toEqual(['1. One', '']);
+    expect(joinParagraphs(['We need:', '- cost'], 1)).toEqual({
+      paragraphs: ['We need:\n- cost'],
+      caret: { index: 0, offset: 9 },
+    });
   });
 
   it('splits a paragraph at the caret', () => {
