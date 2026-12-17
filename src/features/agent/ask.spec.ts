@@ -211,6 +211,6 @@ describe('askProject', () => {
     const { tools, system } = requests[0]!.body;
     // Every cached request starts with these bytes, so any change invalidates every cached prefix. Change the hash
     // only when the tools or the instructions are meant to change (AGENTIC_SEARCH.md, "Changing it").
-    expect(hashText(JSON.stringify([tools, (system as unknown[])[0]]))).toBe('186b00b0a93588');
+    expect(hashText(JSON.stringify([tools, (system as unknown[])[0]]))).toBe('044c70b0175342');
   });
 });

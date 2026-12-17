@@ -103,7 +103,9 @@ Every request has the same order, with what changes least first, so the provider
      before relying on them; read whole sessions only when needed; use summaries for an overview and transcripts
      for evidence; stop when more searching won't change the answer, or when a tool says a budget is reached.
    - *Answer:* English, concise, the answer first; say how common something is only if checked; say when evidence
-     is thin and which relevant sessions weren't read; quote only words read in a tool result, copied exactly from
+     is thin and which relevant sessions weren't read; report what respondents say about themselves as their own
+     account, not as fact; give both sides where that conflicts with the rest of the evidence, without deciding
+     which is true; quote only words read in a tool result, copied exactly from
      one turn's English, as `<quote ref="s12/t412">…</quote>`, with ` … ` for left-out words (at least three words
      in each part, and never a negation left out); quote respondents, not researchers; name sessions by title,
      people by speaker label; a small Markdown subset only.
