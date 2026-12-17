@@ -117,12 +117,21 @@ function leaving(el: Element): void {
 </template>
 
 <style scoped>
-/* On Output, the steps stay at the top of the window while the transcript scrolls under them. */
+/* On Output, the steps stay exactly where they are, below the page's padding (App.vue), while the transcript scrolls
+   under them. */
 .pinned {
   position: sticky;
-  top: 0;
+  top: var(--space-5);
   z-index: 2;
+}
+
+/* Hides the transcript behind the row, and in the padding above and beside it. */
+.pinned::before {
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--space-5)) calc(-1 * var(--page-gutter)) 0;
   background: var(--color-bg);
+  content: '';
 }
 
 /* Describe and the steps read as one path, left to right. */

@@ -1,0 +1,270 @@
+# Phase 46 — A real editor for summaries
+
+**Goal:** researchers spend long sessions editing summaries. **Edit** becomes one document with a proper text editor behind
+it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
+will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
+
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Not built.
+
+**Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
+
+**Depends on:** Phase 39 (D60), D74, D75. Branch `phase-46-summary-editor` from `main`.
+
+**Size:** large. Two runtime dependency families, a new `src/ui/editor/`, a serialiser for `richText.ts`, and the removal of
+`useSummaryEditing.ts` and `useBlockNavigation.ts`.
+
+**Read first:**
+- DECISIONS.md D13, D38, **D60**, D73, **D74**, **D75**, T1, T4, T13; AGENTS.md rules 1, 4, 8 and 9;
+- [Phase 39](39-edit-summaries.md), its decisions and its Handoff;
+- `src/domain/richText.ts`, `summaryEdit.ts`, `summaryReplace.ts`, `corpus/quoteCheck.ts`; `src/stores/summaryEdit.ts`;
+- `SessionSummary.vue`, `QuoteCard.vue`, `FormattedText.vue`, `RichTextBlock.vue`, `useSummaryEditing.ts`;
+- `tests/e2e/summary-edit.e2e.ts`;
+- Tiptap's Vue 3 guide, and ProseMirror's guide on schemas, transactions and node views. Don't guess either API.
+
+## What the maintainer asked for (2026-12-17)
+
+1. Return makes a line break in the text. It doesn't move to the next item.
+2. A better editing experience, with a text editor package if one fits. Phase 39 assumed light edits; people edit for a long time.
+3. Few features: basic formatting, line breaks, easier selection to delete sections, and smoother editing.
+
+## Why one document, and why Tiptap
+
+Today each piece of text is its own `contenteditable`, so the browser can't select from one into the next, and its undo stays
+inside one. An editor in each field would keep both limits. Phase 39 turned down a single surface only because it needed a library.
+
+**Tiptap 3** (MIT) is a layer over ProseMirror. It has the marks, lists, undo and Vue node views we need, and ProseMirror's schema
+can describe a summary: sections, entries and quotes, not free text. Sizes measured on 2026-12-17, minified, without Vue:
+
+| Option | Size | Why not |
+|---|---|---|
+| **Tiptap 3.35** | 349 KB | Chosen. `describe.html` is about 1.75 MB; `verify:single-file` warns at 3 MB |
+| ProseMirror alone | 213 KB | The fallback if size matters. Vue node views, input rules and marks would be ours to write |
+| Lexical 0.54 | 260 KB | Vue only through a community package |
+| Milkdown 7.25 | 403 KB | Made for free Markdown, not a fixed structure |
+| Quill 2 | 151 KB | Poor fit for nested, structured content; last release January 2025 |
+| Wordgard 0.8 | – | By ProseMirror's author, first released July 2026. Too early |
+
+**A throwaway spike** (2026-12-17; Tiptap in Chromium from `file://`, under a copy of the web build's CSP without
+`connect-src`, `media-src` and `font-src`) showed:
+- deleting, and typing over, a selection from the overview into a finding works, and one Ctrl+Z takes the delete back;
+- Ctrl+A then Backspace empties the texts and keeps every question;
+- a quote card can be a Vue component in the document, with `provide`/`inject`, and removing it can be undone;
+- axe finds nothing, no CSP error appears, and the editor runs in happy-dom, so component tests can drive it;
+- cutting across sections works, and pasted HTML with a script in it doesn't run (both tried with ProseMirror alone).
+
+**It also found the main risk:** without a guard, ProseMirror joins the two ends of such a selection, and **a research question
+disappears**. Hence decision 5.
+
+Not tried: the desktop app's WebView2, a screen reader, an input method (IME), and pasting from Word.
+
+## Decided in this file (the maintainer can change them)
+
+### The document
+
+1. **Edit / Done stays,** with the same layout. Nothing moves when **Edit** is pressed, and `SessionSummary.vue`'s reading view
+   doesn't change. While editing, `SummaryEditor.vue` takes the place of everything from the synopsis to the themes.
+2. **The title stays a field of its own.** The date line and the pinned buttons are between it and the text. It is one line,
+   `plaintext-only` as now, with the browser's own undo. Enter and ↓ go from it into the document, and ↑ at the document's start goes back.
+3. **The document's shape** is the summary's:
+
+   ```
+   doc          = synopsis overview respondents questions themes
+   respondents  = respondent*    respondent = respondentName attribute*    attribute = field value
+   questions    = question*      question   = finding quote* quoteDraft?
+   themes       = theme*         theme      = themeName themeDescription quote* quoteDraft?
+   ```
+
+   - **Text with paragraphs:** `synopsis`, `overview`, `finding`, `themeDescription`. They hold paragraphs, headings and lists.
+   - **One line, no formatting:** `respondentName`, `field`, `value`, `themeName`, `quoteDraft`.
+   - Section headings and a question's wording are drawn by their node and can't be edited.
+4. **Entries carry what isn't text.** `respondent`, `attribute`, `question`, `theme` and `quote` have an `entry` attribute: the
+   object from the summary. Turn ids, speaker ids and fields this build doesn't know (D38) come back from it, and so does a
+   removed theme's whole entry on undo.
+5. **The guard.** Two parts, both needed:
+   - **A selection across fields is cleared field by field:** the selected text goes, and each field stays, empty if all of it was
+     selected. Quotes wholly inside go. A theme goes if its name and description are both wholly inside, and a detail row likewise.
+     This covers Backspace, Delete, typing, Enter, cut, paste, drop and an input method.
+   - **A last check** (`filterTransaction`) refuses any change after which the questions or the respondents aren't the same
+     entries in the same order. It should never fire; it is there for a path nobody thought of.
+
+### Typing
+
+6. **Return starts a new paragraph, and Shift+Return a line break,** in all four texts with paragraphs. In a list, Return
+   starts the next item, and in an empty item it ends the list.
+7. **In a one-line field, Return goes on to the next field.** At the end of a detail it still adds a row, and at the end of a
+   respondent's name it adds their first, because no button does. **Return at the end of a theme's description no longer adds a
+   theme:** it starts a paragraph, and **Add theme** adds themes.
+8. **Backspace at the start of a field** goes to the end of the field above and joins nothing. In an empty theme or detail row it removes
+   it, as now. Below a quote it selects the quote first, and a second press removes it.
+9. **The arrow keys** cross fields by themselves, stopping on quotes. A quote that is stopped on is outlined.
+10. **Tab** in a list item indents it, and Shift+Tab takes it out. Anywhere else Tab moves to the next control. **Escape** always goes
+    to **Done**, so the keyboard is never caught in the text.
+11. **Empty texts show a hint, and nothing changes under the caret.** An empty finding shows "Not discussed in this session." in
+    grey and is saved as exactly that (`NOT_DISCUSSED`), so people no longer delete those words first. On **Done**, as now, themes and rows
+    with nothing in them go. A theme with a description but no name gets back the name it had.
+
+### Formatting
+
+12. **Bold, italic, bulleted and numbered lists,** and nothing else: no headings, links, colours, underline or tables. A heading the model wrote
+    is kept, shown and can be edited.
+13. **The buttons** are in the pinned row after **Done**, where **Find and replace…** is when reading: Bold, Italic, Bulleted list,
+    Numbered list, Undo, Redo. Icons with tips, as the others. They show what the caret is in, and the formatting ones are disabled in
+    one-line fields. Wrapping to a second line is fine at 375px.
+14. **Keys:** Ctrl+B, Ctrl+I, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, and Tiptap's own for lists. `- ` or `1. ` at the start of a line starts a list.
+15. **Undo covers everything in the document,** including added and removed themes, rows and quotes. It starts with **Edit**, and
+    ends with **Done** and **Reload**.
+
+### What is saved
+
+16. **The file keeps its shape** (no D18 migration). The four texts stay strings in D75's Markdown subset. Blank lines,
+    lists, `**bold**` and `*italic*` are already read. Two additions to `richText.ts`:
+    - **A line break is two spaces and a newline,** as in Markdown. Older versions show a space there. A single newline still means a space.
+    - **`***bold italic***`.** Older versions show it as bold with a stray asterisk.
+    The chat's answers use the same parser, so they gain both.
+17. **A text that wasn't changed is saved exactly as it was.** Compare each field's node with the one it was loaded as, and keep the original
+    string if they are equal, also after an undo. **Edit** then **Done** writes nothing.
+18. **Empty paragraphs aren't saved.** They stay while editing. Paragraphs already have a gap between them.
+19. **Text that looks like a list or formatting becomes it.** A typed "We need: - Cost - Time" is read as a list afterwards, as
+    it is today. No escape characters: older versions would show them.
+20. **Our own serialiser, not `@tiptap/markdown`:** that one is in beta, adds 62 KB, and reads a different Markdown from `richText.ts`.
+
+### Pasting, quotes and accessibility
+
+21. **Paste keeps bold, italic, lists, paragraphs and line breaks,** and drops the rest: a link keeps its words, a heading becomes a
+    paragraph. Plain text goes through `parseText`, so a model's list arrives as a list. A one-line field takes it all as one line.
+    - Word marks its lists in its own way. If the HTML has `mso-list`, use the plain text, which keeps the list and loses bold.
+    - Text copied from the summary itself arrives as text: a quote or a theme is never pasted as one, so a quote can't end up looking
+      verified in the wrong place.
+    - Dropped text follows the same rules.
+22. **Quotes** work as in D60: the words can't be edited, **Remove quote** removes one, and **Add quote** opens a line for the
+    words and is hidden at 3. When the caret leaves that line, `findQuoteTurn` looks for the words, and the quote takes its place in one undo step.
+23. **Screen readers:** the document is one text box named "Summary", with real headings and lists in it. The separate names the blocks had
+    ("Finding: How do people…") go, so a visually hidden `aria-live` says the field's name when the caret enters another one. The buttons
+    are a `role="toolbar"` with arrow keys between them and `aria-pressed`.
+24. **The tint stays** on the field with the caret, and on the one pointed at. No boxes (D60).
+
+## Where things live
+
+- `src/domain/richText.ts`: the line break, bold italic, a heading's level, and `formatText`, the opposite of `parseText`. Pure, as now.
+- `src/domain/summaryEdit.ts`: keeps what find and replace and **Done** use (`setBlockText`, `overviewParagraphs`, `tidySummary` and their
+  helpers). Delete what only the old editor used, with its specs.
+- `src/ui/editor/` (new), **the only code that imports `@tiptap/*`**. ESLint enforces it, as it does for Tauri:
+
+| File | What |
+|---|---|
+| `summarySchema.ts` | The nodes and marks of decision 3 |
+| `summaryDoc.ts` | `summaryToDoc`, `docToSummary` |
+| `acrossFields.ts` | The guard (5) |
+| `summaryKeys.ts` | Return, Backspace, Tab, Escape (6–10) |
+| `summaryPaste.ts` | Paste and drop (21) |
+| `useSummaryEditor.ts` | The Tiptap editor: created from the draft, sends changes to the store, made anew when `generation` moves |
+| `SummaryEditor.vue`, `EditorToolbar.vue`, `QuoteNode.vue` | The document, the buttons, and `QuoteCard` as a node |
+
+- `stores/summaryEdit.ts` **doesn't change its contract:** the editor calls `change(next)` as the blocks did.
+- `quoteCards` moves from `SessionSummary.vue` to a composable, so the reading view and `QuoteNode.vue` share it.
+
+```ts
+// src/domain/richText.ts
+export type Inline = { kind: 'text' | 'bold' | 'italic' | 'boldItalic'; text: string }; // a line break is '\n' in the text
+/** The blocks as text. parseText(formatText(b)) gives b back, except for text that looks like markup (decision 19). */
+export function formatText(blocks: readonly TextBlock[]): string;
+
+// src/ui/editor/summaryDoc.ts
+export function summaryToDoc(summary: SessionSummary): JSONContent;
+/** Same object when nothing changed. The title comes from `current`. Text that equals `loaded` keeps its string (17). */
+export function docToSummary(
+  doc: ProseMirrorNode, loaded: ProseMirrorNode, current: SessionSummary, isKnownTheme: IsKnownTheme,
+): SessionSummary;
+
+// src/ui/editor/acrossFields.ts
+/** Clears a selection that covers more than one field. False, with nothing done, for any other selection. */
+export function clearAcrossFields(tr: Transaction): boolean;
+```
+
+## Tasks
+
+Do 1 to 3 first, tests first. They hold the risk, and none of them needs UI. If the guard can't be made safe, stop and say so.
+
+1. **The text format** (16, 18, 19): `richText.ts` and `RichTextBlock.vue` (`white-space: pre-line`). `tidyLines` keeps the line break, and
+   doing it twice still changes nothing.
+2. **The document:** add the dependencies, the ESLint rule and the notices; then the schema and the conversion both ways (3, 4, 17).
+3. **The guard** (5). From the spike:
+   - every attribute needs a default, or ProseMirror refuses the schema (`question+` with a required attribute did);
+   - don't use `deleteRange`: it widens to the parent node. Use `delete` between the first and last text positions in the field;
+   - Ctrl+A is an `AllSelection`, whose ends are in no field, so test for it by type;
+   - make each field `isolating`, so Backspace at its start can't join it to another;
+   - an input method changes the page before ProseMirror sees it, so clear the selection when composition starts.
+4. **The editor:** `useSummaryEditor`, `SummaryEditor.vue`, keys and hints (1, 2, 6–11), in place of the blocks in `SessionSummary.vue`. Use
+   `injectCSS: false`, with ProseMirror's few rules in our own CSS.
+5. **The buttons** and undo (12–15), with icons in the style of `IconEdit.vue` (`IconUndo.vue` exists).
+6. **Quotes** (22), then **paste and drop** (21).
+7. **Accessibility** (23, 24).
+8. **Remove** `useSummaryEditing.ts`, `useBlockNavigation.ts`, `vBlockText`, the `[data-block]` CSS and the unused domain functions. Keep the
+   title's small part.
+9. **Docs:** D76 (below), with a pointer in D60 and D75; AGENTS.md (allowed runtime dependencies, and rule 4's line on `src/ui/editor/`);
+   PROJECTS.md §5.6; USER_GUIDE's *Correct a summary*; TESTING.md; CHANGELOG under *Changed*; `future.md` F6 (undo is done); the ROADMAP table.
+
+**Dependencies:** `@tiptap/core`, `@tiptap/pm`, `@tiptap/vue-3`, `@tiptap/extensions`, and `@tiptap/extension-` `paragraph`, `text`, `bold`,
+`italic`, `hard-break`, `heading`, `list`, all on one version. Not `starter-kit`: it brings extensions we don't want. Nothing from Tiptap's paid
+or cloud packages. Run `npm run notices` after.
+
+```md
+### D76 — Summaries are edited as one document, with Tiptap (Phase 46)
+- **Decision** (maintainer): **Edit** opens the summary as one document in a Tiptap editor, in place of a `contenteditable` for each
+  piece of text (D60). Return starts a paragraph and Shift+Return a line break. Bold, italic and lists are shown as they are read.
+  Selection and undo cover the whole document, except the title.
+- **Why:** people edit summaries for long periods. D60's blocks were made for small corrections: no selection or undo across them, and
+  Return moved on.
+- **Consequences:**
+  - New runtime dependencies: `@tiptap/*` (MIT), over ProseMirror. About 350 KB more in both builds. Only `src/ui/editor/` imports them.
+  - The research questions and the respondents can't be deleted. A guard clears a selection across sections field by field.
+  - The file's shape doesn't change. The texts stay in D75's Markdown subset, which gains line breaks (two spaces and a newline) and
+    bold italic. Older versions show a space, and a stray asterisk.
+  - A text that isn't changed is saved as it was.
+  - Quotes are still the transcript's words (T13), and pasted text never becomes a quote by itself.
+```
+
+## Acceptance criteria
+
+- [ ] Return makes a paragraph and Shift+Return a line break in the synopsis, overview, findings and theme descriptions. Both are there
+      after **Done** and after a reload.
+- [ ] A selection from any section into any other can be deleted, cut and typed over, with mouse or keyboard. No research question or
+      respondent is ever lost, and one Ctrl+Z brings everything back.
+- [ ] Ctrl+A then Delete empties the texts and keeps the questions and respondents.
+- [ ] Bold, italic and lists work from the buttons and the keyboard, and look the same while editing and reading.
+- [ ] Undo brings back a removed theme with its quotes and turn ids, a removed quote and a removed row.
+- [ ] **Edit** then **Done** with no change writes nothing. Changing one finding changes only that finding in the file, and unknown fields stay.
+- [ ] Formatted text pastes with its bold, italic and lists and nothing else. Pasted HTML never runs.
+- [ ] Adding, removing and checking quotes works as before, and so do autosave, **Reload**, **Keep mine** and Find and replace.
+- [ ] Nothing moves when **Edit** is pressed, at 375px and full width.
+- [ ] Everything works by keyboard, Escape goes to **Done**, and axe passes while editing.
+- [ ] No CSP error in either build. `describe.html` grows by less than 450 KB; record the size in the Handoff.
+- [ ] The Definition of Done in AGENTS.md.
+
+## Required tests
+
+| Where | What |
+|---|---|
+| `richText.spec.ts` | Line breaks and bold italic, in paragraphs and items. `formatText` then `parseText` on a few hundred generated texts (seeded, no new dependency). Spaces at the edge of bold. `tidyLines` twice |
+| `summaryDoc.spec.ts` | There and back for every fixture: the same object. One changed field leaves the rest identical. Unknown fields. `NOT_DISCUSSED`. `isNew` after a rename and after renaming back |
+| `acrossFields.spec.ts` | **Every pair of fields** as the two ends of a selection: the questions and respondents stay, and the result is a valid document. Whole and partial themes, rows and quotes. `AllSelection`. The last check refuses a removed question |
+| `summaryPaste.spec.ts` | Word's lists, a web page, plain text with a list, a one-line field, a quote copied from the summary, HTML with a script and an `onerror` |
+| `SummaryEditor.spec.ts`, `EditorToolbar.spec.ts` | Keys in each kind of field; hints; buttons' state; a new `generation` replaces the document and its undo; the field's name is announced |
+| `SessionSummary.spec.ts` | The *Edit (Phase 39)* block, rewritten. The reading tests must pass unedited |
+| `summary-edit.e2e.ts` | Rewritten for the document: selecting across sections with the mouse, and cut, type over and undo; line breaks in the file and after a reload; the buttons; a quote added by pasting; **Keep mine**. The Find and replace and pinned-row tests stay |
+| `a11y.e2e.ts` | A summary while editing |
+
+**By hand** (new rows in TESTING.md): Edge and the desktop app; a paste from Word with a list and bold; NVDA or Narrator through a
+summary; an input method, such as the Windows emoji panel and a Japanese IME, over a selection across two sections; 30 minutes of real editing by a researcher.
+
+## Not in this phase
+
+- Headings, links, tables, comments, colours or a floating toolbar.
+- Moving or reordering themes by dragging; adding or removing respondents.
+- Find and replace while editing (D74).
+- The same editor for transcripts (**Edit text**) or the brief.
+- AI editing, edit history, and several people typing at once (future.md F6).
+
+## Handoff
+
+_Not started._

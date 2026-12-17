@@ -12,22 +12,38 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* …and clear of the top row, which is pinned to the top on Output, and of the recording's name and actions under it
-   (OutputView), with room for a name of two lines. Not while something in them has focus: it is inside that space, so the
+/* …and clear of the top row, which is pinned on Output, and of the recording's name and actions under it (OutputView).
+   Only what they cover, and room for a focus ring: the page would move when something visible just below them gets focus,
+   e.g. a speaker's name when its list closes. Not while something in them has focus: it is inside that space, so the
    browser would scroll the page back to show it. */
-html:has(.app-header.pinned):not(:has(:is(.app-header, .title-block) :focus)) {
-  scroll-padding-top: 4rem;
+html:has(.app-header.pinned) {
+  --under-top-row: 0rem;
 }
 
+html:has(.app-header.pinned):not(:has(:is(.app-header, .title-block) :focus)) {
+  scroll-padding-top: calc(var(--top-row-bottom) + var(--under-top-row) + var(--space-1));
+}
+
+/* The row of actions, with the name beside it, and the space and line below. */
 @media (min-height: 30rem) {
-  html:has(.title-block):not(:has(:is(.app-header, .title-block) :focus)) {
-    scroll-padding-top: 7.5rem;
+  html:has(.title-block) {
+    --under-top-row: calc(2.375rem + var(--space-4) + 1px);
+  }
+
+  /* The name's second line. */
+  html:has(.title-block.two-line-name) {
+    --under-top-row: calc(3.85rem + var(--space-4) + 1px);
   }
 }
 
+/* The actions are under the name. */
 @media (min-height: 30rem) and (max-width: 40rem) {
-  html:has(.title-block):not(:has(:is(.app-header, .title-block) :focus)) {
-    scroll-padding-top: 10.5rem;
+  html:has(.title-block:not(.long-name)) {
+    --under-top-row: calc(4.75rem + var(--space-2) + var(--space-4) + 1px);
+  }
+
+  html:has(.title-block.two-line-name) {
+    --under-top-row: calc(6.225rem + var(--space-2) + var(--space-4) + 1px);
   }
 }
 

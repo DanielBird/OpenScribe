@@ -21,6 +21,7 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Changed
 
+- The steps at the top of Output no longer move up slightly when you start to scroll.
 - **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under
   the name (duration, language and so on) are there when you scroll back up.
 - **A summary's buttons stay in reach:** in Analyse, **Open transcript**, **Edit** and **Find and replace** stay at the top

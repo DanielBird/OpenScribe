@@ -82,8 +82,8 @@ const replaceSource = transcriptReplaceSource(() => transcript.view);
 const titleBlock = useTemplateRef<HTMLElement>('titleBlock');
 const nameHeight = ref(0);
 const detailsHeight = ref(0);
-const TWO_LINES = 2.5 * 28 * 1.1; // with room for rounding; .file-name's font size and line height
-const longName = computed(() => nameHeight.value > TWO_LINES);
+const LINE = 28 * 1.1; // .file-name's font size and line height
+const nameLines = computed(() => Math.round(nameHeight.value / LINE));
 let titleObserver: ResizeObserver | undefined;
 watch(
   titleBlock,
@@ -128,7 +128,7 @@ watch(
       <div
         ref="titleBlock"
         class="title-block"
-        :class="{ 'long-name': longName }"
+        :class="{ 'two-line-name': nameLines === 2, 'long-name': nameLines > 2 }"
         :style="{ '--name-height': `${nameHeight}px`, '--details-height': `${detailsHeight}px` }"
       >
         <TranscriptHeader :doc="transcript.doc" :project="transcript.projectLink?.projectName" />
@@ -301,7 +301,7 @@ watch(
 
     position: sticky;
     z-index: 1;
-    top: calc(var(--top-row-height) - var(--rise));
+    top: calc(var(--top-row-bottom) - var(--rise));
     background: var(--color-bg);
     /* Covers the playing turn's tint too, which is wider than the column (TurnItem). */
     box-shadow:
@@ -316,15 +316,15 @@ watch(
   .title-block:not(.long-name) :deep(.file-name) {
     position: sticky;
     z-index: 1;
-    top: var(--top-row-height);
+    top: var(--top-row-bottom);
     background: var(--color-bg);
   }
 
-  /* Gone by the time the name is over them: the page's first 4.5rem of scrolling. */
+  /* Gone by the time the name is over them: the page's first 3.25rem of scrolling. */
   .title-block :deep(.meta) {
     animation: details-fade linear both;
     animation-timeline: scroll(root);
-    animation-range: 0 4.5rem;
+    animation-range: 0 3.25rem;
   }
 }
 

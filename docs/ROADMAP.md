@@ -445,6 +445,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 43 | [API keys in Windows Credential Manager (desktop app)](phases/43-credential-manager.md) | 24, 34, 42 | – | ◐ In progress (Tasks 1 to 8 done 2026-12-16, D67; live checks left) |
 | 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ☐ Not started (planned 2026-12-17). Its first task, a probe the maintainer runs from `file://`, gates the rest |
 | 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
+| 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☐ Not started (planned 2026-12-17). Its first three tasks, the text format, the document and the guard, come before any UI |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 
