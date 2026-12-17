@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SPEAKER_COLOR_COUNT, speakerColor } from './speakerColor';
+import { colorOfSpeaker, SPEAKER_COLOR_COUNT, speakerColor } from './speakerColor';
 import tokens from './styles/tokens.css?raw';
 
 describe('speakerColor', () => {
@@ -17,5 +17,11 @@ describe('speakerColor', () => {
 
   it('matches the number of speaker tokens', () => {
     expect(tokens.match(/--speaker-\d+:/g)).toHaveLength(SPEAKER_COLOR_COUNT);
+  });
+
+  it("goes by the speaker's number, or else their place in the list (D72)", () => {
+    const speaker = { id: 'speaker_2', label: 'Speaker 3' };
+    expect(colorOfSpeaker(speaker, 1)).toBe('var(--speaker-2)');
+    expect(colorOfSpeaker({ ...speaker, number: 3 }, 1)).toBe('var(--speaker-3)');
   });
 });

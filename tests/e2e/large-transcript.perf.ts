@@ -3,15 +3,16 @@ import { fileURLToPath } from 'node:url';
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, goToGlossary, mockElevenLabs, openApp, reloadApp, run, test } from './helpers';
 
-// Performance on a 3-hour, 4-speaker transcript (Phase 8; Edit text in Phase 9; Find and replace in Phase 38). Run
-// with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets: render, Edit text on and
-// Replace all < 1 s; rename and edit keystrokes, and Find's list, < 100 ms; export < 5 s; asserted at normal speed.
-// The same run at 4× CPU throttling (a slow laptop) is reported only.
+// Performance on a 3-hour, 4-speaker transcript (Phase 8; Edit text in Phase 9; Find and replace in Phase 38; merging
+// speakers in Phase 45). Run with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets:
+// render, Edit text on and Replace all < 1 s; a merge < 300 ms; rename and edit keystrokes, and Find's list,
+// < 100 ms; export < 5 s; asserted at normal speed. The same run at 4× CPU throttling (a slow laptop) is reported only.
 
 const LARGE_FIXTURE = fileURLToPath(new URL('../../fixtures/large/large-3h.json', import.meta.url));
 const TARGETS = {
   renderMs: 1000,
   renameMs: 100,
+  mergeMs: 300,
   editOnMs: 1000,
   editMs: 100,
   findMs: 100,
@@ -33,6 +34,8 @@ interface Metrics {
   renderOnOpenMs: number;
   scroll: { frames: number; p95Ms: number; maxMs: number; over50Ms: number };
   rename: { meanMs: number; maxMs: number; allMs: number[] };
+  /** From clicking the merge icon, for two of the four speakers, to their turns painted. */
+  mergeMs: number;
   /** From clicking Edit text to every turn painted as a text box. */
   editOnMs: number;
   edit: { meanMs: number; maxMs: number; allMs: number[] };
@@ -295,6 +298,20 @@ async function measure(page: Page): Promise<Metrics> {
     return perf.listPainted - start;
   });
 
+  // Last, as it would slow the next measure: merge Speaker 2 into Speaker 1, who was named above.
+  await page.locator('.speaker-panel summary').click();
+  await page
+    .getByRole('textbox', { name: 'Name for Speaker 2' })
+    .fill(await page.getByRole('textbox', { name: 'Name for Speaker 1' }).inputValue());
+  await expect(page.locator('button.merge')).toBeVisible();
+  const mergeMs = await page.evaluate(async () => {
+    const start = performance.now();
+    document.querySelector<HTMLButtonElement>('button.merge')!.click();
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    return performance.now() - start;
+  });
+  await expect(page.locator('.speaker-panel input')).toHaveCount(3);
+
   return {
     turns,
     renderAfterRunMs: round(renderAfterRunMs),
@@ -311,6 +328,7 @@ async function measure(page: Page): Promise<Metrics> {
       maxMs: round(Math.max(...renameTimes)),
       allMs: renameTimes.map(round),
     },
+    mergeMs: round(mergeMs),
     editOnMs: round(editOnMs),
     edit: {
       meanMs: round(editTimes.reduce((a, b) => a + b, 0) / editTimes.length),
@@ -331,6 +349,7 @@ function report(testInfo: TestInfo, label: string, m: Metrics) {
     `  render on Open              ${m.renderOnOpenMs} ms   (target < ${TARGETS.renderMs})`,
     `  scroll                      ${m.scroll.frames} frames, p95 ${m.scroll.p95Ms} ms, max ${m.scroll.maxMs} ms, ${m.scroll.over50Ms} over 50 ms`,
     `  rename (per keystroke)      mean ${m.rename.meanMs} ms, max ${m.rename.maxMs} ms   (target < ${TARGETS.renameMs}; ${m.rename.allMs.join(', ')})`,
+    `  merge two speakers          ${m.mergeMs} ms   (target < ${TARGETS.mergeMs})`,
     `  edit text on                ${m.editOnMs} ms   (target < ${TARGETS.editOnMs})`,
     `  edit (per keystroke)        mean ${m.edit.meanMs} ms, max ${m.edit.maxMs} ms   (target < ${TARGETS.editMs}; ${m.edit.allMs.join(', ')})`,
     `  find (list painted)         ${m.replace.findMs} ms after the ${FIND_DELAY_MS} ms wait, ${m.replace.matches} matches   (target < ${TARGETS.findMs})`,
@@ -361,6 +380,7 @@ test('a 3-hour transcript meets the targets', async ({ page }, testInfo) => {
   expect(m.renderAfterRunMs).toBeLessThan(TARGETS.renderMs);
   expect(m.renderOnOpenMs).toBeLessThan(TARGETS.renderMs);
   expect(m.rename.maxMs).toBeLessThan(TARGETS.renameMs);
+  expect(m.mergeMs).toBeLessThan(TARGETS.mergeMs);
   expect(m.editOnMs).toBeLessThan(TARGETS.editOnMs);
   expect(m.edit.maxMs).toBeLessThan(TARGETS.editMs);
   expect(m.replace.matches).toBeGreaterThan(m.turns / 2);

@@ -7,7 +7,11 @@ import { TRANSCRIPT_SCHEMA_VERSION, type TranscriptDoc } from '../domain/transcr
 import { z } from '../lib/zod';
 import type { FileStat } from './folder';
 
-const SpeakerSchema = z.looseObject({ id: z.string(), label: z.string() });
+const SpeakerSchema = z.looseObject({
+  id: z.string(),
+  label: z.string(),
+  number: z.number().optional(), // DECISIONS.md D72
+});
 
 const WordSchema = z.looseObject({
   text: z.string(),

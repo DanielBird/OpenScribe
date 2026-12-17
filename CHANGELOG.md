@@ -11,6 +11,9 @@ All notable changes to DeScribe are recorded here. The format follows
 - **Give a turn to another speaker:** on Output, click the speaker's name beside a turn and choose from the list. Only that
   turn changes.
 - **Go to a speaker's first turn:** on Output, click the coloured circle beside their name under **Speakers**.
+- **Merge speakers:** if one person was reported as several speakers, give them the same name under **Speakers** on
+  Output and click the merge icon beside it. All their turns then belong to one speaker. You can undo it until you leave
+  the page.
 
 ### Changed
 

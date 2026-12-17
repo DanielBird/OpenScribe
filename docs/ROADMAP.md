@@ -348,6 +348,7 @@ export interface TranscriptionResultInfo {
 export interface Speaker {
   id: string;                  // provider speaker id, e.g. 'speaker_0'
   label: string;               // user-editable; default 'Speaker 1', 'Speaker 2', …
+  number?: number;             // 1-based position when the transcript was made, once a merge has changed it (D72)
 }
 
 export interface Word {
@@ -443,6 +444,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ Built (2026-12-15, D66). Verify passes on a real resource from the app's own origin (FY1 in part). The rest of live checks FY1–FY8 and the manual rows MF1–MF8 open; colleagues get it once FY1–FY4 pass |
 | 43 | [API keys in Windows Credential Manager (desktop app)](phases/43-credential-manager.md) | 24, 34, 42 | – | ◐ In progress (Tasks 1 to 8 done 2026-12-16, D67; live checks left) |
 | 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ☐ Not started (planned 2026-12-17). Its first task, a probe the maintainer runs from `file://`, gates the rest |
+| 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

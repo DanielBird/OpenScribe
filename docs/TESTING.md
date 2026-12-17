@@ -18,6 +18,7 @@ The e2e specs in `tests/e2e/`:
 | `transcribe` | Run, progress, errors (401, 429), Cancel, rename, reload and autosave. A run carries on while Home is shown. |
 | `export` | `.docx` downloads (Original, English, renamed speakers). |
 | `edit` | Edit text: nothing moves when it turns on or off (1280 and 375 px), saved across a reload, Enter then Tab, Escape, a multi-line paste and Ctrl+Z, the `.docx`, and an English translation left unchanged. |
+| `speaker` | Giving a turn to another speaker, by mouse and keyboard; a speaker's circle; merging speakers with the same name, its undo, the `.docx` and a reload; the merge icon moves no field (1280 to 320 px). |
 | `replace` | Phase 38, Find and replace on Output (a fixture with *Anna* in three turns and *Annabel* in a fourth): a selection filling **Find**, the list, **Next** and **Replace** (a skipped match stays), **Replace all** and its Cancel, the text and words saved and still there after a reload, and the `.docx`; the keyboard (Enter is Next, the list one Tab stop, Escape back to the button); the English view changing only the English, and the Original marking those turns *Changed since translation*; in a project, the session file's text and words without the name, and the summary out of date. |
 | `translate` | Claude and Gemini translation (Gemini streamed, Phase 19), batches, Resume, Cancel, reload. A Spanish transcript named in the header, the prompt, the version toggle and the file name (Phase 26). An interview in English and German, detected as English (D68). |
 | `playback` | Click to play, highlight, Follow, re-attach after reload, unplayable formats. |
@@ -275,6 +276,15 @@ as before.
 Searching is a small part of it: `findMatches` takes about 3 ms for the 1,545 matches and their snippets 1.5 ms (in
 Node). The rest is the list: 139 ms at 1× until its rows got `content-visibility: auto`, so rows out of view aren't
 laid out until they're scrolled to.
+
+Merging speakers, added in Phase 45 (2026-12-17, the same PC, in Edge):
+
+| Measure | Target | 1× CPU | 4× CPU |
+|---|---|---|---|
+| Merge two of the four speakers (click → their turns painted) | < 300 ms | 103–130 ms | 785 ms |
+
+The PC was slow that day, with `main` as with this phase: on both, the slowest rename was mostly over 100 ms, the slowest edit
+keystroke 120 ms or more, and Find's list took about 250 ms. So `test:perf` failed on those targets on both.
 
 ### Corpus search
 

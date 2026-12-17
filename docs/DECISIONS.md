@@ -1538,7 +1538,7 @@ summarise them.
   - The English stays current, as it depends only on the text (D39). A summary in a project becomes out of date, as after
     a rename.
   - A speaker left without turns stays under **Speakers** and in the list, so a turn can be given back. The Word file's
-    Speakers line leaves them out.
+    Speakers line leaves them out. *A merge removes speakers from the list: D72.*
   - The list opens over the name, with the current speaker's text exactly on it (maintainer, 2026-12-17). Near the
     window's edge it is cut off and scrolls instead of moving. The current speaker is in bold and blue, without a tick.
   - Neighbouring turns of one speaker aren't merged, and new speakers can't be added (future.md F3).
@@ -1555,3 +1555,18 @@ summarise them.
   - It pauses **Follow playback** as scrolling by hand does, or the list would go back at the next turn. The next play or
     turn click resumes it.
   - A speaker left without turns (D69) has a plain circle.
+
+### D72 — Speakers with the same name can be merged (2026-12-17; Phase 45)
+- **Decision** (maintainer): under **Speakers** on Output, an icon appears beside a name that two or more speakers share. Clicking it
+  gives all their turns to the first of them and removes the others. Each shared name has its own icon. It can be undone until the next
+  merge or until the user leaves Output.
+- **Why:** engines sometimes report one person as several speakers, and giving turns over one at a time (D69) is too slow.
+- **Consequences:**
+  - Sharing a name does nothing by itself: two people can have the same one.
+  - Upper and lower case and extra spaces are ignored; accents aren't.
+  - The other speakers keep their default name and colour: `Speaker.number`, optional, written only by a merge (D18, D38).
+  - The English stays current (D39). A summary in a project becomes out of date, as after a rename.
+  - Which turns came from whom isn't saved, so a merge can't be undone later.
+  - Merging two of the four speakers of a 3-hour transcript takes about 100 to 130 ms (docs/TESTING.md). Its target is 300 ms, not
+    a rename's 100 ms: it is one click, not a keystroke.
+  - Neighbouring turns of the merged speaker aren't joined (future.md F3).

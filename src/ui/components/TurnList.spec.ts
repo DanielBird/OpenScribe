@@ -39,6 +39,12 @@ describe('TurnList', () => {
     expect(colors[2]).toBe(colors[0]);
   });
 
+  it('keeps the colour of a speaker who has moved up the list in a merge (D72)', () => {
+    const speakers = [doc.speakers[0]!, { ...doc.speakers[1]!, number: 3 }];
+    const wrapper = mount(TurnList, { props: { turns: doc.turns, speakers } });
+    expect(wrapper.findAll('.turn')[1]!.attributes('style')).toContain('var(--speaker-3)');
+  });
+
   it('shows timestamps as text until playback is available', () => {
     const wrapper = mount(TurnList, { props: { turns: doc.turns, speakers: doc.speakers } });
     expect(wrapper.findAll('button')).toHaveLength(0);

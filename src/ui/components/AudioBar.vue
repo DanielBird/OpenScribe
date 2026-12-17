@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue
 import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useConfirm } from '../composables/useConfirm';
-import { speakerColor } from '../speakerColor';
+import { colorOfSpeaker } from '../speakerColor';
 import ConfirmDialog from './ConfirmDialog.vue';
 import FileDrop from './FileDrop.vue';
 
@@ -23,9 +23,10 @@ const activeSpeaker = computed(() => {
   const turn = doc?.turns.find((t) => t.id === playback.activeTurnId);
   if (!doc || !turn) return null;
   const index = doc.speakers.findIndex((s) => s.id === turn.speakerId);
+  const speaker = doc.speakers[index];
   return {
-    label: doc.speakers[index]?.label ?? turn.speakerId,
-    color: index === -1 ? 'transparent' : speakerColor(index),
+    label: speaker?.label ?? turn.speakerId,
+    color: speaker ? colorOfSpeaker(speaker, index) : 'transparent',
   };
 });
 

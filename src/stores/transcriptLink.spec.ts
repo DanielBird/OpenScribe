@@ -237,6 +237,26 @@ describe('saving to the folder', () => {
     });
   });
 
+  it('saves merged speakers to the file, and Reload drops the undo (D72)', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    const kept = doc.speakers[0]!;
+    transcript.renameSpeaker('speaker_0', 'Anna');
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    transcript.mergeSpeakers('speaker_0');
+    await transcript.flush();
+    expect(fileDoc(folder).speakers).toEqual([{ ...kept, label: 'Anna' }]);
+    expect(new Set(fileDoc(folder).turns.map((t) => t.speakerId))).toEqual(new Set([kept.id]));
+
+    folder.put(path, transcriptFileText(relabelled(doc, 'Theirs')));
+    transcript.renameSpeaker('speaker_0', 'Mine');
+    await transcript.flush();
+    expect(transcript.mergeUndo).not.toBeNull();
+    await transcript.resolveConflict('reload');
+    expect(transcript.doc!.speakers).toHaveLength(2);
+    expect(transcript.mergeUndo).toBeNull();
+  });
+
   it('stops at a file someone else changed; Keep mine overwrites theirs', async () => {
     const folder = memoryFolder('P', projectFiles([doc]));
     const { transcript } = await openLinked(folder);

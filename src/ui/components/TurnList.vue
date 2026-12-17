@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Speaker, Turn } from '../../domain/transcript';
-import { speakerColor } from '../speakerColor';
+import { colorOfSpeaker } from '../speakerColor';
 import TurnItem, { type SpeakerChoice } from './TurnItem.vue';
 
 // The transcript, one item per speaker turn. A 3-hour recording has about 2000 turns: v-memo
@@ -51,7 +51,7 @@ const emit = defineEmits<{
 const speakerInfo = computed(() => {
   const info = new Map<string, SpeakerChoice>();
   props.speakers.forEach((s, i) =>
-    info.set(s.id, { id: s.id, label: s.label, color: speakerColor(i) }),
+    info.set(s.id, { id: s.id, label: s.label, color: colorOfSpeaker(s, i) }),
   );
   return info;
 });

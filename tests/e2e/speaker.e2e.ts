@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import { expect, goToGlossary, mockElevenLabs, ok, openApp, reloadApp, run, test } from './helpers';
 
 // The speaker's name in each turn is a drop-down of the transcript's speakers (DECISIONS D69). A speaker's circle under
-// Speakers goes to their first turn (D71).
+// Speakers goes to their first turn (D71). Speakers given the same name can be merged (D72).
 
 const turn = (page: Page, i: number) => page.locator('li.turn').nth(i);
 const speakerName = (page: Page, i: number) => turn(page, i).locator('.speaker');
@@ -185,3 +185,108 @@ test("a speaker's circle goes to their first turn, by mouse and keyboard, again 
   await expect(first).toBeFocused();
   await expect(first.getByRole('textbox')).toBeVisible();
 });
+
+// --- Merging speakers with the same name (D72) ------------------------------------------------------
+
+const nameField = (page: Page, i: number) =>
+  page.getByRole('textbox', { name: `Name for Speaker ${i}` });
+const turnNames = async (page: Page) =>
+  (await page.locator('li.turn .speaker').allTextContents()).map((name) => name.trim());
+const turnColors = (page: Page) =>
+  page
+    .locator('li.turn')
+    .evaluateAll((els) =>
+      els.map((el) => (el as HTMLElement).style.getPropertyValue('--turn-color')),
+    );
+
+test('speakers given the same name are merged, undone, merged by keyboard, saved and exported', async ({
+  page,
+}, testInfo) => {
+  await transcribe(page, 'three-speakers-en', 8);
+  const names = await turnNames(page);
+  const colors = await turnColors(page);
+  const panelNames = () =>
+    page
+      .locator('.speaker-panel input')
+      .evaluateAll((els) =>
+        els.map((el) => (el as HTMLInputElement).value || (el as HTMLInputElement).placeholder),
+      );
+  const merge = page.getByRole('button', { name: 'Merge 2 speakers named Anna' });
+  const undo = page.getByRole('button', { name: 'Undo merging Anna' });
+
+  await nameField(page, 1).fill('Anna');
+  await expect(merge).toHaveCount(0);
+  await nameField(page, 2).pressSequentially('anna');
+  await merge.click();
+
+  // Speakers 1 and 2 are Anna, in her colour. Speaker 3 keeps name and colour.
+  const isAnna = (name: string) => name !== 'Speaker 3';
+  const annaColor = colors[names.indexOf('Speaker 1')]!;
+  const mergedNames = names.map((name) => (isAnna(name) ? 'Anna' : name));
+  expect(await turnNames(page)).toEqual(mergedNames);
+  expect(await turnColors(page)).toEqual(
+    names.map((name, i) => (isAnna(name) ? annaColor : colors[i])),
+  );
+  expect(await panelNames()).toEqual(['Anna', 'Speaker 3']);
+  await expect(page.locator('.transcript-header')).toContainText('2 speakers');
+  await expect(nameField(page, 1)).toBeFocused();
+  await expect(merge).toHaveCount(0);
+
+  await undo.click();
+  expect(await panelNames()).toEqual(['Anna', 'anna', 'Speaker 3']);
+  expect(await turnColors(page)).toEqual(colors);
+
+  // From the field, Tab goes to the icon.
+  await nameField(page, 2).focus();
+  await page.keyboard.press('Tab');
+  await expect(merge).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await panelNames()).toEqual(['Anna', 'Speaker 3']);
+
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download .docx' }).click();
+  const path = testInfo.outputPath('transcript.docx');
+  await (await downloading).saveAs(path);
+  const zip = await JSZip.loadAsync(readFileSync(path));
+  const xml = await zip.file('word/document.xml')!.async('string');
+  expect(xml.match(/Anna: /g)).toHaveLength(names.filter(isAnna).length);
+  expect(xml).toContain('Anna, Speaker 3');
+
+  await reloadApp(page);
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('li.turn')).toHaveCount(8);
+  expect(await turnNames(page)).toEqual(mergedNames);
+  expect((await turnColors(page))[names.indexOf('Speaker 3')]).toBe(
+    colors[names.indexOf('Speaker 3')],
+  );
+  await expect(undo).toHaveCount(0);
+});
+
+for (const width of [1280, 600, 375, 320]) {
+  test(`the merge icon moves no field and fits the window (${width}px wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await transcribe(page, 'three-speakers-en', 8);
+    const fields = () =>
+      page.locator('.speaker-panel input').evaluateAll((els) =>
+        els.map((el) => {
+          const { x, y, width: w } = el.getBoundingClientRect();
+          return [x, y, w];
+        }),
+      );
+    const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
+    const widthBefore = await pageWidth();
+    await nameField(page, 1).fill('Anna');
+    for (const i of [2, 3]) {
+      const before = await fields();
+      await nameField(page, i).fill('Anna');
+      const icon = page.getByRole('button', { name: `Merge ${i} speakers named Anna` });
+      await expect(icon).toBeInViewport({ ratio: 1 });
+      expect(await fields()).toEqual(before);
+      const box = (await icon.boundingBox())!;
+      const [x, y] = before[i - 1]!;
+      expect(box.x).toBeGreaterThan(x!);
+      expect(Math.abs(box.y - y!)).toBeLessThan(40);
+    }
+    expect(await pageWidth()).toBe(widthBefore);
+  });
+}

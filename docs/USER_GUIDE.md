@@ -128,6 +128,8 @@ move between pages.
 - Rename speakers under **Speakers**, for example "Speaker 1" → "Interviewer". The names are used everywhere,
   including the Word file. Click the circle beside a name to go to that speaker's first turn.
 - If a turn has the wrong speaker, click the name beside it and choose another. Only that turn changes.
+- If one person appears as several speakers, give them the same name under **Speakers** and click the merge icon that
+  appears beside it. **Undo merge** takes its place until you leave the page.
 - **Download .docx** saves a Word file. If there is a translation, you choose Original or English.
 
 DeScribe keeps your **latest** transcript in the browser. After a reload, Setup offers it under **Last transcript**:

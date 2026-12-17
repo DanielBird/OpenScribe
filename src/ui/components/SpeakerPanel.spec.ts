@@ -1,9 +1,9 @@
-import { mount, type VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
-import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { makeDoc, makeLargeDoc, withTranslation } from '../../testing/transcriptDoc';
 import SpeakerPanel from './SpeakerPanel.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -126,6 +126,96 @@ describe('SpeakerPanel', () => {
       await wrapper.vm.$nextTick();
       expect(circles()).toHaveLength(1);
       expect(wrapper.findAll('.swatch')).toHaveLength(2);
+    });
+  });
+
+  describe('merging speakers with the same name (D72)', () => {
+    const mergeButtons = () => wrapper!.findAll('button.merge');
+    const buttonNames = () => mergeButtons().map((b) => b.attributes('aria-label'));
+    const rowOf = (button: DOMWrapper<Element>) =>
+      wrapper!.findAll('.row').findIndex((row) => row.element.contains(button.element));
+    const status = () => wrapper!.get('[role="status"]').text();
+
+    /** Ten turns that go round speakers with these names. */
+    async function open(...names: string[]) {
+      const doc = makeLargeDoc(10, names.length);
+      const speakers = doc.speakers.map((s, i) => ({ ...s, label: names[i]! }));
+      await useTranscriptStore().setDoc({ ...doc, speakers });
+      wrapper = mount(SpeakerPanel, { attachTo: document.body });
+    }
+
+    it('offers it while two names are the same, beside the last', async () => {
+      await open('Speaker 1', 'Speaker 2', 'Speaker 3');
+      expect(mergeButtons()).toHaveLength(0);
+
+      await inputs()[2]!.setValue('Anna');
+      await inputs()[0]!.setValue('Ann');
+      expect(mergeButtons()).toHaveLength(0);
+      expect(status()).toBe('');
+      await inputs()[0]!.setValue('Anna');
+      expect(buttonNames()).toEqual(['Merge 2 speakers named Anna']);
+      expect(rowOf(mergeButtons()[0]!)).toBe(2);
+      expect(status()).toBe('2 speakers are named Anna');
+
+      await inputs()[0]!.setValue('Anna B');
+      expect(mergeButtons()).toHaveLength(0);
+      expect(status()).toBe('');
+    });
+
+    it('merges one name at a time, and goes to the name that is left', async () => {
+      await open('Anna', 'Ben', 'Anna', 'Ben', 'Speaker 5');
+      expect(buttonNames()).toEqual(['Merge 2 speakers named Anna', 'Merge 2 speakers named Ben']);
+      await mergeButtons()[0]!.trigger('click');
+      await flushPromises();
+
+      expect(inputs().map((i) => i.element.value)).toEqual(['Anna', 'Ben', 'Ben', '']);
+      expect(inputs().map((i) => i.attributes('placeholder'))).toEqual([
+        'Speaker 1',
+        'Speaker 2',
+        'Speaker 4',
+        'Speaker 5',
+      ]);
+      expect(wrapper!.findAll('.swatch').map((s) => s.attributes('style'))).toEqual([
+        '--swatch-color: var(--speaker-1);',
+        '--swatch-color: var(--speaker-2);',
+        '--swatch-color: var(--speaker-4);',
+        '--swatch-color: var(--speaker-5);',
+      ]);
+      expect(wrapper!.findAll('.count').map((c) => c.text())).toEqual([
+        '4 turns',
+        '2 turns',
+        '2 turns',
+        '2 turns',
+      ]);
+      expect(document.activeElement).toBe(inputs()[0]!.element);
+      expect(status()).toBe('Merged');
+      expect(buttonNames()).toEqual(['Undo merging Anna', 'Merge 2 speakers named Ben']);
+    });
+
+    it('undoes the merge, from beside the merged speaker', async () => {
+      await open('Speaker 1', 'Anna', 'Anna');
+      await mergeButtons()[0]!.trigger('click');
+      await flushPromises();
+      expect(rowOf(mergeButtons()[0]!)).toBe(1);
+
+      await mergeButtons()[0]!.trigger('click');
+      await flushPromises();
+      expect(labels()).toEqual(['Speaker 1', 'Anna', 'Anna']);
+      expect(buttonNames()).toEqual(['Merge 2 speakers named Anna']);
+      expect(document.activeElement).toBe(inputs()[1]!.element);
+      expect(status()).toBe('Merge undone');
+    });
+
+    it('offers no undo once the panel has gone', async () => {
+      await open('Anna', 'Anna');
+      await mergeButtons()[0]!.trigger('click');
+      wrapper!.unmount();
+      expect(useTranscriptStore().mergeUndo).toBeNull();
+    });
+
+    it('starts open when there are speakers to merge', async () => {
+      await open('Anna', 'Anna');
+      expect(wrapper!.get('details').attributes('open')).toBeDefined();
     });
   });
 });

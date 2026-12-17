@@ -153,6 +153,17 @@ test('Output with a playing transcript and a translation, and its dialogs', asyn
   await page.keyboard.press('Escape');
   await expectAccessible(page, testInfo, 'Output, speaker list closed');
 
+  await page.getByLabel('Name for Speaker 1').fill('Anna');
+  await page.getByLabel('Name for Speaker 2').fill('Anna');
+  await expect(page.getByRole('button', { name: 'Merge 2 speakers named Anna' })).toBeVisible();
+  await expectAccessible(page, testInfo, 'Output, speakers to merge');
+  await page.getByRole('button', { name: 'Merge 2 speakers named Anna' }).click();
+  await expect(page.getByRole('button', { name: 'Undo merging Anna' })).toBeVisible();
+  await expectAccessible(page, testInfo, 'Output, speakers merged');
+  await page.getByRole('button', { name: 'Undo merging Anna' }).click();
+  await page.getByLabel('Name for Speaker 1').fill('');
+  await page.getByLabel('Name for Speaker 2').fill('');
+
   await page.getByRole('button', { name: 'Translate to English' }).click();
   const translateDialog = page.getByRole('dialog', { name: 'Translate to English' });
   await expect(translateDialog).toBeVisible();

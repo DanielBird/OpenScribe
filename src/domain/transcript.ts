@@ -53,6 +53,11 @@ export interface TranscriptionResultInfo {
 export interface Speaker {
   id: string; // provider speaker id, e.g. 'speaker_0'
   label: string; // user-editable; default 'Speaker 1', 'Speaker 2', …
+  /**
+   * 1-based: which speaker this was when the transcript was made. Only there once a merge has moved them up the list
+   * (DECISIONS.md D72); otherwise it is the position in `speakers`. Read it with `speakerNumber()`.
+   */
+  number?: number;
 }
 
 export interface Word {

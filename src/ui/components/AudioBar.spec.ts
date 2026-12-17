@@ -128,6 +128,16 @@ describe('AudioBar', () => {
       );
     });
 
+    it('keeps the colour of a speaker who has moved up the list in a merge (D72)', async () => {
+      await withAudio();
+      const store = useTranscriptStore();
+      const speakers = store.doc!.speakers.map((s, i) => (i === 1 ? { ...s, number: 3 } : s));
+      await store.setDoc({ ...store.doc!, speakers });
+      usePlaybackStore().seekTo(store.doc!.turns[1]!.start);
+      await flushPromises();
+      expect(wrapper!.get('.speaker').attributes('style')).toContain('var(--speaker-3)');
+    });
+
     it('offers no replacement for a matching recording', async () => {
       await withAudio();
       expect(button('Choose another file…')).toBeUndefined();

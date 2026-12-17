@@ -228,6 +228,89 @@ describe('transcript store', () => {
     });
   });
 
+  describe('mergeSpeakers', () => {
+    /** The two-speaker transcript, with a third who has t5, and the first two both called Anna. */
+    async function withTwoAnnas() {
+      const store = useTranscriptStore();
+      const doc = makeDoc();
+      await store.setDoc({
+        ...doc,
+        speakers: [
+          { id: 'speaker_0', label: 'Anna' },
+          { id: 'speaker_1', label: 'Anna' },
+          { id: 'speaker_2', label: 'Speaker 3' },
+        ],
+        turns: doc.turns.map((t) => (t.id === 't5' ? { ...t, speakerId: 'speaker_2' } : t)),
+      });
+      save.mockClear();
+      return store;
+    }
+
+    it('merges, is saved once, 500 ms later, and loads again (D72)', async () => {
+      useFakeTimeouts();
+      const store = await withTwoAnnas();
+      store.mergeSpeakers('speaker_1');
+      expect(store.doc!.speakers).toEqual([
+        { id: 'speaker_0', label: 'Anna' },
+        { id: 'speaker_2', label: 'Speaker 3', number: 3 },
+      ]);
+      expect(save).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+      expect(save).toHaveBeenCalledOnce();
+      vi.useRealTimers();
+      await store.flush();
+      await expect(idb.loadLastTranscript()).resolves.toEqual(store.doc);
+    });
+
+    it("clearing a name afterwards restores the speaker's own default", async () => {
+      const store = await withTwoAnnas();
+      store.mergeSpeakers('speaker_0');
+      store.renameSpeaker('speaker_2', 'Ben');
+      store.renameSpeaker('speaker_2', '');
+      expect(store.doc!.speakers[1]!.label).toBe('Speaker 3');
+    });
+
+    it('does nothing when nobody shares the name', async () => {
+      const store = await withTwoAnnas();
+      const doc = store.doc;
+      store.mergeSpeakers('speaker_2');
+      expect(store.doc).toBe(doc);
+      expect(store.mergeUndo).toBeNull();
+    });
+
+    it('can be undone once, and the undo is saved', async () => {
+      useFakeTimeouts();
+      const store = await withTwoAnnas();
+      const doc = store.doc;
+      store.mergeSpeakers('speaker_0');
+      store.undoMergeSpeakers();
+      expect(store.doc).toEqual(doc);
+      expect(store.mergeUndo).toBeNull();
+      const undone = store.doc;
+      store.undoMergeSpeakers();
+      expect(store.doc).toBe(undone);
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+      expect(save.mock.lastCall?.[0].speakers).toHaveLength(3);
+    });
+
+    it('cannot be undone after leaving Output, or with another transcript or none', async () => {
+      const store = await withTwoAnnas();
+      const doc = store.doc!;
+      const forget: (() => unknown)[] = [
+        () => store.forgetMerge(),
+        () => store.setDoc(makeDoc()),
+        () => store.clear(),
+      ];
+      for (const act of forget) {
+        await store.setDoc(doc);
+        store.mergeSpeakers('speaker_0');
+        expect(store.mergeUndo).not.toBeNull();
+        await act();
+        expect(store.mergeUndo).toBeNull();
+      }
+    });
+  });
+
   describe('editTurnText', () => {
     it('replaces only the edited turn, keeping its words, times and speaker', async () => {
       const store = useTranscriptStore();

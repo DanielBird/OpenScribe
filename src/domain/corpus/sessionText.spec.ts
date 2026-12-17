@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mergeSameName } from '../speakers';
 import {
   makeDoc,
   TEST_TRANSLATION_TEXTS,
@@ -161,6 +162,16 @@ describe('transcriptHash', () => {
   it('changes when a turn moves to another speaker', () => {
     const turns = doc.turns.map((t, i) => (i === 0 ? { ...t, speakerId: 'speaker_1' } : t));
     expect(transcriptHash({ ...doc, turns })).not.toBe(base);
+  });
+
+  it('changes when speakers are merged, but not with the number a merge gives the others (D72)', () => {
+    const speakers = doc.speakers.map((s) => ({ ...s, label: 'Anna' }));
+    const before = { ...doc, speakers };
+    expect(transcriptHash(mergeSameName(before, 'speaker_0')!.doc)).not.toBe(
+      transcriptHash(before),
+    );
+    const numbered = doc.speakers.map((s, i) => ({ ...s, number: i + 2 }));
+    expect(transcriptHash({ ...doc, speakers: numbered })).toBe(base);
   });
 
   it('changes with a new or different translation', () => {

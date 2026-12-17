@@ -3,7 +3,6 @@ import { computed, ref, shallowRef, toRaw, watch } from 'vue';
 import { transcriptHash } from '../domain/corpus/sessionText';
 import {
   cleanTurnText,
-  defaultSpeakerLabel,
   type Translation,
   type TranscriptDoc,
   type TranscriptVersion,
@@ -15,6 +14,7 @@ import {
   replaceInWords,
   type TextMatch,
 } from '../domain/replace';
+import { defaultNameOf, mergeSameName, undoMerge, type MergeUndo } from '../domain/speakers';
 import { staleTurnIds as staleTurnIdsOf, turnSourceHashes } from '../domain/translation';
 import { FOLDER_MESSAGES, FolderError, type FileStat } from '../storage/folder';
 import {
@@ -43,6 +43,8 @@ export const useTranscriptStore = defineStore('transcript', () => {
   const view = ref<TranscriptVersion>('original');
   /** The turn Output scrolls to and marks once it shows the transcript (a quote's **Open**, a speaker's circle); Output clears it. */
   const revealTurnId = ref<string | null>(null);
+  /** The last merge of speakers, while it can be undone (DECISIONS.md D72). Never saved. */
+  const mergeUndo = shallowRef<MergeUndo | null>(null);
   /** True when the last save failed: the transcript lasts only for this tab. */
   const saveFailed = ref(false);
 
@@ -161,6 +163,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     doc.value = next;
     view.value = 'original';
     revealTurnId.value = null;
+    mergeUndo.value = null;
     return saveNow();
   }
 
@@ -182,9 +185,10 @@ export const useTranscriptStore = defineStore('transcript', () => {
     const current = doc.value;
     if (!current) return;
     const index = current.speakers.findIndex((s) => s.id === speakerId);
-    if (index === -1) return;
-    const nextLabel = label.trim() || defaultSpeakerLabel(index);
-    if (current.speakers[index]?.label === nextLabel) return;
+    const speaker = current.speakers[index];
+    if (!speaker) return;
+    const nextLabel = label.trim() || defaultNameOf(speaker, index);
+    if (speaker.label === nextLabel) return;
 
     doc.value = {
       ...current,
@@ -210,6 +214,33 @@ export const useTranscriptStore = defineStore('transcript', () => {
     turns[index] = { ...turn, speakerId };
     doc.value = { ...current, turns };
     scheduleSave();
+  }
+
+  /**
+   * Merges everyone who has this speaker's name into the first of them (DECISIONS.md D72). Does nothing if nobody
+   * shares it. The merge can be undone until the next one, or until `forgetMerge`. The save is debounced.
+   */
+  function mergeSpeakers(speakerId: string): void {
+    const merged = doc.value && mergeSameName(doc.value, speakerId);
+    if (!merged) return;
+    doc.value = merged.doc;
+    mergeUndo.value = merged.undo;
+    scheduleSave();
+  }
+
+  /** Takes the last merge back, keeping what has changed since. The save is debounced. */
+  function undoMergeSpeakers(): void {
+    const undo = mergeUndo.value;
+    mergeUndo.value = null;
+    const before = doc.value && undo && undoMerge(doc.value, undo);
+    if (!before) return;
+    doc.value = before;
+    scheduleSave();
+  }
+
+  /** The last merge can't be undone any more: the user has left Output. */
+  function forgetMerge(): void {
+    mergeUndo.value = null;
   }
 
   /**
@@ -346,6 +377,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     doc.value = null;
     view.value = 'original';
     revealTurnId.value = null;
+    mergeUndo.value = null;
     saveFailed.value = false;
     return clearLastTranscript();
   }
@@ -424,6 +456,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
       folder.cancelWait();
       docVersion++;
       doc.value = read.doc;
+      mergeUndo.value = null;
       if (!read.doc.translations.en) view.value = 'original';
       setLink({ ...link, stat: read.stat });
       folder.reset();
@@ -514,6 +547,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     doc,
     view,
     revealTurnId,
+    mergeUndo,
     saveFailed,
     hasAutosave,
     autosaveInfo,
@@ -528,6 +562,9 @@ export const useTranscriptStore = defineStore('transcript', () => {
     setTranslation,
     renameSpeaker,
     setTurnSpeaker,
+    mergeSpeakers,
+    undoMergeSpeakers,
+    forgetMerge,
     editTurnText,
     replaceMatches,
     showTurn,

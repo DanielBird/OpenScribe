@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue';
-import { defaultSpeakerLabel, type Speaker } from '../../domain/transcript';
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
+import { defaultNameOf, sharedNames } from '../../domain/speakers';
+import type { Speaker } from '../../domain/transcript';
 import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
-import { speakerColor } from '../speakerColor';
+import IconMerge from '../icons/IconMerge.vue';
+import IconUndo from '../icons/IconUndo.vue';
+import { colorOfSpeaker } from '../speakerColor';
 
 // Speaker names (DECISIONS.md D8). Each rename applies on every keystroke, so the turns update as
 // the user types. A field showing the default name is left empty, with the default as placeholder.
 // A speaker's circle goes to their first turn (D71).
+// Speakers with the same name can be merged, with an icon beside the last of them, and that undone (D72).
 const transcript = useTranscriptStore();
 const playback = usePlaybackStore();
 const id = useId();
 
 const speakers = computed(() => transcript.doc?.speakers ?? []);
 
-// Collapsed when the user has already named a speaker. Read once, so renaming doesn't close it.
-const startOpen = speakers.value.every((s, i) => s.label === defaultSpeakerLabel(i));
+// Collapsed when the user has already named a speaker, unless there are some to merge. Read once, so renaming doesn't
+// close it.
+const startOpen =
+  speakers.value.every((s, i) => s.label === defaultNameOf(s, i)) ||
+  sharedNames(speakers.value).length > 0;
 // A rename replaces the doc but keeps its turns array, so the counts aren't recomputed per keystroke.
 const turns = computed(() => transcript.doc?.turns ?? []);
 const turnCounts = computed(() => {
@@ -30,7 +37,7 @@ const editingId = ref<string | null>(null);
 const draft = ref('');
 
 function shownName(speaker: Speaker, index: number): string {
-  return speaker.label === defaultSpeakerLabel(index) ? '' : speaker.label;
+  return speaker.label === defaultNameOf(speaker, index) ? '' : speaker.label;
 }
 
 function onFocus(speaker: Speaker, index: number): void {
@@ -55,19 +62,62 @@ function goToFirstTurn(speaker: Speaker): void {
   transcript.showTurn(first.id, transcript.view === 'en');
 }
 
+// --- Merging --------------------------------------------------------------------------------------
+
+/** The speakers of each shared name, by the id of the last of them: the row with the icon. */
+const merges = computed(
+  () => new Map(sharedNames(speakers.value).map((group) => [group.at(-1)!.id, group])),
+);
+const canUndo = (speaker: Speaker) =>
+  transcript.mergeUndo?.keptId === speaker.id && !merges.value.has(speaker.id);
+
+/** For screen readers: the icon may be in another row than the name being typed. */
+const status = ref('');
+const namesText = computed(() =>
+  [...merges.value.values()].map(
+    (group) => `${group.length} speakers are named ${group[0]!.label}`,
+  ),
+);
+watch(namesText, (now, before) => {
+  status.value = now.filter((text) => !before.includes(text)).join('. ');
+});
+
+const rows = useTemplateRef<HTMLUListElement>('rows');
+
+/** The icon clicked is gone: goes to the name of the speaker it was about, and says what happened. */
+async function afterMerge(speakerId: string, message: string): Promise<void> {
+  await nextTick();
+  const index = speakers.value.findIndex((s) => s.id === speakerId);
+  rows.value?.children[index]?.querySelector('input')?.focus();
+  status.value = message;
+}
+
+function merge(group: Speaker[]): void {
+  const kept = group[0]!.id;
+  transcript.mergeSpeakers(kept);
+  void afterMerge(kept, 'Merged');
+}
+
+function undoMerge(speaker: Speaker): void {
+  transcript.undoMergeSpeakers();
+  void afterMerge(speaker.id, 'Merge undone');
+}
+
+onBeforeUnmount(() => transcript.forgetMerge());
+
 const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 </script>
 
 <template>
   <details class="speaker-panel" :open="startOpen">
     <summary>Speakers</summary>
-    <ul class="rows">
+    <ul ref="rows" class="rows">
       <li v-for="(speaker, i) in speakers" :key="speaker.id" class="row">
         <button
           v-if="turnCounts.has(speaker.id)"
           type="button"
           class="swatch is-button"
-          :style="{ '--swatch-color': speakerColor(i) }"
+          :style="{ '--swatch-color': colorOfSpeaker(speaker, i) }"
           :aria-label="`Go to first turn of ${speaker.label}`"
           @click="goToFirstTurn(speaker)"
         >
@@ -76,11 +126,11 @@ const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
         <span
           v-else
           class="swatch"
-          :style="{ '--swatch-color': speakerColor(i) }"
+          :style="{ '--swatch-color': colorOfSpeaker(speaker, i) }"
           aria-hidden="true"
         />
         <label :for="`${id}-${i}`" class="visually-hidden">
-          Name for {{ defaultSpeakerLabel(i) }}
+          Name for {{ defaultNameOf(speaker, i) }}
         </label>
         <input
           :id="`${id}-${i}`"
@@ -88,15 +138,36 @@ const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
           type="text"
           autocomplete="off"
           spellcheck="false"
-          :placeholder="defaultSpeakerLabel(i)"
+          :placeholder="defaultNameOf(speaker, i)"
           :value="editingId === speaker.id ? draft : shownName(speaker, i)"
           @focus="onFocus(speaker, i)"
           @input="onInput(speaker, $event)"
           @blur="onBlur"
         />
         <span class="count">{{ turnsText(turnCounts.get(speaker.id) ?? 0) }}</span>
+        <button
+          v-if="merges.has(speaker.id)"
+          type="button"
+          class="merge"
+          :aria-label="`Merge ${merges.get(speaker.id)!.length} speakers named ${merges.get(speaker.id)![0]!.label}`"
+          @click="merge(merges.get(speaker.id)!)"
+        >
+          <IconMerge />
+          <span class="icon-tip" aria-hidden="true">Merge</span>
+        </button>
+        <button
+          v-else-if="canUndo(speaker)"
+          type="button"
+          class="merge"
+          :aria-label="`Undo merging ${speaker.label}`"
+          @click="undoMerge(speaker)"
+        >
+          <IconUndo />
+          <span class="icon-tip" aria-hidden="true">Undo merge</span>
+        </button>
       </li>
     </ul>
+    <span class="visually-hidden" role="status" aria-live="polite">{{ status }}</span>
   </details>
 </template>
 
@@ -135,9 +206,9 @@ summary::after {
 .rows {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-2) var(--space-6);
   margin: var(--space-2) 0 0;
-  padding: 0;
+  padding: 0 var(--space-4) 0 0; /* with the page's margin, room for the icon of a row that ends there */
   list-style: none;
 }
 
@@ -205,6 +276,32 @@ summary::after {
 .count {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+}
+
+/* Merge, or its undo. It takes no room in the row but hangs in the gap to the next (24px + the row's gap), so the field
+   being typed in stays where it is when the icon appears. 5px to the left, clear of the next circle's target. */
+.merge {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline: -5px calc(5px - 24px - var(--space-2));
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.merge:hover {
+  background: var(--color-surface);
+}
+
+.merge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
