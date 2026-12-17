@@ -144,8 +144,14 @@ test('Output with a playing transcript and a translation, and its dialogs', asyn
 }, testInfo) => {
   await mockAnthropic(page);
   await transcribe(page);
-  await page.locator('li.turn').nth(1).getByRole('button').click();
+  await page.getByRole('button', { name: 'Play from 00:00:03' }).click();
   await expectAccessible(page, testInfo, 'Output, playing');
+
+  await page.locator('li.turn').first().getByRole('button', { name: 'Speaker 1' }).click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await expectAccessible(page, testInfo, 'Output, choosing a speaker');
+  await page.keyboard.press('Escape');
+  await expectAccessible(page, testInfo, 'Output, speaker list closed');
 
   await page.getByRole('button', { name: 'Translate to English' }).click();
   const translateDialog = page.getByRole('dialog', { name: 'Translate to English' });

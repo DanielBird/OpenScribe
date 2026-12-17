@@ -122,9 +122,13 @@ test('Enter finishes a turn, Tab goes on from it, and Escape puts the text back'
   await expect(first).not.toBeFocused();
   await expect(first).toHaveValue(`${T1} Willkommen!`);
 
-  // Tab goes on from the turn just finished: the next turn's timestamp, then its box.
+  // Tab goes on from the turn just finished: the next turn's timestamp, its speaker, then its box.
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Play from 00:00:03' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(
+    page.locator('li.turn').nth(1).getByRole('button', { name: 'Speaker 2' }),
+  ).toBeFocused();
   await page.keyboard.press('Tab');
   const second = box(page, 'Speaker 2, 00:00:03');
   await expect(second).toBeFocused();

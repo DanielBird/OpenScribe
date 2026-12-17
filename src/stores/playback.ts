@@ -33,7 +33,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   const playbackError = ref<string | null>(null);
   /** The persisted "Follow playback" choice. */
   const followPlayback = toRef(settings, 'followPlayback');
-  /** Set when the user scrolls with the wheel or touch while playing; the next turn click or play clears it. */
+  /** Set when the user goes elsewhere while playing (pauseFollowing); the next turn click or play clears it. */
   const followPaused = ref(false);
   /** No turn is highlighted until the recording has been played or sought. */
   const started = ref(false);
@@ -216,11 +216,13 @@ export const usePlaybackStore = defineStore('playback', () => {
     else el.pause();
   }
 
-  // Scrolling by hand while the recording plays means the user wants to read elsewhere: stop following.
-  // Programmatic scrolling (scrollIntoView) fires neither event.
-  const onManualScroll = () => {
+  /** Stops following until the next play or turn click: the user wants to read elsewhere. Only while playing. */
+  function pauseFollowing(): void {
     if (playing.value) followPaused.value = true;
-  };
+  }
+
+  // Scrolling by hand while the recording plays. Programmatic scrolling (scrollIntoView) fires neither event.
+  const onManualScroll = () => pauseFollowing();
   window.addEventListener('wheel', onManualScroll, { passive: true });
   window.addEventListener('touchmove', onManualScroll, { passive: true });
 
@@ -246,5 +248,6 @@ export const usePlaybackStore = defineStore('playback', () => {
     attachManual,
     seekTo,
     togglePlay,
+    pauseFollowing,
   };
 });

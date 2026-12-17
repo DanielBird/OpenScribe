@@ -6,6 +6,12 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Give a turn to another speaker:** on Output, click the speaker's name beside a turn and choose from the list. Only that
+  turn changes.
+- **Go to a speaker's first turn:** on Output, click the coloured circle beside their name under **Speakers**.
+
 ### Changed
 
 - **Remember keys on this computer** and **Forget all keys** now have their own section at the top of Settings,

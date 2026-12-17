@@ -25,7 +25,8 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 - Transcription with ElevenLabs `scribe_v2`: speakers, word timestamps, language auto or one of the 36 ElevenLabs
   transcribes most accurately, optional number of speakers, zero retention. Recordings up to 3 GB and 10 hours.
 - A glossary of project terms, sent to ElevenLabs as key terms.
-- The transcript by speaker turn: rename speakers, edit the text, click a turn to play the recording from there.
+- The transcript by speaker turn: rename speakers, give a turn to another speaker, edit the text, click a
+  turn to play the recording from there.
 - Translation to English with Claude or Gemini, and `.docx` export of the original or the English version.
 - The latest transcript is saved in the browser and reopens after a reload.
 - **Add to project…** saves the transcript to a project folder, translates it to English if needed, and summarises it.

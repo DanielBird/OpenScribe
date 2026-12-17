@@ -238,7 +238,7 @@ is slower, but our payloads (one transcript, a few translation batches) are smal
   - No change to the stored shape, so D18 doesn't apply.
   - An English translation is not updated or flagged when the original changes. Users translate again if needed.
     *Changed by D39: a turn changed since it was translated is marked, and only those turns are translated again.*
-  - Splitting, merging and reassigning turns, and undo across turns, stay in future.md F3.
+  - Splitting and merging turns, and undo across turns, stay in future.md F3. *Giving a turn to another speaker: D69.*
 
 ## Release 2: Projects (agreed with the product owner, 2026-10-15)
 
@@ -1527,3 +1527,31 @@ summarise them.
   - The translation prompt leaves out the source language when it is English, and the version switch, the export dialog and
     the Word file call the original just "Original", so the two versions don't share a name.
   - Transcripts saved before this keep the language that was reported.
+
+### D69 — A turn can be given to another speaker (2026-12-17)
+- **Decision** (maintainer): on Output, the speaker's name in each turn opens a list of the transcript's speakers.
+  Choosing one gives that turn, and only that turn, to them. It is there in both versions and while editing text, but not
+  when the transcript has one speaker.
+- **Why:** engines sometimes give a turn to the wrong person, and renaming under **Speakers** changes all their turns.
+- **Consequences:**
+  - `Turn.speakerId` is overwritten; the machine's choice isn't kept. The stored shape is the same, so D18 doesn't apply.
+  - The English stays current, as it depends only on the text (D39). A summary in a project becomes out of date, as after
+    a rename.
+  - A speaker left without turns stays under **Speakers** and in the list, so a turn can be given back. The Word file's
+    Speakers line leaves them out.
+  - The list opens over the name, with the current speaker's text exactly on it (maintainer, 2026-12-17). Near the
+    window's edge it is cut off and scrolls instead of moving. The current speaker is in bold and blue, without a tick.
+  - Neighbouring turns of one speaker aren't merged, and new speakers can't be added (future.md F3).
+  - Each name is a button, and only the turn whose list was opened last has a `<select>`: one in every turn doubled the
+    time a rename takes on a 3-hour transcript (D17). The buttons add about 70 ms to showing the first matches in
+    **Find and replace** there (about 140 ms, over the perf test's 100 ms target); accepted as too rare to matter.
+
+### D71 — A speaker's circle goes to their first turn (2026-12-17)
+- **Decision** (maintainer): under **Speakers** on Output, clicking a speaker's circle scrolls to their first turn, tints it
+  for a moment and focuses it, as a quote's **Open** does. Always the first turn, and nothing plays.
+- **Why:** to see who a speaker is before naming them.
+- **Consequences:**
+  - The version on screen and **Edit text** stay as they are.
+  - It pauses **Follow playback** as scrolling by hand does, or the list would go back at the next turn. The next play or
+    turn click resumes it.
+  - A speaker left without turns (D69) has a plain circle.

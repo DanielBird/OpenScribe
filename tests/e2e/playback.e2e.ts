@@ -80,6 +80,30 @@ test('clicking a turn plays from its start and highlights it; the highlight foll
   await expect(bar(page).locator('.speaker')).toHaveText('Speaker 2');
 });
 
+test("a speaker's circle goes to their first turn, and Follow doesn't pull the list back", async ({
+  page,
+}) => {
+  // Too short for the first turn and the last at once.
+  await page.setViewportSize({ width: 1000, height: 300 });
+  await transcribe(page);
+  await mute(page);
+  await playAt(page, '00:00:06', 6);
+
+  const circle = page.getByRole('button', { name: 'Go to first turn of Speaker 1' });
+  // A click from the page: Playwright's would first scroll to the circle, which a user does with the wheel.
+  await circle.evaluate((el: HTMLButtonElement) => el.click());
+  const first = turn(page, '00:00:00');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveClass(/is-revealed/);
+  await expect(first).toBeInViewport({ ratio: 1 });
+  expect((await media(page)).paused).toBe(false);
+
+  // The next turn plays, and the list stays where it is.
+  await expect(turn(page, '00:00:09')).toHaveAttribute('aria-current', 'true', { timeout: 6000 });
+  await page.waitForTimeout(600); // as long as a smooth scroll would need
+  await expect(first).toBeInViewport({ ratio: 1 });
+});
+
 test('clicking the text of a turn plays from its start', async ({ page }) => {
   await transcribe(page);
   await mute(page);

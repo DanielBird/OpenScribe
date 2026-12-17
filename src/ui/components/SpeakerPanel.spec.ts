@@ -1,8 +1,9 @@
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
-import { makeDoc } from '../../testing/transcriptDoc';
+import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
 import SpeakerPanel from './SpeakerPanel.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -21,6 +22,7 @@ describe('SpeakerPanel', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    usePlaybackStore().$dispose();
     useTranscriptStore().$dispose();
   });
 
@@ -83,5 +85,47 @@ describe('SpeakerPanel', () => {
     useTranscriptStore().renameSpeaker('speaker_1', 'Guest');
     wrapper = mount(SpeakerPanel);
     expect(inputs()[1]!.element.value).toBe('Guest');
+  });
+
+  describe("a speaker's circle", () => {
+    const circles = () => wrapper!.findAll('button.swatch');
+
+    it("asks for the speaker's first turn and pauses following", async () => {
+      const pause = vi.spyOn(usePlaybackStore(), 'pauseFollowing');
+      wrapper = mount(SpeakerPanel);
+      expect(circles().map((c) => c.attributes('aria-label'))).toEqual([
+        'Go to first turn of Speaker 1',
+        'Go to first turn of Speaker 2',
+      ]);
+      await circles()[1]!.trigger('click');
+      expect(useTranscriptStore().revealTurnId).toBe('t2');
+      expect(pause).toHaveBeenCalledOnce();
+      await circles()[0]!.trigger('click');
+      expect(useTranscriptStore().revealTurnId).toBe('t1');
+    });
+
+    it('keeps the version on screen', async () => {
+      const store = useTranscriptStore();
+      await store.setDoc(withTranslation(makeDoc()));
+      wrapper = mount(SpeakerPanel);
+      await circles()[1]!.trigger('click');
+      expect(store.view).toBe('original');
+      store.view = 'en';
+      await circles()[1]!.trigger('click');
+      expect(store.view).toBe('en');
+    });
+
+    it('goes by the speakers the turns have now, and is no button without a turn', async () => {
+      const store = useTranscriptStore();
+      wrapper = mount(SpeakerPanel);
+      store.setTurnSpeaker('t2', 'speaker_0');
+      await circles()[1]!.trigger('click');
+      expect(store.revealTurnId).toBe('t4');
+
+      store.setTurnSpeaker('t4', 'speaker_0');
+      await wrapper.vm.$nextTick();
+      expect(circles()).toHaveLength(1);
+      expect(wrapper.findAll('.swatch')).toHaveLength(2);
+    });
   });
 });

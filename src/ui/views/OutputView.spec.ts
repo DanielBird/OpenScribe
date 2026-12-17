@@ -398,6 +398,16 @@ describe('OutputView', () => {
     });
   });
 
+  it('gives a turn to the speaker chosen from its name (D69)', async () => {
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(makeDoc());
+    wrapper = mount(OutputView, { attachTo: document.body });
+    await wrapper.findAll('li.turn button.speaker')[0]!.trigger('click');
+    await wrapper.get('li.turn select').setValue('speaker_1');
+    expect(transcript.doc?.turns[0]?.speakerId).toBe('speaker_1');
+    expect(wrapper.findAll('li.turn .speaker')[0]!.text()).toBe('Speaker 2');
+  });
+
   describe('playback', () => {
     beforeEach(() => {
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audio');
@@ -409,7 +419,7 @@ describe('OutputView', () => {
       wrapper = mount(OutputView);
       expect(wrapper.findComponent(AudioBar).exists()).toBe(true);
       expect(wrapper.getComponent(TurnList).props('playable')).toBe(false);
-      expect(wrapper.find('li.turn button').exists()).toBe(false);
+      expect(wrapper.find('li.turn button.timestamp').exists()).toBe(false);
     });
 
     it('plays from the turn that is clicked', async () => {
@@ -423,7 +433,7 @@ describe('OutputView', () => {
       expect(list.props('playable')).toBe(true);
       expect(list.props('follow')).toBe(true);
 
-      await wrapper.findAll('li.turn button')[2]?.trigger('click');
+      await wrapper.findAll('li.turn button.timestamp')[2]?.trigger('click');
       expect(seek).toHaveBeenCalledExactlyOnceWith(makeDoc().turns[2]!.start);
     });
 

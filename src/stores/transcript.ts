@@ -41,7 +41,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   const doc = shallowRef<TranscriptDoc | null>(null);
   const view = ref<TranscriptVersion>('original');
-  /** The turn Output scrolls to and marks once it shows the transcript (a quote's **Open**); Output clears it. */
+  /** The turn Output scrolls to and marks once it shows the transcript (a quote's **Open**, a speaker's circle); Output clears it. */
   const revealTurnId = ref<string | null>(null);
   /** True when the last save failed: the transcript lasts only for this tab. */
   const saveFailed = ref(false);
@@ -190,6 +190,25 @@ export const useTranscriptStore = defineStore('transcript', () => {
       ...current,
       speakers: current.speakers.map((s, i) => (i === index ? { ...s, label: nextLabel } : s)),
     };
+    scheduleSave();
+  }
+
+  /**
+   * Gives one turn to another of the transcript's speakers (DECISIONS.md D69). Ignores an unknown turn or speaker, and
+   * the speaker it already has. Only that turn gets a new object. Its English stays current, as that depends only on the
+   * text (D39). A speaker left without turns stays in the list, so a turn can be given back. The save is debounced.
+   */
+  function setTurnSpeaker(turnId: string, speakerId: string): void {
+    const current = doc.value;
+    if (!current) return;
+    const index = current.turns.findIndex((t) => t.id === turnId);
+    const turn = current.turns[index];
+    if (!turn || turn.speakerId === speakerId) return;
+    if (!current.speakers.some((s) => s.id === speakerId)) return;
+
+    const turns = current.turns.slice();
+    turns[index] = { ...turn, speakerId };
+    doc.value = { ...current, turns };
     scheduleSave();
   }
 
@@ -508,6 +527,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     setDoc,
     setTranslation,
     renameSpeaker,
+    setTurnSpeaker,
     editTurnText,
     replaceMatches,
     showTurn,

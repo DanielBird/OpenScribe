@@ -44,9 +44,9 @@ segmentation (T3), and `getTranscriptionProvider()`.
 
 ## F3 — More transcript editing
 
-Turn text became editable in Phase 9 (DECISIONS D19). Still open:
+Turn text became editable in Phase 9 (DECISIONS D19), and a turn can be given to another speaker (D69). Still open:
 - Split and merge turns.
-- Reassign a turn to another speaker.
+- Add a speaker the engine missed.
 - Undo/redo across turns.
 - `originalText`: keep the machine text so a turn can be restored. This shares the schema v2 change with F1.
 - Edit the English translation.

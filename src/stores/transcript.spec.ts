@@ -185,6 +185,49 @@ describe('transcript store', () => {
     });
   });
 
+  describe('setTurnSpeaker', () => {
+    it('gives only that turn to the other speaker, and keeps its English current (D69)', async () => {
+      const store = useTranscriptStore();
+      const before = withSourceHashes(withTranslation(makeDoc()));
+      await store.setDoc(before);
+
+      store.setTurnSpeaker('t1', 'speaker_1');
+
+      const after = store.doc!;
+      expect(after.turns[0]).toEqual({ ...before.turns[0], speakerId: 'speaker_1' });
+      after.turns.slice(1).forEach((turn, i) => expect(turn).toBe(before.turns[i + 1]));
+      expect(after.speakers).toBe(before.speakers);
+      expect(after.translations).toBe(before.translations);
+      expect(store.staleTurnIds).toEqual([]);
+      expect(before.turns[0]?.speakerId).toBe('speaker_0');
+    });
+
+    it('does nothing for an unknown turn or speaker, the same speaker or no doc', async () => {
+      const store = useTranscriptStore();
+      store.setTurnSpeaker('t1', 'speaker_1'); // no doc
+      expect(store.doc).toBeNull();
+
+      await store.setDoc(makeDoc());
+      const doc = store.doc;
+      store.setTurnSpeaker('t99', 'speaker_1');
+      store.setTurnSpeaker('t1', 'speaker_9');
+      store.setTurnSpeaker('t1', 'speaker_0');
+      expect(store.doc).toBe(doc);
+    });
+
+    it('is saved, 500 ms later', async () => {
+      useFakeTimeouts();
+      const store = useTranscriptStore();
+      await store.setDoc(makeDoc());
+      save.mockClear();
+      store.setTurnSpeaker('t1', 'speaker_1');
+      expect(save).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+      expect(save).toHaveBeenCalledOnce();
+      expect(save.mock.calls[0]?.[0].turns[0]?.speakerId).toBe('speaker_1');
+    });
+  });
+
   describe('editTurnText', () => {
     it('replaces only the edited turn, keeping its words, times and speaker', async () => {
       const store = useTranscriptStore();

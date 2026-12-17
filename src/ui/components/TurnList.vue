@@ -2,16 +2,18 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Speaker, Turn } from '../../domain/transcript';
 import { speakerColor } from '../speakerColor';
-import TurnItem from './TurnItem.vue';
+import TurnItem, { type SpeakerChoice } from './TurnItem.vue';
 
 // The transcript, one item per speaker turn. A 3-hour recording has about 2000 turns: v-memo
 // re-renders only the turns whose label or text changed (e.g. one speaker's turns on rename).
 // `texts` (turn id → text) shows a translation instead of the original; speakers and times stay.
 // `activeId` is the turn being played; with `follow`, the list scrolls to it when it changes.
 // `editable` turns each text into a box (D19); `edit` passes on what was typed, for the store.
+// `reassignable` makes each speaker name a drop-down of the transcript's speakers (D69), if there are several;
+// `reassign` passes on the one chosen.
 // `outdated` lists the turns whose shown translation is out of date (D39).
-// `revealId` is a turn to show, as a quote's **Open** asks: the list scrolls to it, marks it and focuses it, then
-// emits `revealed`.
+// `revealId` is a turn to show, as a quote's **Open** or a speaker's circle (D71) asks: the list scrolls to it, marks it
+// and focuses it, then emits `revealed`.
 const props = withDefaults(
   defineProps<{
     turns: readonly Turn[];
@@ -23,6 +25,7 @@ const props = withDefaults(
     activeId?: string | null;
     follow?: boolean;
     editable?: boolean;
+    reassignable?: boolean;
     outdated?: ReadonlySet<string>;
     revealId?: string | null;
   }>(),
@@ -33,6 +36,7 @@ const props = withDefaults(
     activeId: null,
     follow: false,
     editable: false,
+    reassignable: false,
     outdated: undefined,
     revealId: null,
   },
@@ -40,18 +44,31 @@ const props = withDefaults(
 const emit = defineEmits<{
   select: [turn: Turn];
   edit: [turnId: string, text: string];
+  reassign: [turnId: string, speakerId: string];
   revealed: [];
 }>();
 
 const speakerInfo = computed(() => {
-  const info = new Map<string, { label: string; color: string }>();
-  props.speakers.forEach((s, i) => info.set(s.id, { label: s.label, color: speakerColor(i) }));
+  const info = new Map<string, SpeakerChoice>();
+  props.speakers.forEach((s, i) =>
+    info.set(s.id, { id: s.id, label: s.label, color: speakerColor(i) }),
+  );
   return info;
 });
 
 // A speaker id that isn't in the list can't happen with docs we build; show the raw id anyway.
-const infoFor = (turn: Turn) =>
-  speakerInfo.value.get(turn.speakerId) ?? { label: turn.speakerId, color: 'inherit' };
+const infoFor = (turn: Turn): SpeakerChoice =>
+  speakerInfo.value.get(turn.speakerId) ?? {
+    id: turn.speakerId,
+    label: turn.speakerId,
+    color: 'inherit',
+  };
+
+const canReassign = computed(() => props.reassignable && props.speakers.length > 1);
+const allChoices = computed(() => [...speakerInfo.value.values()]);
+/** The turn whose speaker drop-down was opened last: the only one that has the list, so a rename stays quick (D17). */
+const choosingId = ref<string | null>(null);
+const choicesFor = (turn: Turn) => (turn.id === choosingId.value ? allChoices.value : undefined);
 
 const textFor = (turn: Turn) => props.texts?.[turn.id] ?? turn.text;
 
@@ -61,10 +78,14 @@ const reducedMotion = () =>
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 // Also when Follow is switched on, so the list catches up with the recording. Not while the user is
-// typing in one of the turns: the highlight still moves, but the list stays put.
-const typingHere = () => {
+// typing in one of the turns, or has a list of speakers open (its option has focus): the highlight still
+// moves, but the list stays put.
+const busyHere = () => {
   const focused = document.activeElement;
-  return focused instanceof HTMLTextAreaElement && list.value?.contains(focused) === true;
+  return (
+    (focused instanceof HTMLTextAreaElement || focused instanceof HTMLOptionElement) &&
+    list.value?.contains(focused) === true
+  );
 };
 
 watch(
@@ -72,7 +93,7 @@ watch(
   async ([id, follow]) => {
     if (!id || !follow) return;
     await nextTick();
-    if (typingHere()) return;
+    if (busyHere()) return;
     list.value
       ?.querySelector(`[data-turn-id="${id}"]`)
       ?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
@@ -89,6 +110,12 @@ watch(
     await nextTick();
     const el = list.value?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`);
     if (el) {
+      if (marked.value === id) {
+        // The same turn again: its tint has faded, and plays again only if the page is laid out without it.
+        marked.value = null;
+        await nextTick();
+        void el.offsetWidth;
+      }
       marked.value = id;
       await nextTick();
       el.focus({ preventScroll: true });
@@ -114,6 +141,8 @@ watch(
         playable,
         turn.id === activeId,
         editable,
+        canReassign,
+        choicesFor(turn),
         outdated?.has(turn.id) ?? false,
         turn.id === marked,
       ]"
@@ -124,10 +153,14 @@ watch(
       :playable="playable"
       :active="turn.id === activeId"
       :editable="editable"
+      :reassignable="canReassign"
+      :choices="choicesFor(turn)"
       :outdated="outdated?.has(turn.id) ?? false"
       :revealed="turn.id === marked"
       @select="emit('select', $event)"
       @edit="(turnId, text) => emit('edit', turnId, text)"
+      @choosing="choosingId = $event"
+      @reassign="(turnId, speakerId) => emit('reassign', turnId, speakerId)"
     />
   </ol>
 </template>

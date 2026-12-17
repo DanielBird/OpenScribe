@@ -67,7 +67,10 @@ export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocMod
       value: request.languageHint === 'auto' ? `${original} (detected)` : original,
     });
   }
-  meta.push({ label: 'Speakers', value: doc.speakers.map((s) => s.label).join(', ') });
+  // A speaker whose turns were all given to others (DECISIONS.md D69) isn't in this file.
+  const speaking = new Set(doc.turns.map((turn) => turn.speakerId));
+  const speakers = doc.speakers.filter((s) => speaking.has(s.id));
+  meta.push({ label: 'Speakers', value: speakers.map((s) => s.label).join(', ') });
 
   const terms = request.keyterms.length;
   const glossary = terms > 0 ? ` · glossary of ${terms} ${terms === 1 ? 'term' : 'terms'}` : '';

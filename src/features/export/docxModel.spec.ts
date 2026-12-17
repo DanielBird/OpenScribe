@@ -183,6 +183,12 @@ describe('buildDocModel', () => {
     expect(metaOf(renamed).Speakers).toBe('Interviewer, Speaker 2');
   });
 
+  it('leaves out a speaker whose turns were all given to another (D69)', () => {
+    const doc = makeDoc();
+    const turns = doc.turns.map((t) => ({ ...t, speakerId: 'speaker_0' }));
+    expect(metaOf({ ...doc, turns }).Speakers).toBe('Speaker 1');
+  });
+
   it('says "detected" only when the language was detected', () => {
     const doc = makeDoc();
     expect(metaOf(doc).Language).toBe('German (detected)');

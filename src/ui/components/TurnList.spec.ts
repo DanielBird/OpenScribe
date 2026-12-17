@@ -195,7 +195,7 @@ describe('TurnList', () => {
     });
   });
 
-  describe("revealing a turn (a quote's Open)", () => {
+  describe("revealing a turn (a quote's Open, a speaker's circle)", () => {
     it('scrolls to the turn, marks and focuses it, and says it has', async () => {
       const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
       const wrapper = mount(TurnList, {
@@ -217,6 +217,35 @@ describe('TurnList', () => {
       await flushPromises();
       expect(turn.classes()).not.toContain('is-revealed');
       expect(wrapper.findAll('li')[4]!.classes()).toContain('is-revealed');
+      wrapper.unmount();
+      scroll.mockRestore();
+    });
+
+    it('scrolls to the same turn again, and marks it afresh', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+      const wrapper = mount(TurnList, {
+        props: { turns: doc.turns, speakers: doc.speakers, revealId: 't3' },
+        attachTo: document.body,
+      });
+      await flushPromises();
+      const turn = wrapper.findAll('li')[2]!;
+      await wrapper.setProps({ revealId: null });
+
+      // Laid out once without the mark, so that the tint plays again.
+      const markedAtLayout: boolean[] = [];
+      Object.defineProperty(turn.element, 'offsetWidth', {
+        get: () => {
+          markedAtLayout.push(turn.element.classList.contains('is-revealed'));
+          return 0;
+        },
+      });
+      await wrapper.setProps({ revealId: 't3' });
+      await flushPromises();
+      expect(markedAtLayout).toEqual([false]);
+      expect(turn.classes()).toContain('is-revealed');
+      expect(document.activeElement).toBe(turn.element);
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(wrapper.emitted('revealed')).toHaveLength(2);
       wrapper.unmount();
       scroll.mockRestore();
     });
@@ -407,6 +436,49 @@ describe('TurnList', () => {
       await w.setProps({ activeId: 't5' });
       await flushPromises();
       expect(scroll).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('giving a turn to another speaker (D69)', () => {
+    const reassignable = (props: Record<string, unknown> = {}) =>
+      mount(TurnList, {
+        props: { turns: doc.turns, speakers: doc.speakers, reassignable: true, ...props },
+        attachTo: document.body,
+      });
+
+    it('lists the speakers in the turn whose name is clicked, and emits the one chosen', async () => {
+      const wrapper = reassignable();
+      expect(wrapper.findAll('button.speaker')).toHaveLength(5);
+      expect(wrapper.find('select').exists()).toBe(false);
+
+      await wrapper.findAll('button.speaker')[1]!.trigger('click');
+      await flushPromises();
+      const select = wrapper.findAll('li')[1]!.get('select');
+      expect(wrapper.findAll('select')).toHaveLength(1);
+      expect(select.attributes('aria-label')).toBe('Speaker at 00:00:03');
+      expect(select.element.value).toBe('speaker_1');
+      expect(document.activeElement).toBe(select.element);
+      expect(select.findAll('option').map((o) => o.text())).toEqual(['Speaker 1', 'Speaker 2']);
+
+      await select.setValue('speaker_0');
+      expect(wrapper.emitted('reassign')).toEqual([['t2', 'speaker_0']]);
+      wrapper.unmount();
+    });
+
+    it('keeps the list in step with a rename', async () => {
+      const wrapper = reassignable();
+      await wrapper.findAll('button.speaker')[0]!.trigger('click');
+      await wrapper.setProps({
+        speakers: doc.speakers.map((s) => (s.id === 'speaker_1' ? { ...s, label: 'Guest' } : s)),
+      });
+      expect(wrapper.findAll('option').map((o) => o.text())).toEqual(['Speaker 1', 'Guest']);
+      wrapper.unmount();
+    });
+
+    it('is not offered with only one speaker', () => {
+      const wrapper = reassignable({ speakers: doc.speakers.slice(0, 1) });
+      expect(wrapper.find('button.speaker').exists()).toBe(false);
+      wrapper.unmount();
     });
   });
 

@@ -398,6 +398,18 @@ describe('playback store', () => {
       expect(playback.followPaused).toBe(false);
     });
 
+    it('pauses when asked to while playing, and not otherwise', () => {
+      const { playback, el } = withAudio();
+      playback.pauseFollowing();
+      expect(playback.followPaused).toBe(false);
+      playback.seekTo(3);
+      playback.pauseFollowing();
+      expect(playback.followPaused).toBe(true);
+      el.pause();
+      el.play();
+      expect(playback.followPaused).toBe(false);
+    });
+
     it('does not pause when the user scrolls while nothing plays', () => {
       const { playback } = withAudio();
       window.dispatchEvent(new Event('wheel'));

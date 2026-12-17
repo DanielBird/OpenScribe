@@ -170,11 +170,13 @@ watch(
           :active-id="playback.activeTurnId"
           :follow="playback.followPlayback && !playback.followPaused"
           :editable="editing"
+          reassignable
           :outdated="outdated"
           :reveal-id="transcript.revealTurnId"
           @revealed="transcript.revealTurnId = null"
           @select="playback.seekTo($event.start)"
           @edit="(turnId, text) => transcript.editTurnText(turnId, text)"
+          @reassign="(turnId, speakerId) => transcript.setTurnSpeaker(turnId, speakerId)"
         />
         <AudioBar />
         <ReplaceDialog
