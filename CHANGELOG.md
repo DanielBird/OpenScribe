@@ -21,6 +21,10 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Changed
 
+- **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under
+  the name (duration, language and so on) are there when you scroll back up.
+- **A summary's buttons stay in reach:** in Analyse, **Open transcript**, **Edit** and **Find and replace** stay at the top
+  while you scroll.
 - **Remember keys on this computer** and **Forget all keys** now have their own section at the top of Settings,
   followed by **Clear saved data**. The other sections now open and close, and start closed.
 - **Desktop app:** the **Gemma on this computer** section in Settings is now called **Analyse on this computer**.

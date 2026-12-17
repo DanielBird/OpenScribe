@@ -253,6 +253,8 @@ test('Project: the chat settings', async ({ page }, testInfo) => {
 });
 
 test('Project: every state, search results and the Brief dialog', async ({ page }, testInfo) => {
+  // Many checks on a large project: about 10 s alone, but over the usual 30 s when every spec runs at once.
+  test.slow();
   const { docs } = makeCorpus({ hours: 8, seed: 3 });
   const copy = transcriptPath(docs[0]!).replace('.transcript.json', '.transcript-LAPTOP.json');
   const folder = await useProjectFolder(page, {

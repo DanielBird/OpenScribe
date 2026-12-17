@@ -516,7 +516,9 @@ describe('SessionSummary', () => {
       );
       await button('Open transcript')!.trigger('click');
       await flushPromises();
-      expect(wrapper!.get('.head [role="alert"]').text()).toBe('This file is only in OneDrive.');
+      expect(wrapper!.get('.head-actions [role="alert"]').text()).toBe(
+        'This file is only in OneDrive.',
+      );
     });
   });
 

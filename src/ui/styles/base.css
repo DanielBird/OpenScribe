@@ -12,9 +12,31 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* …and clear of the top row, which is pinned to the top on Output (50px tall). */
-html:has(.app-header.pinned) {
+/* …and clear of the top row, which is pinned to the top on Output, and of the recording's name and actions under it
+   (OutputView), with room for a name of two lines. Not while something in them has focus: it is inside that space, so the
+   browser would scroll the page back to show it. */
+html:has(.app-header.pinned):not(:has(:is(.app-header, .title-block) :focus)) {
   scroll-padding-top: 4rem;
+}
+
+@media (min-height: 30rem) {
+  html:has(.title-block):not(:has(:is(.app-header, .title-block) :focus)) {
+    scroll-padding-top: 7.5rem;
+  }
+}
+
+@media (min-height: 30rem) and (max-width: 40rem) {
+  html:has(.title-block):not(:has(:is(.app-header, .title-block) :focus)) {
+    scroll-padding-top: 10.5rem;
+  }
+}
+
+/* …and clear of a summary's actions, pinned to the top in Analyse. The page scrolls in a narrow window, and
+   ProjectView's detail pane in a wide one. Not while one of the actions has focus: it is inside that space, so the
+   browser would scroll the summary back to show it. */
+html:has(.session-summary):not(:has(.head-actions :focus)),
+.detail-pane:has(> .session-summary):not(:has(.head-actions :focus)) {
+  scroll-padding-top: 4.5rem;
 }
 
 body {

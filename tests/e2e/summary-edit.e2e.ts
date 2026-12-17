@@ -292,3 +292,60 @@ test('a list in the text is shown as one, and edited and replaced with its lines
   await page.keyboard.press('Escape');
   await expect(finding.getByRole('listitem')).toHaveCount(4);
 });
+
+for (const width of [1280, 600]) {
+  test(`the actions scroll with the summary to the top, then stay there (${width}px wide)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 500 });
+    const paragraphs = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of the overview.`);
+    await openSummary(page, { ...seeded.summary, overview: paragraphs.join('\n\n') });
+    const actions = page.locator('.head-actions');
+    // The detail pane scrolls in a wide window, and the page in a narrow one.
+    const scroller = await page.evaluateHandle((wide) => {
+      const pane = document.querySelector('.detail-pane');
+      return (wide ? pane : document.scrollingElement)!;
+    }, width > 768);
+    const scrollTo = (top: number) => scroller.evaluate((el, y) => el.scrollTo(0, y), top);
+    /** How far the actions are below the top of what scrolls. */
+    const offset = async () => {
+      const top = await scroller.evaluate((el) =>
+        el === document.scrollingElement ? 0 : el.getBoundingClientRect().top,
+      );
+      return (await actions.boundingBox())!.y - top;
+    };
+
+    await scrollTo(0);
+    const rest = await offset();
+    expect(rest).toBeGreaterThan(20);
+    await scrollTo(10);
+    expect(await offset()).toBeCloseTo(rest - 10, 0);
+    for (const top of [rest + 20, 600, 100_000]) {
+      await scrollTo(top);
+      expect(await offset()).toBeCloseTo(0, 0);
+    }
+
+    // They work from there, without scrolling the summary, and text reached with the keyboard isn't under them.
+    // (The mouse is moved by hand: Playwright's own click scrolls a pinned button first.)
+    await scrollTo(600);
+    const scrolled = () => scroller.evaluate((el) => el.scrollTop);
+    const replace = page.getByRole('button', { name: 'Find and replace…' });
+    const { x, y } = (await replace.boundingBox())!;
+    await page.mouse.click(x + 10, y + 10);
+    await expect(page.getByRole('dialog', { name: 'Find and replace' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(replace).toBeFocused();
+    expect(await scrolled()).toBe(600);
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+    expect(await scrolled()).toBe(600);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+    await box(page, 'Overview, paragraph 20').click();
+    for (let i = 20; i > 4; i--) await page.keyboard.press('ArrowUp');
+    const block = box(page, 'Overview, paragraph 4');
+    await expect(block).toBeFocused();
+    const bar = (await actions.boundingBox())!;
+    expect((await block.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+}

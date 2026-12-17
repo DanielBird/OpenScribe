@@ -52,6 +52,8 @@
   --radius-pill: 999px;
   /* The Transcribe steps' centred column (D24, D31). The other pages use the window's width. */
   --content-width: 80rem;
+  /* The top row (AppHeader) on one line, which is pinned on Output. */
+  --top-row-height: 2.375rem;
   /* Between the window's edges and the page; wider above ProjectView's breakpoint (D31). */
   --page-gutter: var(--space-4);
 
@@ -67,6 +69,13 @@
   --speaker-8: #f1a2a9;
   --speaker-9: #967662;
   --speaker-10: #b8b0ac;
+}
+
+/* The top row's text is smaller here (AppHeader). */
+@media (max-width: 30rem) {
+  :root {
+    --top-row-height: 1.75rem;
+  }
 }
 
 @media not (max-width: 48rem) {

@@ -286,38 +286,40 @@ watch(
         v-on="blockEvents"
       />
       <p class="meta">{{ meta }}</p>
-      <div class="head-actions">
-        <button
-          type="button"
-          class="button button-icon"
-          aria-label="Open transcript"
-          :disabled="!opener.canOpen(sessionId)"
-          @click="openTranscript"
-        >
-          <IconOpen />
-          <span class="icon-tip" aria-hidden="true">Open transcript</span>
-        </button>
-        <button
-          v-if="file && !working"
-          ref="editButton"
-          type="button"
-          class="button button-icon"
-          :class="{ 'is-on': editing }"
-          :aria-label="editing ? 'Done' : 'Edit'"
-          @click="toggleEditing"
-        >
-          <IconEdit />
-          <span class="icon-tip" aria-hidden="true">{{ editing ? 'Done' : 'Edit' }}</span>
-        </button>
-        <FindReplace
-          v-if="file && !working && !editing"
-          :source="replaceSource"
-          selectable=".session-summary :is(h2, h4, p, li, dt, dd, blockquote)"
-        />
-      </div>
-      <p v-if="openError" class="error" role="alert">{{ openError }}</p>
       <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
     </header>
+
+    <!-- Outside the header, so it can stay at the top for the whole summary. -->
+    <div class="head-actions">
+      <button
+        type="button"
+        class="button button-icon"
+        aria-label="Open transcript"
+        :disabled="!opener.canOpen(sessionId)"
+        @click="openTranscript"
+      >
+        <IconOpen />
+        <span class="icon-tip" aria-hidden="true">Open transcript</span>
+      </button>
+      <button
+        v-if="file && !working"
+        ref="editButton"
+        type="button"
+        class="button button-icon"
+        :class="{ 'is-on': editing }"
+        :aria-label="editing ? 'Done' : 'Edit'"
+        @click="toggleEditing"
+      >
+        <IconEdit />
+        <span class="icon-tip" aria-hidden="true">{{ editing ? 'Done' : 'Edit' }}</span>
+      </button>
+      <FindReplace
+        v-if="file && !working && !editing"
+        :source="replaceSource"
+        selectable=".session-summary :is(h2, h4, p, li, dt, dd, blockquote)"
+      />
+      <p v-if="openError" class="error" role="alert">{{ openError }}</p>
+    </div>
 
     <FolderNotice v-if="edit.hasDraft(sessionId)" source="summary" />
 
@@ -609,15 +611,48 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 
+/* The actions scroll with the summary until they reach the top, then stay there while the text goes under them. The
+   margins take back the article's gap and this padding, so at rest they sit close under the title. */
 .head-actions {
+  position: sticky;
+  z-index: 2; /* above the quote cards' tips (.icon-tip) */
+  top: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-1);
+  margin: calc(var(--space-3) - var(--space-5) - var(--space-2)) calc(-1 * var(--space-1))
+    calc(-1 * var(--space-2));
+  padding: var(--space-2) var(--space-1);
+  background: var(--color-bg);
+}
+
+/* The text fades out as it goes under. At rest this is over the empty gap, so it doesn't show. */
+.head-actions::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: var(--space-3);
+  background: linear-gradient(var(--color-bg), transparent);
+  content: '';
+  pointer-events: none;
+}
+
+/* The tips go below the buttons and start at their left edge: above or centred, they would be cut off at the edges of
+   what scrolls. */
+.head-actions > :deep(.button > .icon-tip) {
+  top: calc(100% + var(--space-1));
+  bottom: auto;
+  left: 0;
+  transform: none;
 }
 
 .error {
   color: var(--color-danger);
+}
+
+.head-actions > .error {
+  flex-basis: 100%;
 }
 
 .status {
