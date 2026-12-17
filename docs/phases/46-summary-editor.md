@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 3 are built (see the Handoff).
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 4 are built (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -156,9 +156,13 @@ Not tried: the desktop app's WebView2, a screen reader, an input method (IME), a
 | `summaryDoc.ts` | `summaryToDoc`, `docToSummary` |
 | `acrossFields.ts` | The guard (5) |
 | `summaryKeys.ts` | Return, Backspace, Tab, Escape (6–10) |
+| `summaryHints.ts` | The hints in empty fields (11) |
+| `summaryCommands.ts` | **Add theme**, **Remove theme**, **Remove quote** |
+| `summaryView.ts` | The editor's extensions, drawn with the reading view's elements and classes |
 | `summaryPaste.ts` | Paste and drop (21) |
 | `useSummaryEditor.ts` | The Tiptap editor: created from the draft, sends changes to the store, made anew when `generation` moves |
-| `SummaryEditor.vue`, `EditorToolbar.vue`, `QuoteNode.vue` | The document, the buttons, and `QuoteCard` as a node |
+| `SummaryEditor.vue`, `EditorToolbar.vue`, `QuoteNode.vue`, `ThemeNode.vue` | The document, the buttons, `QuoteCard` as a node, a theme with **Remove theme** |
+| `testing.ts` | What specs outside `src/ui/editor/` do to an editor |
 
 - `stores/summaryEdit.ts` **doesn't change its contract:** the editor calls `change(next)` as the blocks did.
 - `quoteCards` moves from `SessionSummary.vue` to a composable, so the reading view and `QuoteNode.vue` share it.
@@ -287,7 +291,7 @@ line that starts with `# ` or a list's marker after a line break is read as a he
 `prng` in `src/testing/corpus.ts` is exported, for the generated texts. `summary-edit.e2e.ts` has one test more, for a break and bold
 italic in the old editor; Task 4 rewrites it with the rest.
 
-### Task 2, the document (2026-12-17, uncommitted)
+### Task 2, the document (2026-12-17)
 
 Tiptap 3.35.2 is installed, every package pinned to that version. `summarySchema.ts` has the nodes and marks (`summaryNodes`;
 `getSchema(summaryNodes)` in a spec), and `summaryDoc.ts` the conversion both ways. The app doesn't use either yet, so the builds and the
@@ -309,7 +313,7 @@ For the next tasks:
 - **Task 9:** D76 is in DECISIONS.md already, because AGENTS.md wants an entry with the dependency, and so are AGENTS.md's two lines. Take
   "being built" out of D76's heading at the end.
 
-### Task 3, the guard (2026-12-17, uncommitted)
+### Task 3, the guard (2026-12-17)
 
 `acrossFields.ts` has `clearAcrossFields`, `keepsEntries` (the last check) and `AcrossFields`, the Tiptap extension that runs them on
 every path: keys, typing, paste, cut, an input method, `beforeinput` for the rest (the emoji panel, dictation), and `filterTransaction`.
@@ -345,3 +349,51 @@ For the next tasks:
   it (`addContext`). The last check would refuse a rebuilt question or respondent, but not a theme with a copy of its entry. Not tried.
   Drop that context on paste.
 
+### Task 4, the editor (2026-12-17; partly in 374edec, the rest uncommitted)
+
+**Edit** now opens one Tiptap editor (`SummaryEditor.vue`, keyed by the store's `generation`) in place of everything from the synopsis to
+the themes. The title is a `plaintext-only` field of its own (`useTitleField.ts`). `SessionSummary.vue` no longer uses `useSummaryEditing` or
+`vBlockText`; they, `useBlockNavigation` and `RichTextBlock.vue` stay on disk for Task 8 to delete. `describe.html` grew by 374,683 bytes
+(366 KB, limit 450 KB) to 2,121,950, with Tiptap's notices.
+
+Decided in the plan (the maintainer approved it):
+1. **Quotes show as their cards, with Remove quote.** **Add quote** is gone until Task 6 brings it back.
+2. **Remove theme stays,** an icon beside the theme's name. It, Remove quote and **Add theme** are each one undo.
+3. **Hints:** Synopsis; `NOT_DISCUSSED` for a finding; Name, Detail, Value; Theme, Description. None for the overview, whose heading says it.
+   Shown only when the whole field is empty (D13).
+4. **A heading the model wrote is an `h4`,** as when read. `# ` and Ctrl+Alt+1 don't make one (decision 12).
+5. **Done doesn't take empty themes and rows out of the document,** only out of the draft (`tidySummary`). If the save fails and
+   editing goes on, the next change puts them back in the draft, and the next Done takes them out again.
+
+Decided while building it:
+- **The hints are our own decorations** (`SummaryHints` in `summaryHints.ts`), not Tiptap's Placeholder: Placeholder reads the editor's
+  state, which is the old one while decorations are made.
+- **The quote cards are given by `useQuoteCards.ts`** (moved out of `SessionSummary.vue` unchanged), and reach `QuoteNode.vue` by
+  `provide`. Vue node views are trees of their own: `findAllComponents` doesn't see them, so specs find them by their elements.
+- **`src/ui/styles/summary.css`** has the layout rules `SessionSummary.vue` had, global under `.session-summary`, because the editor's
+  elements are ProseMirror's. `SummaryEditor.vue` adds ProseMirror's own few rules (`injectCSS: false`) and the text's.
+- **An editable `QuoteCard` keeps its caption as wide as the buttons it has when read** (`.actions.remove`), so a card is as tall in both.
+  The e2e test *nothing moves when Edit is pressed* checks the headings, questions, names and cards at 375 and 1280 px.
+- **A changed text is saved in the format's own way.** A list now follows its paragraph on the next line (`formatText`), where a
+  model's text may have had a blank line. The Phase 46 e2e test expected the blank line to stay; it now expects the format's form.
+  A text that wasn't changed keeps its string.
+- **The caret is scrolled clear of the pinned actions** with `scrollMargin`/`scrollThreshold` of 80 px at the top, since ProseMirror
+  ignores `scroll-padding-top`.
+- The editor's specs are in `SessionSummary.spec.ts` (*Edit (Phase 46)*), which has the whole fixture, not in a `SummaryEditor.spec.ts`.
+  Specs outside `src/ui/editor/` can't import Tiptap, so `testing.ts` places the caret and starts a new undo for them. happy-dom fires
+  `selectionchange` while ProseMirror is still selecting a quote, which turns it back into a caret: selecting a quote is tested in
+  `summaryKeys.spec.ts` and in Chromium.
+
+Checked: `summary-edit.e2e.ts` is rewritten for the document. It covers typing saved and reloaded, Return and Shift+Return, the keys and
+the title, a selection across sections cut and typed over with one undo, an input method through CDP, a quote selected with ↓ and
+removed, Keep mine, nothing moving at 375 and 1280 px, lists, a line break, Find and replace, and the pinned actions. It passed 4
+times in a row in Chromium, and once in Edge (`channel: 'msedge'`). `a11y.e2e.ts` checks the document while editing; its quote
+draft comes back with Task 6.
+
+For the next tasks:
+- **Task 5:** the toolbar goes in `SummaryEditor.vue` above `EditorContent`; `useSummaryEditor` returns the editor for it. Undo is
+  Tiptap's `UndoRedo`, already in `summaryView.ts`.
+- **Task 6:** bring back **Add quote** (as a `quoteDraft` field, which the schema and guard already have) and its e2e test. Turn
+  dragging back on, or decide it stays off.
+- **Task 7:** the document is one `role="textbox"` named *Summary*. Fields aren't announced yet.
+- **Task 8:** delete `useSummaryEditing.ts`, `useBlockNavigation.ts`, `RichTextBlock.vue` and what only they use in `summaryEdit.ts`.
