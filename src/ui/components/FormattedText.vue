@@ -3,8 +3,8 @@ import { computed } from 'vue';
 import { parseText } from '../../domain/richText';
 import RichTextBlock from './RichTextBlock.vue';
 
-// A piece of a session's summary as it is read (DECISIONS.md D75): its paragraphs and lists. While editing, the piece
-// is plain text instead (useSummaryEditing). A heading in it is below the section's own.
+// A piece of a session's summary as it is read (DECISIONS.md D75): its paragraphs and lists. While editing, the summary
+// is one document instead (SummaryEditor), drawn the same way. A heading in it is below the section's own.
 const props = defineProps<{ text: string }>();
 const blocks = computed(() => parseText(props.text));
 </script>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { EditorContent } from '@tiptap/vue-3';
-import { provide } from 'vue';
+import { provide, ref } from 'vue';
 import type { SummaryQuote } from '../../domain/summary';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import type { QuoteCardData } from '../composables/useQuoteCards';
@@ -11,7 +11,8 @@ import { useSummaryEditor } from './useSummaryEditor';
 
 // A session's summary while it is edited (Phase 46, DECISIONS.md D76): one document, from the synopsis to the themes,
 // in the reading view's place and layout. The title is a field of its own above it (SessionSummary). Each change goes to
-// the edit store, which saves it.
+// the edit store, which saves it. The document is one text box, so the name of the field the caret enters is said
+// through a live region of its own (decision 23).
 const props = defineProps<{
   /** The card for each of the summary's quotes. */
   cardOf: (quote: SummaryQuote) => QuoteCardData | null;
@@ -23,6 +24,12 @@ const emit = defineEmits<{ escape: []; leaveTop: [] }>();
 const edit = useSummaryEditStore();
 provide(QUOTE_CARD, (quote) => props.cardOf(quote));
 
+const announcement = ref('');
+/** A name said again (a different field with the same name) changes the region's text, so it is read again. */
+function announce(text: string): void {
+  announcement.value = announcement.value === text ? `${text}\u00a0` : text;
+}
+
 const { editor, focusStart, addTheme } = useSummaryEditor({
   // SessionSummary shows this only while there is a draft.
   summary: edit.draft!,
@@ -32,6 +39,7 @@ const { editor, focusStart, addTheme } = useSummaryEditor({
   onEscape: () => emit('escape'),
   onLeaveTop: () => emit('leaveTop'),
   findQuote: (words) => props.findQuote(words),
+  onAnnounce: announce,
 });
 
 defineExpose({ editor, focusStart });
@@ -40,6 +48,7 @@ defineExpose({ editor, focusStart });
 <template>
   <div class="summary-editor">
     <EditorContent :editor="editor" class="summary-editor-content" />
+    <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
     <button type="button" class="button add-theme" @click="addTheme">
       <IconAdd class="icon" />
       Add theme
@@ -86,6 +95,34 @@ defineExpose({ editor, focusStart });
   display: inline !important;
   border: none !important;
   margin: 0 !important;
+}
+
+/* A field's text (summaryView.ts) is tinted while pointed at, as a light grey shows where a click goes, and while the
+   caret is in it (summaryCaret.ts): no boxes around the others (D60). The overview's mark is on its section. */
+.summary-editor :deep(.field) {
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 var(--space-1) transparent;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+
+@media (hover: hover) {
+  .summary-editor :deep(.field:hover) {
+    background: var(--color-surface);
+    box-shadow: 0 0 0 var(--space-1) var(--color-surface);
+  }
+}
+
+.summary-editor :deep(.summary-document:focus :is(.field.has-caret, .has-caret > .field)) {
+  background: var(--color-button-hover);
+  box-shadow: 0 0 0 var(--space-1) var(--color-button-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary-editor :deep(.field) {
+    transition: none;
+  }
 }
 
 /* A box that only holds others. */

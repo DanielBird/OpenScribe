@@ -2,16 +2,15 @@
 // which returns the same object when nothing changes and keeps the identity of the entries it doesn't touch. Entries
 // are copied with spread, so fields this build doesn't know are kept (D38). Turn ids, the research questions' wording
 // and respondents' speaker ids are never changed here: they are the model's, checked when it wrote them.
-import { finishLines, startsWithItem, tidyLines, trimLines } from './richText';
+import { finishLines, tidyLines, trimLines } from './richText';
 import {
   NOT_DISCUSSED,
   type RespondentAttribute,
   type SessionSummary,
-  type SummaryQuote,
   type SummaryTheme,
 } from './summary';
 
-/** A piece of a summary's text that is edited as one block. The overview's paragraphs are edited as a list. */
+/** A piece of a summary's text, as find and replace (summaryReplace.ts) and the title (useTitleField) change it. */
 export type SummaryBlock =
   | { kind: 'title' }
   | { kind: 'synopsis' }
@@ -21,9 +20,6 @@ export type SummaryBlock =
   | { kind: 'finding'; index: number }
   | { kind: 'themeName'; index: number }
   | { kind: 'themeDescription'; index: number };
-
-/** Where an entry's quotes are: under a research question's finding, or under a theme. */
-export type QuotePlace = { kind: 'question'; index: number } | { kind: 'theme'; index: number };
 
 /**
  * Whether a theme name is one the project's other sessions already use (compared as `themeKey` does). A renamed or
@@ -41,14 +37,6 @@ export function cleanBlockText(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/g, ' ');
 }
 
-/** Pasted text for an overview paragraph: one paragraph per run of text between blank lines, with its lists. */
-export function splitPastedParagraphs(text: string): string[] {
-  return text
-    .split(/\r?\n\s*\r?\n/)
-    .map(finishLines)
-    .filter(Boolean);
-}
-
 /** The overview's paragraphs, as they are edited: a list is part of the paragraph it follows. */
 export function overviewParagraphs(overview: string): string[] {
   return overview
@@ -64,42 +52,6 @@ export function setOverviewParagraphs(
 ): SessionSummary {
   const overview = paragraphs.map(finishLines).filter(Boolean).join('\n\n');
   return overview === s.overview ? s : { ...s, overview };
-}
-
-/**
- * Splits paragraph `index` at `at` (a character offset): the text after it starts a new paragraph below. The caret
- * goes to the start of the new one.
- */
-export function splitParagraph(
-  paragraphs: readonly string[],
-  index: number,
-  at: number,
-): { paragraphs: string[]; caret: { index: number; offset: number } } {
-  const text = paragraphs[index] ?? '';
-  const next = paragraphs.slice();
-  next.splice(index, 1, finishLines(text.slice(0, at)), text.slice(at).trimStart());
-  return { paragraphs: next, caret: { index: index + 1, offset: 0 } };
-}
-
-/**
- * Joins paragraph `index` to the one above it, with a space between them when neither has one, or a line break before
- * a list. The caret goes to the join. `null` for the first paragraph, which has nothing above it.
- */
-export function joinParagraphs(
-  paragraphs: readonly string[],
-  index: number,
-): { paragraphs: string[]; caret: { index: number; offset: number } } | null {
-  if (index <= 0 || index >= paragraphs.length) return null;
-  const above = (paragraphs[index - 1] ?? '').trimEnd();
-  const below = (paragraphs[index] ?? '').trimStart();
-  const between = startsWithItem(below) ? '\n' : ' ';
-  const joined = above && below ? above + between + below : above + below;
-  const next = paragraphs.slice();
-  next.splice(index - 1, 2, joined);
-  return {
-    paragraphs: next,
-    caret: { index: index - 1, offset: above && below ? above.length + 1 : above.length },
-  };
 }
 
 function replaceAt<T>(list: readonly T[], index: number, item: T): T[] {
@@ -222,96 +174,14 @@ export function leaveBlock(
   return setBlockText(s, block, next, isKnownTheme);
 }
 
-/** Adds an empty theme after theme `after` (-1 for the first). It is new until it is named. */
-export function addTheme(s: SessionSummary, after: number): SessionSummary {
-  const theme: SummaryTheme = { name: '', description: '', turnIds: [], isNew: true, quotes: [] };
-  const themes = s.themes.slice();
-  themes.splice(Math.max(0, Math.min(after + 1, themes.length)), 0, theme);
-  return { ...s, themes };
-}
-
-/** Removes a theme with its quotes. */
-export function removeTheme(s: SessionSummary, index: number): SessionSummary {
-  if (!s.themes[index]) return s;
-  return { ...s, themes: s.themes.filter((_, i) => i !== index) };
-}
-
-/** Whether a theme has nothing in it: no name, no description and no quotes. The keyboard removes only these. */
-export function isEmptyTheme(theme: SummaryTheme): boolean {
+/** Whether a theme has nothing in it: no name, no description and no quotes. */
+function isEmptyTheme(theme: SummaryTheme): boolean {
   return theme.name.trim() === '' && theme.description.trim() === '' && theme.quotes.length === 0;
 }
 
-/** Adds an empty detail row under detail `after` of a respondent (-1 for the first). */
-export function addAttribute(s: SessionSummary, respondent: number, after: number): SessionSummary {
-  const r = s.respondents[respondent];
-  if (!r) return s;
-  const attributes = r.attributes.slice();
-  attributes.splice(Math.max(0, Math.min(after + 1, attributes.length)), 0, {
-    field: '',
-    value: '',
-    turnIds: [],
-  });
-  return { ...s, respondents: replaceAt(s.respondents, respondent, { ...r, attributes }) };
-}
-
-/** Removes a respondent's detail row. */
-export function removeAttribute(
-  s: SessionSummary,
-  respondent: number,
-  index: number,
-): SessionSummary {
-  const r = s.respondents[respondent];
-  if (!r?.attributes[index]) return s;
-  const attributes = r.attributes.filter((_, i) => i !== index);
-  return { ...s, respondents: replaceAt(s.respondents, respondent, { ...r, attributes }) };
-}
-
 /** Whether a detail row has nothing in it. */
-export function isEmptyAttribute(a: RespondentAttribute): boolean {
+function isEmptyAttribute(a: RespondentAttribute): boolean {
   return a.field.trim() === '' && a.value.trim() === '';
-}
-
-/** An entry's quotes, or `null` if there is no such entry. */
-export function quotesAt(s: SessionSummary, place: QuotePlace): readonly SummaryQuote[] | null {
-  return (
-    (place.kind === 'question' ? s.researchQuestions[place.index] : s.themes[place.index])
-      ?.quotes ?? null
-  );
-}
-
-function setQuotes(s: SessionSummary, place: QuotePlace, quotes: SummaryQuote[]): SessionSummary {
-  if (place.kind === 'question') {
-    const q = s.researchQuestions[place.index];
-    return q
-      ? { ...s, researchQuestions: replaceAt(s.researchQuestions, place.index, { ...q, quotes }) }
-      : s;
-  }
-  return setTheme(s, place.index, { quotes });
-}
-
-/** Adds a quote at the end of an entry's quotes. The entry's `turnIds` don't change. */
-export function addQuote(
-  s: SessionSummary,
-  place: QuotePlace,
-  quote: SummaryQuote,
-): SessionSummary {
-  const quotes = quotesAt(s, place);
-  return quotes ? setQuotes(s, place, [...quotes, quote]) : s;
-}
-
-/** Removes an entry's quote. The entry's `turnIds` don't change. */
-export function removeQuote(
-  s: SessionSummary,
-  place: QuotePlace,
-  quoteIndex: number,
-): SessionSummary {
-  const quotes = quotesAt(s, place);
-  if (!quotes?.[quoteIndex]) return s;
-  return setQuotes(
-    s,
-    place,
-    quotes.filter((_, i) => i !== quoteIndex),
-  );
 }
 
 /**

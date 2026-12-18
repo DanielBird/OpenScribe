@@ -1306,6 +1306,8 @@ summarise them.
   - The editable text uses `contenteditable="plaintext-only"` with `role="textbox"` on the elements that show it,
     not `<textarea>`, so headings stay headings (an exception to AGENTS.md rule 9's "real `<input>`").
   - The project agent stays read-only.
+- *Changed by D76 (Phase 46):* the blocks are gone. **Edit** opens the summary as one document, with selection and undo
+  across it, and only the title is still a `plaintext-only` field. Autosave, the change check and the quotes stay as here.
 
 ### D61 — The desktop app saves the .docx with Windows' Save dialog (2026-11-28; at the maintainer's request)
 - **Decision:** in the desktop app, the Output tab's export button is **Save as .docx** (the version dialog's button
@@ -1608,19 +1610,23 @@ summarise them.
   - **Edit** (D60) still shows plain text, with the markers, and now a line per item. These four texts keep the line breaks
     around items, headings and paragraphs; other line breaks still become spaces, and the other texts are still one line.
     Enter in an item starts the next one; in an empty item it does what Enter did before.
+    *Changed by D76:* **Edit** shows the lists, bold and italic as they are read, and the subset gains line breaks and bold
+    italic.
   - The prompts and the files' shape don't change. Summaries already saved are shown with their lists, unless an edit had put a
     list on one line with no colon before it.
 
-### D76 — Summaries are edited as one document, with Tiptap (Phase 46, 2026-12-17; being built)
+### D76 — Summaries are edited as one document, with Tiptap (Phase 46, 2026-12-17)
 - **Decision** (maintainer): **Edit** opens the summary as one document in a Tiptap editor, in place of a `contenteditable` for each
   piece of text (D60). Return starts a paragraph and Shift+Return a line break. Bold, italic and lists are shown as they are read.
   Selection and undo cover the whole document, except the title.
 - **Why:** people edit summaries for long periods. D60's blocks were made for small corrections: no selection or undo across them, and
   Return moved on.
 - **Consequences:**
-  - New runtime dependencies: `@tiptap/*` (MIT), over ProseMirror. About 350 KB more in both builds. Only `src/ui/editor/` imports them.
+  - New runtime dependencies: `@tiptap/*` (MIT), over ProseMirror. About 380 KB more in both builds. Only `src/ui/editor/` imports them.
   - The research questions and the respondents can't be deleted. A guard clears a selection across sections field by field.
   - The file's shape doesn't change. The texts stay in D75's Markdown subset, which gains line breaks (two spaces and a newline) and
     bold italic. Older versions show a space, and a stray asterisk.
   - A text that isn't changed is saved as it was.
-  - Quotes are still the transcript's words (T13), and pasted text never becomes a quote by itself.
+  - Quotes are still the transcript's words (T13), and pasted text never becomes a quote by itself. **Add quote** is in the
+    editor's toolbar, not under each entry, so nothing moves when **Edit** is pressed.
+  - Dragging a selection from one field into another is turned off: cut and paste moves it.

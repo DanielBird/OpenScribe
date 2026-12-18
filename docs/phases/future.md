@@ -95,10 +95,12 @@ name by reading.
   that reaches only the summaries named. The maintainer's answers so far: one summary per request, written directly,
   and the model's output checked as any summary is (`checkSummary`). The project agent's other tools stay read-only.
 - **Renaming or merging a theme in every summary,** without AI.
-- Undo and redo across blocks, and of a removed theme or quote.
+- ~~Undo and redo across blocks, and of a removed theme or quote.~~ Done in Phase 46 (D76), with one document for the
+  whole summary.
 - Adding and removing respondents; changing a quote's words or its turn by hand; editing a research question's wording.
 - An edit history: who edited a summary and when, or earlier versions.
 - A warning before **Regenerate** replaces edits, and updating a chat already open with an edited summary.
 
-**Hooks:** `domain/summaryEdit.ts` (the edits as functions), `stores/summaryEdit.ts` (the draft, autosave and the
-change check), `project.saveEditedSummary`.
+**Hooks:** `src/ui/editor/` (the Tiptap editor, D76: its commands in `summaryCommands.ts`), `domain/summaryEdit.ts`
+(what find and replace and **Done** use), `stores/summaryEdit.ts` (the draft, autosave and the change check),
+`project.saveEditedSummary`.

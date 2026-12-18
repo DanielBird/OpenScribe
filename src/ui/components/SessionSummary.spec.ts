@@ -656,6 +656,27 @@ describe('SessionSummary', () => {
       expect(focused()).toBe(button('Done')!.element);
     });
 
+    it('says the name of the field the caret enters, and tints it', async () => {
+      await editing();
+      const live = () => wrapper!.get('.summary-editor > [aria-live="polite"]').text();
+      const tinted = () => wrapper!.findAll('.has-caret').map((el) => el.classes());
+      expect(live()).toBe('');
+      title().focus();
+      await press('Enter', {}, title());
+      expect(live()).toBe('Synopsis');
+      expect(tinted()).toEqual([['synopsis', 'formatted-text', 'field', 'has-caret']]);
+      caretAt('71');
+      await flushPromises();
+      expect(live()).toBe('Age of Anna');
+      caretAt('By the bed.');
+      await flushPromises();
+      expect(live()).toBe('Finding: How do people charge?');
+      caretAt('Part of bedtime.');
+      await flushPromises();
+      expect(live()).toBe('Description of charging routines');
+      expect(tinted()).toEqual([['formatted-text', 'field', 'has-caret']]);
+    });
+
     it('keeps Return in its field: a new paragraph in a text, the next field from a line', async () => {
       const { edit } = await editing();
       caretAt('First paragraph.', 5);

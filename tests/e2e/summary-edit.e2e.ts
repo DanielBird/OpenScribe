@@ -250,7 +250,7 @@ test('the buttons and the keys format the text, and undo and redo cover every ch
   const folder = await openSummary(page);
   await edit(page);
   const file = () => saved(folder).summary;
-  const toolbar = page.locator('.head-actions').getByRole('toolbar', { name: 'Formatting' });
+  const toolbar = page.locator('.head-actions').getByRole('toolbar', { name: 'Editing' });
   const tool = (name: string) => toolbar.getByRole('button', { name, exact: true });
   const formatting = ['Bold', 'Italic', 'Bulleted list', 'Numbered list'];
 
@@ -402,6 +402,58 @@ test('a quote is added from the toolbar by pasting its words, and taken back by 
     .getByRole('button', { name: /^Remove quote/ })
     .click();
   await expect.poll(quotes).toHaveLength(1);
+});
+
+test('the field the caret enters is named and tinted, and so is one pointed at (Phase 46)', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openSummary(page);
+  await edit(page);
+  const live = page.locator('.summary-editor > [aria-live="polite"]');
+  const background = (el: ReturnType<Page['locator']>) =>
+    el.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const clear = 'rgba(0, 0, 0, 0)';
+  const synopsis = summary(page).locator('.synopsis');
+  const overview = summary(page).locator('.section').first().locator('.field');
+
+  // From the title into the document, then ↓ into the next field.
+  await box(page, 'Title').click();
+  await page.keyboard.press('Enter');
+  await expect(live).toHaveText('Synopsis');
+  await expect(summary(page).locator('.has-caret')).toHaveCount(1);
+  const withCaret = await background(synopsis);
+  expect(withCaret).not.toBe(clear);
+  await caretAfter(page, seeded.summary.synopsis);
+  await page.keyboard.press('ArrowDown');
+  await expect(live).toHaveText('Overview');
+  await expect.poll(() => background(overview)).toBe(withCaret);
+  await expect.poll(() => background(synopsis)).toBe(clear);
+
+  // Pointed at: a lighter tint. None once the document has lost focus, except where the pointer is.
+  await synopsis.hover();
+  const pointed = await background(synopsis);
+  expect(pointed).not.toBe(clear);
+  expect(pointed).not.toBe(withCaret);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => background(overview)).toBe(clear);
+
+  // A quote stopped on with ↓, a line for a new one, and the quote it becomes.
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await expect(live).toHaveText('Finding: How do people fit charging into…');
+  await page.keyboard.press('ArrowDown');
+  await expect(live).toHaveText('Quote: always take the charger with me');
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await page.locator('.head-actions').getByRole('button', { name: 'Add quote' }).click();
+  await expect(live).toHaveText('New quote');
+  await page.keyboard.type('on the charger by the bed');
+  await page.keyboard.press('ArrowUp');
+  // ↑ stops on the quote above it.
+  await expect(live).toHaveText('Quote added. Quote: always take the charger with me');
+  await page.locator('.head-actions').getByRole('button', { name: 'Add quote' }).click();
+  await page.keyboard.type('words nobody said');
+  await page.keyboard.press('Escape');
+  await expect(live).toHaveText('Quote added. Not found in the transcript');
 });
 
 test('pasted text keeps its bold and lists and loses the rest; dropped text goes in as one line in a name', async ({

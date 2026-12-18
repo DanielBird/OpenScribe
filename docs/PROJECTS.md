@@ -433,8 +433,9 @@ DeScribe                                                    Hearing at home 2026
 - **Session summary:** selecting a session shows its summary in the right-hand pane:
   - metadata, synopsis, overview, research questions, themes, key moments, and quotes with **Copy** and **Open**;
   - **Open transcript**, which loads the transcript on the Output tab and saves edits back to the folder (§5.2);
-  - **Edit** (Phase 39, D60): the summary is edited in place, as a document, and autosaved with the change check
-    (§5.2); **Done** ends it;
+  - **Edit** (Phase 39, D60): the summary is edited in place and autosaved with the change check (§5.2); **Done** ends
+    it. Since Phase 46 (D76) it is one document in a Tiptap editor, with selection and undo across it, and a toolbar in the
+    pinned row: Bold, Italic, Bulleted list, Numbered list, Undo, Redo and **Add quote**;
   - **Find and replace…** (D74): Output's dialog, over the text **Edit** can change;
   - **Regenerate**.
 

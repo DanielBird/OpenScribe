@@ -119,7 +119,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div ref="bar" role="toolbar" aria-label="Formatting" class="editor-toolbar" @keydown="onKeydown">
+  <div ref="bar" role="toolbar" aria-label="Editing" class="editor-toolbar" @keydown="onKeydown">
     <button
       v-for="(tool, i) in tools"
       :key="tool.name"

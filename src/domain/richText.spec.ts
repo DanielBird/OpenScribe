@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prng } from '../testing/corpus';
 import {
-  continueList,
   finishLines,
   formatText,
   parseInlines,
@@ -277,24 +276,6 @@ describe('finishLines', () => {
     expect(finishLines('One  \ntwo  \n')).toBe('One  \ntwo');
     // An item's indentation says what list it is in.
     expect(finishLines('\n   - a ')).toBe('   - a');
-  });
-});
-
-describe('continueList', () => {
-  it('starts the next item at the caret', () => {
-    expect(continueList('We need:\n- cost', 15)).toEqual({ text: 'We need:\n- cost\n- ', at: 18 });
-    expect(continueList('- cost and time\n- help', 6)).toEqual({
-      text: '- cost\n- and time\n- help',
-      at: 9,
-    });
-    expect(continueList('  9. cost', 9)).toEqual({ text: '  9. cost\n  10. ', at: 16 });
-  });
-
-  it('is null outside an item, before its text, and in an empty item', () => {
-    expect(continueList('We need:\n- cost', 8)).toBeNull();
-    expect(continueList('- cost', 0)).toBeNull();
-    expect(continueList('- cost\n- ', 9)).toBeNull();
-    expect(continueList('No list.', 4)).toBeNull();
   });
 });
 

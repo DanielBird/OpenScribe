@@ -21,6 +21,14 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Changed
 
+- **Editing a summary works like a word processor:** in Analyse, **Edit** opens the whole summary as one document.
+  - **Enter** starts a new paragraph and **Shift+Enter** a new line, where it used to move on.
+  - Select from one part into another and delete, cut or type over it. The research questions and respondents always stay.
+  - Buttons beside **Done** make text bold or italic, start a bulleted or numbered list, undo and redo, and add a quote.
+    **Undo** covers every change, including a removed theme or quote.
+  - Pasted text keeps its bold, italic and lists.
+  - Summaries are saved as before. An older version of DeScribe shows a line break as a space, and bold italic text with a
+    stray asterisk.
 - The steps at the top of Output no longer move up slightly when you start to scroll.
 - **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under
   the name (duration, language and so on) are there when you scroll back up.

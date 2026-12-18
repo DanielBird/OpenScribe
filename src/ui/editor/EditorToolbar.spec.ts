@@ -76,7 +76,7 @@ describe('EditorToolbar', () => {
   it('is a toolbar of the formatting, then undo and redo, with their keys, then Add quote', async () => {
     await open();
     const bar = wrapper!.get('[role="toolbar"]');
-    expect(bar.attributes('aria-label')).toBe('Formatting');
+    expect(bar.attributes('aria-label')).toBe('Editing');
     expect(bar.findAll('button').map((b) => b.attributes('aria-label'))).toEqual(NAMES);
     expect(bar.findAll('.icon-tip').map((t) => t.text())).toEqual(NAMES);
     expect(button('Bold').attributes('aria-keyshortcuts')).toBe('Control+B');

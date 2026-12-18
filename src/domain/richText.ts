@@ -71,7 +71,7 @@ const EMPTY_ITEM = /^\s*(?:[-*+–•◦▪‣]|\d{1,3}[.)])\s*$/;
 const isItem = (line: string) => BULLET.test(line) || NUMBERED.test(line);
 
 /** Whether the text starts with a list item. */
-export const startsWithItem = (text: string) => isItem(text.split(LINE_BREAK, 1)[0] ?? '');
+const startsWithItem = (text: string) => isItem(text.split(LINE_BREAK, 1)[0] ?? '');
 
 /** Trimmed, but a list item at the start keeps its indentation, which says what list it is in. */
 export function trimLines(text: string): string {
@@ -182,25 +182,6 @@ export function finishLines(text: string): string {
       return !empty;
     });
   return trimLines(lines.join('\n'));
-}
-
-/**
- * Enter in a list's item: the text with a new item after the caret (`at`), and the caret in it. `null` when the caret
- * isn't in an item's text, or the item is empty.
- */
-export function continueList(text: string, at: number): { text: string; at: number } | null {
-  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-  const lineEnd = text.indexOf('\n', at);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
-  const marker = /^(\s*)([-*+–•◦▪‣]|(\d{1,3})([.)]))\s+/.exec(line);
-  if (!marker || EMPTY_ITEM.test(line) || at < lineStart + marker[0].length) return null;
-  const [, indent = '', bullet = '', number, end = ''] = marker;
-  const next = `\n${indent}${number === undefined ? bullet : `${Number(number) + 1}${end}`} `;
-  const above = text.slice(0, at).trimEnd();
-  return {
-    text: above + next + text.slice(at).replace(/^[^\S\n]+/, ''),
-    at: above.length + next.length,
-  };
 }
 
 // --- blocks -------------------------------------------------------------------------------------------------

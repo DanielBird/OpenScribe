@@ -425,6 +425,34 @@ watch(
   overflow-wrap: anywhere;
 }
 
+/* While editing, the title is tinted as the document's fields are (SummaryEditor.vue): pointed at, and with the caret. */
+.title[contenteditable] {
+  border-radius: var(--radius-sm);
+  outline: none;
+  box-shadow: 0 0 0 var(--space-1) transparent;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+
+@media (hover: hover) {
+  .title[contenteditable]:hover:not(:focus) {
+    background: var(--color-surface);
+    box-shadow: 0 0 0 var(--space-1) var(--color-surface);
+  }
+}
+
+.title[contenteditable]:focus {
+  background: var(--color-button-hover);
+  box-shadow: 0 0 0 var(--space-1) var(--color-button-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title[contenteditable] {
+    transition: none;
+  }
+}
+
 .meta {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -521,70 +549,10 @@ watch(
   overflow-wrap: anywhere;
 }
 
-/* Editing (Phase 39): the text stays where it is, in the same type. The block with the caret is tinted; there are no
-   boxes around the others. */
-[data-block] {
-  min-height: 1lh;
-  border-radius: var(--radius-sm);
-  outline: none;
-  box-shadow: 0 0 0 var(--space-1) transparent;
-  transition:
-    background-color 0.15s,
-    box-shadow 0.15s;
-}
-
-/* A list has a line per item, each starting with its marker. */
-[data-block][aria-multiline] {
-  white-space: pre-wrap;
-}
-
-/* Pointed at: a light grey shows which piece of text a click goes into. */
-@media (hover: hover) {
-  [data-block]:hover:not(:focus) {
-    background: var(--color-surface);
-    box-shadow: 0 0 0 var(--space-1) var(--color-surface);
-  }
-}
-
-[data-block]:focus {
-  background: var(--color-button-hover);
-  box-shadow: 0 0 0 var(--space-1) var(--color-button-hover);
-}
-
-/* A respondent's detail is inline, as when it's read; an emptied one keeps a place to click. */
-.attributes [data-block] {
-  display: inline-block;
-  min-width: 2ch;
-}
-
-.entry-action,
-.add-theme {
-  justify-self: start;
-  margin-top: var(--space-2);
-}
-
-/* Add theme: a button, with the plus that says what it does. */
-.add-theme .icon {
-  flex: none;
-  width: 1.25em;
-  height: 1.25em;
-}
-
-/* Add quote: smaller than the text it adds to, as the quote cards' captions are. */
-.entry-action {
-  font-size: var(--font-size-sm);
-}
-
 /* While editing, Edit (named Done) shows it is on. */
 .is-on {
   border-color: var(--color-accent);
   color: var(--color-accent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-block] {
-    transition: none;
-  }
 }
 
 /* In a narrow window the summary takes the list's place, and the way back is to the list (the chat is below it). */

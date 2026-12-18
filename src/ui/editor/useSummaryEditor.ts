@@ -28,6 +28,7 @@ export function useSummaryEditor(options: SummaryEditorOptions) {
       onEscape: options.onEscape,
       onLeaveTop: options.onLeaveTop,
       findQuote: options.findQuote,
+      onAnnounce: options.onAnnounce,
     }),
     content: summaryToDoc(options.summary),
     // ProseMirror's few rules are in SummaryEditor.vue: nothing is added to the page's head.

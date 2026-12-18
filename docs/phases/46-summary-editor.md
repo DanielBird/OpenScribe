@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 6 are built (see the Handoff).
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 9 are done (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -493,3 +493,97 @@ For the next tasks:
 - **Task 8:** `domain/summaryEdit.ts`'s `addQuote`, `removeQuote`, `quotesAt` and `QuotePlace` are now used only by
   `useSummaryEditing.ts`.
 - **Task 9:** the user guide's *Correct a summary* should say where **Add quote** is.
+
+### Task 7, accessibility (2026-12-18)
+
+`summaryCaret.ts` holds `SummaryCaret`: the field the caret is in is tinted, and its name is said when the caret enters
+another, through a visually hidden `aria-live` in `SummaryEditor.vue`. `caretPlace` works out the field and its name.
+The toolbar's part of decision 23 was done in Task 5. `describe.html` is 2,137,390 bytes, 390,123 (381 KB) more than
+before Tiptap.
+
+The names are the ones the blocks had before this editor: *Synopsis*, *Overview*, *Respondent*, *Detail of Anna*, *Age of
+Anna*, *Finding: How do people charge their hearing…* (six words), *Name of theme 2*, *Description of Charging*, *New quote*.
+An emptied respondent's or theme's name gives its place in the list (*respondent 2*, *theme 2*).
+
+Decided while building it:
+- **A quote the arrow keys stop on is named too:** *Quote:* and its first six words. Nothing else says that Backspace
+  now removes it.
+- **A quote taking its line's place is said:** *Quote added*, or *Quote added. Not found in the transcript*, which is what
+  its card shows. It comes before the name of the field the caret went to, in one message.
+- **A field is named only while the document has focus,** and only when it isn't the last one named. Going to the
+  toolbar and back, or to another window, doesn't name it again. Focus coming in from the title names the field it lands in.
+- **Where a quote taking its line's place puts the caret isn't named.** When the document loses focus with the line open
+  (Escape, **Done**), ProseMirror moves the caret on to the next field, which the user didn't choose.
+- **A selection across fields is named by its head,** where the caret is. Ctrl+A names nothing.
+- **The tint** is the one D60's blocks had: `--color-button-hover` with the caret, `--color-surface` pointed at (only where
+  the pointer can hover). Each field's text has the class `field` (`summaryView.ts`), and the field with the caret gets
+  `has-caret` from a decoration. The overview's is on its section, whose text is the field. It shows only while the
+  document has focus, since ProseMirror keeps a caret in it when focus goes. A selected quote keeps its outline.
+- **The title is tinted the same way** (`SessionSummary.vue`). It had lost its tint in Task 4 and showed the page's
+  focus ring.
+- **The toolbar is named *Editing*,** not *Formatting*: it also has Undo, Redo and **Add quote**.
+
+Checked: `summaryCaret.spec.ts` (each field's name, a selected quote, a selection across fields, Ctrl+A, a field named once
+and while focused, text added above, *Quote added* with and without the transcript's words, the tint), a test in
+`SessionSummary.spec.ts`, and *the field the caret enters is named and tinted* in `summary-edit.e2e.ts` (the
+name from the title and with ↓, both tints by their colours, none after Escape, a quote stopped on, a line for one, and
+*Quote added* both ways). Not tried with NVDA or Narrator: TESTING.md's row by hand stays.
+
+Also: `npm install` was needed, as `node_modules` didn't have Tiptap, and Playwright's Chromium was installed again
+for the Playwright that came with it. `package.json`'s version was 2.5.0 in the working tree before, and the
+lockfile's now matches it.
+
+For the next tasks:
+- **Task 8:** the `[data-block]` CSS in `SessionSummary.vue` is unused now; the title's tint has its own rules.
+- **Task 9:** the user guide can say that a screen reader names each part of the summary as the caret enters it.
+
+### Task 8, the old editor removed (2026-12-18)
+
+Deleted: `useSummaryEditing.ts` (with `vBlockText`) and `useBlockNavigation.ts`, the `[data-block]`, `.entry-action` and
+`.add-theme` CSS in `SessionSummary.vue`, and what only they used:
+- in `domain/summaryEdit.ts`, `QuotePlace`, `quotesAt`, `addQuote`, `removeQuote`, `addTheme`, `removeTheme`,
+  `addAttribute`, `removeAttribute`, `splitParagraph`, `joinParagraphs` and `splitPastedParagraphs`, with their specs.
+  `isEmptyTheme` and `isEmptyAttribute` stay, unexported, for `tidySummary`;
+- in `domain/richText.ts`, `continueList` and its spec. `startsWithItem` is no longer exported.
+
+Kept: `setBlockText`, `blockText`, `leaveBlock`, `keepsLines`, `cleanBlockText`, `overviewParagraphs`,
+`setOverviewParagraphs` and `tidySummary`, which find and replace, the title (`useTitleField.ts`), the editor and **Done**
+use. **`RichTextBlock.vue` stays,** although Task 4's Handoff listed it: the reading view (`FormattedText.vue`) and the
+chat's answers (`AnswerBlocks.vue`) draw text with it.
+
+`stores/summaryEdit.spec.ts` made its empty theme with the domain's `addTheme`; it now writes it out. `describe.html` is
+2,136,456 bytes, 934 smaller.
+
+Checked: typecheck, lint, all 3,571 unit tests, the build and `verify:single-file`. In the full e2e run (Chromium),
+206 of 210 passed. The 4 that didn't have nothing to do with these tasks, and pass or fail by timing on this machine:
+- two `a11y.e2e.ts` tests (Output at `:142`, and Add to project with a summary at `:378`) ran past the 30 s limit. Alone,
+  with more time, they pass in 59 s and 47 s. `:142` never opens a summary;
+- `playback.e2e.ts`'s two tests that wait for the audio to reach the next turn. They passed alone once and failed once.
+These came after `npm install` brought the lockfile's Playwright 1.64.1 and its Chromium, where the runs before had an
+older one. Worth a look on the maintainer's machine. `npm run desktop:test` couldn't link here (`dbghelp.lib`, from the
+Windows SDK, not found); nothing in `src-tauri/` changed.
+
+For the next task:
+- **Task 9:** D60's text still describes the blocks; its pointer to D76 should say they are gone.
+
+### Task 9, the docs (2026-12-18)
+
+- **DECISIONS.md:** D76 is no longer "being built", and its size is the measured one (about 380 KB). Two consequences
+  added from the building: **Add quote** is in the toolbar, and dragging across fields is off. D60 and D75 each end with
+  a *Changed by D76* line, in the file's own way of pointing on.
+- **AGENTS.md** already had both lines (Task 2).
+- **PROJECTS.md §5.6:** **Edit** names the editor and its toolbar.
+- **USER_GUIDE, *Correct a summary*,** rewritten for the document: Enter and Shift+Enter, the buttons and their keys, lists,
+  undo, the questions and respondents that stay, **Add quote** in the toolbar, paste, and the screen reader's names.
+- **TESTING.md:** *Editing a summary* has rows for `richText` and the editor's specs, and its component and e2e rows
+  describe the new tests; the `summary-edit` and `a11y` rows mention Phase 46. Manual rows 25 to 29 are the checks by
+  hand: Edge and the desktop app (25), Word (26), NVDA or Narrator (27), the emoji panel and a Japanese IME (28), and 30
+  minutes of real editing (29).
+- **CHANGELOG:** one entry under *Changed*, saying what older versions show.
+- **future.md F6:** undo struck through as done, and its hooks point to `src/ui/editor/`.
+- **ROADMAP:** the v1 scope line and the status row.
+
+`describe.html` is 2,136,456 bytes, 389,189 (380 KB) more than before Tiptap: the docs change nothing in it.
+
+Still open: manual rows 25 to 29, which need a person (the e2e tests ran once in Edge in Task 4, never in the
+desktop app), and the commit, which is the maintainer's.

@@ -66,6 +66,12 @@ export const addQuoteDraft: Command = (state, dispatch) => {
   return true;
 };
 
+/** The meta of a transaction in which a line became its quote: whether its words were found in the transcript. */
+export const QUOTE_ADDED = 'quoteAdded';
+export interface QuoteAdded {
+  found: boolean;
+}
+
 /**
  * Turns the line for a quote at `pos` into the quote, in `tr`: one step of the undo history, a group of its own. A line
  * with no words goes, outside the history.
@@ -77,9 +83,15 @@ export function commitDraft(tr: Transaction, pos: number, findQuote: FindQuote):
   if (words === '') {
     return tr.delete(pos, pos + draft!.nodeSize).setMeta('addToHistory', false);
   }
-  const entry = findQuote(words) ?? { turnId: '', text: words };
-  const quote = tr.doc.type.schema.nodes.quote!.create({ entry });
-  return closeHistory(tr.replaceWith(pos, pos + draft!.nodeSize, quote));
+  const found = findQuote(words);
+  const quote = tr.doc.type.schema.nodes.quote!.create({
+    entry: found ?? { turnId: '', text: words },
+  });
+  const added: QuoteAdded = { found: found !== null };
+  return closeHistory(tr.replaceWith(pos, pos + draft!.nodeSize, quote)).setMeta(
+    QUOTE_ADDED,
+    added,
+  );
 }
 
 /** Where the line for a quote around a position starts, or `null`. */
