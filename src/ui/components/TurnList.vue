@@ -11,6 +11,7 @@ import TurnItem, { type SpeakerChoice } from './TurnItem.vue';
 // `editable` turns each text into a box (D19); `edit` passes on what was typed, for the store.
 // `reassignable` makes each speaker name a drop-down of the transcript's speakers (D69), if there are several;
 // `reassign` passes on the one chosen.
+// `selecting` puts a checkbox beside each turn (D77), ticked for those in `selectedIds`; `mark` passes on each click.
 // `outdated` lists the turns whose shown translation is out of date (D39).
 // `revealId` is a turn to show, as a quote's **Open** or a speaker's circle (D71) asks: the list scrolls to it, marks it
 // and focuses it, then emits `revealed`.
@@ -26,6 +27,8 @@ const props = withDefaults(
     follow?: boolean;
     editable?: boolean;
     reassignable?: boolean;
+    selecting?: boolean;
+    selectedIds?: ReadonlySet<string>;
     outdated?: ReadonlySet<string>;
     revealId?: string | null;
   }>(),
@@ -37,6 +40,8 @@ const props = withDefaults(
     follow: false,
     editable: false,
     reassignable: false,
+    selecting: false,
+    selectedIds: undefined,
     outdated: undefined,
     revealId: null,
   },
@@ -45,6 +50,7 @@ const emit = defineEmits<{
   select: [turn: Turn];
   edit: [turnId: string, text: string];
   reassign: [turnId: string, speakerId: string];
+  mark: [turnId: string, on: boolean, range: boolean];
   revealed: [];
 }>();
 
@@ -145,6 +151,8 @@ watch(
         choicesFor(turn),
         outdated?.has(turn.id) ?? false,
         turn.id === marked,
+        selecting,
+        selectedIds?.has(turn.id) ?? false,
       ]"
       :turn="turn"
       :label="infoFor(turn).label"
@@ -157,10 +165,13 @@ watch(
       :choices="choicesFor(turn)"
       :outdated="outdated?.has(turn.id) ?? false"
       :revealed="turn.id === marked"
+      :selecting="selecting"
+      :selected="selectedIds?.has(turn.id) ?? false"
       @select="emit('select', $event)"
       @edit="(turnId, text) => emit('edit', turnId, text)"
       @choosing="choosingId = $event"
       @reassign="(turnId, speakerId) => emit('reassign', turnId, speakerId)"
+      @mark="(turnId, on, range) => emit('mark', turnId, on, range)"
     />
   </ol>
 </template>

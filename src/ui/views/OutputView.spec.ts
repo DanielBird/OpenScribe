@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 import { toSessionText } from '../../domain/corpus/sessionText';
 import { ProviderError } from '../../providers/errors';
 import { useJobStore } from '../../stores/job';
@@ -20,6 +21,7 @@ import {
   withTranslation,
 } from '../../testing/transcriptDoc';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
+import AddToProjectButton from '../components/AddToProjectButton.vue';
 import AudioBar from '../components/AudioBar.vue';
 import ExportButton from '../components/ExportButton.vue';
 import JobStatus from '../components/JobStatus.vue';
@@ -395,6 +397,213 @@ describe('OutputView', () => {
       await replaceButton()!.trigger('click');
       expect(dialog().props('initialFind')).toBe('');
       window.getSelection()!.removeAllRanges();
+    });
+  });
+
+  describe('Delete turns (D77)', () => {
+    const button = (name: string | RegExp) =>
+      wrapper!.findAll<HTMLButtonElement>('.title-block > .actions > button').find((b) => {
+        const label = b.attributes('aria-label') ?? b.text();
+        return typeof name === 'string' ? label === name : name.test(label);
+      });
+    const binButton = () => button('Delete turns…');
+    const boxes = () => wrapper!.findAll<HTMLInputElement>('li.turn input[type="checkbox"]');
+    const hint = () => wrapper!.get('.actions .hint').text();
+    const announcement = () => wrapper!.findAll('.actions > [role="status"]').at(-1)?.text();
+    const dialog = () => wrapper!.get('dialog.confirm-dialog[open]');
+    const dialogButton = (name: string) =>
+      dialog()
+        .findAll('button')
+        .find((b) => b.text() === name)!;
+
+    /** Output with `doc`, selecting, and the turns at `ticks` ticked. */
+    async function selecting(ticks: number[], doc = makeDoc()) {
+      const transcript = useTranscriptStore();
+      await transcript.setDoc(doc);
+      wrapper = mount(OutputView, { attachTo: document.body });
+      await binButton()!.trigger('click');
+      await flushPromises();
+      for (const i of ticks) await boxes()[i]!.trigger('click');
+      return transcript;
+    }
+
+    it('comes after Find and replace, and turns on checkboxes with only its own actions', async () => {
+      await useTranscriptStore().setDoc(withTranslation(makeDoc()));
+      wrapper = mount(OutputView, { attachTo: document.body });
+      const names = wrapper
+        .findAll('.title-block > .actions > button')
+        .map((b) => b.attributes('aria-label'));
+      expect(names.indexOf('Delete turns…')).toBe(names.indexOf('Find and replace…') + 1);
+      expect(boxes()).toHaveLength(0);
+
+      await binButton()!.trigger('click');
+      await flushPromises();
+      expect(boxes()).toHaveLength(5);
+      expect(document.activeElement).toBe(button('Cancel')!.element);
+      expect(announcement()).toBe('Selecting turns to delete');
+      expect(binButton()).toBeUndefined();
+      expect(button('Edit text')).toBeUndefined();
+      expect(button('Find and replace…')).toBeUndefined();
+      for (const other of [TranslateButton, ExportButton, AddToProjectButton]) {
+        expect(wrapper.findComponent(other).exists()).toBe(false);
+      }
+      expect(wrapper.findComponent(VersionToggle).exists()).toBe(true);
+    });
+
+    it('counts the ticks, and offers Delete with some but not all of the turns', async () => {
+      await selecting([]);
+      expect(button('Delete turns')!.element.disabled).toBe(true);
+      expect(hint()).toBe('Shift+click for a range');
+      await boxes()[1]!.trigger('click');
+      expect(button('Delete 1 turn')!.element.disabled).toBe(false);
+
+      await boxes()[0]!.trigger('click');
+      boxes()[4]!.element.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+      await flushPromises();
+      expect(button('Delete 5 turns')!.element.disabled).toBe(true);
+      expect(hint()).toBe('Keep at least one turn');
+    });
+
+    it('deletes once confirmed, and is done', async () => {
+      const transcript = await selecting([1, 2]);
+      await button('Delete 2 turns')!.trigger('click');
+      expect(dialog().get('h2').text()).toBe('Delete 2 turns?');
+      expect(dialog().get('.message').text()).toBe("This can't be undone.");
+      expect(transcript.doc!.turns).toHaveLength(5);
+
+      await dialogButton('Delete').trigger('click');
+      await flushPromises();
+      expect(transcript.doc!.turns.map((t) => t.id)).toEqual(['t1', 't4', 't5']);
+      expect(wrapper!.findAll('li.turn')).toHaveLength(3);
+      expect(boxes()).toHaveLength(0);
+      expect(announcement()).toBe('2 turns deleted');
+      expect(document.activeElement).toBe(binButton()!.element);
+    });
+
+    it('deletes nothing on Cancel: in the dialog, with the ticks kept, and in the row', async () => {
+      const transcript = await selecting([1]);
+      const doc = transcript.doc;
+      await button('Delete 1 turn')!.trigger('click');
+      await dialogButton('Cancel').trigger('click');
+      await flushPromises();
+      expect(wrapper!.find('dialog.confirm-dialog[open]').exists()).toBe(false);
+      expect(boxes()[1]!.element.checked).toBe(true);
+
+      await button('Cancel')!.trigger('click');
+      await flushPromises();
+      expect(transcript.doc).toBe(doc);
+      expect(boxes()).toHaveLength(0);
+      expect(document.activeElement).toBe(binButton()!.element);
+
+      await binButton()!.trigger('click');
+      expect(boxes().some((b) => b.element.checked)).toBe(false);
+    });
+
+    it('says that the English and the project change too, and works in the English view', async () => {
+      const transcript = await selecting([], withTranslation(makeDoc()));
+      transcript.view = 'en';
+      transcript.projectLink = {
+        docId: transcript.doc!.id,
+        projectId: 'p1',
+        projectName: 'Hearing at home',
+        fileName: 'a.transcript.json',
+        stat: { size: 1, lastModified: 1 },
+      };
+      await flushPromises();
+      await boxes()[0]!.trigger('click');
+      await button('Delete 1 turn')!.trigger('click');
+      expect(dialog().get('.message').text()).toBe(
+        "This can't be undone. The English is deleted too. The transcript in the project Hearing at home changes too.",
+      );
+      await dialogButton('Delete').trigger('click');
+      await flushPromises();
+      expect(transcript.view).toBe('en');
+      expect(transcript.doc!.translations.en!.texts).not.toHaveProperty('t1');
+      expect(wrapper!.get('li.turn .text').text()).toBe(TEST_TRANSLATION_TEXTS.t2);
+    });
+
+    describe('Select Fillers', () => {
+      /** The five turns, saying these instead. */
+      const saying = (...said: string[]) => {
+        const doc = makeDoc();
+        return { ...doc, turns: doc.turns.map((t, i) => ({ ...t, text: said[i] ?? t.text })) };
+      };
+      const ticks = () => boxes().map((b) => b.element.checked);
+
+      it('comes before Cancel, and ticks the filler turns beside those already ticked', async () => {
+        const transcript = await selecting([2], saying('Yes.', 'Mm-hmm.'));
+        const names = wrapper!.findAll('.title-block > .actions > button').map((b) => b.text());
+        expect(names).toEqual(['Select Fillers', 'Cancel', 'Delete 1 turn']);
+        await button('Select Fillers')!.trigger('click');
+        expect(ticks()).toEqual([true, true, true, false, false]);
+        expect(announcement()).toBe('2 turns selected');
+        expect(transcript.doc!.turns).toHaveLength(5);
+
+        await boxes()[0]!.trigger('click');
+        await button('Delete 2 turns')!.trigger('click');
+        await dialogButton('Delete').trigger('click');
+        await flushPromises();
+        expect(transcript.doc!.turns.map((t) => t.id)).toEqual(['t1', 't4', 't5']);
+      });
+
+      it('says when it finds nothing, until the next tick', async () => {
+        await selecting([]);
+        await button('Select Fillers')!.trigger('click');
+        expect(ticks()).not.toContain(true);
+        expect(hint()).toBe('No fillers found');
+        await boxes()[0]!.trigger('click');
+        expect(hint()).toBe('Shift+click for a range');
+
+        await button('Select Fillers')!.trigger('click');
+        expect(hint()).toBe('No fillers found');
+        await button('Cancel')!.trigger('click');
+        await flushPromises();
+        await binButton()!.trigger('click');
+        expect(hint()).toBe('Shift+click for a range');
+      });
+
+      it('reads the version on screen', async () => {
+        const doc = withTranslation(makeDoc(), { ...TEST_TRANSLATION_TEXTS, t4: 'Right.' });
+        const transcript = await selecting([], doc);
+        await button('Select Fillers')!.trigger('click');
+        expect(hint()).toBe('No fillers found');
+        transcript.view = 'en';
+        await flushPromises();
+        expect(hint()).toBe('Shift+click for a range');
+        await button('Select Fillers')!.trigger('click');
+        expect(ticks()).toEqual([false, false, false, true, false]);
+      });
+    });
+
+    it('is not offered while editing, while a translation runs, or without turns', async () => {
+      const transcript = useTranscriptStore();
+      await transcript.setDoc(makeDoc());
+      wrapper = mount(OutputView);
+      await button('Edit text')!.trigger('click');
+      expect(binButton()).toBeUndefined();
+      await button('Done')!.trigger('click');
+      expect(binButton()).toBeDefined();
+
+      useTranslationStore().status = 'running';
+      await flushPromises();
+      expect(binButton()).toBeUndefined();
+      useTranslationStore().status = 'idle';
+
+      await transcript.setDoc(makeDoc({ speakers: [], turns: [] }));
+      await flushPromises();
+      expect(binButton()).toBeUndefined();
+    });
+
+    it('stops when the pipeline starts on this transcript', async () => {
+      const working = ref(false);
+      vi.spyOn(usePipelineStore(), 'jobFor').mockImplementation(() =>
+        working.value ? ({} as PipelineJob) : null,
+      );
+      await selecting([1]);
+      working.value = true;
+      await flushPromises();
+      expect(boxes()).toHaveLength(0);
+      expect(binButton()).toBeUndefined();
     });
   });
 

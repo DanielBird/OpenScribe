@@ -446,6 +446,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ☐ Not started (planned 2026-12-17). Its first task, a probe the maintainer runs from `file://`, gates the rest |
 | 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
 | 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
+| 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

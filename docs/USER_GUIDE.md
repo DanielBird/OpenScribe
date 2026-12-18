@@ -218,6 +218,22 @@ there too. The Word file and the project get the new text, but the speaker names
 audio keep the name: rename speakers in the speaker panel. A summary made before keeps it too: replace it there as well
 (*Correct a summary*), or make the summary again.
 
+### Delete part of a transcript
+
+To take out a section, such as small talk or something a participant wants removed, click **Delete turns…** (the bin) above
+the transcript.
+1. Tick each turn to delete. For a longer section, tick its first turn, then hold **Shift** and click its last one.
+2. Click **Delete … turns**, then confirm. **Cancel** deletes nothing.
+
+**Select Fillers** ticks every turn that only says something like "Yes.", "Okay." or "Mm-hmm.", in English or German. Look through
+them before you delete: a "Yes." that answers a question is ticked too. Untick the ones to keep.
+
+**There is no undo.** The turns are deleted from the original and the English, and from the project's file if the
+transcript is in a project. A speaker with no turns left is removed too. At least one turn has to stay.
+
+Some copies aren't changed: the recording, Word files you have already made, and earlier versions of a project's file that
+OneDrive keeps. A summary or chat made before may still mention what was said: choose **Regenerate** for the summary.
+
 ## 5. Glossary tips
 
 The glossary helps ElevenLabs or Microsoft Foundry spell names and terms correctly. Add words that are spoken in the recording and are

@@ -14,6 +14,9 @@ All notable changes to DeScribe are recorded here. The format follows
 - **Merge speakers:** if one person was reported as several speakers, give them the same name under **Speakers** on
   Output and click the merge icon beside it. All their turns then belong to one speaker. You can undo it until you leave
   the page.
+- **Delete part of a transcript:** on Output, click the bin, tick the turns to delete, and confirm. Hold **Shift** to tick a
+  whole section. The turns are gone for good, from the English and the project's file too. **Select Fillers** ticks the turns that
+  only say "Yeah.", "Okay." or "Mm-hmm." for you to check.
 - **Dismiss an out-of-date notice:** in Analyse, a summary's "Out of date" notice has a **Dismiss** button. The notice
   comes back when the transcript or the brief is edited again.
 - **Find and replace in a summary:** in Analyse, the search button beside **Edit** replaces a name or word throughout a

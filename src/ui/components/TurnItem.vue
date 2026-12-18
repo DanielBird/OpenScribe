@@ -21,6 +21,7 @@ import { cleanTurnText, formatTimestamp, joinLines, type Turn } from '../../doma
 // `choices` (`choosing`), which puts a see-through select over the name, so a long name still wraps. A select in every
 // turn would make each rename twice as slow (D17).
 // `outdated` marks a translation made before the turn's text was changed (D39).
+// With `selecting`, a checkbox in the empty cell above the name ticks the turn (D77), so turning it on moves nothing.
 // `revealed` is the turn a quote's **Open** or a speaker's circle went to: it takes focus, and is tinted for a moment.
 const props = defineProps<{
   turn: Turn;
@@ -38,12 +39,17 @@ const props = defineProps<{
   outdated?: boolean;
   /** The turn a quote or a speaker's circle opened at. */
   revealed?: boolean;
+  selecting?: boolean;
+  /** Ticked, with `selecting`. */
+  selected?: boolean;
 }>();
 const emit = defineEmits<{
   select: [turn: Turn];
   edit: [turnId: string, text: string];
   choosing: [turnId: string];
   reassign: [turnId: string, speakerId: string];
+  /** Ticked or unticked; `range` with Shift, for every turn from the last one to this. */
+  mark: [turnId: string, on: boolean, range: boolean];
 }>();
 
 const speakerSelect = useTemplateRef<HTMLSelectElement>('speakerSelect');
@@ -130,6 +136,20 @@ function onTextClick(): void {
   emit('select', props.turn);
 }
 
+// --- Selecting -------------------------------------------------------------------------------------
+
+/** `click` and not `change`: it knows about Shift, and Space fires it too. */
+function onMark(event: MouseEvent): void {
+  emit('mark', props.turn.id, (event.target as HTMLInputElement).checked, event.shiftKey);
+}
+
+/** Shift+click would select the page's text up to here. Stopping that stops the focus too, so it is given here. */
+function onMarkPointer(event: MouseEvent): void {
+  if (!event.shiftKey) return;
+  event.preventDefault();
+  (event.currentTarget as HTMLElement).querySelector('input')?.focus({ preventScroll: true });
+}
+
 // --- Editing --------------------------------------------------------------------------------------
 // Like SpeakerPanel's names: while the box has focus it shows exactly what was typed, and every
 // keystroke goes to the store, which cleans and saves it. The text never has line breaks.
@@ -199,12 +219,27 @@ function onBlur(): void {
   <!-- DOM order (timestamp, speaker, text) is the reading order; the grid only places them. -->
   <li
     class="turn"
-    :class="{ 'is-active': active, 'is-playable': playable, 'is-revealed': revealed }"
+    :class="{
+      'is-active': active,
+      'is-playable': playable,
+      'is-revealed': revealed,
+      'is-selecting': selecting,
+      'is-selected': selecting && selected,
+    }"
     :style="{ '--turn-color': color }"
     :data-turn-id="turn.id"
     :aria-current="active ? 'true' : undefined"
     :tabindex="revealed ? -1 : undefined"
   >
+    <!-- The label only makes the whole cell clickable. -->
+    <label v-if="selecting" class="select-cell" @mousedown="onMarkPointer">
+      <input
+        type="checkbox"
+        :aria-label="`Select ${label}, ${formatTimestamp(turn.start)}`"
+        :checked="selected"
+        @click="onMark"
+      />
+    </label>
     <span class="time-row">
       <button
         v-if="playable"
@@ -280,7 +315,7 @@ function onBlur(): void {
 .turn {
   display: grid;
   grid-template-areas:
-    '. time'
+    'select time'
     'speaker text';
   grid-template-columns: 10rem minmax(0, 1fr);
   position: relative;
@@ -323,6 +358,19 @@ function onBlur(): void {
   }
 }
 
+/* Ticked to be deleted. Playing it shows it as active. */
+.turn.is-selected:not(.is-active)::before {
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2))
+    calc(-1 * var(--space-3));
+  border: 0; /* also when it is the revealed turn, which has a bar */
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 6%, var(--color-bg));
+  content: '';
+  animation: none;
+}
+
 /* Without the fade: the tint goes at once. */
 @media (prefers-reduced-motion: reduce) {
   .turn.is-revealed:not(.is-active)::before {
@@ -332,6 +380,21 @@ function onBlur(): void {
 
 .turn.is-playable p.text {
   cursor: pointer;
+}
+
+.select-cell {
+  display: flex;
+  grid-area: select;
+  align-items: center;
+  align-self: stretch;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+
+/* Black, as the tint around it is red. */
+.select-cell input {
+  accent-color: var(--color-text);
+  cursor: inherit;
 }
 
 .time-row {
@@ -542,6 +605,18 @@ function onBlur(): void {
       'speaker'
       'text';
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The checkbox shares the time's row, before it. */
+  .select-cell {
+    grid-area: time;
+    justify-content: flex-start;
+    justify-self: start;
+    width: 1.75rem;
+  }
+
+  .is-selecting .time-row {
+    margin-inline-start: 1.75rem;
   }
 }
 </style>

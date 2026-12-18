@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, toRaw, watch } from 'vue';
 import { transcriptHash } from '../domain/corpus/sessionText';
+import { deleteTurns as withoutTurns } from '../domain/deleteTurns';
 import {
   cleanTurnText,
   type Translation,
@@ -359,6 +360,20 @@ export const useTranscriptStore = defineStore('transcript', () => {
   }
 
   /**
+   * Deletes turns for good, with their English, and the speakers left without any (DECISIONS.md D77). Saved at once, so
+   * closing the tab can't bring them back. A merge can't be undone after it: that could bring a deleted speaker back.
+   * Resolves `false`, and changes nothing, if none of them is in the transcript or no turn would be left.
+   */
+  function deleteTurns(turnIds: ReadonlySet<string>): Promise<boolean> {
+    const next = doc.value && withoutTurns(doc.value, turnIds);
+    if (!next) return Promise.resolve(false);
+    doc.value = next;
+    mergeUndo.value = null;
+    if (projectLink.value) folderUnsaved.value = true;
+    return saveNow().then(() => true);
+  }
+
+  /**
    * Asks Output to show a turn: in English when `english` and there is a translation (a quote's words are the
    * English text), otherwise the original.
    */
@@ -567,6 +582,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     forgetMerge,
     editTurnText,
     replaceMatches,
+    deleteTurns,
     showTurn,
     clear,
     loadAutosave,

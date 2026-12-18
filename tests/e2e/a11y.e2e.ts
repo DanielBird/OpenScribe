@@ -204,6 +204,24 @@ test('Output with a playing transcript and a translation, and its dialogs', asyn
   await expectAccessible(page, testInfo, 'Clear saved data confirmation');
 });
 
+// Delete turns (D77): nothing ticked, every turn ticked, then the confirmation.
+test('Output, selecting turns to delete, and the confirmation', async ({ page }, testInfo) => {
+  await transcribe(page);
+  await page.getByRole('button', { name: 'Play from 00:00:03' }).click();
+  await page.getByRole('button', { name: 'Delete turns…' }).click();
+  const ticks = page.getByRole('checkbox', { name: /^Select / });
+  await expect(ticks).toHaveCount(5);
+  await expectAccessible(page, testInfo, 'Output, selecting turns');
+  await ticks.nth(0).click();
+  await ticks.nth(4).click({ modifiers: ['Shift'] });
+  await expect(page.getByText('Keep at least one turn')).toBeVisible();
+  await expectAccessible(page, testInfo, 'Output, every turn ticked');
+  await ticks.nth(2).click();
+  await page.getByRole('button', { name: 'Delete 4 turns' }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete 4 turns?' })).toBeVisible();
+  await expectAccessible(page, testInfo, 'Delete turns confirmation');
+});
+
 test('the Run confirmation and a failed run', async ({ page, consoleErrors }, testInfo) => {
   await mockElevenLabs(page, async (n) =>
     n === 0 ? ok() : { status: 429, body: fixture('error-429') },
