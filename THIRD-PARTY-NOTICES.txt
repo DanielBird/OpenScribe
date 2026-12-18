@@ -346,6 +346,60 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+@tiptap/core 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-bold 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-hard-break 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-heading 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-italic 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-list 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-paragraph 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extension-text 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/extensions 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+
+@tiptap/vue-3 3.35.2 (MIT)
+https://github.com/ueberdosis/tiptap
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2025, Tiptap GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 @vitejs/plugin-vue 6.0.10 (MIT)
 https://github.com/vitejs/vite-plugin-vue
 --------------------------------------------------------------------------------
@@ -800,6 +854,34 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+orderedmap 2.1.1 (MIT)
+https://github.com/marijnh/orderedmap
+
+w3c-keyname 2.2.8 (MIT)
+https://github.com/marijnh/w3c-keyname
+--------------------------------------------------------------------------------
+
+Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
 p-retry 4.6.2 (MIT)
 https://github.com/sindresorhus/p-retry
 --------------------------------------------------------------------------------
@@ -922,6 +1004,58 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.**
 
 ================================================================================
+prosemirror-commands 1.7.2 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-commands
+
+prosemirror-dropcursor 1.8.4 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-dropcursor
+
+prosemirror-gapcursor 1.4.1 (MIT)
+https://github.com/prosemirror/prosemirror-gapcursor
+
+prosemirror-history 1.5.3 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-history
+
+prosemirror-keymap 1.2.3 (MIT)
+https://github.com/prosemirror/prosemirror-keymap
+
+prosemirror-model 1.25.13 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-model
+
+prosemirror-schema-list 1.6.1 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-schema-list
+
+prosemirror-state 1.4.4 (MIT)
+https://github.com/prosemirror/prosemirror-state
+
+prosemirror-transform 1.13.0 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-transform
+
+prosemirror-view 1.44.4 (MIT)
+https://code.haverbeke.berlin/prosemirror/prosemirror-view
+--------------------------------------------------------------------------------
+
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
 readable-stream 2.3.8 (MIT), inside docx
 https://github.com/nodejs/readable-stream
 
@@ -1034,6 +1168,31 @@ SOFTWARE.
 end of terms and conditions
 
 The licenses of externally maintained libraries from which parts of the Software is derived are listed [here](https://github.com/rolldown/rolldown/blob/main/THIRD-PARTY-LICENSE).
+
+================================================================================
+rope-sequence 1.3.4 (MIT)
+https://github.com/marijnh/rope-sequence
+--------------------------------------------------------------------------------
+
+Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ================================================================================
 safe-buffer 5.1.2 (MIT), inside docx

@@ -1,11 +1,13 @@
 // Text a model wrote, as blocks the app shows: the project chat's answers (PROJECTS.md §5.5) and a session's summary
-// (DECISIONS.md D75). A small Markdown subset: paragraphs, headings, lists (nested by indentation), bold and italic.
+// (DECISIONS.md D75). A small Markdown subset: paragraphs, headings, lists (nested by indentation), bold and italic, and
+// a line break: two spaces and a newline. Any other single newline is a space. `formatText` writes the blocks back.
 // Everything else stays plain text. Nothing here ever becomes HTML, because the CSP allows inline script.
 //
 // Models also write a list on one line ("We need: - Cost - Time"). It is broken out where it can't be a sentence with
 // dashes in it: after a colon, or on a line that starts with •.
 
-export type Inline = { kind: 'text' | 'bold' | 'italic'; text: string };
+/** A line break is `\n` in the text. */
+export type Inline = { kind: 'text' | 'bold' | 'italic' | 'boldItalic'; text: string };
 
 export interface ListItem {
   inlines: Inline[];
@@ -22,12 +24,15 @@ export interface ListBlock {
 }
 
 export type TextBlock =
-  { kind: 'paragraph'; inlines: Inline[] } | { kind: 'heading'; inlines: Inline[] } | ListBlock;
+  | { kind: 'paragraph'; inlines: Inline[] }
+  | { kind: 'heading'; /** 1 to 6. */ level: number; inlines: Inline[] }
+  | ListBlock;
 
 // --- inline -------------------------------------------------------------------------------------------------
 
+/** Bold italic first, and never across a `**`: "***a** b" isn't bold italic. */
 const INLINE =
-  /\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=[^\s*])([\s\S]+?)(?<=[^\s*])\*|(?<![\p{L}\p{N}_])_(?=\S)([\s\S]+?)(?<=\S)_(?![\p{L}\p{N}_])/gu;
+  /\*\*\*(?=[^\s*])((?:(?!\*\*)[\s\S])+?)(?<=[^\s*])\*\*\*|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=[^\s*])([\s\S]+?)(?<=[^\s*])\*|(?<![\p{L}\p{N}_])_(?=\S)([\s\S]+?)(?<=\S)_(?![\p{L}\p{N}_])/gu;
 
 function pushInline(inlines: Inline[], kind: Inline['kind'], text: string): void {
   if (!text) return;
@@ -36,14 +41,15 @@ function pushInline(inlines: Inline[], kind: Inline['kind'], text: string): void
   else inlines.push({ kind, text });
 }
 
-/** `**bold**`, `*italic*` and `_italic_`; any other character, `<` included, is text. */
+/** `**bold**`, `*italic*`, `_italic_` and `***bold italic***`; any other character, `<` included, is text. */
 export function parseInlines(text: string): Inline[] {
   const inlines: Inline[] = [];
   let at = 0;
   for (const match of text.matchAll(INLINE)) {
     pushInline(inlines, 'text', text.slice(at, match.index));
-    if (match[1] !== undefined) pushInline(inlines, 'bold', match[1]);
-    else pushInline(inlines, 'italic', match[2] ?? match[3] ?? '');
+    if (match[1] !== undefined) pushInline(inlines, 'boldItalic', match[1]);
+    else if (match[2] !== undefined) pushInline(inlines, 'bold', match[2]);
+    else pushInline(inlines, 'italic', match[3] ?? match[4] ?? '');
     at = match.index + match[0].length;
   }
   pushInline(inlines, 'text', text.slice(at));
@@ -53,7 +59,9 @@ export function parseInlines(text: string): Inline[] {
 // --- lines --------------------------------------------------------------------------------------------------
 
 const LINE_BREAK = /\r\n?|\n/;
-const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
+/** Two spaces or more at the end of a line keep the newline after it. A blank line has none. */
+const HARD_BREAK = /\S {2,}$/;
+const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 /** A bullet's indentation and text. A bullet with nothing after it is an empty item. */
 const BULLET = /^(\s*)(?:[-*+–](?:\s+|$)|[•◦▪‣]\s*)(.*)$/;
 /** A numbered item's indentation, number and text. "71." alone on a line is the end of a sentence. */
@@ -63,7 +71,7 @@ const EMPTY_ITEM = /^\s*(?:[-*+–•◦▪‣]|\d{1,3}[.)])\s*$/;
 const isItem = (line: string) => BULLET.test(line) || NUMBERED.test(line);
 
 /** Whether the text starts with a list item. */
-export const startsWithItem = (text: string) => isItem(text.split(LINE_BREAK, 1)[0] ?? '');
+const startsWithItem = (text: string) => isItem(text.split(LINE_BREAK, 1)[0] ?? '');
 
 /** Trimmed, but a list item at the start keeps its indentation, which says what list it is in. */
 export function trimLines(text: string): string {
@@ -72,7 +80,7 @@ export function trimLines(text: string): string {
 }
 
 /** A colon, with the end of bold or italic after it, then a list's first marker. */
-const RUN_ON = /:(?:\*{1,2}|_)?\s+(?=(?:[-*+–]\s|[•◦▪‣]|1[.)]\s)\s*\S)/;
+const RUN_ON = /:(?:\*{1,3}|_)?\s+(?=(?:[-*+–]\s|[•◦▪‣]|1[.)]\s)\s*\S)/;
 const STARTS_WITH_DOT = /^\s*[•◦▪‣]/;
 /** An item that starts with a capital, or with bold or a quotation mark before it. */
 const CAPITAL = String.raw`[*_"'“‘(]*\p{Lu}`;
@@ -114,18 +122,33 @@ function breakOut(line: string): string[] {
   return [...before, ...items.map((item) => indent + item.trimEnd())];
 }
 
-const linesOf = (text: string) => text.split(LINE_BREAK).flatMap(breakOut);
+interface Line {
+  text: string;
+  /** Whether the newline after it is a line break, if its paragraph or item goes on. */
+  breaks: boolean;
+}
+
+const linesOf = (text: string): Line[] =>
+  text.split(LINE_BREAK).flatMap((line) => {
+    const pieces = breakOut(line);
+    return pieces.map((piece, i) => ({
+      text: piece,
+      breaks: i === pieces.length - 1 && HARD_BREAK.test(line),
+    }));
+  });
 
 /**
- * The text with only the line breaks that mean something: around list items and headings, and blank lines between
- * paragraphs. The others become spaces, and a list written on one line gets a line per item. Not trimmed, so it can be
- * used while the text is typed. Doing it twice changes nothing.
+ * The text with only the newlines that mean something: around list items and headings, blank lines between
+ * paragraphs, and line breaks (two spaces before the newline). The others become spaces, and a list written on one line
+ * gets a line per item. Not trimmed, so it can be used while the text is typed. Doing it twice changes nothing.
  */
 export function tidyLines(text: string): string {
   let out = '';
   let blank = false;
   let before = 'none' as 'none' | 'text' | 'item' | 'heading';
-  for (const line of linesOf(text)) {
+  /** What joins a line to the one above it, in one paragraph or item. */
+  let joint = ' ';
+  for (const { text: line, breaks } of linesOf(text)) {
     if (line.trim() === '') {
       if (before === 'none') out ||= line;
       else blank = true;
@@ -135,42 +158,30 @@ export function tidyLines(text: string): string {
     // An indented line under an item is still the item's, after a blank line too.
     const inItem = kind === 'text' && before === 'item' && /^\s/.test(line);
     if (before === 'none') out = line;
-    else if (!blank && (inItem || (kind === 'text' && before === 'text')))
-      out = `${out.trimEnd()} ${line.trimStart()}`;
-    else out += (blank ? '\n\n' : '\n') + line;
+    else if (!blank && (inItem || (kind === 'text' && before === 'text'))) {
+      // After a line break, the indentation says that the line is still the item's.
+      out = out.trimEnd() + joint + (inItem && joint !== ' ' ? line : line.trimStart());
+    } else out += (blank ? '\n\n' : '\n') + line;
     before = inItem ? 'item' : kind;
     blank = false;
+    // An empty item has no line to break: its text starts below.
+    joint = breaks && !(kind === 'item' && EMPTY_ITEM.test(line)) ? '  \n' : ' ';
   }
   return out;
 }
 
 /** The text as it is saved when its editing ends: tidied, without empty items, and trimmed. */
 export function finishLines(text: string): string {
-  const lines = tidyLines(text).split('\n');
-  return trimLines(
-    lines
-      .filter((line, i) => i === 0 || !EMPTY_ITEM.test(line) || !isItem(lines[i - 1] ?? ''))
-      .join('\n'),
-  );
-}
-
-/**
- * Enter in a list's item: the text with a new item after the caret (`at`), and the caret in it. `null` when the caret
- * isn't in an item's text, or the item is empty.
- */
-export function continueList(text: string, at: number): { text: string; at: number } | null {
-  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-  const lineEnd = text.indexOf('\n', at);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
-  const marker = /^(\s*)([-*+–•◦▪‣]|(\d{1,3})([.)]))\s+/.exec(line);
-  if (!marker || EMPTY_ITEM.test(line) || at < lineStart + marker[0].length) return null;
-  const [, indent = '', bullet = '', number, end = ''] = marker;
-  const next = `\n${indent}${number === undefined ? bullet : `${Number(number) + 1}${end}`} `;
-  const above = text.slice(0, at).trimEnd();
-  return {
-    text: above + next + text.slice(at).replace(/^[^\S\n]+/, ''),
-    at: above.length + next.length,
-  };
+  let inItem = false;
+  const lines = tidyLines(text)
+    .split('\n')
+    .filter((line) => {
+      const empty = inItem && EMPTY_ITEM.test(line);
+      // An item's text can go on below a line break, indented.
+      inItem = isItem(line) || (inItem && /^\s+\S/.test(line));
+      return !empty;
+    });
+  return trimLines(lines.join('\n'));
 }
 
 // --- blocks -------------------------------------------------------------------------------------------------
@@ -208,14 +219,15 @@ function listBlock(list: DraftList): ListBlock {
 /** The text as blocks. */
 export function parseText(text: string): TextBlock[] {
   const blocks: (Exclude<TextBlock, ListBlock> | DraftList)[] = [];
-  let paragraph: string[] = [];
+  let paragraph = '';
+  /** What joins a line to the one above it, in one paragraph or item. */
+  let joint = ' ';
   /** The list being read, and the lists inside its last items that are still open, outermost first. */
   let open: DraftList[] = [];
 
   const endParagraph = () => {
-    const joined = paragraph.join(' ').trim();
-    if (joined) blocks.push({ kind: 'paragraph', inlines: parseInlines(joined) });
-    paragraph = [];
+    if (paragraph) blocks.push({ kind: 'paragraph', inlines: parseInlines(paragraph) });
+    paragraph = '';
   };
   const lastItem = () => open.at(-1)?.items.at(-1);
 
@@ -234,8 +246,10 @@ export function parseText(text: string): TextBlock[] {
     open.at(-1)!.items.push({ text: itemText, lists: [] });
   };
 
-  for (const raw of linesOf(text)) {
+  for (const { text: raw, breaks } of linesOf(text)) {
     const line = raw.trimEnd();
+    const before = joint;
+    joint = breaks ? '\n' : ' ';
     if (line === '') {
       // A list goes on after a blank line.
       endParagraph();
@@ -245,7 +259,10 @@ export function parseText(text: string): TextBlock[] {
     if (heading) {
       endParagraph();
       open = [];
-      if (heading[1]) blocks.push({ kind: 'heading', inlines: parseInlines(heading[1]) });
+      const [, marks = '', words] = heading;
+      if (words) {
+        blocks.push({ kind: 'heading', level: marks.length, inlines: parseInlines(words) });
+      }
       continue;
     }
     const bullet = BULLET.exec(line);
@@ -264,15 +281,85 @@ export function parseText(text: string): TextBlock[] {
     const above = lastItem();
     if (above && /^\s/.test(line)) {
       // An indented line goes on with the last item.
-      above.text += ` ${line.trim()}`;
+      above.text += before + line.trim();
       continue;
     }
     open = [];
-    paragraph.push(line.trim());
+    paragraph += (paragraph && before) + line.trim();
   }
   endParagraph();
 
   return blocks
     .map((b) => ('kind' in b ? b : listBlock(b)))
     .filter((b) => b.kind !== 'list' || b.items.length > 0);
+}
+
+// --- blocks as text -----------------------------------------------------------------------------------------
+
+const MARKERS: Record<Inline['kind'], string> = {
+  text: '',
+  bold: '**',
+  italic: '*',
+  boldItalic: '***',
+};
+
+/** The spaces at a text's edges, and the empty lines in it: markers can't be next to one, or go across the other. */
+const GAPS = /(\s*\n\s*\n\s*|^\s+|\s+$)/;
+
+/** Inlines as text, with `lineBreak` for their line breaks, and `emptyLine` for two or more in a row. */
+function formatInlines(
+  inlines: readonly Inline[],
+  lineBreak: string,
+  emptyLine = lineBreak,
+): string {
+  const merged: Inline[] = [];
+  for (const { kind, text } of inlines) pushInline(merged, kind, text);
+  return merged
+    .map(({ kind, text }) => {
+      const marker = MARKERS[kind];
+      // Every second part is a gap.
+      const parts = marker ? text.split(GAPS) : [text];
+      return parts.map((part, i) => (i % 2 || !part ? part : marker + part + marker)).join('');
+    })
+    .join('')
+    .trim()
+    .replace(/\s*\n\s*/g, (gap) => (/\n\s*\n/.test(gap) ? emptyLine : lineBreak));
+}
+
+/** A list's lines. The lists in an item with no text of its own take its place: an empty item isn't saved. */
+function formatList(list: ListBlock, indent: string): string[] {
+  const inside = `${indent}  `;
+  let number = list.start;
+  return list.items.flatMap(({ inlines, lists }) => {
+    const text = formatInlines(inlines, `  \n${inside}`);
+    if (!text) return lists.flatMap((l) => formatList(l, indent));
+    const marker = list.ordered ? `${number++}.` : '-';
+    return [`${indent}${marker} ${text}`, ...lists.flatMap((l) => formatList(l, inside))];
+  });
+}
+
+function formatBlock(block: TextBlock): string {
+  if (block.kind === 'list') return formatList(block, '').join('\n');
+  if (block.kind === 'paragraph') return formatInlines(block.inlines, '  \n', '\n\n');
+  const text = formatInlines(block.inlines, ' ');
+  return text && `${'#'.repeat(block.level)} ${text}`;
+}
+
+/**
+ * The blocks as text. `parseText(formatText(b))` gives `b` back, except for text that looks like markup, which becomes
+ * it ("We need: - Cost - Time"). What has no text is left out, an empty line in a paragraph starts a new one, and two
+ * lists of a kind in a row become one.
+ */
+export function formatText(blocks: readonly TextBlock[]): string {
+  let out = '';
+  let above: TextBlock['kind'] | null = null;
+  for (const block of blocks) {
+    const text = formatBlock(block);
+    if (!text) continue;
+    // A list is part of the paragraph it follows, as `overviewParagraphs` reads it.
+    if (above) out += block.kind === 'list' && above !== 'list' ? '\n' : '\n\n';
+    out += text;
+    above = block.kind;
+  }
+  return out;
 }

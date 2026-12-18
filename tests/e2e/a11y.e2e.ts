@@ -435,9 +435,11 @@ test('Add to project, its progress and error, the folder notice, and a summary',
   await page.locator('details.details summary').click();
   await expectAccessible(page, testInfo, 'Analyse, a summary');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Synopsis' }).click();
-  await page.getByRole('button', { name: 'Add quote' }).first().click();
-  await expect(page.getByRole('textbox', { name: 'New quote' })).toBeFocused();
+  // The document (Phase 46), with the buttons after Done and a line open for a new quote.
+  await page.locator('.summary-document .themes .formatted-text').first().click();
+  await expect(page.getByRole('textbox', { name: 'Summary' })).toBeFocused();
+  await page.locator('.head-actions').getByRole('button', { name: 'Add quote' }).click();
+  await expect(page.locator('.summary-document .quote-draft')).toHaveCount(1);
   await expectAccessible(page, testInfo, 'Analyse, a summary being edited');
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();

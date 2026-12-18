@@ -46,6 +46,13 @@ describe('AnswerBlocks', () => {
     expect(wrapper!.findAll('ol li').map((li) => li.text())).toEqual(['first', 'second']);
   });
 
+  it('shows a line break as a newline in the text, and bold italic as both', () => {
+    show('By the bed,  \nevery ***single*** night.\n\n- Cost  \n  and time');
+    expect(wrapper!.get('p').element.textContent).toBe('By the bed,\nevery single night.');
+    expect(wrapper!.get('p strong > em').text()).toBe('single');
+    expect(wrapper!.get('li').element.textContent).toBe('Cost\nand time');
+  });
+
   it('breaks out a list written on one line, nests lists, and goes on with the numbers', () => {
     show(
       [

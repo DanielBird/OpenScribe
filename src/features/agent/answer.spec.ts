@@ -26,9 +26,9 @@ describe('parseAnswer', () => {
       ].join('\n'),
     );
     expect(blocks).toEqual([
-      { kind: 'heading', inlines: [text('Charging at night')] },
+      { kind: 'heading', level: 1, inlines: [text('Charging at night')] },
       { kind: 'paragraph', inlines: [text('Most people charge by the bed.')] },
-      { kind: 'heading', inlines: [text('Who helps')] },
+      { kind: 'heading', level: 2, inlines: [text('Who helps')] },
       {
         kind: 'list',
         ordered: false,
@@ -36,7 +36,7 @@ describe('parseAnswer', () => {
         items: [item('Partners remind them'), item('Some use an alarm every evening')],
       },
       { kind: 'list', ordered: true, start: 1, items: [item('First'), item('Second')] },
-      { kind: 'heading', inlines: [text('Gaps')] },
+      { kind: 'heading', level: 3, inlines: [text('Gaps')] },
       { kind: 'paragraph', inlines: [text('Not read: P03.')] },
     ]);
   });

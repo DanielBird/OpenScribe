@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { NOT_DISCUSSED, type SessionSummary } from './summary';
 import {
-  addAttribute,
-  addQuote,
-  addTheme,
   blockText,
   cleanBlockText,
-  joinParagraphs,
   leaveBlock,
   overviewParagraphs,
-  removeAttribute,
-  removeQuote,
-  removeTheme,
   setBlockText,
   setOverviewParagraphs,
-  splitParagraph,
-  splitPastedParagraphs,
   tidySummary,
 } from './summaryEdit';
 
@@ -182,84 +173,16 @@ describe('the overview', () => {
     const paragraphs = overviewParagraphs(overview);
     expect(paragraphs).toEqual(['We need:\n- cost\n- time', '1. One', '   - inside', '2. Two']);
     expect(setOverviewParagraphs(s, paragraphs)).toBe(s);
-    expect(splitPastedParagraphs('We need:\r\n- cost\r\n- time')).toEqual([
-      'We need:\n- cost\n- time',
-    ]);
   });
+});
 
-  it('splits after an empty item without keeping it, and joins a list on its own line', () => {
-    expect(splitParagraph(['1. One\n2. '], 0, 10).paragraphs).toEqual(['1. One', '']);
-    expect(joinParagraphs(['We need:', '- cost'], 1)).toEqual({
-      paragraphs: ['We need:\n- cost'],
-      caret: { index: 0, offset: 9 },
-    });
-  });
-
-  it('splits a paragraph at the caret', () => {
-    expect(splitParagraph(['Hello world. Bye.'], 0, 12)).toEqual({
-      paragraphs: ['Hello world.', 'Bye.'],
-      caret: { index: 1, offset: 0 },
-    });
-    expect(splitParagraph(['End.'], 0, 4).paragraphs).toEqual(['End.', '']);
-  });
-
-  it('joins a paragraph to the one above, with the caret at the join', () => {
-    expect(joinParagraphs(['One.', 'Two.'], 1)).toEqual({
-      paragraphs: ['One. Two.'],
-      caret: { index: 0, offset: 5 },
-    });
-    expect(joinParagraphs(['One.', ''], 1)).toEqual({
-      paragraphs: ['One.'],
-      caret: { index: 0, offset: 4 },
-    });
-    expect(joinParagraphs(['One.'], 0)).toBeNull();
-  });
-
-  it('splits pasted text at blank lines', () => {
-    expect(splitPastedParagraphs('A line\nwrapped.\n\n\nNext one.\r\n\r\n')).toEqual([
-      'A line wrapped.',
-      'Next one.',
-    ]);
+describe('cleanBlockText', () => {
+  it('makes line breaks spaces', () => {
     expect(cleanBlockText('a\n\nb')).toBe('a b');
   });
 });
 
-describe('themes, details and quotes', () => {
-  it('adds and removes themes', () => {
-    const s = makeSummary();
-    const added = addTheme(s, 0);
-    expect(added.themes.map((t) => t.name)).toEqual(['Charging', '', 'Cost']);
-    expect(added.themes[1]).toEqual({
-      name: '',
-      description: '',
-      turnIds: [],
-      isNew: true,
-      quotes: [],
-    });
-    expect(addTheme(s, -1).themes[0]?.name).toBe('');
-    expect(removeTheme(s, 0).themes.map((t) => t.name)).toEqual(['Cost']);
-    expect(removeTheme(s, 5)).toBe(s);
-  });
-
-  it('adds and removes detail rows', () => {
-    const s = makeSummary();
-    const added = addAttribute(s, 0, 0);
-    expect(added.respondents[0]?.attributes[1]).toEqual({ field: '', value: '', turnIds: [] });
-    expect(removeAttribute(added, 0, 1).respondents[0]?.attributes).toHaveLength(1);
-    expect(addAttribute(s, 3, 0)).toBe(s);
-  });
-
-  it('adds and removes quotes without changing turnIds', () => {
-    const s = makeSummary();
-    const added = addQuote(s, { kind: 'theme', index: 1 }, { turnId: 't9', text: 'too dear' });
-    expect(added.themes[1]?.quotes).toEqual([{ turnId: 't9', text: 'too dear' }]);
-    expect(added.themes[1]?.turnIds).toEqual(['t3']);
-    const removed = removeQuote(s, { kind: 'question', index: 0 }, 0);
-    expect(removed.researchQuestions[0]?.quotes).toEqual([]);
-    expect(removed.researchQuestions[0]?.turnIds).toEqual(['t2']);
-    expect(removeQuote(s, { kind: 'question', index: 0 }, 4)).toBe(s);
-  });
-
+describe('blockText', () => {
   it('reads a block’s text', () => {
     const s = makeSummary();
     expect(blockText(s, { kind: 'value', respondent: 0, index: 0 })).toBe('67');
@@ -269,7 +192,19 @@ describe('themes, details and quotes', () => {
 
 describe('tidySummary', () => {
   it('removes empty themes and detail rows, and trims the title and synopsis', () => {
-    let s = addAttribute(addTheme(makeSummary(), 1), 0, 0);
+    const summary = makeSummary();
+    const [anna, ...others] = summary.respondents;
+    let s: SessionSummary = {
+      ...summary,
+      respondents: [
+        { ...anna!, attributes: [...anna!.attributes, { field: ' ', value: '', turnIds: [] }] },
+        ...others,
+      ],
+      themes: [
+        ...summary.themes,
+        { name: '', description: ' ', turnIds: [], isNew: true, quotes: [] },
+      ],
+    };
     s = setBlockText(s, { kind: 'title' }, ' Title ', known);
     const tidy = tidySummary(s);
     expect(tidy.themes).toHaveLength(2);

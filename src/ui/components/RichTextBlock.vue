@@ -7,9 +7,18 @@ import type { Inline, TextBlock } from '../../domain/richText';
 withDefaults(defineProps<{ block: TextBlock; headingTag?: 'h3' | 'h4' }>(), { headingTag: 'h3' });
 
 const Inlines: FunctionalComponent<{ inlines: readonly Inline[] }> = ({ inlines }) =>
-  inlines.map(({ kind, text }) =>
-    kind === 'bold' ? h('strong', text) : kind === 'italic' ? h('em', text) : text,
-  );
+  inlines.map(({ kind, text }) => {
+    switch (kind) {
+      case 'bold':
+        return h('strong', text);
+      case 'italic':
+        return h('em', text);
+      case 'boldItalic':
+        return h('strong', [h('em', text)]);
+      case 'text':
+        return text;
+    }
+  });
 Inlines.props = ['inlines'];
 </script>
 
@@ -50,8 +59,10 @@ Inlines.props = ['inlines'];
   margin-top: var(--space-1);
 }
 
+/* pre-line: a line break is a newline in the text. */
 p,
 li {
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 </style>

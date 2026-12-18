@@ -391,18 +391,30 @@ Each finding and theme has up to two quotes that support it.
 ### Correct a summary
 
 Click **Edit** under the summary's title. The summary stays as it is, and you type in it where it stands, as in a
-Word document: click anywhere in the text, and use the arrow keys to move through it. Your changes are saved to the
-project folder as you type. Click **Done** when you have finished.
-- **Enter** in the overview starts a new paragraph, and **Backspace** at the start of one joins it to the one above.
-  Enter at the end of a theme's description adds a theme, and at the end of a respondent's detail adds a detail.
-  Anywhere else, Enter moves on.
-- A list has a line for each item, starting with `-` or a number. **Enter** in an item starts the next one; press it again
-  in an empty item to end the list. To start a list, begin a new paragraph in the overview with `- `.
-- **Add theme** adds a theme at the end, and the button at the end of a theme removes it with its quotes.
-- A quote's words are the transcript's, so they can't be edited. The button on a quote removes it. **Add quote** under
-  a finding or a theme opens a quote: paste or type the respondent's words, then click elsewhere. DeScribe finds them
-  in the transcript and shows the speaker and time; words it can't find are kept and marked **Not found**.
-- The research questions are the brief's, and can only be changed there.
+Word document: click anywhere in the text, and use the arrow keys to move through it. You can select from one part of
+the summary into another, and delete, cut or type over it. Your changes are saved to the project folder as you type.
+Click **Done** (or press **Escape**) when you have finished.
+- **Enter** starts a new paragraph in the synopsis, the overview, a finding or a theme's description, and
+  **Shift+Enter** a new line. In a name or a detail, Enter moves on; at the end of a respondent's detail it adds one.
+- The buttons beside **Done** make text **bold** or *italic* (**Ctrl+B**, **Ctrl+I**) and start a bulleted or numbered
+  list. You can also start a list by typing `- ` or `1. ` at the start of a line. **Enter** in an item starts the next
+  one, and in an empty item ends the list. **Tab** and **Shift+Tab** move an item in and out.
+- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Y**) cover everything since you clicked **Edit**, including themes, details
+  and quotes you removed. Each **Edit** starts a new history.
+- The research questions are the brief's, and can only be changed there. They and the respondents stay, whatever you
+  select and delete: only their text is cleared. An empty finding shows "Not discussed in this session." and is saved
+  with those words.
+- **Add theme** adds a theme at the end, and the button beside a theme's name removes it with its quotes. A theme or
+  detail left empty is removed when you click **Done**.
+- A quote's words are the transcript's, so they can't be edited. The button on a quote removes it; so does **Backspace**
+  when the arrow keys have stopped on it. **Add quote**, beside **Undo** and **Redo**, opens a line for a quote under the
+  finding or theme you are in: paste or type the respondent's words, then click elsewhere. DeScribe finds them in the
+  transcript and shows the speaker and time; words it can't find are kept and marked **Not found**. Up to three quotes
+  each.
+- Pasted text keeps its bold, italic and lists, and loses the rest. Text copied from a quote is pasted as text, not as a
+  quote.
+- With a screen reader, the summary is one text box, and the part you move into is named, for example "Finding: How do
+  people charge their hearing aids".
 - **Find and replace…**, beside **Edit**, replaces a name or word throughout the summary, and works as it does for a
   transcript (see *Replace a name*). It doesn't change the quotes or the research questions. To take a name out of a
   quote, remove the quote.

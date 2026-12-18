@@ -33,7 +33,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 - In the desktop app: transcription with Microsoft's MAI-Transcribe-2.5, and translation, summaries and the chat with
   Claude, both in the user's own Microsoft Foundry resource (D66; Phase 42)
 - Find and replace names in a transcript (Phase 38)
-- Correct a session summary by hand (Phase 39)
+- Correct a session summary by hand (Phase 39), as one document with formatting and undo (Phase 46)
 
 ### Out of scope for v1 (see [phases/future.md](phases/future.md))
 - AI audit / auto-correction of transcripts
@@ -445,7 +445,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 43 | [API keys in Windows Credential Manager (desktop app)](phases/43-credential-manager.md) | 24, 34, 42 | – | ◐ In progress (Tasks 1 to 8 done 2026-12-16, D67; live checks left) |
 | 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ☐ Not started (planned 2026-12-17). Its first task, a probe the maintainer runs from `file://`, gates the rest |
 | 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
-| 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☐ Not started (planned 2026-12-17). Its first three tasks, the text format, the document and the guard, come before any UI |
+| 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

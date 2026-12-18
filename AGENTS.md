@@ -25,7 +25,7 @@ The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX f
 | Styling | Plain scoped CSS + design tokens in `src/ui/styles/tokens.css`. No UI kit, no CSS framework. |
 | Unit / component tests | Vitest + `@vue/test-utils` + `happy-dom` (+ `fake-indexeddb` where needed) |
 | E2E tests | Playwright, run against the **built** `dist/describe.html` over `file://`, with API calls mocked by `page.route()` |
-| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@google/genai`; in the desktop build only, `@tauri-apps/api` (D53) and `@anthropic-ai/foundry-sdk` 0.6.x (D66) |
+| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@google/genai`, `@tiptap/*` (D76; all on one version); in the desktop build only, `@tauri-apps/api` (D53) and `@anthropic-ai/foundry-sdk` 0.6.x (D66) |
 
 Adding any other runtime dependency requires a one-line entry in [docs/DECISIONS.md](docs/DECISIONS.md)
 explaining why. Dev dependencies are fine when needed.
@@ -96,6 +96,7 @@ explaining why. Dev dependencies are fine when needed.
      WebView2's `chrome.webview` (D53).
    - `src/providers/foundry/**` is what the two Foundry providers share: the resource, signing in, errors.
      `src/providers/llm/foundry/client.ts` is the only code that imports `@anthropic-ai/foundry-sdk` (D66).
+   - `src/ui/editor/**` is the only code that imports `@tiptap/*`, and takes ProseMirror from `@tiptap/pm` (D76).
    - Stores (`src/stores/**`) orchestrate providers, features, media and storage, and never import from `src/ui/`.
      Components talk to stores. Only stores use `src/storage/`.
    - `src/storage/folder.ts` is the only code that calls the File System Access API (`showDirectoryPicker` and

@@ -46,6 +46,7 @@ for (const [width, recording] of [
     const actions = page.locator('.title-block > .actions');
     const block = page.locator('.title-block');
 
+    expect(Math.round((await name.boundingBox())!.height)).toBe(recording === TWO_LINES ? 62 : 38);
     await scrollTo(page, 0);
     await expect(details).toHaveCSS('opacity', '1');
     const height = await pageHeight(page);

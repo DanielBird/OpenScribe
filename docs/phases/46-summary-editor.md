@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Not built.
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 9 are done (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -156,9 +156,13 @@ Not tried: the desktop app's WebView2, a screen reader, an input method (IME), a
 | `summaryDoc.ts` | `summaryToDoc`, `docToSummary` |
 | `acrossFields.ts` | The guard (5) |
 | `summaryKeys.ts` | Return, Backspace, Tab, Escape (6–10) |
+| `summaryHints.ts` | The hints in empty fields (11) |
+| `summaryCommands.ts` | **Add theme**, **Remove theme**, **Remove quote** |
+| `summaryView.ts` | The editor's extensions, drawn with the reading view's elements and classes |
 | `summaryPaste.ts` | Paste and drop (21) |
 | `useSummaryEditor.ts` | The Tiptap editor: created from the draft, sends changes to the store, made anew when `generation` moves |
-| `SummaryEditor.vue`, `EditorToolbar.vue`, `QuoteNode.vue` | The document, the buttons, and `QuoteCard` as a node |
+| `SummaryEditor.vue`, `EditorToolbar.vue`, `QuoteNode.vue`, `ThemeNode.vue` | The document, the buttons, `QuoteCard` as a node, a theme with **Remove theme** |
+| `testing.ts` | What specs outside `src/ui/editor/` do to an editor |
 
 - `stores/summaryEdit.ts` **doesn't change its contract:** the editor calls `change(next)` as the blocks did.
 - `quoteCards` moves from `SessionSummary.vue` to a composable, so the reading view and `QuoteNode.vue` share it.
@@ -177,8 +181,9 @@ export function docToSummary(
 ): SessionSummary;
 
 // src/ui/editor/acrossFields.ts
-/** Clears a selection that covers more than one field. False, with nothing done, for any other selection. */
-export function clearAcrossFields(tr: Transaction): boolean;
+/** Clears a selection that covers more than one field. False, with nothing done, for any other selection.
+ *  `keepStart` when text will take its place: the entry it starts in then stays, emptied. */
+export function clearAcrossFields(tr: Transaction, keepStart?: boolean): boolean;
 ```
 
 ## Tasks
@@ -267,4 +272,373 @@ summary; an input method, such as the Windows emoji panel and a Japanese IME, ov
 
 ## Handoff
 
-_Not started._
+### Task 1, the text format (2026-12-17)
+
+`richText.ts` reads line breaks and bold italic, a heading has its `level`, and `formatText` writes blocks back. `RichTextBlock.vue`
+shows both. The chat's answers gained them too. Nothing uses `formatText` yet: `docToSummary` (Task 2) will.
+
+What `formatText` does that this file didn't say, and Task 2 needs to know:
+- **Two line breaks in a row** start a new paragraph. In an item they are one break, and in a heading any break is a space.
+- **A list in an item with no text of its own takes that item's place.** "1." alone on a line is read as the end of a sentence, so it
+  couldn't be saved as an empty item.
+- **Two lists of a kind in a row become one,** because a list goes on after a blank line.
+- **Spaces at the edges of bold and italic** go outside the markers, so a document's marks can come back a space shorter.
+- A list follows its paragraph or heading on the next line, as `overviewParagraphs` expects. Other blocks have a blank line between them.
+
+In an item, a line break's next line has to be indented: unindented, it is a new paragraph, as before. Beyond the text in decision 19, a
+line that starts with `# ` or a list's marker after a line break is read as a heading or an item.
+
+`prng` in `src/testing/corpus.ts` is exported, for the generated texts. `summary-edit.e2e.ts` has one test more, for a break and bold
+italic in the old editor; Task 4 rewrites it with the rest.
+
+### Task 2, the document (2026-12-17)
+
+Tiptap 3.35.2 is installed, every package pinned to that version. `summarySchema.ts` has the nodes and marks (`summaryNodes`;
+`getSchema(summaryNodes)` in a spec), and `summaryDoc.ts` the conversion both ways. The app doesn't use either yet, so the builds and the
+notices are the same size as before: run `npm run notices` once Task 4 imports the editor.
+
+What differs from the plan, or that it didn't say:
+- **`doc` has an `entry` too,** the summary it was loaded from. `docToSummary` needs the synopsis and the overview as they were.
+- **A text keeps its string when it would be saved the same,** not only when its node is equal. So an added empty paragraph changes nothing.
+- **A theme with a description and no name** is saved with the name it was loaded with at once, not only on **Done**. The document still
+  shows the name empty.
+- **An entry the user adds** (a theme, a detail row) has `entry: null`, and `docToSummary` fills in the rest. A question or respondent
+  without one is left out: the guard never lets one in.
+- **One-line texts are trimmed as they are saved,** so typing a space at the end changes nothing.
+- A list item holds one paragraph, then lists (`paragraph list*`): the file has no place for a second paragraph in an item.
+
+For the next tasks:
+- **Task 3:** the fields, the groups and the quote are `isolating` already, and every attribute has a default.
+- **Task 4:** our own nodes have no `renderHTML` yet, so an `Editor` can't show the document until they have that or a node view.
+- **Task 9:** D76 is in DECISIONS.md already, because AGENTS.md wants an entry with the dependency, and so are AGENTS.md's two lines. Take
+  "being built" out of D76's heading at the end.
+
+### Task 3, the guard (2026-12-17)
+
+`acrossFields.ts` has `clearAcrossFields`, `keepsEntries` (the last check) and `AcrossFields`, the Tiptap extension that runs them on
+every path: keys, typing, paste, cut, an input method, `beforeinput` for the rest (the emoji panel, dictation), and `filterTransaction`.
+Its priority puts it before Tiptap's own Backspace. The spec tries every pair of fields, at the start, middle and end of each, both
+ways round, deleting and typing over. A throwaway page outside the repo, running the real extension in Chromium 156 and Edge 159,
+had one undo for each path. It ran Backspace, Delete, Enter, cut, paste, typing, an input method (CDP `Input.imeSetComposition`),
+`Input.insertText` and Ctrl+A. Without the guard, Tiptap loses the question there.
+
+Decided while building it (the maintainer approved the plan):
+- **Typing, pasting or an input method over a whole theme or detail row keeps the one the selection starts in,** emptied, for the
+  new text. Otherwise the text would land in the next entry. Delete, Backspace, Enter and cut remove it with its quotes, as decision 5 says.
+- **The caret stays where the selection started,** or goes to the end of the field above when that entry is gone.
+- **Enter over such a selection only clears it.**
+- **A text that is wholly selected becomes one empty paragraph,** not an empty heading or item.
+- **In the field where the selection ends, the delete starts at the field's start,** not at its first text position: otherwise what
+  is left of a paragraph or an item became the heading above it.
+- **Dragging a selection across fields does nothing.** ProseMirror removed the text and didn't put it anywhere.
+
+What else changed in `summarySchema.ts`:
+- The fields are in a `field` group, which the guard asks for.
+- Only quotes, and what is inside a text, can be selected whole. Ctrl+click still climbs to a node's parent without asking whether it can be
+  selected, so the last check also refuses such a selection.
+- Every node has a plain `renderHTML` (`<div data-node="…">`), so an `Editor` opens and copying works. There is no `parseHTML`, so pasted
+  HTML never makes one.
+
+For the next tasks:
+- **Task 4:** add `AcrossFields` to the editor. The page's checks above should become e2e tests: Playwright can drive an input method
+  through CDP. `keepStart` ends with an empty step at the caret, so undo groups what is typed next with the clear. Keep that if
+  you change it.
+- **Task 5:** try the list buttons on a selection across fields. The guard doesn't cover commands.
+- **Task 6:** dragging across fields, which is turned off. Also, ProseMirror writes the attributes of the nodes around a copied selection into
+  the HTML (`data-pm-slice`), our `entry` included, when the selection is inside one entry. Pasted back, ProseMirror can rebuild those nodes from
+  it (`addContext`). The last check would refuse a rebuilt question or respondent, but not a theme with a copy of its entry. Not tried.
+  Drop that context on paste.
+
+### Task 4, the editor (2026-12-17; partly in 374edec, the rest uncommitted)
+
+**Edit** now opens one Tiptap editor (`SummaryEditor.vue`, keyed by the store's `generation`) in place of everything from the synopsis to
+the themes. The title is a `plaintext-only` field of its own (`useTitleField.ts`). `SessionSummary.vue` no longer uses `useSummaryEditing` or
+`vBlockText`; they, `useBlockNavigation` and `RichTextBlock.vue` stay on disk for Task 8 to delete. `describe.html` grew by 374,683 bytes
+(366 KB, limit 450 KB) to 2,121,950, with Tiptap's notices.
+
+Decided in the plan (the maintainer approved it):
+1. **Quotes show as their cards, with Remove quote.** **Add quote** is gone until Task 6 brings it back.
+2. **Remove theme stays,** an icon beside the theme's name. It, Remove quote and **Add theme** are each one undo.
+3. **Hints:** Synopsis; `NOT_DISCUSSED` for a finding; Name, Detail, Value; Theme, Description. None for the overview, whose heading says it.
+   Shown only when the whole field is empty (D13).
+4. **A heading the model wrote is an `h4`,** as when read. `# ` and Ctrl+Alt+1 don't make one (decision 12).
+5. **Done doesn't take empty themes and rows out of the document,** only out of the draft (`tidySummary`). If the save fails and
+   editing goes on, the next change puts them back in the draft, and the next Done takes them out again.
+
+Decided while building it:
+- **The hints are our own decorations** (`SummaryHints` in `summaryHints.ts`), not Tiptap's Placeholder: Placeholder reads the editor's
+  state, which is the old one while decorations are made.
+- **The quote cards are given by `useQuoteCards.ts`** (moved out of `SessionSummary.vue` unchanged), and reach `QuoteNode.vue` by
+  `provide`. Vue node views are trees of their own: `findAllComponents` doesn't see them, so specs find them by their elements.
+- **`src/ui/styles/summary.css`** has the layout rules `SessionSummary.vue` had, global under `.session-summary`, because the editor's
+  elements are ProseMirror's. `SummaryEditor.vue` adds ProseMirror's own few rules (`injectCSS: false`) and the text's.
+- **An editable `QuoteCard` keeps its caption as wide as the buttons it has when read** (`.actions.remove`), so a card is as tall in both.
+  The e2e test *nothing moves when Edit is pressed* checks the headings, questions, names and cards at 375 and 1280 px.
+- **A changed text is saved in the format's own way.** A list now follows its paragraph on the next line (`formatText`), where a
+  model's text may have had a blank line. The Phase 46 e2e test expected the blank line to stay; it now expects the format's form.
+  A text that wasn't changed keeps its string.
+- **The caret is scrolled clear of the pinned actions** with `scrollMargin`/`scrollThreshold` of 80 px at the top, since ProseMirror
+  ignores `scroll-padding-top`.
+- The editor's specs are in `SessionSummary.spec.ts` (*Edit (Phase 46)*), which has the whole fixture, not in a `SummaryEditor.spec.ts`.
+  Specs outside `src/ui/editor/` can't import Tiptap, so `testing.ts` places the caret and starts a new undo for them. happy-dom fires
+  `selectionchange` while ProseMirror is still selecting a quote, which turns it back into a caret: selecting a quote is tested in
+  `summaryKeys.spec.ts` and in Chromium.
+
+Checked: `summary-edit.e2e.ts` is rewritten for the document. It covers typing saved and reloaded, Return and Shift+Return, the keys and
+the title, a selection across sections cut and typed over with one undo, an input method through CDP, a quote selected with ↓ and
+removed, Keep mine, nothing moving at 375 and 1280 px, lists, a line break, Find and replace, and the pinned actions. It passed 4
+times in a row in Chromium, and once in Edge (`channel: 'msedge'`). `a11y.e2e.ts` checks the document while editing; its quote
+draft comes back with Task 6.
+
+For the next tasks:
+- **Task 5:** the toolbar goes in `SummaryEditor.vue` above `EditorContent`; `useSummaryEditor` returns the editor for it. Undo is
+  Tiptap's `UndoRedo`, already in `summaryView.ts`.
+- **Task 6:** bring back **Add quote** (as a `quoteDraft` field, which the schema and guard already have) and its e2e test. Turn
+  dragging back on, or decide it stays off.
+- **Task 7:** the document is one `role="textbox"` named *Summary*. Fields aren't announced yet.
+- **Task 8:** delete `useSummaryEditing.ts`, `useBlockNavigation.ts`, `RichTextBlock.vue` and what only they use in `summaryEdit.ts`.
+
+### Task 5, the buttons and undo (2026-12-18)
+
+`EditorToolbar.vue` is in the pinned row after **Done**: Bold, Italic, Bulleted list, Numbered list, then Undo and Redo apart.
+`SessionSummary.vue` shows it while editing, keyed by `generation` as the editor is, and hands it the editor that `SummaryEditor`
+exposes. The formatting is in `summaryFormat.ts`: `toggleFormat`, `canFormat`, `isFormatted`, and `SummaryFormat`, the keys. New
+icons: `IconBold`, `IconItalic`, `IconBulletList`, `IconNumberedList`, `IconRedo`. `describe.html` is 2,127,540 bytes, 380,273
+(371 KB) more than before Tiptap.
+
+Decided while building it:
+- **The toolbar is where decision 13 put it, not above `EditorContent`** as Task 4's Handoff said: there it wouldn't be in the
+  pinned row.
+- **A list can be made only inside one text.** Tiptap's list commands on a selection across fields would work on the fields
+  themselves, so the buttons and Ctrl+Shift+7 and 8 are refused there (the guard covers typing, not commands). Bold and italic
+  across fields are allowed: they only mark the text.
+- **The keys are taken even where they do nothing** (Ctrl+B in a one-line field, Ctrl+U anywhere): Chromium would otherwise make its
+  own bold or underline in the page. `- ` and `1. ` do nothing in a one-line field, because a list has no place there.
+- **The formatting buttons are disabled until the caret has been in the document, and while it is in the title.** The toolbar
+  watches where focus goes: a text (the document or the title) moves the caret, a button doesn't.
+- **A button pressed with the mouse leaves focus in the document** (`mousedown` is prevented). A formatting button pressed from the
+  keyboard puts the caret back in the document; Undo and Redo leave focus on themselves, so they can be pressed again.
+- **Done** and **Reload** end the history as before (a new editor); Undo is disabled after **Edit**.
+- **In a window up to 30rem wide the buttons are narrower** (`padding-inline: var(--space-1)`), so at 375 px the row stays one
+  line and nothing moves when **Edit** is pressed. A narrower window still wraps it.
+- No shortcut in the tips (D13); each button has `aria-keyshortcuts`.
+
+Done ahead of Task 7: the bar is a `role="toolbar"` named *Formatting*, one tab stop with ←, →, Home and End between the
+buttons, and `aria-pressed` on the formatting ones. A disabled button has `aria-disabled`, not `disabled`, so the arrow keys still
+reach it.
+
+Checked: `summaryFormat.spec.ts`, `EditorToolbar.spec.ts`, a toolbar test in `SessionSummary.spec.ts` (*Edit (Phase 46)*), and
+an e2e test in `summary-edit.e2e.ts` (the buttons and keys, `1. `, a one-line field, a removed theme undone and redone with its
+quotes and turn ids by the buttons, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, and a new history after **Done**). All 207 e2e tests pass, the
+new one 4 times in a row in Chromium. Not tried in Edge or the desktop app.
+
+For the next tasks:
+- **Task 6:** `OrderedList` has a `handlePaste` plugin of its own (`@tiptap/extension-list`), which `summaryPaste.ts` should take
+  into account.
+- **Task 7:** the toolbar's part of decision 23 is done; fields aren't announced yet.
+
+### Task 6, quotes, and paste and drop (2026-12-18)
+
+**Add quote** is back, and paste and drop follow decision 21. `quoteDrafts.ts` holds `QuoteDrafts`, `canAddQuote`, `addQuoteDraft`
+and `commitDraft`. `summaryPaste.ts` holds `SummaryPaste`, which runs before the guard. `SessionSummary.vue` hands the editor
+`findQuote` (`findQuoteTurn` on the session's text). The new icon is `IconAddQuote.vue`. `describe.html` is 2,133,544 bytes, 386,277
+(377 KB) more than before Tiptap.
+
+Decided with the maintainer:
+- **Add quote is a button in the toolbar**, after Undo and Redo, not a link under each entry, which would move the summary
+  when **Edit** is pressed (decision 1). It adds the line under the question or theme the caret is in. It is disabled
+  elsewhere, at 3 quotes and while that entry's line is open, where decision 22 said "hidden". Pressing it puts the
+  caret in the line. It has no key.
+
+Decided while building it (the maintainer approved the plan):
+- **The line becomes its quote when the selection has left it** (Return, the arrows, a click), or when the document
+  loses focus to another part of the page (**Done**, Escape, Tab). When the window loses focus, the line stays, because
+  the words may be being copied from somewhere else. A selection that still covers part of the line hasn't left it.
+- **Undo:** opening the line is not a step, and neither is removing an empty one. Typing in the line is a step. The quote
+  taking the line's place is one step of its own, so one Ctrl+Z gives the line back with its words. After an undo or a
+  redo the line isn't made a quote at once, which would undo the undo. It waits for the caret to leave it, or the focus.
+- The line's hint is "Quote", and it looks like the card it becomes. Its CSS moved from `SessionSummary.vue` to `SummaryEditor.vue`.
+- At 375 px the toolbar's buttons are 2 px apart, with 4 px before each group, so the row with Add quote stays one line.
+  Without that, it wrapped: the row has 328 px and needed 334.
+- **Our `handlePaste` does ProseMirror's paste itself** when the guard isn't needed. Otherwise `OrderedList`'s own
+  `handlePaste` took plain-text numbered lists, skipping `parseText` and the one-line rule.
+- **Copying out:** a quote's HTML is now a `<blockquote>` of its words, and its plain text is its words, so they can be
+  copied. Pasted back in, they are a paragraph.
+- **Text copied from the summary** loses `data-pm-slice` and the elements that are drawn but aren't text: section headings
+  and a question's wording. Any of our nodes still in a slice are made into their text (`normaliseSlice`). So no theme,
+  question, quote or `entry` is made by a paste or a drop, from a copy or an internal drag.
+- **Word:** HTML with `mso-list` is pasted as its plain text (`view.pasteText`), with `·`, `o`, `§`, `▪` and Symbol's
+  bullets before a tab made `- `. Not tried with a real copy from Word (by hand, TESTING.md).
+- **Pasting over a selected quote does nothing.**
+- **Drop:**
+  - a dragged quote, a drop outside any field, and a selection across fields dragged are refused;
+  - in a one-line field, the text goes in as one line where it lands;
+  - elsewhere, ProseMirror's own drop, with the cleaned slice.
+  - `transformPasted` can't tell a drop from a paste, so a flag set by the DOM's `drop` and `paste` events says which.
+- **Dragging a selection across fields stays off.** Cut and paste moves it.
+
+Checked:
+- `quoteDrafts.spec.ts` and `summaryPaste.spec.ts` (a web page, plain text with a list, a numbered list pasted once, Word, one-line
+  fields, copies from the summary, a quote copied, `<script>`, `onerror` and `onclick`, a selected quote, the guard);
+- Add quote in `EditorToolbar.spec.ts` and `SessionSummary.spec.ts`;
+- in `summary-edit.e2e.ts`, *a quote is added from the toolbar by pasting its words* (found as `t2`, undone, **Done**, an
+  empty line) and *pasted text keeps its bold and lists* (HTML with a heading, a link, a script and `onerror`, and a drop on
+  a new theme's name).
+- `a11y.e2e.ts` checks the summary with the line open.
+- The new e2e tests passed 4 times in a row in Chromium. Not tried in Edge or the desktop app.
+
+For the next tasks:
+- **Task 7:** nothing announces that the line for a quote is open, or that it became a quote. The field announcement can
+  name it ("Quote"). **Add quote** is in the toolbar named *Formatting*: rename it if that reads wrong.
+- **Task 8:** `domain/summaryEdit.ts`'s `addQuote`, `removeQuote`, `quotesAt` and `QuotePlace` are now used only by
+  `useSummaryEditing.ts`.
+- **Task 9:** the user guide's *Correct a summary* should say where **Add quote** is.
+
+### Task 7, accessibility (2026-12-18)
+
+`summaryCaret.ts` holds `SummaryCaret`: the field the caret is in is tinted, and its name is said when the caret enters
+another, through a visually hidden `aria-live` in `SummaryEditor.vue`. `caretPlace` works out the field and its name.
+The toolbar's part of decision 23 was done in Task 5. `describe.html` is 2,137,390 bytes, 390,123 (381 KB) more than
+before Tiptap.
+
+The names are the ones the blocks had before this editor: *Synopsis*, *Overview*, *Respondent*, *Detail of Anna*, *Age of
+Anna*, *Finding: How do people charge their hearing…* (six words), *Name of theme 2*, *Description of Charging*, *New quote*.
+An emptied respondent's or theme's name gives its place in the list (*respondent 2*, *theme 2*).
+
+Decided while building it:
+- **A quote the arrow keys stop on is named too:** *Quote:* and its first six words. Nothing else says that Backspace
+  now removes it.
+- **A quote taking its line's place is said:** *Quote added*, or *Quote added. Not found in the transcript*, which is what
+  its card shows. It comes before the name of the field the caret went to, in one message.
+- **A field is named only while the document has focus,** and only when it isn't the last one named. Going to the
+  toolbar and back, or to another window, doesn't name it again. Focus coming in from the title names the field it lands in.
+- **Where a quote taking its line's place puts the caret isn't named.** When the document loses focus with the line open
+  (Escape, **Done**), ProseMirror moves the caret on to the next field, which the user didn't choose.
+- **A selection across fields is named by its head,** where the caret is. Ctrl+A names nothing.
+- **The tint** is the one D60's blocks had: `--color-button-hover` with the caret, `--color-surface` pointed at (only where
+  the pointer can hover). Each field's text has the class `field` (`summaryView.ts`), and the field with the caret gets
+  `has-caret` from a decoration. The overview's is on its section, whose text is the field. It shows only while the
+  document has focus, since ProseMirror keeps a caret in it when focus goes. A selected quote keeps its outline.
+- **The title is tinted the same way** (`SessionSummary.vue`). It had lost its tint in Task 4 and showed the page's
+  focus ring.
+- **The toolbar is named *Editing*,** not *Formatting*: it also has Undo, Redo and **Add quote**.
+
+Checked: `summaryCaret.spec.ts` (each field's name, a selected quote, a selection across fields, Ctrl+A, a field named once
+and while focused, text added above, *Quote added* with and without the transcript's words, the tint), a test in
+`SessionSummary.spec.ts`, and *the field the caret enters is named and tinted* in `summary-edit.e2e.ts` (the
+name from the title and with ↓, both tints by their colours, none after Escape, a quote stopped on, a line for one, and
+*Quote added* both ways). Not tried with NVDA or Narrator: TESTING.md's row by hand stays.
+
+Also: `npm install` was needed, as `node_modules` didn't have Tiptap, and Playwright's Chromium was installed again
+for the Playwright that came with it. `package.json`'s version was 2.5.0 in the working tree before, and the
+lockfile's now matches it.
+
+For the next tasks:
+- **Task 8:** the `[data-block]` CSS in `SessionSummary.vue` is unused now; the title's tint has its own rules.
+- **Task 9:** the user guide can say that a screen reader names each part of the summary as the caret enters it.
+
+### Task 8, the old editor removed (2026-12-18)
+
+Deleted: `useSummaryEditing.ts` (with `vBlockText`) and `useBlockNavigation.ts`, the `[data-block]`, `.entry-action` and
+`.add-theme` CSS in `SessionSummary.vue`, and what only they used:
+- in `domain/summaryEdit.ts`, `QuotePlace`, `quotesAt`, `addQuote`, `removeQuote`, `addTheme`, `removeTheme`,
+  `addAttribute`, `removeAttribute`, `splitParagraph`, `joinParagraphs` and `splitPastedParagraphs`, with their specs.
+  `isEmptyTheme` and `isEmptyAttribute` stay, unexported, for `tidySummary`;
+- in `domain/richText.ts`, `continueList` and its spec. `startsWithItem` is no longer exported.
+
+Kept: `setBlockText`, `blockText`, `leaveBlock`, `keepsLines`, `cleanBlockText`, `overviewParagraphs`,
+`setOverviewParagraphs` and `tidySummary`, which find and replace, the title (`useTitleField.ts`), the editor and **Done**
+use. **`RichTextBlock.vue` stays,** although Task 4's Handoff listed it: the reading view (`FormattedText.vue`) and the
+chat's answers (`AnswerBlocks.vue`) draw text with it.
+
+`stores/summaryEdit.spec.ts` made its empty theme with the domain's `addTheme`; it now writes it out. `describe.html` is
+2,136,456 bytes, 934 smaller.
+
+Checked: typecheck, lint, all 3,571 unit tests, the build and `verify:single-file`. In the full e2e run (Chromium),
+206 of 210 passed. The 4 that didn't have nothing to do with these tasks, and pass or fail by timing on this machine:
+- two `a11y.e2e.ts` tests (Output at `:142`, and Add to project with a summary at `:378`) ran past the 30 s limit. Alone,
+  with more time, they pass in 59 s and 47 s. `:142` never opens a summary;
+- `playback.e2e.ts`'s two tests that wait for the audio to reach the next turn. They passed alone once and failed once.
+These came after `npm install` brought the lockfile's Playwright 1.64.1 and its Chromium, where the runs before had an
+older one. Worth a look on the maintainer's machine. `npm run desktop:test` couldn't link here (`dbghelp.lib`, from the
+Windows SDK, not found); nothing in `src-tauri/` changed.
+
+For the next task:
+- **Task 9:** D60's text still describes the blocks; its pointer to D76 should say they are gone.
+
+### Task 9, the docs (2026-12-18)
+
+- **DECISIONS.md:** D76 is no longer "being built", and its size is the measured one (about 380 KB). Two consequences
+  added from the building: **Add quote** is in the toolbar, and dragging across fields is off. D60 and D75 each end with
+  a *Changed by D76* line, in the file's own way of pointing on.
+- **AGENTS.md** already had both lines (Task 2).
+- **PROJECTS.md §5.6:** **Edit** names the editor and its toolbar.
+- **USER_GUIDE, *Correct a summary*,** rewritten for the document: Enter and Shift+Enter, the buttons and their keys, lists,
+  undo, the questions and respondents that stay, **Add quote** in the toolbar, paste, and the screen reader's names.
+- **TESTING.md:** *Editing a summary* has rows for `richText` and the editor's specs, and its component and e2e rows
+  describe the new tests; the `summary-edit` and `a11y` rows mention Phase 46. Manual rows 25 to 29 are the checks by
+  hand: Edge and the desktop app (25), Word (26), NVDA or Narrator (27), the emoji panel and a Japanese IME (28), and 30
+  minutes of real editing (29).
+- **CHANGELOG:** one entry under *Changed*, saying what older versions show.
+- **future.md F6:** undo struck through as done, and its hooks point to `src/ui/editor/`.
+- **ROADMAP:** the v1 scope line and the status row.
+
+`describe.html` is 2,136,456 bytes, 389,189 (380 KB) more than before Tiptap: the docs change nothing in it.
+
+Checked: typecheck, lint, 3,571 unit tests, the build, `verify:single-file` and `notices -- --check` pass. In the full e2e
+run, 205 passed and 5 failed, none in `summary-edit`: three long `a11y` tests went over Playwright's 30 s, and two
+`playback` tests failed, while `cargo test` was compiling beside them. Run again on their own with `--timeout=120000`, all
+ten tests in `playback` and the three `a11y` passed, the `a11y` ones in 34 to 51 s. So they are slow on this machine, not
+broken; raise their time limit (`test.slow()`) if it goes on. `cargo test` passes (281 and 9 more), but only with
+`CARGO_TARGET_DIR` outside the project: in OneDrive, `src-tauri\target`'s files are OneDrive's own placeholders, and
+`autocfg` found its build folder not writable.
+
+Still open: manual rows 25 to 29, which need a person (the e2e tests ran once in Edge in Task 4, never in the
+desktop app), and the commit, which is the maintainer's.
+
+### After the audit: a selected quote (2026-12-18)
+
+The arrow keys stop on quotes, but typing and Return on a selected quote were left to Tiptap and ProseMirror. The schema
+allows a line for a quote after any quote, so they opened one by themselves:
+- **Typing** on a theme's or question's last quote removed it, and the letter started a line, which became a quote
+  "Not found in the transcript" when the caret left.
+- **Return** on the last quote opened an empty line even at 3 quotes, where **Add quote** is disabled.
+
+Fixed:
+- `summaryKeys.ts`: `enterOnQuote` moves Return, Shift+Return and Ctrl+Return from a selected quote to the start of the
+  next text, as in a one-line field (decision 7). Typing on a selected quote does nothing, as pasting already didn't.
+- `quoteDrafts.ts`: a last check, `opensNoLine` (`filterTransaction`), refuses any change that opens a line for a quote,
+  unless it comes from **Add quote** (`addQuoteDraft` marks it) or is an undo or a redo. It catches what the keys don't, such
+  as an input method. ProseMirror draws the page again when it refuses a change the browser had already made.
+
+Checked: new specs in `summaryKeys.spec.ts` and `quoteDrafts.spec.ts`, which fail without the fix. Typecheck, lint and all
+3,574 unit tests pass. `main.spec.ts`'s desktop tests timed out once in the full run and passed alone. The 16
+`summary-edit` e2e tests pass. An input method over a selected quote wasn't tried by hand (TESTING.md's row 28).
+
+### After the audit: the fields said once (2026-12-18)
+
+The guard (`acrossFields.ts`) and the keys (`summaryKeys.ts`) each had their own `fieldAt` and `textRange`, and paste, the
+caret and the formatting took the keys' one. They are now in `src/ui/editor/fields.ts`, with `isField` and `FIELD_GROUP`,
+which the schema's two kinds of field and the hints use too. Nothing else changed.
+
+Checked: typecheck, lint, the editor's and `SessionSummary`'s 299 specs, and the 16 `summary-edit` e2e tests. In the full unit
+run only `main.spec.ts`'s two desktop tests failed, by timing out as before. Four long `a11y` tests went over Playwright's
+30 s, as in Task 9, and all 13 pass with `--timeout=120000`.
+
+### After the audit: what each node is for, in the schema (2026-12-18)
+
+Which nodes the guard keeps or removes whole, which hold quotes, and which are the summary's own rather than text were
+lists of node names in five places: `REMOVABLE` and `keepsEntries` in `acrossFields.ts`, `emptyEntry` in `summaryKeys.ts`,
+`ENTRIES` in `quoteDrafts.ts` and `TEXT_NODES` in `summaryPaste.ts`. They are now schema groups, said once in
+`src/ui/editor/nodeKinds.ts` (`GROUP`, with `isField`, `isOwn`, `isFixed`, `isRemovable` and `holdsQuotes`) and given to
+each node in `summarySchema.ts`. A new node is put in its groups there, and the code asks the node.
+- `field` moved here from `fields.ts`, which keeps `fieldAt` and `textRange`.
+- `keepsEntries` now compares the `fixed` entries (the respondents, then the questions) in the document's order.
+- Paste now treats as text any node that isn't in `summaryNode`. Before, it treated as the summary's own any node that
+  wasn't in its list of text nodes. The two are the same for every node the schema has.
+- The hints, the elements each node is drawn with (`summaryView.ts`) and the names said for each field (`summaryCaret.ts`)
+  stay tables by node name: they are what each node looks and sounds like, not what it is for.
+
+Checked: `nodeKinds.spec.ts` (each group's nodes, and that no group has a node's name but `field`), typecheck, lint, the build,
+`verify:single-file`, and the 29 `summary-edit` and `a11y` e2e tests (`a11y` with `--timeout=120000`). Of the 3,577 unit tests,
+only `main.spec.ts`'s two desktop tests failed, by timing out under load as before.
