@@ -585,5 +585,13 @@ For the next task:
 
 `describe.html` is 2,136,456 bytes, 389,189 (380 KB) more than before Tiptap: the docs change nothing in it.
 
+Checked: typecheck, lint, 3,571 unit tests, the build, `verify:single-file` and `notices -- --check` pass. In the full e2e
+run, 205 passed and 5 failed, none in `summary-edit`: three long `a11y` tests went over Playwright's 30 s, and two
+`playback` tests failed, while `cargo test` was compiling beside them. Run again on their own with `--timeout=120000`, all
+ten tests in `playback` and the three `a11y` passed, the `a11y` ones in 34 to 51 s. So they are slow on this machine, not
+broken; raise their time limit (`test.slow()`) if it goes on. `cargo test` passes (281 and 9 more), but only with
+`CARGO_TARGET_DIR` outside the project: in OneDrive, `src-tauri\target`'s files are OneDrive's own placeholders, and
+`autocfg` found its build folder not writable.
+
 Still open: manual rows 25 to 29, which need a person (the e2e tests ran once in Edge in Task 4, never in the
 desktop app), and the commit, which is the maintainer's.
