@@ -3,13 +3,14 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection, type Command } from '@tiptap/pm/state';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionSummary } from '../../domain/summary';
+import { fieldAt } from './fields';
 import { summaryToDoc } from './summaryDoc';
 import { hintAt } from './summaryHints';
 import {
   arrowAcross,
   backspaceAtStart,
   enterInLine,
-  fieldAt,
+  enterOnQuote,
   removeSelectedQuote,
   tabInList,
   type Direction,
@@ -116,6 +117,16 @@ describe('enterInLine', () => {
     const last = run(enterInLine, stateAt(fieldStart('themeName', 1)))!;
     expect(where(last)).toBe('themeDescription: ');
     expect(run(enterInLine, stateAt(at('Synopsis', 3)))).toBeNull();
+  });
+});
+
+describe('enterOnQuote', () => {
+  it('goes on from a selected quote to the next text, and changes nothing', () => {
+    const selection = NodeSelection.create(doc, doc.resolve(at('At night.')).after(3));
+    const next = run(enterOnQuote, EditorState.create({ doc, selection }))!;
+    expect(next.doc.eq(doc)).toBe(true);
+    expect(where(next)).toBe('finding: ');
+    expect(run(enterOnQuote, stateAt(at('At night.', 3)))).toBeNull();
   });
 });
 

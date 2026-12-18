@@ -18,20 +18,8 @@ import { parseText } from '../../domain/richText';
 import { cleanBlockText } from '../../domain/summaryEdit';
 import { crossesFields } from './acrossFields';
 import { blockNode } from './summaryDoc';
-import { fieldAt } from './summaryKeys';
-
-/** The nodes a text is made of. Every other node is the summary's own: a section, an entry, a field, a quote. */
-const TEXT_NODES: ReadonlySet<string> = new Set([
-  'paragraph',
-  'heading',
-  'bulletList',
-  'orderedList',
-  'listItem',
-  'text',
-  'hardBreak',
-]);
-
-const isOwn = (node: ProseMirrorNode) => !TEXT_NODES.has(node.type.name);
+import { fieldAt } from './fields';
+import { isOwn } from './nodeKinds';
 
 /** Whether a position is in a field of one line, where neither paragraphs nor formatting go. */
 const inLine = ($pos: ResolvedPos) => fieldAt($pos)?.node.isTextblock ?? false;

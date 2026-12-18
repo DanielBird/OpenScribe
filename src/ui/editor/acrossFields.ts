@@ -3,7 +3,7 @@
 // Here such a selection is cleared field by field instead, on every path that would delete it, and a last check
 // refuses any change that loses a question or a respondent all the same.
 import { Extension } from '@tiptap/core';
-import { Slice, type Node as ProseMirrorNode, type ResolvedPos } from '@tiptap/pm/model';
+import { Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   AllSelection,
   NodeSelection,
@@ -16,32 +16,14 @@ import {
 import { ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { cleanBlockText } from '../../domain/summaryEdit';
-
-/** The entries that are removed whole when all their text is selected. */
-const REMOVABLE: ReadonlySet<string> = new Set(['theme', 'attribute', 'quoteDraft']);
-
-/** Where the field around a position starts, or `null` when it isn't in one. */
-function fieldAt($pos: ResolvedPos): number | null {
-  for (let depth = $pos.depth; depth > 0; depth--) {
-    if ($pos.node(depth).type.isInGroup('field')) return $pos.before(depth);
-  }
-  return null;
-}
+import { fieldAt, textRange } from './fields';
+import { isField, isFixed, isRemovable } from './nodeKinds';
 
 /** Whether a selection covers more than one field: Ctrl+A, or text from one field into another. */
 export function crossesFields(selection: Selection): boolean {
   if (selection instanceof AllSelection) return true;
   if (!(selection instanceof TextSelection)) return false;
-  return fieldAt(selection.$from) !== fieldAt(selection.$to);
-}
-
-/** The first and the last place for a caret in a field that starts at `pos`. */
-function textRange(field: ProseMirrorNode, pos: number): [number, number] {
-  let start = pos + 1;
-  for (let node = field; !node.inlineContent; node = node.firstChild!) start++;
-  let end = pos + field.nodeSize - 1;
-  for (let node = field; !node.inlineContent; node = node.lastChild!) end--;
-  return [start, end];
+  return fieldAt(selection.$from)?.pos !== fieldAt(selection.$to)?.pos;
 }
 
 /** A text field with nothing in it but an empty paragraph. */
@@ -66,7 +48,7 @@ export function clearAcrossFields(tr: Transaction, keepStart = false): boolean {
   if (!crossesFields(selection)) return false;
   const { from, to } = selection;
   const inside = (node: ProseMirrorNode, pos: number) => {
-    const [start, end] = textRange(node, pos);
+    const [start, end] = textRange({ node, pos });
     return from <= start && to >= end;
   };
   const holdsStart = (node: ProseMirrorNode, pos: number) =>
@@ -80,9 +62,9 @@ export function clearAcrossFields(tr: Transaction, keepStart = false): boolean {
       edits.push(() => tr.delete(pos, pos + node.nodeSize));
       return false;
     }
-    if (REMOVABLE.has(name)) {
+    if (isRemovable(node)) {
       // A theme's name and description, a row's field and value, or the draft itself.
-      const texts = node.type.isInGroup('field')
+      const texts = isField(node)
         ? [[node, pos] as const]
         : [0, 1].map((i) => [node.child(i), pos + 1 + node.content.child(0).nodeSize * i] as const);
       const starts = holdsStart(node, pos);
@@ -92,9 +74,9 @@ export function clearAcrossFields(tr: Transaction, keepStart = false): boolean {
         return false;
       }
     }
-    if (!node.type.isInGroup('field')) return true;
+    if (!isField(node)) return true;
 
-    const [start, end] = textRange(node, pos);
+    const [start, end] = textRange({ node, pos });
     if (from <= start && to >= end) {
       if (node.inlineContent) {
         if (start < end) edits.push(() => tr.delete(start, end));
@@ -126,11 +108,16 @@ export function clearAcrossFields(tr: Transaction, keepStart = false): boolean {
   return true;
 }
 
-/** The research questions' and respondents' entries, in order. */
-const entriesOf = (doc: ProseMirrorNode): unknown[] =>
-  doc.children
-    .filter((section) => ['respondents', 'questions'].includes(section.type.name))
-    .flatMap((section) => [section.type.name, ...section.children.map((n) => n.attrs.entry)]);
+/** The entries that can't be removed (the research questions and the respondents), in order. */
+function entriesOf(doc: ProseMirrorNode): unknown[] {
+  const entries: unknown[] = [];
+  doc.descendants((node) => {
+    if (isFixed(node)) entries.push(node.attrs.entry);
+    // None is in a text or a quote, or in another of them.
+    return !isFixed(node) && !isField(node) && !node.isAtom;
+  });
+  return entries;
+}
 
 /** Whether `after` has the same questions and respondents as `before`, in the same order: the last check. */
 export function keepsEntries(before: ProseMirrorNode, after: ProseMirrorNode): boolean {

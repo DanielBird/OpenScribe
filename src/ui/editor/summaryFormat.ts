@@ -4,7 +4,7 @@
 // acrossFields.ts, covers typing, not commands).
 import { Extension, isMarkActive, type Editor } from '@tiptap/core';
 import type { EditorState } from '@tiptap/pm/state';
-import { fieldAt } from './summaryKeys';
+import { fieldAt } from './fields';
 
 export type Format = 'bold' | 'italic' | 'bulletList' | 'orderedList';
 

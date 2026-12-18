@@ -7,6 +7,7 @@ import type { SessionSummary, SummaryQuote } from '../../domain/summary';
 import { AcrossFields } from './acrossFields';
 import { addQuoteDraft, canAddQuote, QuoteDrafts, type FindQuote } from './quoteDrafts';
 import { summaryToDoc } from './summaryDoc';
+import { SummaryKeys } from './summaryKeys';
 import { summaryNodes } from './summarySchema';
 
 const quote = (text: string): SummaryQuote => ({ turnId: 't1', text });
@@ -77,10 +78,16 @@ describe('QuoteDrafts', () => {
     document.body.replaceChildren();
   });
 
-  function open(findQuote: FindQuote = () => null) {
+  function open(findQuote: FindQuote = () => null, withKeys = false) {
     editor = new Editor({
       element: document.body.appendChild(document.createElement('div')),
-      extensions: [...summaryNodes, UndoRedo, AcrossFields, QuoteDrafts.configure({ findQuote })],
+      extensions: [
+        ...summaryNodes,
+        UndoRedo,
+        AcrossFields,
+        QuoteDrafts.configure({ findQuote }),
+        ...(withKeys ? [SummaryKeys] : []),
+      ],
       content: summaryToDoc(SUMMARY),
     });
     return editor;
@@ -187,5 +194,57 @@ describe('QuoteDrafts', () => {
       f(view, new KeyboardEvent('keydown', { key: 'Backspace' })),
     );
     expect(question()).toBe('question(finding(paragraph("At ")))');
+  });
+  /** The second question's last quote, selected, as the arrow keys leave it. */
+  function selectLastQuote(): void {
+    const { view } = editor!;
+    const { doc: now } = view.state;
+    const question = now.child(3).child(1);
+    const afterFinding = now.resolve(at('Her son.', 0, now)).after(3);
+    const last = afterFinding + question.child(1).nodeSize + question.child(2).nodeSize;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(now, last)));
+    expect((view.state.selection as NodeSelection).node.attrs.entry).toEqual(quote('three'));
+  }
+
+  /** A key pressed in the document. */
+  function press(key: string, shiftKey = false): void {
+    const { view } = editor!;
+    view.someProp('handleKeyDown', (f) => f(view, new KeyboardEvent('keydown', { key, shiftKey })));
+  }
+
+  const secondQuestion = () => editor!.state.doc.child(3).child(1).toString();
+  const THREE_QUOTES = 'question(finding(paragraph("Her son.")), quote, quote, quote)';
+
+  /** Typed text, as ProseMirror puts it in when no key or extension takes it. */
+  function type(text: string): void {
+    const { view } = editor!;
+    const { from, to } = view.state.selection;
+    const insert = () => view.state.tr.insertText(text);
+    if (!view.someProp('handleTextInput', (f) => f(view, from, to, text, insert))) {
+      view.dispatch(insert());
+    }
+  }
+
+  it('opens no line by itself for text or Return on a selected quote, at 3 quotes or in its place', () => {
+    open();
+    selectLastQuote();
+    press('Enter');
+    expect(secondQuestion()).toBe(THREE_QUOTES);
+    type('x');
+    expect(secondQuestion()).toBe(THREE_QUOTES);
+  });
+
+  it('goes on with Return from a selected quote, and types nothing over it', () => {
+    open(() => null, true);
+    selectLastQuote();
+    type('x');
+    expect(secondQuestion()).toBe(THREE_QUOTES);
+    expect(editor!.state.selection).toBeInstanceOf(NodeSelection);
+    for (const shiftKey of [false, true]) {
+      selectLastQuote();
+      press('Enter', shiftKey);
+      expect(secondQuestion()).toBe(THREE_QUOTES);
+      expect(editor!.state.selection.$head.parent.textContent).toBe('Charging');
+    }
   });
 });

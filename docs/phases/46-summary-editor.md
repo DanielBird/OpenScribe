@@ -595,3 +595,50 @@ broken; raise their time limit (`test.slow()`) if it goes on. `cargo test` passe
 
 Still open: manual rows 25 to 29, which need a person (the e2e tests ran once in Edge in Task 4, never in the
 desktop app), and the commit, which is the maintainer's.
+
+### After the audit: a selected quote (2026-12-18)
+
+The arrow keys stop on quotes, but typing and Return on a selected quote were left to Tiptap and ProseMirror. The schema
+allows a line for a quote after any quote, so they opened one by themselves:
+- **Typing** on a theme's or question's last quote removed it, and the letter started a line, which became a quote
+  "Not found in the transcript" when the caret left.
+- **Return** on the last quote opened an empty line even at 3 quotes, where **Add quote** is disabled.
+
+Fixed:
+- `summaryKeys.ts`: `enterOnQuote` moves Return, Shift+Return and Ctrl+Return from a selected quote to the start of the
+  next text, as in a one-line field (decision 7). Typing on a selected quote does nothing, as pasting already didn't.
+- `quoteDrafts.ts`: a last check, `opensNoLine` (`filterTransaction`), refuses any change that opens a line for a quote,
+  unless it comes from **Add quote** (`addQuoteDraft` marks it) or is an undo or a redo. It catches what the keys don't, such
+  as an input method. ProseMirror draws the page again when it refuses a change the browser had already made.
+
+Checked: new specs in `summaryKeys.spec.ts` and `quoteDrafts.spec.ts`, which fail without the fix. Typecheck, lint and all
+3,574 unit tests pass. `main.spec.ts`'s desktop tests timed out once in the full run and passed alone. The 16
+`summary-edit` e2e tests pass. An input method over a selected quote wasn't tried by hand (TESTING.md's row 28).
+
+### After the audit: the fields said once (2026-12-18)
+
+The guard (`acrossFields.ts`) and the keys (`summaryKeys.ts`) each had their own `fieldAt` and `textRange`, and paste, the
+caret and the formatting took the keys' one. They are now in `src/ui/editor/fields.ts`, with `isField` and `FIELD_GROUP`,
+which the schema's two kinds of field and the hints use too. Nothing else changed.
+
+Checked: typecheck, lint, the editor's and `SessionSummary`'s 299 specs, and the 16 `summary-edit` e2e tests. In the full unit
+run only `main.spec.ts`'s two desktop tests failed, by timing out as before. Four long `a11y` tests went over Playwright's
+30 s, as in Task 9, and all 13 pass with `--timeout=120000`.
+
+### After the audit: what each node is for, in the schema (2026-12-18)
+
+Which nodes the guard keeps or removes whole, which hold quotes, and which are the summary's own rather than text were
+lists of node names in five places: `REMOVABLE` and `keepsEntries` in `acrossFields.ts`, `emptyEntry` in `summaryKeys.ts`,
+`ENTRIES` in `quoteDrafts.ts` and `TEXT_NODES` in `summaryPaste.ts`. They are now schema groups, said once in
+`src/ui/editor/nodeKinds.ts` (`GROUP`, with `isField`, `isOwn`, `isFixed`, `isRemovable` and `holdsQuotes`) and given to
+each node in `summarySchema.ts`. A new node is put in its groups there, and the code asks the node.
+- `field` moved here from `fields.ts`, which keeps `fieldAt` and `textRange`.
+- `keepsEntries` now compares the `fixed` entries (the respondents, then the questions) in the document's order.
+- Paste now treats as text any node that isn't in `summaryNode`. Before, it treated as the summary's own any node that
+  wasn't in its list of text nodes. The two are the same for every node the schema has.
+- The hints, the elements each node is drawn with (`summaryView.ts`) and the names said for each field (`summaryCaret.ts`)
+  stay tables by node name: they are what each node looks and sounds like, not what it is for.
+
+Checked: `nodeKinds.spec.ts` (each group's nodes, and that no group has a node's name but `field`), typecheck, lint, the build,
+`verify:single-file`, and the 29 `summary-edit` and `a11y` e2e tests (`a11y` with `--timeout=120000`). Of the 3,577 unit tests,
+only `main.spec.ts`'s two desktop tests failed, by timing out under load as before.

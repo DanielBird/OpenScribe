@@ -15,7 +15,7 @@ import {
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { ResearchQuestionFinding } from '../../domain/summary';
 import { QUOTE_ADDED, type QuoteAdded } from './quoteDrafts';
-import { fieldAt } from './summaryKeys';
+import { fieldAt } from './fields';
 
 /** How many words of a question or a quote a name has. */
 const NAME_WORDS = 6;

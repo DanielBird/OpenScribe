@@ -6,6 +6,7 @@ import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NOT_DISCUSSED } from '../../domain/summary';
+import { isField } from './nodeKinds';
 
 /** Each field's hint. None where a heading or the question already says what goes there (D13). */
 const HINTS: Readonly<Record<string, string>> = {
@@ -24,8 +25,8 @@ const HINTS: Readonly<Record<string, string>> = {
  * hint only while it is one empty paragraph, not in each empty line or list item.
  */
 export function hintAt(line: ProseMirrorNode, $pos: ResolvedPos): string {
-  const field = line.type.isInGroup('field') ? line : $pos.parent;
-  if (!field.type.isInGroup('field')) return '';
+  const field = isField(line) ? line : $pos.parent;
+  if (!isField(field)) return '';
   if (field !== line && field.childCount > 1) return '';
   return HINTS[field.type.name] ?? '';
 }

@@ -9,24 +9,28 @@ import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Text } from '@tiptap/extension-text';
 import type { DOMOutputSpec, Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { GROUP } from './nodeKinds';
 
 /** A quote's words, from its entry. */
 const quoteWords = (node: ProseMirrorNode) =>
   (node.attrs.entry as { text?: string } | null)?.text ?? '';
 
 /**
- * What every node of our own has. It can't be selected whole: Ctrl+click would climb from a paragraph to all the
- * questions. Its HTML is what is copied, and there is no way back from it: pasted HTML never makes one of these.
+ * What every node of our own has: its groups (nodeKinds.ts), the summary's own among them. It can't be selected whole:
+ * Ctrl+click would climb from a paragraph to all the questions. Its HTML is what is copied, and there is no way back
+ * from it: pasted HTML never makes one of these.
  */
-const own = (name: string) => ({
+const own = (name: string, ...groups: string[]) => ({
   name,
+  group: [GROUP.own, ...groups].join(' '),
   isolating: true,
   selectable: false,
   renderHTML: (): DOMOutputSpec => ['div', { 'data-node': name }, 0],
 });
 
 /** A node that holds only other nodes. */
-const group = (name: string, content: string) => Node.create({ ...own(name), content });
+const group = (name: string, content: string, ...groups: string[]) =>
+  Node.create({ ...own(name, ...groups), content });
 
 /**
  * A node made from an object of the summary, its `entry`: what isn't text (turn ids, speaker ids, fields this build
@@ -37,13 +41,18 @@ const withEntry = (node: Node) =>
     addAttributes: () => ({ entry: { default: null, rendered: false } }),
   });
 
-/** A text with paragraphs, headings and lists (D75). The guard finds the fields by their group (acrossFields.ts). */
+/** A text with paragraphs, headings and lists (D75). */
 const textField = (name: string) =>
-  Node.create({ ...own(name), group: 'field', content: 'block+', defining: true });
+  Node.create({ ...own(name, GROUP.field), content: 'block+', defining: true });
 
 /** A text of one line, with no formatting. */
-const lineField = (name: string) =>
-  Node.create({ ...own(name), group: 'field', content: 'text*', marks: '', defining: true });
+const lineField = (name: string, ...groups: string[]) =>
+  Node.create({
+    ...own(name, GROUP.field, ...groups),
+    content: 'text*',
+    marks: '',
+    defining: true,
+  });
 
 /** The summary's nodes and marks. `getSchema` makes the schema of them, as the editor does. */
 export const summaryNodes: Extensions = [
@@ -58,18 +67,20 @@ export const summaryNodes: Extensions = [
   textField('overview'),
 
   group('respondents', 'respondent*'),
-  withEntry(group('respondent', 'respondentName attribute*')),
+  withEntry(group('respondent', 'respondentName attribute*', GROUP.fixed)),
   lineField('respondentName'),
-  withEntry(group('attribute', 'field value')),
+  withEntry(group('attribute', 'field value', GROUP.removable)),
   lineField('field'),
   lineField('value'),
 
   group('questions', 'question*'),
-  withEntry(group('question', 'finding quote* quoteDraft?')),
+  withEntry(group('question', 'finding quote* quoteDraft?', GROUP.fixed, GROUP.quoted)),
   textField('finding'),
 
   group('themes', 'theme*'),
-  withEntry(group('theme', 'themeName themeDescription quote* quoteDraft?')),
+  withEntry(
+    group('theme', 'themeName themeDescription quote* quoteDraft?', GROUP.removable, GROUP.quoted),
+  ),
   lineField('themeName'),
   textField('themeDescription'),
 
@@ -91,7 +102,7 @@ export const summaryNodes: Extensions = [
     }),
   ),
   /** The line a quote's words are typed or pasted in, until they are found. It isn't saved. */
-  lineField('quoteDraft'),
+  lineField('quoteDraft', GROUP.removable),
 
   Paragraph,
   // A heading the model wrote is kept and can be edited, but none is made here: no `# `, no Ctrl+Alt+1 (decision 12).

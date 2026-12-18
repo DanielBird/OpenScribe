@@ -4,41 +4,21 @@
 // an EditorState; `SummaryKeys` binds them.
 import { Extension } from '@tiptap/core';
 import { keymap } from '@tiptap/pm/keymap';
+import { chainCommands } from '@tiptap/pm/commands';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { liftListItem, sinkListItem } from '@tiptap/pm/schema-list';
 import {
   NodeSelection,
+  Plugin,
+  PluginKey,
   Selection,
   TextSelection,
   type Command,
   type EditorState,
 } from '@tiptap/pm/state';
+import { fieldAt, textRange, type Field } from './fields';
+import { isField, isRemovable } from './nodeKinds';
 import { removeQuoteAt, textAbove } from './summaryCommands';
-
-/** A field and where it starts. */
-interface Field {
-  node: ProseMirrorNode;
-  pos: number;
-  depth: number;
-}
-
-/** The field around a position, or `null`. */
-export function fieldAt($pos: ResolvedPos): Field | null {
-  for (let depth = $pos.depth; depth > 0; depth--) {
-    const node = $pos.node(depth);
-    if (node.type.isInGroup('field')) return { node, pos: $pos.before(depth), depth };
-  }
-  return null;
-}
-
-/** The first and the last place for a caret in a field. */
-function textRange({ node, pos }: Field): [number, number] {
-  let start = pos + 1;
-  for (let n = node; !n.inlineContent; n = n.firstChild!) start++;
-  let end = pos + node.nodeSize - 1;
-  for (let n = node; !n.inlineContent; n = n.lastChild!) end--;
-  return [start, end];
-}
 
 /** The caret, when there is one and it is in a field. */
 function caretField(state: EditorState): { $caret: ResolvedPos; field: Field } | null {
@@ -59,10 +39,8 @@ function emptyEntry(
 ): { node: ProseMirrorNode; pos: number } | null {
   const depth = field.depth - 1;
   const entry = $caret.node(depth);
-  const blank = entry.children.every(
-    (child) => child.type.isInGroup('field') && child.textContent === '',
-  );
-  if (!blank || !['theme', 'attribute'].includes(entry.type.name)) return null;
+  const blank = entry.children.every((child) => isField(child) && child.textContent === '');
+  if (!blank || !isRemovable(entry)) return null;
   return { node: entry, pos: $caret.before(depth) };
 }
 
@@ -125,10 +103,25 @@ export const backspaceAtStart: Command = (state, dispatch) => {
   return true;
 };
 
+/** Whether a quote is selected: the arrow keys stop on one. */
+export const isQuoteSelected = (state: EditorState) =>
+  state.selection instanceof NodeSelection && state.selection.node.type.name === 'quote';
+
 /** Backspace or Delete on a selected quote removes it, as **Remove quote** does: the caret goes to the text above. */
 export const removeSelectedQuote: Command = (state, dispatch) => {
   const { selection } = state;
   return selection instanceof NodeSelection && removeQuoteAt(selection.from)(state, dispatch);
+};
+
+/**
+ * Return on a selected quote goes on to the start of the next text, as in a one-line field (decision 7). Left to
+ * Tiptap, it would open a line for a quote after it, the only line the schema has there, even at 3 quotes.
+ */
+export const enterOnQuote: Command = (state, dispatch) => {
+  if (!isQuoteSelected(state)) return false;
+  const next = near(state.doc, state.selection.to, 1, true);
+  if (next && dispatch) dispatch(state.tr.setSelection(next).scrollIntoView());
+  return true;
 };
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -205,11 +198,12 @@ export const SummaryKeys = Extension.create<SummaryKeysOptions>({
     const atEdge: AtEdge = (dir) =>
       editor.view.endOfTextblock(dir === 'up' ? 'up' : dir === 'down' ? 'down' : dir);
     const arrow = (dir: Direction) => arrowAcross(dir, atEdge, onLeaveTop);
+    const enter = chainCommands(enterOnQuote, enterInLine);
     return [
       keymap({
-        Enter: enterInLine,
-        'Shift-Enter': enterInLine,
-        'Mod-Enter': enterInLine,
+        Enter: enter,
+        'Shift-Enter': enter,
+        'Mod-Enter': enter,
         Backspace: (state, dispatch) =>
           removeSelectedQuote(state, dispatch) || backspaceAtStart(state, dispatch),
         Delete: removeSelectedQuote,
@@ -223,6 +217,12 @@ export const SummaryKeys = Extension.create<SummaryKeysOptions>({
           onEscape();
           return true;
         },
+      }),
+      // A quote is the transcript's words (T13): typing on a selected one does nothing, as a paste does
+      // (summaryPaste.ts). Left to ProseMirror, the quote would go and the letter start a line for a new one.
+      new Plugin({
+        key: new PluginKey('summaryKeysQuote'),
+        props: { handleTextInput: (view) => isQuoteSelected(view.state) },
       }),
     ];
   },

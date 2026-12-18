@@ -20,6 +20,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { SummaryQuote } from '../../domain/summary';
 import { cleanBlockText } from '../../domain/summaryEdit';
 import { SUMMARY_LIMITS } from '../../features/summary/check';
+import { holdsQuotes } from './nodeKinds';
 
 /** The transcript's turn and words for words typed as a quote, or `null` when the session doesn't have them. */
 export type FindQuote = (words: string) => SummaryQuote | null;
@@ -30,14 +31,12 @@ interface Entry {
   pos: number;
 }
 
-const ENTRIES: ReadonlySet<string> = new Set(['question', 'theme']);
-
 /** The question or theme the selection starts in: in its texts, on one of its quotes, or in its line for a quote. */
 export function entryAt(state: EditorState): Entry | null {
   const { $from } = state.selection;
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
-    if (ENTRIES.has(node.type.name)) return { node, pos: $from.before(depth) };
+    if (holdsQuotes(node)) return { node, pos: $from.before(depth) };
   }
   return null;
 }
@@ -53,6 +52,9 @@ export function canAddQuote(state: EditorState): boolean {
   return quotes < SUMMARY_LIMITS.quotesPerEntry;
 }
 
+/** The meta of the transaction that opens a line for a quote: only **Add quote** does (`QuoteDrafts`). */
+const OPENS_LINE = 'opensQuoteLine';
+
 /** **Add quote**: an empty line after the entry's quotes, with the caret in it. Not a step of the undo history. */
 export const addQuoteDraft: Command = (state, dispatch) => {
   if (!canAddQuote(state)) return false;
@@ -60,7 +62,9 @@ export const addQuoteDraft: Command = (state, dispatch) => {
     const { node, pos } = entryAt(state)!;
     const at = pos + node.nodeSize - 1;
     const tr = state.tr.insert(at, state.schema.nodes.quoteDraft!.create());
-    tr.setSelection(TextSelection.create(tr.doc, at + 1)).setMeta('addToHistory', false);
+    tr.setSelection(TextSelection.create(tr.doc, at + 1))
+      .setMeta('addToHistory', false)
+      .setMeta(OPENS_LINE, true);
     dispatch(closeHistory(tr).scrollIntoView());
   }
   return true;
@@ -110,6 +114,31 @@ function firstDraft(doc: ProseMirrorNode): number | null {
   return found;
 }
 
+/** How many lines for a quote the document has. */
+function draftCount(doc: ProseMirrorNode): number {
+  let n = 0;
+  doc.descendants((node) => {
+    n += Number(isDraft(node));
+    return !node.isTextblock;
+  });
+  return n;
+}
+
+/**
+ * Whether a change may be made: it opens no line for a quote, unless it is **Add quote**'s or an undo or a redo. The
+ * schema allows the line after any quote, so ProseMirror would otherwise open one by itself for text or Return put
+ * where a quote is selected: past 3 quotes, or in the quote's place. The keys stop those (summaryKeys.ts); this
+ * catches the rest, such as an input method.
+ */
+export function opensNoLine(tr: Transaction, before: EditorState): boolean {
+  return (
+    !tr.docChanged ||
+    tr.getMeta(OPENS_LINE) === true ||
+    isHistoryTransaction(tr) ||
+    draftCount(tr.doc) <= draftCount(before.doc)
+  );
+}
+
 /** Every line for a quote made into its quote, each a change of its own. */
 export function commitAllDrafts(view: EditorView, findQuote: FindQuote): void {
   for (let pos = firstDraft(view.state.doc); pos !== null; pos = firstDraft(view.state.doc)) {
@@ -140,6 +169,7 @@ export const QuoteDrafts = Extension.create<QuoteDraftsOptions>({
     return [
       new Plugin({
         key: new PluginKey('quoteDrafts'),
+        filterTransaction: opensNoLine,
         appendTransaction(trs, before, after) {
           const was = draftAround(before);
           // After an undo or a redo the line stays, until the caret has been in it and left, or the focus goes.
