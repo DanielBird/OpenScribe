@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
+import { fillerTurnIds } from '../../domain/fillerTurns';
 import { normalizeLanguage } from '../../domain/transcript';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
@@ -9,9 +10,11 @@ import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
 import AddToProjectButton from '../components/AddToProjectButton.vue';
 import AudioBar from '../components/AudioBar.vue';
+import ConfirmDialog from '../components/ConfirmDialog.vue';
 import ExportButton from '../components/ExportButton.vue';
 import FindReplace from '../components/FindReplace.vue';
 import FolderNotice from '../components/FolderNotice.vue';
+import IconDelete from '../icons/IconDelete.vue';
 import IconEdit from '../icons/IconEdit.vue';
 import JobStatus from '../components/JobStatus.vue';
 import SpeakerPanel from '../components/SpeakerPanel.vue';
@@ -21,6 +24,8 @@ import TranslateButton from '../components/TranslateButton.vue';
 import TurnList from '../components/TurnList.vue';
 import VersionToggle from '../components/VersionToggle.vue';
 import { transcriptReplaceSource } from '../composables/replaceSource';
+import { useConfirm } from '../composables/useConfirm';
+import { useTurnSelection } from '../composables/useTurnSelection';
 
 const job = useJobStore();
 const transcript = useTranscriptStore();
@@ -62,15 +67,80 @@ const pipelineWorking = computed(() =>
 // Local state: editing is off whenever the Output tab opens again.
 const editing = ref(false);
 watch(pipelineWorking, (working) => {
-  if (working) editing.value = false;
+  if (!working) return;
+  editing.value = false;
+  selection.stop();
 });
 const editLabel = computed(() => (editing.value ? 'Done' : 'Edit text'));
-const editAnnouncement = ref('');
+const announcement = ref('');
 
 function toggleEditing(): void {
   editing.value = !editing.value;
   if (editing.value) transcript.view = 'original';
-  editAnnouncement.value = editing.value ? 'Editing' : 'Editing finished';
+  announcement.value = editing.value ? 'Editing' : 'Editing finished';
+}
+
+// Delete turns (DECISIONS.md D77): a checkbox beside each turn, in either version, then a confirmation. There is no undo.
+// Offered when Edit text is, and not while editing. Like editing, it is off whenever the Output tab opens again.
+const selection = useTurnSelection(() => transcript.doc);
+const { selecting, selected, allSelected } = selection;
+const { confirm, dialog: deleteDialog } = useConfirm();
+const deleteButton = useTemplateRef<HTMLButtonElement>('deleteButton');
+const cancelButton = useTemplateRef<HTMLButtonElement>('cancelButton');
+
+const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
+
+// Select Fillers ticks the turns that only say "Yeah." or the like, in the version on screen. The user checks them and deletes.
+const noFillers = ref(false);
+watch([selecting, selected, () => transcript.view], () => (noFillers.value = false));
+const selectHint = computed(() => {
+  if (allSelected.value) return 'Keep at least one turn';
+  return noFillers.value ? 'No fillers found' : 'Shift+click for a range';
+});
+
+function selectFillers(): void {
+  const found = fillerTurnIds(transcript.doc?.turns ?? [], english.value);
+  noFillers.value = found.length === 0;
+  if (found.length === 0) return; // the hint says so
+  selection.add(found);
+  announcement.value = `${turnsText(found.length)} selected`;
+}
+
+/** The button clicked is gone: goes to the one in its place, without scrolling to it where it isn't pinned. */
+async function focusNext(button: typeof deleteButton): Promise<void> {
+  await nextTick();
+  button.value?.focus({ preventScroll: true });
+}
+
+function startSelecting(): void {
+  selection.start();
+  announcement.value = 'Selecting turns to delete';
+  void focusNext(cancelButton);
+}
+
+function stopSelecting(message: string): void {
+  selection.stop();
+  announcement.value = message;
+  void focusNext(deleteButton);
+}
+
+async function deleteSelected(): Promise<void> {
+  const { doc, projectLink } = transcript;
+  const turnIds = selected.value;
+  if (!doc || turnIds.size === 0 || allSelected.value) return;
+  const message = ["This can't be undone."];
+  if (doc.translations.en) message.push('The English is deleted too.');
+  if (projectLink)
+    message.push(`The transcript in the project ${projectLink.projectName} changes too.`);
+  const ok = await confirm({
+    title: `Delete ${turnsText(turnIds.size)}?`,
+    message: message.join(' '),
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+  if (!ok || transcript.doc?.id !== doc.id) return;
+  void transcript.deleteTurns(turnIds);
+  stopSelecting(`${turnsText(turnIds.size)} deleted`);
 }
 
 // Find and replace (DECISIONS.md D59) works on the version on screen. Offered when Edit text is, and not while editing.
@@ -134,7 +204,7 @@ watch(
         <TranscriptHeader :doc="transcript.doc" :project="transcript.projectLink?.projectName" />
         <div v-if="hasTurns" class="actions">
           <button
-            v-if="!translation.isRunning && !pipelineWorking"
+            v-if="!selecting && !translation.isRunning && !pipelineWorking"
             type="button"
             class="button button-icon"
             :class="{ editing }"
@@ -144,20 +214,48 @@ watch(
             <IconEdit />
             <span class="icon-tip" aria-hidden="true">{{ editLabel }}</span>
           </button>
-          <FindReplace
-            v-if="!editing && !translation.isRunning && !pipelineWorking"
-            :source="replaceSource"
-            selectable="[data-turn-id] .text"
-          />
+          <template v-if="!editing && !selecting && !translation.isRunning && !pipelineWorking">
+            <FindReplace :source="replaceSource" selectable="[data-turn-id] .text" />
+            <button
+              ref="deleteButton"
+              type="button"
+              class="button button-icon"
+              aria-label="Delete turns…"
+              @click="startSelecting"
+            >
+              <IconDelete />
+              <span class="icon-tip" aria-hidden="true">Delete turns</span>
+            </button>
+          </template>
           <template v-if="!editing">
-            <TranslateButton v-if="!pipelineWorking" />
+            <TranslateButton v-if="!selecting && !pipelineWorking" />
             <VersionToggle />
           </template>
-          <ExportButton />
-          <AddToProjectButton />
-          <span class="visually-hidden" role="status" aria-live="polite">{{
-            editAnnouncement
-          }}</span>
+          <template v-if="selecting">
+            <span class="hint" role="status">{{ selectHint }}</span>
+            <button type="button" class="button" @click="selectFillers">Select Fillers</button>
+            <button
+              ref="cancelButton"
+              type="button"
+              class="button"
+              @click="stopSelecting('Nothing deleted')"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="button button-danger"
+              :disabled="selected.size === 0 || allSelected"
+              @click="deleteSelected"
+            >
+              Delete {{ selected.size > 0 ? turnsText(selected.size) : 'turns' }}
+            </button>
+          </template>
+          <template v-else>
+            <ExportButton />
+            <AddToProjectButton />
+          </template>
+          <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
         </div>
       </div>
       <FolderNotice />
@@ -176,13 +274,17 @@ watch(
           :follow="playback.followPlayback && !playback.followPaused"
           :editable="editing"
           reassignable
+          :selecting="selecting"
+          :selected-ids="selected"
           :outdated="outdated"
           :reveal-id="transcript.revealTurnId"
           @revealed="transcript.revealTurnId = null"
           @select="playback.seekTo($event.start)"
           @edit="(turnId, text) => transcript.editTurnText(turnId, text)"
           @reassign="(turnId, speakerId) => transcript.setTurnSpeaker(turnId, speakerId)"
+          @mark="selection.toggle"
         />
+        <ConfirmDialog v-bind="deleteDialog" />
         <AudioBar />
       </template>
       <p v-else class="empty">No speech was detected in this recording.</p>

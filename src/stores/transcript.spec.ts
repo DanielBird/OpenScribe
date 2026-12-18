@@ -311,6 +311,51 @@ describe('transcript store', () => {
     });
   });
 
+  describe('deleteTurns', () => {
+    it('deletes for good: saved at once, and gone when it loads again (D77)', async () => {
+      useFakeTimeouts();
+      const store = useTranscriptStore();
+      await store.setDoc(withSourceHashes(withTranslation(makeDoc())));
+      store.renameSpeaker('speaker_0', 'Anna'); // still waiting to be saved
+      save.mockClear();
+      const gone = store.doc!.turns[1]!.text;
+
+      await expect(store.deleteTurns(new Set(['t2', 't3']))).resolves.toBe(true);
+      expect(save).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+      expect(save).toHaveBeenCalledOnce();
+      vi.useRealTimers();
+
+      const loaded = await idb.loadLastTranscript();
+      expect(loaded).toEqual(store.doc);
+      expect(loaded!.turns.map((t) => t.id)).toEqual(['t1', 't4', 't5']);
+      expect(loaded!.speakers[0]!.label).toBe('Anna');
+      expect(JSON.stringify(loaded)).not.toContain(gone);
+    });
+
+    it('changes nothing for unknown turns, for every turn, or without a transcript', async () => {
+      const store = useTranscriptStore();
+      await expect(store.deleteTurns(new Set(['t1']))).resolves.toBe(false);
+      await store.setDoc(makeDoc());
+      save.mockClear();
+      const doc = store.doc;
+      await expect(store.deleteTurns(new Set(['t99']))).resolves.toBe(false);
+      await expect(store.deleteTurns(new Set(doc!.turns.map((t) => t.id)))).resolves.toBe(false);
+      expect(store.doc).toBe(doc);
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('ends the undo of a merge, which could bring a deleted speaker back', async () => {
+      const store = useTranscriptStore();
+      const doc = makeDoc();
+      await store.setDoc({ ...doc, speakers: doc.speakers.map((s) => ({ ...s, label: 'Anna' })) });
+      store.mergeSpeakers('speaker_0');
+      expect(store.mergeUndo).not.toBeNull();
+      await store.deleteTurns(new Set(['t1']));
+      expect(store.mergeUndo).toBeNull();
+    });
+  });
+
   describe('editTurnText', () => {
     it('replaces only the edited turn, keeping its words, times and speaker', async () => {
       const store = useTranscriptStore();

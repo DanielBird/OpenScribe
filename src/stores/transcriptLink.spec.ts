@@ -257,6 +257,30 @@ describe('saving to the folder', () => {
     expect(transcript.mergeUndo).toBeNull();
   });
 
+  it('deletes turns from the file at once, with their English (D77)', async () => {
+    const full = withSourceHashes(withTranslation(doc));
+    const folder = memoryFolder('P', projectFiles([full]));
+    const { transcript, project } = await openLinked(folder);
+    await transcript.deleteTurns(new Set(['t2']));
+    expect(transcript.unsavedInProject).toBe(false);
+    expect(fileDoc(folder).turns.map((t) => t.id)).toEqual(['t1', 't3', 't4', 't5']);
+    expect(folder.text(path)).not.toContain(doc.turns[1]!.text);
+    expect(folder.text(path)).not.toContain(TEST_TRANSLATION_TEXTS.t2);
+    // Search and the chat read the project's own copy of the text.
+    expect(JSON.stringify(project.session(doc.id)!.text)).not.toContain(doc.turns[1]!.text);
+  });
+
+  it('stops for a choice when turns are deleted from a file someone else changed', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    folder.put(path, transcriptFileText(relabelled(doc, 'Theirs')));
+    await transcript.deleteTurns(new Set(['t2']));
+    expect(transcript.folderNotice).toEqual({ kind: 'conflict' });
+    expect(fileDoc(folder).turns).toHaveLength(5);
+    await transcript.resolveConflict('keep');
+    expect(fileDoc(folder).turns).toHaveLength(4);
+  });
+
   it('stops at a file someone else changed; Keep mine overwrites theirs', async () => {
     const folder = memoryFolder('P', projectFiles([doc]));
     const { transcript } = await openLinked(folder);

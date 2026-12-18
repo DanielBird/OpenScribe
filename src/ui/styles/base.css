@@ -162,10 +162,6 @@ textarea {
   color: var(--color-on-accent);
 }
 
-.button-primary:disabled {
-  background: var(--color-button);
-}
-
 /* For actions that can't be undone, e.g. in a ConfirmDialog. */
 .button-danger {
   border-color: var(--color-danger);
@@ -178,6 +174,13 @@ textarea {
   border-color: var(--color-danger-hover);
   background: var(--color-danger-hover);
   color: var(--color-on-accent);
+}
+
+.button-primary:disabled,
+.button-danger:disabled {
+  border-color: transparent;
+  background: var(--color-button);
+  color: var(--color-disabled);
 }
 
 .link-button {

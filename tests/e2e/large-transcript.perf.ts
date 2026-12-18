@@ -4,15 +4,18 @@ import type { Page, TestInfo } from '@playwright/test';
 import { expect, goToGlossary, mockElevenLabs, openApp, reloadApp, run, test } from './helpers';
 
 // Performance on a 3-hour, 4-speaker transcript (Phase 8; Edit text in Phase 9; Find and replace in Phase 38; merging
-// speakers in Phase 45). Run with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets:
-// render, Edit text on and Replace all < 1 s; a merge < 300 ms; rename and edit keystrokes, and Find's list,
-// < 100 ms; export < 5 s; asserted at normal speed. The same run at 4× CPU throttling (a slow laptop) is reported only.
+// speakers in Phase 45; deleting turns in Phase 47). Run with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets:
+// render, Edit text on, Delete turns on, deleting 200 turns and Replace all < 1 s; a merge < 300 ms; rename and edit
+// keystrokes, a tick and Find's list, < 100 ms; export < 5 s; asserted at normal speed. The same run at 4× CPU throttling (a slow laptop) is reported only.
 
 const LARGE_FIXTURE = fileURLToPath(new URL('../../fixtures/large/large-3h.json', import.meta.url));
 const TARGETS = {
   renderMs: 1000,
   renameMs: 100,
   mergeMs: 300,
+  selectOnMs: 1000,
+  tickMs: 100,
+  deleteMs: 1000, // every turn is repainted, as its checkbox goes
   editOnMs: 1000,
   editMs: 100,
   findMs: 100,
@@ -36,6 +39,12 @@ interface Metrics {
   rename: { meanMs: number; maxMs: number; allMs: number[] };
   /** From clicking the merge icon, for two of the four speakers, to their turns painted. */
   mergeMs: number;
+  /** From clicking Delete turns… to a checkbox painted beside every turn. */
+  selectOnMs: number;
+  /** One turn ticked in the middle, then a range of 200 with Shift. */
+  tick: { oneMs: number; rangeMs: number };
+  /** From confirming to the transcript painted without those 200 turns. */
+  deleteMs: number;
   /** From clicking Edit text to every turn painted as a text box. */
   editOnMs: number;
   edit: { meanMs: number; maxMs: number; allMs: number[] };
@@ -312,6 +321,43 @@ async function measure(page: Page): Promise<Metrics> {
   });
   await expect(page.locator('.speaker-panel input')).toHaveCount(3);
 
+  // Then delete 200 turns from the middle.
+  const { selectOnMs, oneMs, rangeMs } = await page.evaluate(async () => {
+    const afterPaint = () =>
+      new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    const timed = async (act: () => void) => {
+      const start = performance.now();
+      act();
+      await afterPaint();
+      return performance.now() - start;
+    };
+    const button = document.querySelector<HTMLButtonElement>('[aria-label="Delete turns…"]')!;
+    const selectOnMs = await timed(() => button.click());
+    const boxes = document.querySelectorAll<HTMLInputElement>('li.turn input[type="checkbox"]');
+    const middle = Math.floor(boxes.length / 2);
+    const click = (i: number, shiftKey: boolean) =>
+      boxes[i]!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey }),
+      );
+    const oneMs = await timed(() => click(middle, false));
+    const rangeMs = await timed(() => click(middle + 199, true));
+    return { selectOnMs, oneMs, rangeMs };
+  });
+  await expect(page.locator('li.turn input[type="checkbox"]')).toHaveCount(turns);
+  await page.getByRole('button', { name: 'Delete 200 turns' }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete 200 turns?' })).toBeVisible();
+  const deleteMs = await page.evaluate(async () => {
+    const start = performance.now();
+    document.querySelector<HTMLButtonElement>('dialog[open] .button-danger')!.click();
+    let end: number;
+    do {
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      end = performance.now();
+    } while (document.querySelector('li.turn input[type="checkbox"]'));
+    return end - start;
+  });
+  await expect(page.locator('li.turn')).toHaveCount(turns - 200);
+
   return {
     turns,
     renderAfterRunMs: round(renderAfterRunMs),
@@ -329,6 +375,9 @@ async function measure(page: Page): Promise<Metrics> {
       allMs: renameTimes.map(round),
     },
     mergeMs: round(mergeMs),
+    selectOnMs: round(selectOnMs),
+    tick: { oneMs: round(oneMs), rangeMs: round(rangeMs) },
+    deleteMs: round(deleteMs),
     editOnMs: round(editOnMs),
     edit: {
       meanMs: round(editTimes.reduce((a, b) => a + b, 0) / editTimes.length),
@@ -350,6 +399,9 @@ function report(testInfo: TestInfo, label: string, m: Metrics) {
     `  scroll                      ${m.scroll.frames} frames, p95 ${m.scroll.p95Ms} ms, max ${m.scroll.maxMs} ms, ${m.scroll.over50Ms} over 50 ms`,
     `  rename (per keystroke)      mean ${m.rename.meanMs} ms, max ${m.rename.maxMs} ms   (target < ${TARGETS.renameMs}; ${m.rename.allMs.join(', ')})`,
     `  merge two speakers          ${m.mergeMs} ms   (target < ${TARGETS.mergeMs})`,
+    `  delete turns on             ${m.selectOnMs} ms   (target < ${TARGETS.selectOnMs})`,
+    `  tick                        one ${m.tick.oneMs} ms, 200 with Shift ${m.tick.rangeMs} ms   (target < ${TARGETS.tickMs})`,
+    `  delete 200 turns            ${m.deleteMs} ms   (target < ${TARGETS.deleteMs})`,
     `  edit text on                ${m.editOnMs} ms   (target < ${TARGETS.editOnMs})`,
     `  edit (per keystroke)        mean ${m.edit.meanMs} ms, max ${m.edit.maxMs} ms   (target < ${TARGETS.editMs}; ${m.edit.allMs.join(', ')})`,
     `  find (list painted)         ${m.replace.findMs} ms after the ${FIND_DELAY_MS} ms wait, ${m.replace.matches} matches   (target < ${TARGETS.findMs})`,
@@ -381,6 +433,10 @@ test('a 3-hour transcript meets the targets', async ({ page }, testInfo) => {
   expect(m.renderOnOpenMs).toBeLessThan(TARGETS.renderMs);
   expect(m.rename.maxMs).toBeLessThan(TARGETS.renameMs);
   expect(m.mergeMs).toBeLessThan(TARGETS.mergeMs);
+  expect(m.selectOnMs).toBeLessThan(TARGETS.selectOnMs);
+  expect(m.tick.oneMs).toBeLessThan(TARGETS.tickMs);
+  expect(m.tick.rangeMs).toBeLessThan(TARGETS.tickMs);
+  expect(m.deleteMs).toBeLessThan(TARGETS.deleteMs);
   expect(m.editOnMs).toBeLessThan(TARGETS.editOnMs);
   expect(m.edit.maxMs).toBeLessThan(TARGETS.editMs);
   expect(m.replace.matches).toBeGreaterThan(m.turns / 2);

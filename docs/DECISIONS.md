@@ -1567,6 +1567,7 @@ summarise them.
   - Sharing a name does nothing by itself: two people can have the same one.
   - Upper and lower case and extra spaces are ignored; accents aren't.
   - The other speakers keep their default name and colour: `Speaker.number`, optional, written only by a merge (D18, D38).
+    *Deleting a speaker's last turn writes it too: D77.*
   - The English stays current (D39). A summary in a project becomes out of date, as after a rename.
   - Which turns came from whom isn't saved, so a merge can't be undone later.
   - Merging two of the four speakers of a 3-hour transcript takes about 100 to 130 ms (docs/TESTING.md). Its target is 300 ms, not
@@ -1630,3 +1631,26 @@ summarise them.
   - Quotes are still the transcript's words (T13), and pasted text never becomes a quote by itself. **Add quote** is in the
     editor's toolbar, not under each entry, so nothing moves when **Edit** is pressed.
   - Dragging a selection from one field into another is turned off: cut and paste moves it.
+
+### D77 — Turns can be deleted, for good (Phase 47, 2026-12-18)
+- **Decision** (maintainer): **Delete turns…** on Output puts a checkbox beside each turn. The turns ticked are deleted after a
+  confirmation. There is no undo and no history. Shift+click ticks a range. At least one turn must stay.
+- **Why:** colleagues need to take whole sections out, such as small talk, a break, or something a respondent asks to have removed.
+- **Consequences:**
+  - A turn goes from both versions, with its words, its English and the hash of its text (D39). The stored shape is the same, so D18
+    doesn't apply.
+  - A speaker whose last turn is deleted leaves the list, so their name goes too. The others keep their default name and colour, as
+    after a merge (D72). A speaker who already had no turns stays (D69).
+  - It is saved at once, not after the usual delay, so closing the tab can't bring the turns back. In a project the session's file
+    changes too, with the usual change check. A merge made before can't be undone any more.
+  - The turns left keep their ids, which translations and summary quotes point to, so the ids can have gaps.
+  - **What it doesn't reach:** the recording, Word files already made, OneDrive's own earlier versions of the project's file, and what a
+    summary or a saved chat already says. The summary becomes out of date, and its quotes from a deleted turn show as not found.
+  - While the recording plays through a deleted part, the turn before it stays highlighted, as in any gap.
+- **Select Fillers** (2026-12-18; at the maintainer's request): while selecting, a button before **Cancel** ticks every turn
+  that says nothing but "Yes.", "Yeah.", "Okay.", "Mm-hmm." and the like. It only ticks: the user checks them and clicks **Delete**.
+  - A fixed list of English and German words and sounds, matched against the whole turn (`src/domain/fillerTurns.ts`), not a model:
+    it is instant, works offline and costs nothing. Another language needs its words added, or its English shown.
+  - It reads the version on screen, as Find and replace does (D59), and adds to the turns already ticked.
+  - It can't tell a listener's "Yes." from an answer to a question, so it ticks both. A turn that asks ("Okay?"), says no ("No.",
+    "Uh-uh.") or gives an opinion ("Exactly.") is left alone.

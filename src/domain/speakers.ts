@@ -12,6 +12,22 @@ export function defaultNameOf(speaker: Speaker, index: number): string {
   return defaultSpeakerLabel(speakerNumber(speaker, index) - 1);
 }
 
+/**
+ * The speakers without those in `removed`. The others keep their number, and so their default name and colour: one who
+ * moves up the list gets it written down.
+ */
+export function withoutSpeakers(
+  speakers: readonly Speaker[],
+  removed: ReadonlySet<string>,
+): Speaker[] {
+  return speakers
+    .map((speaker, index) => ({ speaker, number: speakerNumber(speaker, index) }))
+    .filter(({ speaker }) => !removed.has(speaker.id))
+    .map(({ speaker, number }, index) =>
+      speakerNumber(speaker, index) === number ? speaker : { ...speaker, number },
+    );
+}
+
 /** Names that differ only in case or spaces are the same. Accents count: Zoe and Zoë are two names. */
 function nameKey(label: string): string {
   return label.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -54,12 +70,7 @@ export function mergeSameName(
   if (!group || !kept) return null;
   const removed = new Set(group.slice(1).map((s) => s.id));
 
-  const speakers = doc.speakers
-    .map((speaker, index) => ({ speaker, number: speakerNumber(speaker, index) }))
-    .filter(({ speaker }) => !removed.has(speaker.id))
-    .map(({ speaker, number }, index) =>
-      speakerNumber(speaker, index) === number ? speaker : { ...speaker, number },
-    );
+  const speakers = withoutSpeakers(doc.speakers, removed);
 
   const moved = new Map<string, string>();
   const turns = doc.turns.map((turn) => {

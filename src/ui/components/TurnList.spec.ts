@@ -488,6 +488,70 @@ describe('TurnList', () => {
     });
   });
 
+  describe('selecting turns (D77)', () => {
+    let wrapper: VueWrapper | null = null;
+    afterEach(() => {
+      wrapper?.unmount();
+      wrapper = null;
+    });
+    const selectable = (props: Record<string, unknown> = {}) => {
+      wrapper = mount(TurnList, {
+        props: { turns: doc.turns, speakers: doc.speakers, selecting: true, ...props },
+        attachTo: document.body,
+      });
+      return wrapper;
+    };
+    const boxes = (w: VueWrapper) => w.findAll<HTMLInputElement>('input[type="checkbox"]');
+
+    it('puts a checkbox beside each turn, named after its speaker and time, only while selecting', async () => {
+      const w = selectable({ selecting: false, selectedIds: new Set(['t1']) });
+      expect(boxes(w)).toHaveLength(0);
+      expect(w.findAll('.is-selected')).toHaveLength(0);
+      await w.setProps({ selecting: true });
+      expect(boxes(w).map((b) => b.attributes('aria-label'))).toEqual([
+        'Select Speaker 1, 00:00:00',
+        'Select Speaker 2, 00:00:03',
+        'Select Speaker 1, 00:00:06',
+        'Select Speaker 2, 00:00:09',
+        'Select Speaker 1, 00:00:13',
+      ]);
+    });
+
+    it('ticks and marks the turns given', async () => {
+      const w = selectable({ selectedIds: new Set(['t2']) });
+      expect(boxes(w).map((b) => b.element.checked)).toEqual([false, true, false, false, false]);
+      await w.setProps({ selectedIds: new Set(['t3', 't4']) });
+      expect(boxes(w).map((b) => b.element.checked)).toEqual([false, false, true, true, false]);
+      expect(w.findAll('li').map((li) => li.classes('is-selected'))).toEqual([
+        false,
+        false,
+        true,
+        true,
+        false,
+      ]);
+    });
+
+    it('emits mark with the turn, its new state, and whether Shift was held', async () => {
+      const w = selectable({ selectedIds: new Set(['t4']) });
+      boxes(w)[1]!.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      boxes(w)[3]!.element.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, shiftKey: true }),
+      );
+      expect(w.emitted('mark')).toEqual([
+        ['t2', true, false],
+        ['t4', false, true],
+      ]);
+    });
+
+    it('still plays from the timestamp, and a tick plays nothing', async () => {
+      const w = selectable({ playable: true });
+      await boxes(w)[1]!.trigger('click');
+      expect(w.emitted('select')).toBeUndefined();
+      await w.findAll('.timestamp')[1]!.trigger('click');
+      expect(w.emitted('select')).toEqual([[doc.turns[1]]]);
+    });
+  });
+
   it('renders 2000 turns', () => {
     const large = makeLargeDoc(2000, 3);
     const wrapper = mount(TurnList, { props: { turns: large.turns, speakers: large.speakers } });
