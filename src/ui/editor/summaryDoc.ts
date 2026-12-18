@@ -51,7 +51,8 @@ const listNode = (list: ListBlock): JSONContent => ({
   })),
 });
 
-function blockNode(block: TextBlock): JSONContent {
+/** A block of text as the document's node: a paragraph, a heading or a list. */
+export function blockNode(block: TextBlock): JSONContent {
   if (block.kind === 'list') return listNode(block);
   const content = inlineNodes(block.inlines);
   return block.kind === 'heading'

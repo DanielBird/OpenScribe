@@ -8,7 +8,11 @@ import { Italic } from '@tiptap/extension-italic';
 import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Text } from '@tiptap/extension-text';
-import type { DOMOutputSpec } from '@tiptap/pm/model';
+import type { DOMOutputSpec, Node as ProseMirrorNode } from '@tiptap/pm/model';
+
+/** A quote's words, from its entry. */
+const quoteWords = (node: ProseMirrorNode) =>
+  (node.attrs.entry as { text?: string } | null)?.text ?? '';
 
 /**
  * What every node of our own has. It can't be selected whole: Ctrl+click would climb from a paragraph to all the
@@ -69,13 +73,21 @@ export const summaryNodes: Extensions = [
   lineField('themeName'),
   textField('themeDescription'),
 
-  /** Words of the transcript (T13): moved over and removed whole, never typed in. */
+  /**
+   * Words of the transcript (T13): moved over and removed whole, never typed in. Copied, they are its words, which
+   * come back as text (summaryPaste.ts).
+   */
   withEntry(
     Node.create({
       ...own('quote'),
       atom: true,
       selectable: true,
-      renderHTML: () => ['div', { 'data-node': 'quote' }],
+      renderHTML: ({ node }): DOMOutputSpec => [
+        'blockquote',
+        { 'data-node': 'quote' },
+        quoteWords(node),
+      ],
+      renderText: ({ node }) => quoteWords(node),
     }),
   ),
   /** The line a quote's words are typed or pasted in, until they are found. It isn't saved. */

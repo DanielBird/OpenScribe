@@ -16,6 +16,7 @@ const HINTS: Readonly<Record<string, string>> = {
   value: 'Value',
   themeName: 'Theme',
   themeDescription: 'Description',
+  quoteDraft: 'Quote',
 };
 
 /**

@@ -9,6 +9,7 @@ import {
   useTemplateRef,
   watch,
 } from 'vue';
+import { findQuoteTurn } from '../../domain/corpus/quoteCheck';
 import { isTranslatedSession, lacksEnglish } from '../../domain/corpus/sessionText';
 import { NOT_DISCUSSED } from '../../domain/summary';
 import { formatDate, formatTimestamp, languageName } from '../../domain/transcript';
@@ -20,6 +21,7 @@ import { summaryReplaceSource } from '../composables/replaceSource';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import { useQuoteCards } from '../composables/useQuoteCards';
 import { useTitleField } from '../composables/useTitleField';
+import EditorToolbar from '../editor/EditorToolbar.vue';
 import SummaryEditor from '../editor/SummaryEditor.vue';
 import IconEdit from '../icons/IconEdit.vue';
 import IconOpen from '../icons/IconOpen.vue';
@@ -36,8 +38,8 @@ import SummariseDialog from './SummariseDialog.vue';
 // The selected session's summary in Project mode (PROJECTS.md §5.6): its status and what to do about it, then the
 // summary itself. **Regenerate** makes a new one. Every quote is checked against the transcript as it is now, and only
 // a quote that is found can be copied (T13). **Edit** (Phase 39, D60; Phase 46, D76) makes the summary one document
-// the user types in, in the same place and layout (SummaryEditor), with the title a field of its own above it; **Done**
-// ends it. **Find and replace…** (D74) changes the same text without turning editing on. The longer texts can have
+// the user types in, in the same place and layout (SummaryEditor), with the title a field of its own above it and the
+// editor's buttons after **Done** (EditorToolbar); **Done** ends it. **Find and replace…** (D74) changes the same text without turning editing on. The longer texts can have
 // lists (D75): read, they are FormattedText.
 const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ back: [] }>();
@@ -80,6 +82,9 @@ const { cardOf, quoteCards } = useQuoteCards(() => {
   const t = text.value;
   return s && t ? { sessionId: s.sessionId, title: s.title, text: t } : null;
 });
+
+/** Words typed as a quote (**Add quote**), found in the session's turns with the transcript's own words. */
+const findQuote = (words: string) => (text.value ? findQuoteTurn(text.value, words) : null);
 
 const droppedText = (n: number) =>
   n === 1
@@ -234,6 +239,7 @@ watch(
         <IconEdit />
         <span class="icon-tip" aria-hidden="true">{{ editing ? 'Done' : 'Edit' }}</span>
       </button>
+      <EditorToolbar v-if="editing && editor" :key="edit.generation" :editor="editor.editor" />
       <FindReplace
         v-if="file && !working && !editing"
         :source="replaceSource"
@@ -275,6 +281,7 @@ watch(
         ref="editor"
         :key="edit.generation"
         :card-of="cardOf"
+        :find-quote="findQuote"
         @escape="editButton?.focus()"
         @leave-top="title.focusEnd()"
       />
@@ -453,7 +460,8 @@ watch(
 
 /* The tips go below the buttons and start at their left edge: above or centred, they would be cut off at the edges of
    what scrolls. */
-.head-actions > :deep(.button > .icon-tip) {
+.head-actions > :deep(.button > .icon-tip),
+.head-actions > :deep([role='toolbar'] > .button > .icon-tip) {
   top: calc(100% + var(--space-1));
   bottom: auto;
   left: 0;
@@ -541,20 +549,6 @@ watch(
 [data-block]:focus {
   background: var(--color-button-hover);
   box-shadow: 0 0 0 var(--space-1) var(--color-button-hover);
-}
-
-/* A quote being added, typed or pasted, styled as the card it will become. */
-.quote-draft {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-}
-
-.quote-draft:focus {
-  box-shadow: none;
 }
 
 /* A respondent's detail is inline, as when it's read; an emptied one keeps a place to click. */

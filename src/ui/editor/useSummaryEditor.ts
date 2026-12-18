@@ -7,13 +7,12 @@ import type { SessionSummary } from '../../domain/summary';
 import type { IsKnownTheme } from '../../domain/summaryEdit';
 import { addTheme } from './summaryCommands';
 import { docToSummary, summaryToDoc } from './summaryDoc';
-import type { SummaryKeysOptions } from './summaryKeys';
-import { summaryExtensions } from './summaryView';
+import { summaryExtensions, type SummaryViewOptions } from './summaryView';
 
 /** Room kept clear when the caret is scrolled into view: the summary's pinned actions are at the top (px). */
 const SCROLL_MARGIN = { top: 80, bottom: 16, left: 0, right: 0 };
 
-export interface SummaryEditorOptions extends SummaryKeysOptions {
+export interface SummaryEditorOptions extends SummaryViewOptions {
   /** The summary the document is made from. */
   summary: SessionSummary;
   /** The summary as it is now, which has what the document doesn't show (the title), or `null` once it has gone. */
@@ -25,7 +24,11 @@ export interface SummaryEditorOptions extends SummaryKeysOptions {
 
 export function useSummaryEditor(options: SummaryEditorOptions) {
   const editor = new Editor({
-    extensions: summaryExtensions({ onEscape: options.onEscape, onLeaveTop: options.onLeaveTop }),
+    extensions: summaryExtensions({
+      onEscape: options.onEscape,
+      onLeaveTop: options.onLeaveTop,
+      findQuote: options.findQuote,
+    }),
     content: summaryToDoc(options.summary),
     // ProseMirror's few rules are in SummaryEditor.vue: nothing is added to the page's head.
     injectCSS: false,

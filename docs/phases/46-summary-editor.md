@@ -4,7 +4,7 @@
 it: Return starts a paragraph, text can be selected and deleted across sections, bold, italic and lists are shown as they
 will be read, and one Ctrl+Z history covers everything. The summary's file, autosave and change check stay. Both builds get it.
 
-**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 4 are built (see the Handoff).
+**Status of the plan:** planned on 2026-12-17 from the maintainer's request. Tasks 1 to 6 are built (see the Handoff).
 
 **Coding best practices:** follow the SOLID principles. Don't commit: the maintainer does.
 
@@ -397,3 +397,99 @@ For the next tasks:
   dragging back on, or decide it stays off.
 - **Task 7:** the document is one `role="textbox"` named *Summary*. Fields aren't announced yet.
 - **Task 8:** delete `useSummaryEditing.ts`, `useBlockNavigation.ts`, `RichTextBlock.vue` and what only they use in `summaryEdit.ts`.
+
+### Task 5, the buttons and undo (2026-12-18)
+
+`EditorToolbar.vue` is in the pinned row after **Done**: Bold, Italic, Bulleted list, Numbered list, then Undo and Redo apart.
+`SessionSummary.vue` shows it while editing, keyed by `generation` as the editor is, and hands it the editor that `SummaryEditor`
+exposes. The formatting is in `summaryFormat.ts`: `toggleFormat`, `canFormat`, `isFormatted`, and `SummaryFormat`, the keys. New
+icons: `IconBold`, `IconItalic`, `IconBulletList`, `IconNumberedList`, `IconRedo`. `describe.html` is 2,127,540 bytes, 380,273
+(371 KB) more than before Tiptap.
+
+Decided while building it:
+- **The toolbar is where decision 13 put it, not above `EditorContent`** as Task 4's Handoff said: there it wouldn't be in the
+  pinned row.
+- **A list can be made only inside one text.** Tiptap's list commands on a selection across fields would work on the fields
+  themselves, so the buttons and Ctrl+Shift+7 and 8 are refused there (the guard covers typing, not commands). Bold and italic
+  across fields are allowed: they only mark the text.
+- **The keys are taken even where they do nothing** (Ctrl+B in a one-line field, Ctrl+U anywhere): Chromium would otherwise make its
+  own bold or underline in the page. `- ` and `1. ` do nothing in a one-line field, because a list has no place there.
+- **The formatting buttons are disabled until the caret has been in the document, and while it is in the title.** The toolbar
+  watches where focus goes: a text (the document or the title) moves the caret, a button doesn't.
+- **A button pressed with the mouse leaves focus in the document** (`mousedown` is prevented). A formatting button pressed from the
+  keyboard puts the caret back in the document; Undo and Redo leave focus on themselves, so they can be pressed again.
+- **Done** and **Reload** end the history as before (a new editor); Undo is disabled after **Edit**.
+- **In a window up to 30rem wide the buttons are narrower** (`padding-inline: var(--space-1)`), so at 375 px the row stays one
+  line and nothing moves when **Edit** is pressed. A narrower window still wraps it.
+- No shortcut in the tips (D13); each button has `aria-keyshortcuts`.
+
+Done ahead of Task 7: the bar is a `role="toolbar"` named *Formatting*, one tab stop with ←, →, Home and End between the
+buttons, and `aria-pressed` on the formatting ones. A disabled button has `aria-disabled`, not `disabled`, so the arrow keys still
+reach it.
+
+Checked: `summaryFormat.spec.ts`, `EditorToolbar.spec.ts`, a toolbar test in `SessionSummary.spec.ts` (*Edit (Phase 46)*), and
+an e2e test in `summary-edit.e2e.ts` (the buttons and keys, `1. `, a one-line field, a removed theme undone and redone with its
+quotes and turn ids by the buttons, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, and a new history after **Done**). All 207 e2e tests pass, the
+new one 4 times in a row in Chromium. Not tried in Edge or the desktop app.
+
+For the next tasks:
+- **Task 6:** `OrderedList` has a `handlePaste` plugin of its own (`@tiptap/extension-list`), which `summaryPaste.ts` should take
+  into account.
+- **Task 7:** the toolbar's part of decision 23 is done; fields aren't announced yet.
+
+### Task 6, quotes, and paste and drop (2026-12-18)
+
+**Add quote** is back, and paste and drop follow decision 21. `quoteDrafts.ts` holds `QuoteDrafts`, `canAddQuote`, `addQuoteDraft`
+and `commitDraft`. `summaryPaste.ts` holds `SummaryPaste`, which runs before the guard. `SessionSummary.vue` hands the editor
+`findQuote` (`findQuoteTurn` on the session's text). The new icon is `IconAddQuote.vue`. `describe.html` is 2,133,544 bytes, 386,277
+(377 KB) more than before Tiptap.
+
+Decided with the maintainer:
+- **Add quote is a button in the toolbar**, after Undo and Redo, not a link under each entry, which would move the summary
+  when **Edit** is pressed (decision 1). It adds the line under the question or theme the caret is in. It is disabled
+  elsewhere, at 3 quotes and while that entry's line is open, where decision 22 said "hidden". Pressing it puts the
+  caret in the line. It has no key.
+
+Decided while building it (the maintainer approved the plan):
+- **The line becomes its quote when the selection has left it** (Return, the arrows, a click), or when the document
+  loses focus to another part of the page (**Done**, Escape, Tab). When the window loses focus, the line stays, because
+  the words may be being copied from somewhere else. A selection that still covers part of the line hasn't left it.
+- **Undo:** opening the line is not a step, and neither is removing an empty one. Typing in the line is a step. The quote
+  taking the line's place is one step of its own, so one Ctrl+Z gives the line back with its words. After an undo or a
+  redo the line isn't made a quote at once, which would undo the undo. It waits for the caret to leave it, or the focus.
+- The line's hint is "Quote", and it looks like the card it becomes. Its CSS moved from `SessionSummary.vue` to `SummaryEditor.vue`.
+- At 375 px the toolbar's buttons are 2 px apart, with 4 px before each group, so the row with Add quote stays one line.
+  Without that, it wrapped: the row has 328 px and needed 334.
+- **Our `handlePaste` does ProseMirror's paste itself** when the guard isn't needed. Otherwise `OrderedList`'s own
+  `handlePaste` took plain-text numbered lists, skipping `parseText` and the one-line rule.
+- **Copying out:** a quote's HTML is now a `<blockquote>` of its words, and its plain text is its words, so they can be
+  copied. Pasted back in, they are a paragraph.
+- **Text copied from the summary** loses `data-pm-slice` and the elements that are drawn but aren't text: section headings
+  and a question's wording. Any of our nodes still in a slice are made into their text (`normaliseSlice`). So no theme,
+  question, quote or `entry` is made by a paste or a drop, from a copy or an internal drag.
+- **Word:** HTML with `mso-list` is pasted as its plain text (`view.pasteText`), with `·`, `o`, `§`, `▪` and Symbol's
+  bullets before a tab made `- `. Not tried with a real copy from Word (by hand, TESTING.md).
+- **Pasting over a selected quote does nothing.**
+- **Drop:**
+  - a dragged quote, a drop outside any field, and a selection across fields dragged are refused;
+  - in a one-line field, the text goes in as one line where it lands;
+  - elsewhere, ProseMirror's own drop, with the cleaned slice.
+  - `transformPasted` can't tell a drop from a paste, so a flag set by the DOM's `drop` and `paste` events says which.
+- **Dragging a selection across fields stays off.** Cut and paste moves it.
+
+Checked:
+- `quoteDrafts.spec.ts` and `summaryPaste.spec.ts` (a web page, plain text with a list, a numbered list pasted once, Word, one-line
+  fields, copies from the summary, a quote copied, `<script>`, `onerror` and `onclick`, a selected quote, the guard);
+- Add quote in `EditorToolbar.spec.ts` and `SessionSummary.spec.ts`;
+- in `summary-edit.e2e.ts`, *a quote is added from the toolbar by pasting its words* (found as `t2`, undone, **Done**, an
+  empty line) and *pasted text keeps its bold and lists* (HTML with a heading, a link, a script and `onerror`, and a drop on
+  a new theme's name).
+- `a11y.e2e.ts` checks the summary with the line open.
+- The new e2e tests passed 4 times in a row in Chromium. Not tried in Edge or the desktop app.
+
+For the next tasks:
+- **Task 7:** nothing announces that the line for a quote is open, or that it became a quote. The field announcement can
+  name it ("Quote"). **Add quote** is in the toolbar named *Formatting*: rename it if that reads wrong.
+- **Task 8:** `domain/summaryEdit.ts`'s `addQuote`, `removeQuote`, `quotesAt` and `QuotePlace` are now used only by
+  `useSummaryEditing.ts`.
+- **Task 9:** the user guide's *Correct a summary* should say where **Add quote** is.

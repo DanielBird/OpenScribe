@@ -244,13 +244,78 @@ test('a selection across sections is cut or typed over field by field, and undon
   await expect.poll(() => file().synopsis).toBe(seeded.summary.synopsis);
 });
 
+test('the buttons and the keys format the text, and undo and redo cover every change', async ({
+  page,
+}) => {
+  const folder = await openSummary(page);
+  await edit(page);
+  const file = () => saved(folder).summary;
+  const toolbar = page.locator('.head-actions').getByRole('toolbar', { name: 'Formatting' });
+  const tool = (name: string) => toolbar.getByRole('button', { name, exact: true });
+  const formatting = ['Bold', 'Italic', 'Bulleted list', 'Numbered list'];
+
+  // Bold from its button, italic from its key; the caret stays in the text.
+  await selectAcross(page, 'The first paragraph.', 'The first paragraph.', 9, 4);
+  await tool('Bold').click();
+  await expect(tool('Bold')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+i');
+  await expect
+    .poll(() => file().overview)
+    .toBe('The ***first*** paragraph.\n\nThe second paragraph.');
+  await expect(summary(page)).toBeFocused();
+
+  // A list from its button, and one from "1. " at a line's start.
+  await caretAfter(page, 'The second paragraph.');
+  await tool('Bulleted list').click();
+  await expect(tool('Bulleted list')).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() => file().overview)
+    .toBe('The ***first*** paragraph.\n- The second paragraph.');
+  await caretAfter(page, 'How charging fits the day.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('1. Mornings');
+  await expect(tool('Numbered list')).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() => file().themes[0]?.description)
+    .toBe('How charging fits the day.\n1. Mornings');
+
+  // None of it in a line of its own: its key does nothing there.
+  await caretAfter(page, 'charging routines');
+  for (const name of formatting) await expect(tool(name)).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.type('!');
+  await expect.poll(() => file().themes[0]?.name).toBe('charging routines!');
+
+  // Removing a theme is undone with its quotes and turn ids, and redone, by the buttons and the keys.
+  const removed = seeded.summary.themes[1]!;
+  await page.getByRole('button', { name: `Remove theme: ${removed.name}` }).click();
+  await expect.poll(() => file().themes).toHaveLength(1);
+  await tool('Undo').click();
+  await expect.poll(() => file().themes[1]).toEqual(removed);
+  await tool('Redo').click();
+  await expect.poll(() => file().themes).toHaveLength(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => file().themes[1]).toEqual(removed);
+  await page.keyboard.press('Control+y');
+  await expect.poll(() => file().themes).toHaveLength(1);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => file().themes).toHaveLength(1);
+  await expect(tool('Redo')).toHaveAttribute('aria-disabled', 'true');
+
+  // Done ends the history: Edit starts a new one, and the buttons go with Done.
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(toolbar).toHaveCount(0);
+  await edit(page);
+  await expect(tool('Undo')).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('a quote is shown as its card, selected with the arrows, and removed', async ({ page }) => {
   const folder = await openSummary(page);
   await edit(page);
   const question = page.locator('.questions > li').first();
   const card = question.locator('.quote-card');
   await expect(card).toContainText('always take the charger with me');
-  await expect(page.getByRole('button', { name: 'Add quote' })).toHaveCount(0);
 
   await card.getByRole('button', { name: /^Remove quote/ }).click();
   await expect(card).toHaveCount(0);
@@ -269,6 +334,122 @@ test('a quote is shown as its card, selected with the arrows, and removed', asyn
   await expect
     .poll(() => saved(folder).summary.researchQuestions[0]?.finding)
     .toBe('Charging is part of the bedtime routine. Typed.');
+});
+
+/** A paste into what has focus, as the browser sends it. */
+async function paste(page: Page, data: Record<string, string>): Promise<void> {
+  await page.evaluate((entries) => {
+    const clipboardData = new DataTransfer();
+    for (const [type, value] of Object.entries(entries)) clipboardData.setData(type, value);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }, data);
+}
+
+test('a quote is added from the toolbar by pasting its words, and taken back by one undo', async ({
+  page,
+}) => {
+  const folder = await openSummary(page);
+  await edit(page);
+  const quotes = () => saved(folder).summary.researchQuestions[0]?.quotes;
+  const addQuote = page.locator('.head-actions').getByRole('button', { name: 'Add quote' });
+  const question = page.locator('.questions > li').first();
+  const draft = question.locator('.quote-draft');
+  const cards = question.locator('.quote-card');
+
+  // Only in a question or a theme.
+  await caretAfter(page, 'The first paragraph.');
+  await expect(addQuote).toHaveAttribute('aria-disabled', 'true');
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await expect(addQuote).not.toHaveAttribute('aria-disabled');
+  await addQuote.click();
+  await expect(draft).toHaveAttribute('data-placeholder', 'Quote');
+  await expect(summary(page)).toBeFocused();
+  await expect(addQuote).toHaveAttribute('aria-disabled', 'true');
+
+  // Pasted as one line of plain words, then found in the transcript when the caret leaves.
+  await paste(page, {
+    'text/html': '<p>on the <b>charger</b></p><p>by the bed</p>',
+    'text/plain': 'on the charger\n\nby the bed',
+  });
+  await expect(draft).toHaveText('on the charger by the bed');
+  await page.keyboard.press('Enter');
+  await expect(draft).toHaveCount(0);
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(1)).toContainText('on the charger by the bed');
+  await expect(cards.nth(1)).toContainText('Speaker 2');
+  const added = { turnId: 't2', text: 'on the charger by the bed' };
+  await expect.poll(quotes).toEqual([seeded.summary.researchQuestions[0]!.quotes[0], added]);
+
+  // One undo gives the line back with its words; Done makes it the quote again.
+  await page.keyboard.press('Control+z');
+  await expect(draft).toHaveText('on the charger by the bed');
+  await expect.poll(quotes).toHaveLength(1);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(quotes).toHaveLength(2);
+
+  // An empty line goes when the caret leaves it, with nothing saved and nothing to undo.
+  await edit(page);
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await addQuote.click();
+  await page.keyboard.press('ArrowUp');
+  await expect(draft).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+
+  await cards
+    .nth(1)
+    .getByRole('button', { name: /^Remove quote/ })
+    .click();
+  await expect.poll(quotes).toHaveLength(1);
+});
+
+test('pasted text keeps its bold and lists and loses the rest; dropped text goes in as one line in a name', async ({
+  page,
+}) => {
+  const folder = await openSummary(page);
+  await edit(page);
+  const file = () => saved(folder).summary;
+
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await page.keyboard.press('Enter');
+  await paste(page, {
+    'text/html':
+      '<h2>Also</h2><p>Some <b>bold</b> and <a href="https://example.test">a link</a></p>' +
+      '<ul><li>One</li><li>Two</li></ul><img src="x" onerror="window.__ran = 1">' +
+      '<script>window.__ran = 2</script>',
+    'text/plain': 'Also',
+  });
+  await expect
+    .poll(() => file().researchQuestions[0]?.finding)
+    .toBe(
+      'Charging is part of the bedtime routine.\n\nAlso\n\nSome **bold** and a link\n- One\n- Two',
+    );
+  expect(await page.evaluate(() => (window as { __ran?: number }).__ran)).toBeUndefined();
+  await expect(summary(page).locator('h2, h3:not([contenteditable="false"]), a, img')).toHaveCount(
+    0,
+  );
+
+  // Dropped on a new theme's empty name, from another page: one line.
+  await page.getByRole('button', { name: 'Add theme' }).click();
+  await page.evaluate(() => {
+    const name = [...document.querySelectorAll('.summary-document .theme-name')].at(-1)!;
+    const box = name.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', '<p>Cost</p><p>and <b>time</b></p>');
+    dataTransfer.setData('text/plain', 'Cost\n\nand time');
+    name.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer,
+        clientX: box.left + 2,
+        clientY: box.top + box.height / 2,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect.poll(() => file().themes.at(-1)?.name).toBe('Cost and time');
+  expect(file().themes.at(-1)?.description).toBe('');
 });
 
 test('a file someone else changed stops saving, and Keep mine overwrites theirs', async ({

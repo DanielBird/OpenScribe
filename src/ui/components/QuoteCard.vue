@@ -162,7 +162,7 @@ async function onCopy(): Promise<void> {
   border-left: 3px solid var(--color-warning);
 }
 
-/* Monospaced, so the transcript's words stand apart from the text around them. SessionSummary's .quote-draft matches. */
+/* Monospaced, so the transcript's words stand apart from the text around them. SummaryEditor's .quote-draft matches. */
 .text {
   margin: 0;
   font-family: var(--font-mono);

@@ -174,7 +174,8 @@ export const AcrossFields = Extension.create({
           handleTextInput: (view, _from, _to, text) => clear(view, (tr) => tr.insertText(text)),
           handlePaste: (view, _event, slice) =>
             slice.size > 0 && clear(view, (tr) => tr.replaceSelection(slice)),
-          // ProseMirror loses the text when it moves it out of several fields. Task 6 decides what a drop does.
+          // ProseMirror loses the text when it moves it out of several fields: such a selection isn't dragged.
+          // Cut and paste moves it. Other drops: summaryPaste.ts.
           handleDrop: (view, _event, _slice, moved) => moved && crossesFields(view.state.selection),
           handleDOMEvents: {
             cut: (view, event) => {

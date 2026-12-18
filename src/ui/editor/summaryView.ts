@@ -8,9 +8,12 @@ import { VueNodeViewRenderer } from '@tiptap/vue-3';
 import type { ResearchQuestionFinding } from '../../domain/summary';
 import { AcrossFields } from './acrossFields';
 import QuoteNode from './QuoteNode.vue';
+import { QuoteDrafts, type FindQuote } from './quoteDrafts';
+import { SummaryFormat } from './summaryFormat';
 import { SummaryHints } from './summaryHints';
 import { SummaryKeys, type SummaryKeysOptions } from './summaryKeys';
 import { summaryNodes } from './summarySchema';
+import { SummaryPaste } from './summaryPaste';
 import ThemeNode from './ThemeNode.vue';
 
 /** A section of the summary: its heading, then `body`, which holds the content. Hidden while it has none, if `hideEmpty`. */
@@ -75,13 +78,24 @@ function withView(extension: AnyExtension): AnyExtension {
   return extension;
 }
 
-/** The editor's extensions: the summary's nodes drawn as above, undo, hints, the guard and the keys. */
-export function summaryExtensions(keys: SummaryKeysOptions): Extensions {
+export interface SummaryViewOptions extends SummaryKeysOptions {
+  /** Where the words typed for a quote are in the transcript (quoteDrafts.ts). */
+  findQuote: FindQuote;
+}
+
+/**
+ * The editor's extensions: the summary's nodes drawn as above, undo, hints, the guard, paste and drop, the keys, the
+ * formatting and **Add quote**.
+ */
+export function summaryExtensions({ findQuote, ...keys }: SummaryViewOptions): Extensions {
   return [
     ...summaryNodes.map(withView),
     UndoRedo,
     SummaryHints,
+    SummaryPaste,
     AcrossFields,
     SummaryKeys.configure(keys),
+    SummaryFormat,
+    QuoteDrafts.configure({ findQuote }),
   ];
 }

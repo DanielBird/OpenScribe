@@ -6,6 +6,7 @@ import { useSummaryEditStore } from '../../stores/summaryEdit';
 import type { QuoteCardData } from '../composables/useQuoteCards';
 import { QUOTE_CARD } from '../composables/useQuoteCards';
 import IconAdd from '../icons/IconAdd.vue';
+import type { FindQuote } from './quoteDrafts';
 import { useSummaryEditor } from './useSummaryEditor';
 
 // A session's summary while it is edited (Phase 46, DECISIONS.md D76): one document, from the synopsis to the themes,
@@ -14,6 +15,8 @@ import { useSummaryEditor } from './useSummaryEditor';
 const props = defineProps<{
   /** The card for each of the summary's quotes. */
   cardOf: (quote: SummaryQuote) => QuoteCardData | null;
+  /** The transcript's turn and words for words typed as a quote (**Add quote**). */
+  findQuote: FindQuote;
 }>();
 const emit = defineEmits<{ escape: []; leaveTop: [] }>();
 
@@ -28,6 +31,7 @@ const { editor, focusStart, addTheme } = useSummaryEditor({
   onChange: (next) => edit.change(next),
   onEscape: () => emit('escape'),
   onLeaveTop: () => emit('leaveTop'),
+  findQuote: (words) => props.findQuote(words),
 });
 
 defineExpose({ editor, focusStart });
@@ -158,7 +162,8 @@ defineExpose({ editor, focusStart });
   right: 0;
 }
 
-/* A quote under its text, and the one the arrow keys stopped on. */
+/* A quote under its text, the line a new one is typed in (Add quote, styled as the card it becomes), and the quote the
+   arrow keys stopped on. */
 .summary-editor :deep(.quote-node) {
   margin-top: var(--space-2);
   border-radius: var(--radius-sm);
@@ -166,6 +171,19 @@ defineExpose({ editor, focusStart });
 
 /* A theme's gap is between its name and description, as when read: not again above a quote. */
 .summary-editor :deep(.theme-body > .quote-node) {
+  margin-top: calc(var(--space-2) - 0.125rem);
+}
+
+.summary-editor :deep(.quote-draft) {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.summary-editor :deep(.theme-body > .quote-draft) {
   margin-top: calc(var(--space-2) - 0.125rem);
 }
 

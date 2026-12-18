@@ -21,7 +21,7 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import QuoteCard from './QuoteCard.vue';
 import ReplaceDialog from './ReplaceDialog.vue';
 import SummaryEditor from '../editor/SummaryEditor.vue';
-import { placeEditorCaret, startNewUndo } from '../editor/testing';
+import { placeEditorCaret, selectEditorText, startNewUndo } from '../editor/testing';
 import SessionSummary from './SessionSummary.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -596,7 +596,6 @@ describe('SessionSummary', () => {
         '“I put them on the charger by the bed”',
         '“My daughter helps me”',
       ]);
-      expect(button('Add quote')).toBeUndefined();
 
       await button('Done')!.trigger('click');
       await flushPromises();
@@ -735,6 +734,82 @@ describe('SessionSummary', () => {
       editor().commands.undo();
       await flushPromises();
       expect(edit.draft!.themes.map((t) => t.name)).toEqual(['charging routines']);
+    });
+
+    it('puts the buttons after Done, which format the text, undo and redo; they go with Done', async () => {
+      const { edit } = await editing();
+      const toolbar = () => wrapper!.find('.head-actions > [role="toolbar"]');
+      const tool = (name: string) => toolbar().get(`button[aria-label="${name}"]`);
+      expect(toolbar().element.previousElementSibling).toBe(button('Done')!.element);
+      expect(
+        toolbar()
+          .findAll('button')
+          .map((b) => b.attributes('aria-label')),
+      ).toEqual(['Bold', 'Italic', 'Bulleted list', 'Numbered list', 'Undo', 'Redo', 'Add quote']);
+
+      selectEditorText(editor(), 'every night');
+      await tool('Bold').trigger('click');
+      await flushPromises();
+      expect(edit.draft!.synopsis).toBe('Anna charges her aids **every night**.');
+      expect(tool('Bold').attributes('aria-pressed')).toBe('true');
+      // Only in a text with paragraphs.
+      caretAt('Age', 1);
+      await flushPromises();
+      expect(tool('Bold').attributes('aria-disabled')).toBe('true');
+      expect(tool('Bulleted list').attributes('aria-disabled')).toBe('true');
+
+      await tool('Undo').trigger('click');
+      await flushPromises();
+      expect(edit.draft!.synopsis).toBe('Anna charges her aids every night.');
+      await tool('Redo').trigger('click');
+      await flushPromises();
+      expect(edit.draft!.synopsis).toBe('Anna charges her aids **every night**.');
+
+      await button('Done')!.trigger('click');
+      await flushPromises();
+      expect(toolbar().exists()).toBe(false);
+    });
+
+    it("adds a quote from the toolbar, in the transcript's own words once the caret leaves its line", async () => {
+      const { edit } = await editing();
+      const addQuote = () => wrapper!.get('.head-actions button[aria-label="Add quote"]');
+      caretAt('Part of bedtime.', 4);
+      await flushPromises();
+      expect(addQuote().attributes('aria-disabled')).toBeUndefined();
+      await addQuote().trigger('click');
+      await flushPromises();
+      const draft = wrapper!.get('.themes .quote-draft');
+      expect(draft.attributes('data-placeholder')).toBe('Quote');
+      expect(addQuote().attributes('aria-disabled')).toBe('true');
+      await typeText('the charger  BY the bed');
+      // The line isn't saved.
+      expect(edit.draft!.themes[0]!.quotes).toHaveLength(1);
+
+      caretAt('Part of bedtime.', 4);
+      await flushPromises();
+      expect(wrapper!.find('.quote-draft').exists()).toBe(false);
+      expect(edit.draft!.themes[0]!.quotes).toEqual([
+        { turnId: 't3', text: 'My daughter helps me' },
+        { turnId: 't2', text: 'the charger by the bed' },
+      ]);
+      expect(
+        wrapper!.findAll('.themes .quote-node .quote-card .text').map((t) => t.text()),
+      ).toEqual(['“My daughter helps me”', '“the charger by the bed”']);
+
+      // Words the transcript doesn't have are kept, with no turn, and the card marks them.
+      caretAt('By the bed.', 2);
+      await addQuote().trigger('click');
+      await typeText('Not said');
+      // Leaving the document, for Done, makes the line its quote before the summary is saved.
+      button('Done')!.element.focus();
+      await flushPromises();
+      expect(edit.draft!.researchQuestions[0]!.quotes).toEqual([
+        { turnId: 't2', text: 'i put them on the charger by the bed' },
+        { turnId: '', text: 'Not said' },
+      ]);
+      expect(wrapper!.get('.questions .quote-node:last-child .quote-card').text()).toContain(
+        'Not found in the transcript',
+      );
     });
 
     it('starts a new document, and a new undo, when the summary is replaced', async () => {
