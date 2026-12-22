@@ -3,8 +3,8 @@
 // omission that could change what was said. A verified quote is kept in the transcript's own words; the others are
 // dropped and counted.
 import { matchString } from '../../domain/corpus/normalize';
-import { checkQuote } from '../../domain/corpus/quoteCheck';
-import { englishText, type SessionText } from '../../domain/corpus/sessionText';
+import { quoteInTurn } from '../../domain/corpus/quoteCheck';
+import type { SessionText } from '../../domain/corpus/sessionText';
 import type { ProjectBrief } from '../../domain/project';
 import {
   NOT_DISCUSSED,
@@ -77,10 +77,10 @@ export function checkSummary(
   session: SessionText,
   brief: ProjectBrief,
 ): CheckedSummary {
-  const turns = new Map(session.turns.map((t) => [t.id, t]));
+  const turnIds = new Set(session.turns.map((t) => t.id));
   const speakerIds = new Set(session.speakers.map((s) => s.id));
   const knownTurns = (ids: readonly string[]) => [
-    ...new Set(ids.map((id) => id.trim()).filter((id) => turns.has(id))),
+    ...new Set(ids.map((id) => id.trim()).filter((id) => turnIds.has(id))),
   ];
 
   let checkedQuotes = 0;
@@ -91,12 +91,10 @@ export function checkSummary(
     const kept: SummaryQuote[] = [];
     for (const quote of given) {
       checkedQuotes++;
-      const turn = turns.get(quote.turnId.trim());
-      const english = turn ? englishText(session, turn) : null;
-      const result = turn && english !== null ? checkQuote(english, quote.text) : null;
-      if (turn && result?.status === 'verified') {
+      const { turn, check } = quoteInTurn(session, quote.turnId.trim(), quote.text);
+      if (turn && check.status === 'verified') {
         verifiedQuotes++;
-        kept.push({ turnId: turn.id, text: result.sourceText });
+        kept.push({ turnId: turn.id, text: check.sourceText });
       } else {
         droppedQuotes++;
       }

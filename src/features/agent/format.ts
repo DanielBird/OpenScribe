@@ -2,6 +2,7 @@
 import {
   isEnglishSession,
   isTranslatedSession,
+  speakerLabel,
   type SessionText,
   type SessionTurn,
 } from '../../domain/corpus/sessionText';
@@ -25,10 +26,6 @@ export function sessionLanguage(session: SessionText): string {
   const name = languageOrUnknown(session.languageCode);
   if (isEnglishSession(session)) return name;
   return `${name}, ${isTranslatedSession(session) ? 'translated' : 'not translated yet'}`;
-}
-
-export function speakerLabel(session: SessionText, speakerId: string): string {
-  return oneLine(session.speakers.find((s) => s.id === speakerId)?.label ?? speakerId);
 }
 
 /** `t412 [00:41:12] Anna: …`, or `Anna (original): …` for the original text among English (`original`). */

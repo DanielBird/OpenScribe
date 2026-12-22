@@ -1,6 +1,7 @@
 // A light, text-only view of a transcript for search, session cards and quotes (PROJECTS.md §5.4). It drops the
 // word timings, which are most of a transcript file's size.
 import { hashParts } from '../hash';
+import { oneLine } from '../text';
 import { normalizeLanguage, type Speaker, type TranscriptDoc } from '../transcript';
 import { currentTexts } from '../translation';
 
@@ -76,6 +77,11 @@ function hashOf(doc: TranscriptDoc, texts: Record<string, string> | null): strin
     parts.push(turn.id, turn.speakerId, turn.text, texts?.[turn.id] ?? '');
   }
   return hashParts(parts);
+}
+
+/** A speaker's label on one line, or the id of a speaker the session doesn't list. */
+export function speakerLabel(session: SessionText, speakerId: string): string {
+  return oneLine(session.speakers.find((s) => s.id === speakerId)?.label ?? speakerId);
 }
 
 export function isEnglishSession(session: SessionText): boolean {

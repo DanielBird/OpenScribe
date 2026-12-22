@@ -2,13 +2,27 @@
 //   "I just put them on the charger by the bed." — Anna, 00:41:12, P02 – home visit, Lyon (translated from French)
 import { oneLine } from '../text';
 import { formatTimestamp, languageName } from '../transcript';
+import { isEnglishSession, speakerLabel, type SessionText, type SessionTurn } from './sessionText';
 
-export interface CitationParts {
-  text: string;
+/** What a citation says about the turn it quotes. */
+export interface TurnSource {
   speakerLabel: string;
   start: number;
-  sessionTitle: string;
   translatedFrom: string | null; // language code of the original, when the text is a translation
+}
+
+export interface CitationParts extends TurnSource {
+  text: string;
+  sessionTitle: string;
+}
+
+/** The source of a turn's English text, or of its own text when it has no English. */
+export function turnSource(session: SessionText, turn: SessionTurn): TurnSource {
+  return {
+    speakerLabel: speakerLabel(session, turn.speakerId),
+    start: turn.start,
+    translatedFrom: turn.en !== null && !isEnglishSession(session) ? session.languageCode : null,
+  };
 }
 
 /** One quote with its citation, on one line. */

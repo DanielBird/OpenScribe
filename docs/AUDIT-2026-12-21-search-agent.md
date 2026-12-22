@@ -10,7 +10,7 @@ details in BUG-1, BUG-3, BUG-5, BUG-7, DES-1, DES-3 and DES-5. The uncommitted c
 the findings. Of the files cited here they touch only `stores/project.ts`, where line 280 is now 284 and line 1134 is
 now 1173.
 
-**Fixed on 22 December 2026:** BUG-1 to BUG-5 and DES-1 to DES-4, with regression tests. Their entries describe the code
+**Fixed on 22 December 2026:** BUG-1 to BUG-5 and DES-1 to DES-5, with regression tests. Their entries describe the code
 before the fix. The other findings are open.
 
 The desktop runtime was audited separately the same day: [AUDIT-2026-12-21.md](AUDIT-2026-12-21.md). Both files number
@@ -58,7 +58,7 @@ in git at `86ddbe4`):
 | DES-2 | Medium · **Fixed** | Search tool | The agent can't page past a session's first five hits |
 | DES-3 | Medium · **Fixed** | Summaries | The agent isn't told that a summary is out of date |
 | DES-4 | Low · **Fixed** | Architecture | The chat store has too many responsibilities |
-| DES-5 | Low | Architecture | Finding and checking a quote is written three times |
+| DES-5 | Low · **Fixed** | Architecture | Finding and checking a quote is written three times |
 
 BUG-1 to BUG-3 matter most, although none is High on this scale: they weaken the promise that a verified quote is
 genuine (T13).
@@ -247,6 +247,10 @@ genuine (T13).
 
 #### DES-5 — Finding and checking a quote is written three times (Low)
 
+- **Fixed (22 December 2026):** `quoteInTurn` in [quoteCheck.ts](../src/domain/corpus/quoteCheck.ts) finds the turn and checks
+  the words, for all three. It gives the turn's speaker, time and original language (`turnSource` in
+  [citation.ts](../src/domain/corpus/citation.ts), which `citationFor` uses too) rather than a finished citation: a
+  `SessionText` doesn't have the session's title, so the callers add it. Nothing changes for the user.
 - **Where:** [answer.ts:48](../src/features/agent/answer.ts#L48) (`quoteBlock`),
   [useQuoteCards.ts:34](../src/ui/composables/useQuoteCards.ts#L34) (`cardOf`) and
   [check.ts:90](../src/features/summary/check.ts#L90) (`checkQuotes`).

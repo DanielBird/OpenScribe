@@ -4,8 +4,9 @@
 // `MIN_PART_WORDS` words, and the words it leaves out include no negation. An ellipsis that leaves nothing out is the
 // transcript's own ("Well... I don't"), not an omission. A verified quote shows the transcript's own words, never the
 // model's.
+import { turnSource, type TurnSource } from './citation';
 import { wordsWithOffsets, type MatchWord } from './normalize';
-import { englishText, type SessionText } from './sessionText';
+import { englishText, type SessionText, type SessionTurn } from './sessionText';
 
 export type QuoteCheck =
   | { status: 'verified'; sourceText: string }
@@ -131,6 +132,30 @@ export function checkQuote(turnText: string, quote: string): QuoteCheck {
   return { status: 'verified', sourceText: sources.join(' … ') };
 }
 
+/** Checks `words` against a turn's English text. A turn without one has no quote to find. */
+function checkTurn(session: SessionText, turn: SessionTurn, words: string): QuoteCheck {
+  const english = englishText(session, turn);
+  return english === null ? NOT_FOUND : checkQuote(english, words);
+}
+
+export interface TurnQuote {
+  /** The quoted turn, also when the quote isn't verified; `null` if the session has no such turn. */
+  turn: SessionTurn | null;
+  /** What a citation says about the turn; `null` as for `turn`. */
+  source: TurnSource | null;
+  check: QuoteCheck;
+}
+
+/**
+ * Finds a quote's turn and checks its words there. Chat answers, summaries and quote cards all go through this, so a
+ * quote is verified by the same rules everywhere.
+ */
+export function quoteInTurn(session: SessionText, turnId: string, words: string): TurnQuote {
+  const turn = session.turns.find((t) => t.id === turnId);
+  if (!turn) return { turn: null, source: null, check: NOT_FOUND };
+  return { turn, source: turnSource(session, turn), check: checkTurn(session, turn, words) };
+}
+
 /**
  * The first turn whose English text verifies `text` (a quote typed or pasted by hand, Phase 39), with the
  * transcript's own words; `null` if no turn has them. Turns are tried in order, so a passage said twice goes to the
@@ -141,9 +166,7 @@ export function findQuoteTurn(
   text: string,
 ): { turnId: string; text: string } | null {
   for (const turn of session.turns) {
-    const english = englishText(session, turn);
-    if (english === null) continue;
-    const check = checkQuote(english, text);
+    const check = checkTurn(session, turn, text);
     if (check.status === 'verified') return { turnId: turn.id, text: check.sourceText };
   }
   return null;

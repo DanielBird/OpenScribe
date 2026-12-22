@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkQuote, findQuoteTurn } from './quoteCheck';
+import { checkQuote, findQuoteTurn, quoteInTurn } from './quoteCheck';
 import type { SessionText } from './sessionText';
 
 const TURN =
@@ -207,21 +207,75 @@ describe('checkQuote: an ellipsis in the transcript (audit BUG-2 of 21 December 
   });
 });
 
-describe('findQuoteTurn', () => {
-  const session = (
-    languageCode: string,
-    turns: [string, string, string | null][],
-  ): SessionText => ({
-    sessionId: 's',
-    recordingName: 'r.mp3',
-    recordedAt: 0,
-    durationSec: null,
-    languageCode,
-    speakers: [{ id: 'A', label: 'Anna' }],
-    turns: turns.map(([id, text, en], i) => ({ id, speakerId: 'A', start: i * 10, text, en })),
-    transcriptHash: 'h',
+/** A session of Anna's turns, 10 seconds apart: id, text and English. */
+const session = (languageCode: string, turns: [string, string, string | null][]): SessionText => ({
+  sessionId: 's',
+  recordingName: 'r.mp3',
+  recordedAt: 0,
+  durationSec: null,
+  languageCode,
+  speakers: [{ id: 'A', label: 'Anna' }],
+  turns: turns.map(([id, text, en], i) => ({ id, speakerId: 'A', start: i * 10, text, en })),
+  transcriptHash: 'h',
+});
+
+describe('quoteInTurn', () => {
+  const english = session('en', [
+    ['t1', 'Hello there.', null],
+    ['t2', TURN, null],
+  ]);
+  const translated = session('de', [
+    ['t1', GERMAN, null],
+    ['t2', 'Ja, jede Nacht.', 'Yes, every night.'],
+  ]);
+
+  it('verifies a quote in its turn, and gives the source for its citation', () => {
+    expect(quoteInTurn(english, 't2', 'on the CHARGER')).toEqual({
+      turn: english.turns[1],
+      source: { speakerLabel: 'Anna', start: 10, translatedFrom: null },
+      check: verified('on the charger'),
+    });
   });
 
+  it('looks only in the turn it is given', () => {
+    expect(quoteInTurn(english, 't1', 'on the charger').check).toEqual(NOT_FOUND);
+  });
+
+  it('checks a translated session against its English', () => {
+    expect(quoteInTurn(translated, 't2', 'every night')).toEqual({
+      turn: translated.turns[1],
+      source: { speakerLabel: 'Anna', start: 10, translatedFrom: 'de' },
+      check: verified('every night.'),
+    });
+    expect(quoteInTurn(translated, 't2', 'jede Nacht').check).toEqual(NOT_FOUND);
+  });
+
+  it('finds nothing in a turn without English, but still names the turn', () => {
+    expect(quoteInTurn(translated, 't1', 'das Hörgerät nachts')).toEqual({
+      turn: translated.turns[0],
+      source: { speakerLabel: 'Anna', start: 0, translatedFrom: null },
+      check: NOT_FOUND,
+    });
+  });
+
+  it('keeps the turn of a quote whose left-out words could change it (D44)', () => {
+    expect(quoteInTurn(english, 't2', 'I just … like my phone')).toEqual({
+      turn: english.turns[1],
+      source: { speakerLabel: 'Anna', start: 10, translatedFrom: null },
+      check: UNSAFE,
+    });
+  });
+
+  it('has no turn or source when the session has no such turn', () => {
+    expect(quoteInTurn(english, 't9', 'on the charger')).toEqual({
+      turn: null,
+      source: null,
+      check: NOT_FOUND,
+    });
+  });
+});
+
+describe('findQuoteTurn', () => {
   it('finds the first turn that verifies the words, with the transcript’s own words', () => {
     const s = session('en', [
       ['t1', 'Hello there.', null],

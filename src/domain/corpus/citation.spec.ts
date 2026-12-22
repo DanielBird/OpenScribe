@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatCitation, formatCitations, type CitationParts } from './citation';
+import { formatCitation, formatCitations, turnSource, type CitationParts } from './citation';
+import type { SessionText, SessionTurn } from './sessionText';
 
 const QUOTE: CitationParts = {
   text: 'I just put them on the charger by the bed.',
@@ -34,6 +35,44 @@ describe('formatCitation', () => {
       sessionTitle: 'P02\r\nLyon',
     });
     expect(citation).toBe('"Charger by the bed." — Anna, 00:41:12, P02 Lyon');
+  });
+});
+
+describe('turnSource', () => {
+  const turn = (over: Partial<SessionTurn> = {}): SessionTurn => ({
+    id: 't1',
+    speakerId: 'A',
+    start: 65,
+    text: 'Jede Nacht.',
+    en: null,
+    ...over,
+  });
+  const session = (languageCode: string): SessionText => ({
+    sessionId: 's',
+    recordingName: 'r.mp3',
+    recordedAt: 0,
+    durationSec: null,
+    languageCode,
+    speakers: [{ id: 'A', label: 'Anna\n(P02)' }],
+    turns: [],
+    transcriptHash: 'h',
+  });
+
+  it('names the speaker, the time and the language of a translated turn', () => {
+    expect(turnSource(session('de'), turn({ en: 'Every night.' }))).toEqual({
+      speakerLabel: 'Anna (P02)',
+      start: 65,
+      translatedFrom: 'de',
+    });
+  });
+
+  it("isn't a translation without English, or in an English session that was translated (D68)", () => {
+    expect(turnSource(session('de'), turn()).translatedFrom).toBeNull();
+    expect(turnSource(session('en'), turn({ en: 'Every night.' })).translatedFrom).toBeNull();
+  });
+
+  it("falls back to the id of a speaker the session doesn't list", () => {
+    expect(turnSource(session('de'), turn({ speakerId: 'B' })).speakerLabel).toBe('B');
   });
 });
 

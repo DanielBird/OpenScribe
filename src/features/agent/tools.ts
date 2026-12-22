@@ -6,6 +6,7 @@ import type { SearchField, SessionHits } from '../../domain/corpus/search';
 import {
   englishText,
   isTranslatedSession,
+  speakerLabel,
   turnsWithoutEnglish,
   type SessionTurn,
 } from '../../domain/corpus/sessionText';
@@ -16,7 +17,7 @@ import { z } from '../../lib/zod';
 import type { AgentTool } from '../../providers/llm/types';
 import { themeKey, themeVocabulary } from '../summary/themes';
 import type { CorpusReader, CorpusSession } from './corpus';
-import { sessionLanguage, speakerLabel, turnLine } from './format';
+import { sessionLanguage, turnLine } from './format';
 import {
   AGENT_LIMITS,
   DEFAULT_AGENT_LIMITS,

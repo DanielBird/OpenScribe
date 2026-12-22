@@ -83,8 +83,8 @@ sequenceDiagram
 | [domain/corpus/query.ts](../src/domain/corpus/query.ts) | The keyword query parser |
 | [domain/corpus/search.ts](../src/domain/corpus/search.ts) | The search scan, ranking, paging and snippets |
 | [domain/corpus/normalize.ts](../src/domain/corpus/normalize.ts) | What a word is, and how text is normalised for matching |
-| [domain/corpus/quoteCheck.ts](../src/domain/corpus/quoteCheck.ts) | Is a quote really in its turn? |
-| [domain/corpus/citation.ts](../src/domain/corpus/citation.ts) | The text **Copy** puts on the clipboard for a verified quote |
+| [domain/corpus/quoteCheck.ts](../src/domain/corpus/quoteCheck.ts) | Is a quote really in its turn? `quoteInTurn()` finds the turn and checks the words, for chats and summaries |
+| [domain/corpus/citation.ts](../src/domain/corpus/citation.ts) | The text **Copy** puts on the clipboard for a quote, and what it says about the quote's turn (`turnSource()`) |
 | [domain/corpus/sessionKeys.ts](../src/domain/corpus/sessionKeys.ts) | Session keys `s1…sN` and refs like `s12/t412` |
 | [domain/corpus/sessionText.ts](../src/domain/corpus/sessionText.ts) | `SessionText`: a transcript's turns without word timings, with their English |
 | [stores/chat.ts](../src/stores/chat.ts) | The chat: asking, `/compact`, **Try again**, opening chats, the notices; puts together the parts below |
@@ -428,7 +428,8 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
 - **The quote check** (`checkQuote` in [quoteCheck.ts](../src/domain/corpus/quoteCheck.ts)): quotation marks and
   ellipses at either end are dropped, the rest is split at ellipses (`…`, `...`, `[…]`, `(…)`), and each part,
   normalised as for search, must be a run of consecutive words in the ref's turn, in order. It is checked against
-  that turn's **English** text. The same check runs on the quotes in session summaries.
+  that turn's **English** text. Chat answers, summary replies and summary cards all
+  go through `quoteInTurn`, so the same check runs on each.
   - **An ellipsis can be the transcript's own** ("Well... I don't"). When all the quote's words follow each other in the
     turn, nothing was left out, and parts that follow each other count as one.
   - **An omission mustn't change what was said** (D44). With ` … ` inside a quote, each part needs at least three

@@ -1,14 +1,11 @@
 // An answer from the agent, as blocks the chat renders (PROJECTS.md §5.5): its text (`domain/richText.ts`, which never
 // becomes HTML) and its quotes, checked against the English text of their turn (T13).
 import type { CitationParts } from '../../domain/corpus/citation';
-import type { QuoteCheck } from '../../domain/corpus/quoteCheck';
-import { checkQuote } from '../../domain/corpus/quoteCheck';
+import { quoteInTurn, type QuoteCheck } from '../../domain/corpus/quoteCheck';
 import { parseRef } from '../../domain/corpus/sessionKeys';
-import { englishText, isTranslatedSession } from '../../domain/corpus/sessionText';
 import { parseText, type TextBlock } from '../../domain/richText';
 import { oneLine } from '../../domain/text';
 import type { CorpusReader } from './corpus';
-import { speakerLabel } from './format';
 
 export type AnswerBlock =
   | TextBlock
@@ -87,29 +84,20 @@ const NOT_FOUND: QuoteCheck = { status: 'not_found' };
 function quoteBlock(ref: string, modelText: string, corpus: CorpusReader): AnswerBlock {
   const parsed = parseRef(ref);
   const session = parsed ? corpus.byKey(parsed.sessionKey) : undefined;
-  const turn = session?.text.turns.find((t) => t.id === parsed?.turnId);
-  const base = {
-    kind: 'quote' as const,
-    ref: ref.trim(),
-    modelText,
-    sessionId: session?.text.sessionId ?? null,
-    turnId: turn?.id ?? null,
-  };
-  const english = session && turn ? englishText(session.text, turn) : null;
-  if (!session || !turn || english === null) return { ...base, check: NOT_FOUND, citation: null };
-
-  const check = checkQuote(english, modelText);
-  if (check.status !== 'verified') return { ...base, check, citation: null };
+  const base = { kind: 'quote' as const, ref: ref.trim(), modelText };
+  if (!parsed || !session) {
+    return { ...base, sessionId: null, turnId: null, check: NOT_FOUND, citation: null };
+  }
+  const { turn, source, check } = quoteInTurn(session.text, parsed.turnId, modelText);
   return {
     ...base,
+    sessionId: session.text.sessionId,
+    turnId: turn?.id ?? null,
     check,
-    citation: {
-      text: check.sourceText,
-      speakerLabel: speakerLabel(session.text, turn.speakerId),
-      start: turn.start,
-      sessionTitle: oneLine(session.title),
-      translatedFrom: isTranslatedSession(session.text) ? session.text.languageCode : null,
-    },
+    citation:
+      source && check.status === 'verified'
+        ? { ...source, text: check.sourceText, sessionTitle: oneLine(session.title) }
+        : null,
   };
 }
 

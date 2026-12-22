@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, watch } from 'vue';
-import { formatCitation } from '../domain/corpus/citation';
+import { formatCitation, turnSource } from '../domain/corpus/citation';
 import { parseQuery } from '../domain/corpus/query';
 import {
   prepareCorpus,
@@ -8,7 +8,7 @@ import {
   type SearchResult,
   type SessionHits,
 } from '../domain/corpus/search';
-import { englishText, isEnglishSession } from '../domain/corpus/sessionText';
+import { englishText, speakerLabel as labelIn } from '../domain/corpus/sessionText';
 import { useProjectStore } from './project';
 
 export type SearchOutcome =
@@ -76,7 +76,7 @@ export const useProjectSearchStore = defineStore('projectSearch', () => {
 
   function speakerLabel(sessionId: string, speakerId: string): string {
     const text = sessionById.value.get(sessionId);
-    return text?.speakers.find((s) => s.id === speakerId)?.label ?? speakerId;
+    return text ? labelIn(text, speakerId) : speakerId;
   }
 
   /**
@@ -87,13 +87,10 @@ export const useProjectSearchStore = defineStore('projectSearch', () => {
     const text = sessionById.value.get(sessionId);
     const turn = text?.turns.find((t) => t.id === turnId);
     if (!text || !turn) return null;
-    const english = englishText(text, turn);
     return formatCitation({
-      text: english ?? turn.text,
-      speakerLabel: speakerLabel(sessionId, turn.speakerId),
-      start: turn.start,
+      ...turnSource(text, turn),
+      text: englishText(text, turn) ?? turn.text,
       sessionTitle: sessionTitle(sessionId),
-      translatedFrom: english !== null && !isEnglishSession(text) ? text.languageCode : null,
     });
   }
 
