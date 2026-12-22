@@ -60,21 +60,31 @@ export function createChatSaver(
   let target: ChatTarget | null = null;
   let saving: Promise<void> = Promise.resolve();
 
-  /** Writes one version of a chat; on `changed`, as a copy, so nothing is lost. */
-  async function write(to: ChatTarget, file: ChatFile): Promise<void> {
+  /**
+   * Writes one version of a chat; on `changed`, as a copy, so nothing is lost. The file's id is taken from `to` now, not
+   * when the save was asked for: a save before this one may have made the chat a copy (audit DES-4).
+   */
+  async function write(to: ChatTarget, version: ChatFile): Promise<void> {
+    const save = () => {
+      const { id, createdAt, forkedFrom } = to;
+      return project.saveChat({ ...version, id, createdAt, forkedFrom }, to.stat);
+    };
     try {
       let saved: ProjectChat;
       try {
-        saved = await project.saveChat(file, to.stat);
+        saved = await save();
       } catch (err) {
         if (!(err instanceof FolderError && err.kind === 'changed')) throw err;
-        // Someone else's browser wrote this file meanwhile (the same person on another computer).
-        Object.assign(to, { id: crypto.randomUUID(), createdAt: now(), forkedFrom: file.id });
+        // Someone else's browser wrote this file meanwhile (the same person on another computer). The copy has no file
+        // yet, also if writing it fails.
+        Object.assign(to, {
+          id: crypto.randomUUID(),
+          createdAt: now(),
+          forkedFrom: to.id,
+          stat: null,
+        } satisfies Partial<ChatTarget>);
         if (to === target) chatId.value = to.id;
-        saved = await project.saveChat(
-          { ...file, id: to.id, createdAt: to.createdAt, forkedFrom: to.forkedFrom },
-          null,
-        );
+        saved = await save();
       }
       to.stat = saved.stat;
       to.dirty = false;
