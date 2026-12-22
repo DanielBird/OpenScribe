@@ -21,6 +21,7 @@ import {
 import { setUpFoundry } from '../../testing/foundry';
 import { memoryFolder } from '../../testing/memoryFolder';
 import { projectFiles } from '../../testing/projectSeed';
+import { rememberForTest } from '../../testing/projectSessions';
 import { makeDoc } from '../../testing/transcriptDoc';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import AddToProjectDialog from './AddToProjectDialog.vue';
@@ -64,7 +65,7 @@ describe('AddToProjectDialog', () => {
     await useTranscriptStore().setDoc(doc);
     const project = useProjectStore();
     project.status = status;
-    project.projectName = 'Hearing at home 2026';
+    rememberForTest(project, 'Hearing at home 2026');
     wrapper = mount(AddToProjectDialog, { props: { open: false }, attachTo: document.body });
     await wrapper.setProps({ open: true });
     await flushPromises();

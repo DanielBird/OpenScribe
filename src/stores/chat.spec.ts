@@ -30,7 +30,7 @@ import {
   makeChatFile,
   withFutureChatFields,
 } from '../testing/projectSeed';
-import { makeProjectSession, makeSessionText } from '../testing/projectSessions';
+import { makeProjectSession, makeSessionText, openForTest } from '../testing/projectSessions';
 import { makeSummaryReply } from '../testing/summary';
 import {
   CHAT_MESSAGES,
@@ -183,7 +183,7 @@ function seedProject() {
   const project = useProjectStore();
   const one = makeSessionText(1);
   const two = makeSessionText(2);
-  project.project = projectFile();
+  openForTest(project, projectFile());
   project.corpus = [one, two];
   project.sessions = [
     makeProjectSession(one, [], { file: summaryFile(one, '2026-10-02T00:00:00.000Z') }),
@@ -803,7 +803,7 @@ describe('chat store', () => {
     fakeAgent([answers('First.')]);
     const chat = useChatStore();
     await chat.ask('One');
-    project.project = projectFile('project-2');
+    openForTest(project, projectFile('project-2'));
     await vi.waitFor(() => expect(chat.messages).toEqual([]));
   });
 

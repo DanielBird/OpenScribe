@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_MESSAGES, useProjectStore } from '../../stores/project';
 import { makeProjectFile, TEST_BRIEF } from '../../testing/projectSeed';
+import { openForTest } from '../../testing/projectSessions';
 import BriefDialog from './BriefDialog.vue';
 
 const STAT = { size: 300, lastModified: 1000 };
@@ -22,8 +23,7 @@ describe('BriefDialog', () => {
 
   function openWith(project = makeProjectFile({ brief: TEST_BRIEF })) {
     const store = useProjectStore();
-    store.project = project;
-    store.projectStat = STAT;
+    openForTest(store, project, STAT);
     wrapper = mount(BriefDialog, { props: { open: true }, attachTo: document.body });
     return store;
   }
@@ -80,7 +80,7 @@ describe('BriefDialog', () => {
     await field('Project Name').setValue('Hearing 2027');
     await field('Key research questions').setValue('One?\n\nTwo?');
     await field('Respondent details').setValue('Age');
-    store.projectStat = { size: 1, lastModified: 2 }; // a refresh read a newer file meanwhile
+    openForTest(store, store.project!, { size: 1, lastModified: 2 }); // a refresh read a newer file meanwhile
     await button('Save')!.trigger('click');
     await flushPromises();
     expect(save).toHaveBeenCalledWith(
@@ -110,11 +110,11 @@ describe('BriefDialog', () => {
     });
     const newStat = { size: 400, lastModified: 2000 };
     const reload = vi.spyOn(store, 'reloadProject').mockImplementation(async () => {
-      store.project = makeProjectFile({
+      const theirs = makeProjectFile({
         name: 'Theirs',
         brief: { ...TEST_BRIEF, context: 'Their context' },
       });
-      store.projectStat = newStat;
+      openForTest(store, theirs, newStat);
       return newStat;
     });
     await field('Context').setValue('Mine');

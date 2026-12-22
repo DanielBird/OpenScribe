@@ -22,8 +22,8 @@ const { confirm, dialog } = useConfirm();
 async function openTranscript(sessionId: string, at?: OpenAt): Promise<string | null> {
   const transcript = useTranscriptStore();
   const nav = useNavStore();
-  const current = transcript.doc;
-  if (!(current?.id === sessionId && transcript.projectLink)) {
+  if (!transcript.isOpenHere(sessionId)) {
+    const current = transcript.doc;
     if (current && (!transcript.projectLink || transcript.folderNotice)) {
       const ok = await confirm({
         title: 'Replace the transcript on Output?',

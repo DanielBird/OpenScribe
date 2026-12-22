@@ -18,8 +18,8 @@ by reading. What changed:
 - **DES-2:** the type does tell "there is no file" from "I didn't look" for transcripts and chats, but not for summaries.
 - **BUG-1, BUG-2 and BUG-3** have more detail on when they happen.
 
-**Fixed on 22 December 2026:** BUG-1 to BUG-6, each with regression tests. Their **Status** lines say how. Line
-numbers here are still those from before the fixes. The other findings are open.
+**Fixed on 22 December 2026:** all eight findings, each with regression tests. Their **Status** lines say how. Line
+numbers here are still those from before the fixes.
 
 Two other parts were audited the same day: the desktop runtime ([AUDIT-2026-12-21.md](AUDIT-2026-12-21.md)) and the
 search and research agent ([AUDIT-2026-12-21-search-agent.md](AUDIT-2026-12-21-search-agent.md)). All three files number
@@ -64,8 +64,8 @@ Severity is on the same scale as the other audits:
 | BUG-4 | Medium · **Fixed** | Pipeline | A retry repeats an outdated plan: a session can get stuck, and one with a colleague's newer summary still counts as failed |
 | BUG-5 | Medium · **Fixed** | Switching projects | A file can be written into the project being opened instead of the one it belongs to |
 | BUG-6 | Medium · **Fixed** | Brief | A conflict copy of the brief is ignored without a message |
-| DES-1 | Medium | Architecture | The project store has too many responsibilities, and no single "open project" |
-| DES-2 | Medium | Architecture | Every caller decides for itself how to write safely and where a session's current text is |
+| DES-1 | Medium · **Fixed** | Architecture | The project store has too many responsibilities, and no single "open project" |
+| DES-2 | Medium · **Fixed** | Architecture | Every caller decides for itself how to write safely and where a session's current text is |
 
 BUG-1 to BUG-3 matter most: each can lose or hide somebody's edits without a warning.
 
@@ -192,7 +192,7 @@ BUG-1 to BUG-3 matter most: each can lose or hide somebody's edits without a war
   handle beside it. `load` sets the status and bumps `seq` before its first `await`, so a late write is refused and a
   running rescan is stale, which also keeps the recent list right. A summary that finishes in that time is not saved in
   either project, as when the pipeline is cancelled by the switch. `saveBrief` refuses while a project loads. DES-1 is
-  still open: `project` and `folder` differ until the new project file is read, and the status is what guards that time.
+  fixed since, so `project` and `folder` no longer differ until the new project file is read.
   Covered in `pipeline.spec.ts`.
 
 #### BUG-6 — A conflict copy of the brief is ignored (Medium)
@@ -231,6 +231,17 @@ BUG-1 to BUG-3 matter most: each can lose or hide somebody's edits without a war
 - **Suggestion:** first, one immutable "open project" value (handle, folder, project file) that is replaced as a whole and
   that every read and write captures. Then a session repository for the scan, the cache and the files. Search, citations
   and dismissed notices can follow.
+- **Status:** Fixed on 22 December 2026 as suggested, in all three steps.
+  - **One value:** the folder and the project file read from it are one immutable value (`stores/project/openProject.ts`),
+    replaced as a whole. Opening a project changes the folder, the project and the status in one step. Every read and
+    write keeps the value it started with, and `isCurrent` compares the folders, not the project ids.
+  - **Modules:** the sessions with their scan, cache and files, the chats, the brief and the recent list are in
+    `stores/project/`. Each gets only the few functions it needs from the store (`ProjectAccess`). `project.ts` keeps
+    connecting, loading and rescanning.
+  - **Own stores:** search and citations (`projectSearch.ts`), and the dismissed notices (`staleNotice.ts`).
+  - **Not done:** the transcript and the summary editor still use the whole project store. So does the pipeline, for the
+    session list, the brief and the summaries; since DES-2's fix it reads and changes transcripts through `sessionDocs.ts`.
+  - Covered in `project.spec.ts` ("switching projects") and `transcriptLink.spec.ts`.
 
 #### DES-2 — Rules for writing and for a session's current text are scattered (Medium)
 
@@ -252,6 +263,21 @@ BUG-1 to BUG-3 matter most: each can lose or hide somebody's edits without a war
 - **Suggestion:** make each write say what it means: create, replace this version, or overwrite. Put "read this session"
   and "update this session" behind one interface that knows whether it is open. Keep who is working on a session in a
   small module that both stores use.
+- **Status:** Fixed on 22 December 2026 as suggested, in all three parts.
+  - **Writing:** a transcript or summary write must say what it expects: `'new'`, the stat the file must still have, or
+    `'overwrite'`, which only **Keep mine** passes. One check (`checkExpected`) serves transcripts, summaries, chats and the
+    project file.
+  - **Regenerate** used to replace a summary even if it had changed since DeScribe read it. It now refuses, before the
+    request and again before the save, and rereads the file (the maintainer's choice, DECISIONS.md D79).
+  - **Reading:** `stores/sessionDocs.ts` reads and changes a session's transcript wherever it is. Only the transcript store
+    knows how it saves (`saveToFolder`).
+  - **The circle:** `stores/sessionWork.ts` answers who is working on a session. The pipeline and the summary editor no
+    longer import each other.
+  - **Found with it, and fixed:** a session can be in two projects. With project A's transcript on Output and B open,
+    summarising the session in B sent A's text, wrote the summary of it into B, and never gave B's file the translation.
+    **Open transcript** in B showed A's. Output now counts only when it is linked to the open project (`isOpenHere`).
+  - Covered in `projectFiles.spec.ts`, `sessionDocs.spec.ts`, `sessionWork.spec.ts`, `pipeline.spec.ts` and
+    `useOpenTranscript.spec.ts`.
 
 ## 4. Known before, and still open
 
@@ -260,8 +286,9 @@ The audit of 3 November is no longer in `docs/`. Read it with `git show 86ddbe4:
 Its DES-4 (Low) still applies: a copied project folder keeps its project id, so DeScribe can't tell the two
 apart. Output's link to a transcript in the original can then save into the copy. Reproduced when verifying: with the copy
 open, a rename went into the copy's file, with no notice, and the original didn't get it. The uncommitted `isOpen` check
-compares project ids too, so it can't tell them apart either. The value suggested in DES-1 would be the
-place to compare the folders themselves (`isSameEntry`).
+compares project ids too, so it can't tell them apart either. Since DES-1's fix, a save that ends after the copy was opened
+is no longer taken for one in the copy. The link itself still names only the project id: it would have to keep the folder's
+handle, to compare with `isSameEntry`.
 
 ## 5. Suggested order
 
@@ -269,6 +296,6 @@ place to compare the folders themselves (`isSameEntry`).
 2. ~~BUG-5: a small fix on its own. It needn't wait for DES-1.~~ Fixed.
 3. ~~BUG-4.~~ Fixed.
 4. ~~BUG-6: it needs a decision on what the user is offered.~~ Fixed (D78).
-5. **DES-2**, starting with the explicit writes, which fit well with BUG-2's fix. Then **DES-1** in steps.
+5. ~~DES-2, starting with the explicit writes, which fit well with BUG-2's fix. Then DES-1 in steps.~~ Both fixed.
 
 A fix for BUG-2 or BUG-6 changes what PROJECTS.md §5.2–5.3 describe, so update that page too.

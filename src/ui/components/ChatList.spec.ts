@@ -7,6 +7,7 @@ import { useChatStore } from '../../stores/chat';
 import { useProjectStore, type ProjectChat } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { COLLEAGUE, makeChatFile, makeProjectFile } from '../../testing/projectSeed';
+import { openForTest } from '../../testing/projectSessions';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import ChatList from './ChatList.vue';
 
@@ -29,7 +30,7 @@ describe('ChatList', () => {
     sessionStorage.clear();
     setActivePinia(createPinia());
     resetProjectUi();
-    useProjectStore().project = makeProjectFile();
+    openForTest(useProjectStore(), makeProjectFile());
   });
 
   afterEach(() => {

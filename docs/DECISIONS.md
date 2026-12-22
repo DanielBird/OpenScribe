@@ -1310,6 +1310,7 @@ summarise them.
   - The project agent stays read-only.
 - *Changed by D76 (Phase 46):* the blocks are gone. **Edit** opens the summary as one document, with selection and undo
   across it, and only the title is still a `plaintext-only` field. Autosave, the change check and the quotes stay as here.
+- *Narrowed by D79:* **Regenerate** replaces only edits that DeScribe has read.
 
 ### D61 — The desktop app saves the .docx with Windows' Save dialog (2026-11-28; at the maintainer's request)
 - **Decision:** in the desktop app, the Output tab's export button is **Save as .docx** (the version dialog's button
@@ -1671,3 +1672,13 @@ summarise them.
   - There is no merging. To combine the two, copy the text from the dialog into **Brief**.
   - Each rescan also lists the project folder itself. A copy that can't be read is listed with the other unreadable files, and one of
     another project (another `id`) is ignored.
+
+### D79 — Regenerate leaves a summary alone that changed since it was read (2026-12-22)
+- **Decision** (maintainer): **Regenerate** and **Summarise** replace a session's summary file only if it is as DeScribe last
+  read it. Otherwise they stop with a message, and the file is read again, so the user sees it before trying again.
+- **Why:** D60 lets **Regenerate** replace edits without a warning because the user can see them. A colleague's edit that
+  arrived since the last rescan (up to two minutes ago) was replaced too, though nobody here had seen it.
+- **Consequences:**
+  - The file is checked before the request, so nothing is paid for in vain, and again before the save. A change made while the
+    model works loses that reply.
+  - Once the new version has been read, **Regenerate** replaces it as before.

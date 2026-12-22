@@ -9,7 +9,7 @@ import { useTranscriptStore } from '../../stores/transcript';
 import { clearCorpusCache } from '../../storage/corpusCache';
 import { FOLDER_MESSAGES } from '../../storage/folder';
 import { clearLastTranscript, saveTranscriptLink } from '../../storage/idb';
-import { rememberFolder, resetFolderMocks } from '../../testing/folderMocks';
+import { pickNext, rememberFolder, resetFolderMocks } from '../../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../../testing/memoryFolder';
 import { projectFiles, transcriptPath } from '../../testing/projectSeed';
 import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
@@ -109,6 +109,17 @@ describe('openTranscript', () => {
     expect(folder.reads).toHaveLength(reads);
     expect(transcript.view).toBe('en');
     expect(transcript.revealTurnId).toBe('t2');
+  });
+
+  it("opens the open project's copy of a session that Output has from another project", async () => {
+    const transcript = useTranscriptStore();
+    await openTranscript(doc.id);
+    const inB = makeDoc({ speakers: doc.speakers.map((s) => ({ ...s, label: `B ${s.id}` })) });
+    pickNext(memoryFolder('B', projectFiles([inB], { id: 'b', name: 'B' })));
+    await useProjectStore().openProject();
+    await expect(openTranscript(doc.id)).resolves.toBeNull();
+    expect(transcript.doc?.speakers[0]!.label).toBe('B speaker_0');
+    expect(transcript.projectLink?.projectId).toBe('b');
   });
 
   it("says why a session couldn't be opened, and keeps the one on Output", async () => {

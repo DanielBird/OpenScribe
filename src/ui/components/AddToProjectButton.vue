@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { needsTranslation } from '../../domain/translation';
 import { useNavStore } from '../../stores/nav';
-import { needsTranslation, usePipelineStore } from '../../stores/pipeline';
+import { usePipelineStore } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';

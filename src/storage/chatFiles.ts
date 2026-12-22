@@ -9,8 +9,8 @@ import {
   type ChatFile,
 } from '../domain/chat';
 import { z } from '../lib/zod';
-import { FOLDER_MESSAGES, FolderError, type FileStat, type ProjectFolder } from './folder';
-import { listProjectDir, parseJsonFile, sameStat } from './projectFiles';
+import type { FileStat, ProjectFolder } from './folder';
+import { checkExpected, listProjectDir, parseJsonFile } from './projectFiles';
 
 // A chat is read and written back, so it keeps the fields this build doesn't know, at every level (D38).
 const ChatQuestionSchema = z.looseObject({
@@ -110,10 +110,7 @@ export async function writeChatFile(
 ): Promise<{ name: string; stat: FileStat }> {
   const name = chatFileNameOf(file);
   const path = chatPath(name);
-  const current = await folder.stat(path);
-  const unchanged =
-    expected === null ? current === null : current !== null && sameStat(current, expected);
-  if (!unchanged) throw new FolderError('changed', FOLDER_MESSAGES.changed, path);
+  await checkExpected(folder, path, expected ?? 'new');
   const stat = await folder.writeText(path, `${JSON.stringify(file, null, 2)}\n`);
   return { name, stat };
 }

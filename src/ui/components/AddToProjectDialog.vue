@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 import { useChatStore } from '../../stores/chat';
-import { needsTranslation, usePipelineStore } from '../../stores/pipeline';
+import { usePipelineStore } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useProjectUi } from '../composables/useProjectUi';
 import { isCloudLlmProvider } from '../../domain/transcript';
+import { needsTranslation } from '../../domain/translation';
 import { isCatalogProvider } from '../../providers/llm/models';
 import { PROVIDER_NAMES } from '../providerNames';
 import ApiKeyField from './ApiKeyField.vue';

@@ -7,7 +7,7 @@ import { useProjectStore } from '../../stores/project';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
 import { makeProjectFile, makeSummaryFile } from '../../testing/projectSeed';
-import { makeProjectSession } from '../../testing/projectSessions';
+import { makeProjectSession, openForTest } from '../../testing/projectSessions';
 import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
 import FolderNotice from './FolderNotice.vue';
 
@@ -105,7 +105,7 @@ describe('FolderNotice', () => {
   it('a summary being edited (Phase 39): the same notice, from the edit store', async () => {
     const doc = withTranslation(makeDoc());
     const project = useProjectStore();
-    project.project = makeProjectFile();
+    openForTest(project, makeProjectFile());
     project.sessions = [makeProjectSession(toSessionText(doc), [], { file: makeSummaryFile(doc) })];
     const edit = useSummaryEditStore();
     await edit.start(doc.id);

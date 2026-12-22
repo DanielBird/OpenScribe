@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionSummary } from '../domain/summary';
 import { setBlockText } from '../domain/summaryEdit';
 import type { TranscriptDoc } from '../domain/transcript';
+import { setLlmProviderFactoryForTests } from '../providers/index';
 import { clearCorpusCache } from '../storage/corpusCache';
 import { folderMocks as mocks, handleFor, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
@@ -18,6 +19,7 @@ import {
 import { makeDoc, withTranslation } from '../testing/transcriptDoc';
 import { usePipelineStore } from './pipeline';
 import { useProjectStore } from './project';
+import { useSettingsStore } from './settings';
 import { useSummaryEditStore } from './summaryEdit';
 import { SAVE_DELAY_MS } from './transcript';
 
@@ -54,6 +56,23 @@ async function inConflict() {
 /** Resolves once the folder has been asked for its `n`th write (held or done). */
 const writeStarted = (n = 1) => vi.waitFor(() => expect(folder.writes).toHaveLength(n));
 
+/** The pipeline summarises the session until the returned function cancels it. */
+function summarising(id: string): () => Promise<void> {
+  useSettingsStore().claudeKey = 'test-key';
+  setLlmProviderFactoryForTests(() => ({
+    id: 'claude',
+    model: 'test-model',
+    generateStructured: () => new Promise(() => {}),
+  }));
+  const pipeline = usePipelineStore();
+  const run = pipeline.summarise([id]);
+  expect(pipeline.statusOf(id)).toBe('running');
+  return () => {
+    pipeline.cancel();
+    return run;
+  };
+}
+
 /** Whether leaving the page would ask first. */
 function asksBeforeLeaving(): boolean {
   const event = new Event('beforeunload', { cancelable: true });
@@ -77,6 +96,7 @@ beforeEach(async () => {
 afterEach(() => {
   // Removes the pagehide listener, the pending save and the unload guard.
   useSummaryEditStore().$dispose();
+  setLlmProviderFactoryForTests(null);
   vi.useRealTimers();
 });
 
@@ -461,9 +481,9 @@ describe('summaryEdit', () => {
     const { edit } = await ready();
     const pipeline = usePipelineStore();
     expect(pipeline.summariseAllIds).toEqual([doc.id]);
-    const statusOf = vi.spyOn(pipeline, 'statusOf').mockReturnValue('running');
+    const cancel = summarising(doc.id);
     expect(await edit.start(doc.id)).toBe(false);
-    statusOf.mockRestore();
+    await cancel();
     expect(await edit.start(doc.id)).toBe(true);
     expect(pipeline.summariseAllIds).toEqual([]);
     await pipeline.summarise([doc.id]);
@@ -510,9 +530,10 @@ describe('summaryEdit', () => {
       expect(edit.replaceMatches('nobody', inTitle, 'P1', 'Summary')).toBe(0);
       expect(edit.replaceMatches(doc.id, inTitle, 'Summary', 'Summary')).toBe(1);
       expect(edit.hasDraft(doc.id)).toBe(false);
-      vi.spyOn(usePipelineStore(), 'statusOf').mockReturnValue('running');
+      const cancel = summarising(doc.id);
       expect(edit.replaceMatches(doc.id, inTitle, 'P1', 'Summary')).toBe(0);
       expect(edit.hasDraft(doc.id)).toBe(false);
+      await cancel();
     });
 
     it("keeps the draft when someone else changed the file; Keep mine saves it, and it's done", async () => {

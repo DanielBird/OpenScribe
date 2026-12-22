@@ -1,15 +1,9 @@
 import { defineStore } from 'pinia';
-import { computed, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue';
-import {
-  lacksEnglish,
-  toSessionText,
-  transcriptHash,
-  type SessionText,
-} from '../domain/corpus/sessionText';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { briefHash } from '../domain/project';
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
-import { normalizeLanguage, type LlmProviderId, type TranscriptDoc } from '../domain/transcript';
-import { resumeTexts, staleTurnIds, type TranslationTexts } from '../domain/translation';
+import type { LlmProviderId } from '../domain/transcript';
+import { needsTranslation, resumeTexts, type TranslationTexts } from '../domain/translation';
 import { summariseSession } from '../features/summary/summarise';
 import { TranslationError, translateTranscript } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
@@ -20,8 +14,9 @@ import { FOLDER_MESSAGES, FolderError } from '../storage/folder';
 import { LLM_MISSING_MESSAGES, llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useProjectStore, type FileSummaryStatus } from './project';
+import { createSessionDocs } from './sessionDocs';
+import { useSessionWorkStore } from './sessionWork';
 import { useSettingsStore } from './settings';
-import { useSummaryEditStore } from './summaryEdit';
 import { useTranscriptStore } from './transcript';
 import { createUnloadGuard } from './unloadGuard';
 
@@ -76,15 +71,6 @@ export const PIPELINE_MESSAGES = {
 
 interface JobRecord extends Omit<PipelineJob, 'progress' | 'gemma'> {
   partial: TranslationTexts | null;
-}
-
-/**
- * True when some turn has no current English text: never translated, or changed since (DECISIONS.md D39). An English
- * transcript needs it only once it has a translation (D68).
- */
-export function needsTranslation(doc: TranscriptDoc): boolean {
-  if (!doc.translations.en) return normalizeLanguage(doc.result.languageCode) !== 'en';
-  return staleTurnIds(doc).length > 0;
 }
 
 /**
@@ -146,6 +132,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
   const project = useProjectStore();
   const transcript = useTranscriptStore();
   const settings = useSettingsStore();
+  const work = useSessionWorkStore();
+  const docs = createSessionDocs(project, transcript);
 
   const jobs = shallowRef<JobRecord[]>([]);
   const progress = ref<{ batch: number; totalBatches: number } | null>(null);
@@ -166,6 +154,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     jobs.value.filter((j) => j.status === 'queued').map((j) => view(j, false)),
   );
   const isBusy = computed(() => jobs.value.length > 0);
+  work.register('pipeline', (id) => jobs.value.some((j) => j.sessionId === id));
 
   /**
    * The project provider's key is missing, or the last attempt said it doesn't work. Gemma has no key. Foundry needs more
@@ -193,18 +182,13 @@ export const usePipelineStore = defineStore('pipeline', () => {
       .filter((id) => {
         const status = statusOf(id);
         const wanted = status === 'none' || status === 'stale' || status === 'failed';
-        return wanted && !isBeingEdited(id);
+        return wanted && !work.needsUser(id);
       }),
   );
 
-  /** The edit store is asked when needed, not at setup: it asks this store in turn. */
-  function isBeingEdited(sessionId: string): boolean {
-    return useSummaryEditStore().needsUser(sessionId);
-  }
-
   /** Its summary is being edited, or is there but can't be read: a new one would replace it. */
   function isLeftAlone(sessionId: string): boolean {
-    return isBeingEdited(sessionId) || project.session(sessionId)?.status === 'unreadable';
+    return work.needsUser(sessionId) || project.session(sessionId)?.status === 'unreadable';
   }
 
   /** A job as the UI sees it: only the running one has progress and Gemma's wait. */
@@ -284,17 +268,6 @@ export const usePipelineStore = defineStore('pipeline', () => {
     void run(next);
   }
 
-  /** True when the session is open on Output and linked to its file: work goes through the transcript store. */
-  function isOpenOnOutput(sessionId: string): boolean {
-    return transcript.doc?.id === sessionId && transcript.projectLink?.docId === sessionId;
-  }
-
-  /** Saving the open transcript to the folder has stopped: the folder doesn't have what was just made. */
-  function folderProblem(): FolderError | null {
-    if (transcript.folderConflict) return new FolderError('changed', FOLDER_MESSAGES.changed);
-    return transcript.folderSaveError;
-  }
-
   /**
    * The steps a job needs, from the session as it is now: it may have changed since it was queued, or since it failed.
    * An added session is saved unless it's in the project already.
@@ -309,10 +282,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     const save = kind === 'add' && (!session || (onOutput !== null && !transcript.projectLink));
     const steps: PipelineStep[] = save ? ['save'] : [];
     if (!summarises) return steps;
-    // The session open on Output may have changed since the folder was read: ask its transcript.
-    const open = save || isOpenOnOutput(sessionId) ? onOutput : null;
-    const translate = open ? needsTranslation(open) : !!session && lacksEnglish(session.text);
-    if (translate) steps.push('translate');
+    if (docs.needsEnglish(sessionId)) steps.push('translate');
     steps.push('summarise');
     return steps;
   }
@@ -410,9 +380,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   /**
    * Translates the session to English with the project model, unless all its English text is current. Only the
-   * batches with a turn that has none, or changed since it was translated, are sent (DECISIONS.md D39). The
-   * translation goes into the transcript file: through the Output tab when the session is open there, otherwise
-   * straight into the file. `keep` gets the texts before they are saved, so Resume doesn't pay for them again.
+   * batches with a turn that has none, or changed since it was translated, are sent (DECISIONS.md D39). `keep` gets the
+   * texts before they are saved, so Resume doesn't pay for them again, unless their turn's text changed meanwhile.
    */
   async function translateStep(
     job: JobRecord,
@@ -422,9 +391,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
     isCurrent: () => boolean,
     keep: (partial: TranslationTexts | null) => void,
   ): Promise<void> {
-    const open = isOpenOnOutput(job.sessionId);
-    const source = open ? toRaw(transcript.doc) : (await project.readSessionDoc(job.sessionId)).doc;
-    if (!source || !needsTranslation(source)) return;
+    const source = await docs.read(job.sessionId);
+    if (!needsTranslation(source)) return;
 
     const result = await translateTranscript(source, provider, {
       signal,
@@ -436,31 +404,12 @@ export const usePipelineStore = defineStore('pipeline', () => {
     });
     if (!isCurrent()) return;
     keep(result);
-    const translation = {
+    await docs.addTranslation(source, {
       provider: provider.id,
       model,
       createdAt: new Date().toISOString(),
       ...result,
-    };
-
-    if (open && (await transcript.setTranslation(job.sessionId, translation))) {
-      const problem = folderProblem();
-      if (problem) throw problem;
-    } else {
-      // Not open on Output, or replaced there meanwhile: write the file, if it still holds the text that was
-      // translated and nobody changes it before the write.
-      const read = await project.readSessionDoc(job.sessionId);
-      if (transcriptHash(read.doc) !== transcriptHash(source)) {
-        // Changed during the translation: Resume translates again only the turns whose text changed, which
-        // `result.sourceHashes` tells it.
-        throw new FolderError('changed', FOLDER_MESSAGES.changed);
-      }
-      const doc: TranscriptDoc = {
-        ...read.doc,
-        translations: { ...read.doc.translations, en: translation },
-      };
-      await project.saveSessionTranscript(doc, read.name, read.stat);
-    }
+    });
     keep(null);
   }
 
@@ -471,19 +420,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     model: string,
     signal: AbortSignal,
   ): Promise<void> {
-    let text: SessionText;
-    if (isOpenOnOutput(job.sessionId)) {
-      await transcript.flush();
-      const problem = folderProblem();
-      if (problem) throw problem;
-      const doc = transcript.doc;
-      if (!doc) throw new ProviderError('validation', PIPELINE_MESSAGES.notOpen);
-      text = toSessionText(toRaw(doc));
-    } else {
-      const session = project.session(job.sessionId);
-      if (!session) throw new FolderError('not_found', FOLDER_MESSAGES.notFound);
-      text = session.text;
-    }
+    const text = await docs.savedText(job.sessionId);
     const open = project.project;
     if (!open) throw new FolderError('permission', FOLDER_MESSAGES.permission);
     // Before the request is paid for: the save would refuse too.

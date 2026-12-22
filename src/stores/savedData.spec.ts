@@ -6,6 +6,7 @@ import { getCachedSession, putCachedSession } from '../storage/corpusCache';
 import { loadFolderHandle, saveFolderHandle } from '../storage/folder';
 import * as idb from '../storage/idb';
 import { makeDoc } from '../testing/transcriptDoc';
+import { rememberForTest } from '../testing/projectSessions';
 import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
@@ -117,11 +118,13 @@ describe('savedData store', () => {
       text: toSessionText(makeDoc()),
     });
     const project = useProjectStore();
-    project.projectName = 'Hearing at home';
+    rememberForTest(project, 'Hearing at home');
+    localStorage.setItem('describe.v1.dismissedStale', '{"p1/s1":"mark"}');
 
     await useSavedDataStore().clearSavedData();
     await expect(loadFolderHandle()).resolves.toBeNull();
     await expect(getCachedSession('p1', 'a.transcript.json', stat)).resolves.toBeNull();
     expect(project.projectName).toBeNull();
+    expect(localStorage.getItem('describe.v1.dismissedStale')).toBeNull();
   });
 });

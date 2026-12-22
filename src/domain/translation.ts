@@ -74,3 +74,12 @@ export function staleTurnIds(doc: TranscriptDoc): string[] {
   const current = currentTexts(en, doc.turns);
   return doc.turns.filter((turn) => !Object.hasOwn(current, turn.id)).map((turn) => turn.id);
 }
+
+/**
+ * True when some turn has no current English text: never translated, or changed since (DECISIONS.md D39). An English
+ * transcript needs it only once it has a translation (D68).
+ */
+export function needsTranslation(doc: TranscriptDoc): boolean {
+  if (!doc.translations.en) return normalizeLanguage(doc.result.languageCode) !== 'en';
+  return staleTurnIds(doc).length > 0;
+}

@@ -8,8 +8,8 @@ import { cleanTurnText } from '../domain/transcript';
 import { themeKey } from '../features/summary/themes';
 import type { FileStat } from '../storage/folder';
 import { createFolderSave, type FolderNotice, type FolderWrite } from './folderSave';
-import { usePipelineStore } from './pipeline';
 import { useProjectStore } from './project';
+import { useSessionWorkStore } from './sessionWork';
 import { createUnloadGuard } from './unloadGuard';
 
 const unloadGuard = createUnloadGuard();
@@ -24,6 +24,7 @@ const unloadGuard = createUnloadGuard();
 // another project, until it's saved or discarded (UnsavedSummaryNotice.vue).
 export const useSummaryEditStore = defineStore('summaryEdit', () => {
   const project = useProjectStore();
+  const work = useSessionWorkStore();
 
   /** The session the draft is of, or `null` when there is none. */
   const sessionId = ref<string | null>(null);
@@ -78,6 +79,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
   function needsUser(id: string): boolean {
     return hasDraft(id) && (typing.value || folderNotice.value !== null);
   }
+  work.register('editor', needsUser);
 
   /** A session's summary as it is now: its draft, or the file's. */
   function summaryOf(id: string): SessionSummary | null {
@@ -96,7 +98,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     if (project.status === 'loading') return null;
     const file: SessionSummaryFile = { ...base, summary: toRaw(current) };
     return {
-      write: (mode) => project.saveEditedSummary(id, file, mode === 'check' ? stat : undefined),
+      write: (mode) => project.saveEditedSummary(id, file, mode === 'check' ? stat : 'overwrite'),
       isOpen: () => sessionId.value === id,
       isLatest: () => draft.value === current,
       written: (next) => {
@@ -149,8 +151,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
 
   /** Makes the draft from the session's file. Refuses as `start` does. */
   function open(id: string): boolean {
-    const status = usePipelineStore().statusOf(id);
-    if (status === 'queued' || status === 'running') return false;
+    if (work.isInPipeline(id)) return false;
     const session = project.session(id);
     const current = project.project;
     if (!session?.summary || !session.summaryFile || !current) return false;

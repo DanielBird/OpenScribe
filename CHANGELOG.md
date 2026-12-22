@@ -69,6 +69,10 @@ The HTML file keeps keys as before.
   English, search, summaries and quotes use the translation.
 - **Desktop app:** transcribing with Microsoft Foundry failed if you had set **Number of speakers**. Microsoft's model doesn't
   accept a number yet, so Setup no longer asks for one with Microsoft Foundry. It still finds the speakers by itself.
+- **Regenerate** could replace a colleague's edit to a summary that DeScribe hadn't loaded yet. It now stops and loads their
+  version first.
+- If the same session was in two projects, summarising it in one could use the other project's transcript, when that was open
+  on Output. **Open transcript** could show the other project's transcript too.
 - A change made to a transcript less than half a second before the page was reloaded or closed was lost. It is now saved.
 - An edit made to a transcript while **Keep mine** was saving could be missing from the project's file. It is now saved
   too.

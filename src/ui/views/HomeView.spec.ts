@@ -6,6 +6,7 @@ import { useNavStore } from '../../stores/nav';
 import { useProjectStore } from '../../stores/project';
 import { useTranslationStore } from '../../stores/translation';
 import HomeView from './HomeView.vue';
+import { rememberForTest } from '../../testing/projectSessions';
 
 describe('HomeView', () => {
   let wrapper: VueWrapper | null = null;
@@ -73,7 +74,7 @@ describe('HomeView', () => {
 
   it("shows the remembered project's name on the Analyse button, without the busy dot", async () => {
     wrapper = mount(HomeView);
-    useProjectStore().projectName = 'Hearing at home 2026';
+    rememberForTest(useProjectStore(), 'Hearing at home 2026');
     await wrapper.vm.$nextTick();
     const line = modeButtons()[1]!.get('.mode-status');
     expect(line.text()).toBe('Hearing at home 2026');

@@ -15,6 +15,7 @@ import type { SearchHit, SessionHits } from '../../domain/corpus/search';
 import { plural } from '../../domain/text';
 import { formatTimestamp } from '../../domain/transcript';
 import { useProjectStore } from '../../stores/project';
+import { useProjectSearchStore } from '../../stores/projectSearch';
 import { writeClipboard } from '../clipboard';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import { useProjectUi } from '../composables/useProjectUi';
@@ -25,6 +26,7 @@ import IconOpen from '../icons/IconOpen.vue';
 // The researchers' keyword search (PROJECTS.md §5.6, A16), on the same engine as the agent's search tool: the chat
 // pane's Search mode (D30). The results scroll above the box, where the conversation is in Chat mode.
 const project = useProjectStore();
+const projectSearch = useProjectSearchStore();
 const id = useId();
 const ids = { input: `${id}-input`, error: `${id}-error`, copy: `${id}-copy` };
 const root = useTemplateRef<HTMLElement>('root');
@@ -64,7 +66,7 @@ function run(): void {
     clearResults();
     return;
   }
-  const outcome = project.search(text);
+  const outcome = projectSearch.search(text);
   searched.value = text;
   outdated.value = false;
   open.value = null;
@@ -154,7 +156,7 @@ async function update(): Promise<void> {
 
 async function more(): Promise<void> {
   if (nextOffset.value === null) return;
-  const outcome = project.search(searched.value, nextOffset.value);
+  const outcome = projectSearch.search(searched.value, nextOffset.value);
   if (outcome.kind !== 'result') return;
   const first = sessions.value.length;
   sessions.value = [...sessions.value, ...outcome.result.sessions];
@@ -369,7 +371,7 @@ function settle(list: HTMLElement): void {
  * below it, as far as can be seen, while the new hits fade in. The first new hit takes focus.
  */
 async function showAll(s: SessionHits, sessionIndex: number): Promise<void> {
-  const all = project.searchSession(searched.value, s.sessionId);
+  const all = projectSearch.searchSession(searched.value, s.sessionId);
   if (all === null) return;
   const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const list = hitList(sessionIndex);
@@ -440,7 +442,7 @@ const copyStatus = ref('');
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function copy(sessionId: string, hit: SearchHit): Promise<void> {
-  const text = project.citationFor(sessionId, hit.turnId);
+  const text = projectSearch.citationFor(sessionId, hit.turnId);
   if (text === null) return;
   const key = keyOf(sessionId, hit.turnId);
   copyStatus.value = '';
@@ -494,7 +496,7 @@ defineExpose({ focus: () => input.value?.focus() });
       <ol v-if="active && sessions.length > 0" class="results">
         <li v-for="(s, si) in sessions" :key="s.sessionId" class="result">
           <h3 class="result-title" tabindex="-1">
-            <span class="title-text">{{ project.sessionTitle(s.sessionId) }}</span>
+            <span class="title-text">{{ projectSearch.sessionTitle(s.sessionId) }}</span>
             {{ ' ' }}
             <span class="hit-count">{{ plural(s.hitCount, 'hit', 'hits') }}</span>
           </h3>
@@ -515,14 +517,14 @@ defineExpose({ focus: () => input.value?.focus() });
                   :aria-controls="quoteId(si, hi)"
                 >
                   <span class="speaker">{{
-                    project.speakerLabel(s.sessionId, hit.speakerId)
+                    projectSearch.speakerLabel(s.sessionId, hit.speakerId)
                   }}</span>
                   {{ ' ' }}
                   <span class="time">{{ formatTimestamp(hit.start) }}</span>
                 </button>
                 <template v-else>
                   <span class="speaker">{{
-                    project.speakerLabel(s.sessionId, hit.speakerId)
+                    projectSearch.speakerLabel(s.sessionId, hit.speakerId)
                   }}</span>
                   {{ ' ' }}
                   <span class="time">{{ formatTimestamp(hit.start) }}</span>
@@ -532,7 +534,7 @@ defineExpose({ focus: () => input.value?.focus() });
                     type="button"
                     class="icon-button copy"
                     :class="{ copied: copied === keyOf(s.sessionId, hit.turnId) }"
-                    :aria-label="`Copy, ${project.speakerLabel(s.sessionId, hit.speakerId)} at ${formatTimestamp(hit.start)}`"
+                    :aria-label="`Copy, ${projectSearch.speakerLabel(s.sessionId, hit.speakerId)} at ${formatTimestamp(hit.start)}`"
                     @click="copy(s.sessionId, hit)"
                   >
                     <IconCopied v-if="copied === keyOf(s.sessionId, hit.turnId)" class="icon" />
@@ -542,7 +544,7 @@ defineExpose({ focus: () => input.value?.focus() });
                   <button
                     type="button"
                     class="icon-button open"
-                    :aria-label="`Open in transcript, ${project.speakerLabel(s.sessionId, hit.speakerId)} at ${formatTimestamp(hit.start)}`"
+                    :aria-label="`Open in transcript, ${projectSearch.speakerLabel(s.sessionId, hit.speakerId)} at ${formatTimestamp(hit.start)}`"
                     :disabled="!opener.canOpen(s.sessionId)"
                     @click="openHit(s.sessionId, hit)"
                   >
@@ -598,8 +600,8 @@ defineExpose({ focus: () => input.value?.focus() });
             class="show-all"
             :aria-label="
               showingAll(s)
-                ? `Show fewer hits in ${project.sessionTitle(s.sessionId)}`
-                : `Show all ${s.hitCount} hits in ${project.sessionTitle(s.sessionId)}`
+                ? `Show fewer hits in ${projectSearch.sessionTitle(s.sessionId)}`
+                : `Show all ${s.hitCount} hits in ${projectSearch.sessionTitle(s.sessionId)}`
             "
             @click="toggleAll($event, s, si)"
           >

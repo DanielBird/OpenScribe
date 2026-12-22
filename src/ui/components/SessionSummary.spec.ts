@@ -13,7 +13,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
 import { makeProjectFile } from '../../testing/projectSeed';
-import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
+import { makeProjectSession, makeSessionText, openForTest } from '../../testing/projectSessions';
 import { makeSummaryReply } from '../../testing/summary';
 import { makeDoc } from '../../testing/transcriptDoc';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
@@ -142,7 +142,7 @@ describe('SessionSummary', () => {
   ) {
     const text = options.text ?? sessionText();
     const project = useProjectStore();
-    project.project ??= makeProjectFile();
+    if (!project.project) openForTest(project, makeProjectFile());
     const withSummary = options.summary ?? true;
     project.sessions = [
       makeProjectSession(
@@ -370,7 +370,7 @@ describe('SessionSummary', () => {
 
   it('out of date: Dismiss hides the notice until the next edit, and Regenerate moves to the details', async () => {
     const { project, text } = show({ status: 'stale' });
-    project.project = makeProjectFile();
+    openForTest(project, makeProjectFile());
     await button('Dismiss')!.trigger('click');
     expect(wrapper!.find('.status').exists()).toBe(false);
     expect(document.activeElement).toBe(wrapper!.get('h2').element);

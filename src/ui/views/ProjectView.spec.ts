@@ -5,7 +5,12 @@ import { PROJECT_MESSAGES, useProjectStore } from '../../stores/project';
 import { folderMocks, recentEntry, resetFolderMocks } from '../../testing/folderMocks';
 import { memoryFolder } from '../../testing/memoryFolder';
 import { makeChatFile, makeProjectFile, TEST_PROJECT_ID } from '../../testing/projectSeed';
-import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
+import {
+  makeProjectSession,
+  makeSessionText,
+  openForTest,
+  rememberForTest,
+} from '../../testing/projectSessions';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import ProjectView from './ProjectView.vue';
 
@@ -41,9 +46,7 @@ describe('ProjectView', () => {
   function readyProject() {
     const project = useProjectStore();
     const texts = [makeSessionText(2), makeSessionText(1)];
-    project.project = makeProjectFile();
-    project.projectName = 'Hearing at home 2026';
-    project.projectStat = { size: 1, lastModified: 1 };
+    openForTest(project, makeProjectFile());
     project.sessions = texts.map((t) => makeProjectSession(t));
     project.corpus = texts;
     return project;
@@ -100,7 +103,7 @@ describe('ProjectView', () => {
 
   it('reconnect: one Reconnect button with the name, Open another project and New project', async () => {
     const project = mountIn('reconnect');
-    project.projectName = 'Hearing at home 2026';
+    rememberForTest(project, 'Hearing at home 2026');
     await flushPromises();
     expect(buttons()).toEqual([
       'Reconnect “Hearing at home 2026”',

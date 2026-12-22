@@ -38,6 +38,21 @@ export function makeDoc(overrides: Partial<TranscriptDoc> = {}): TranscriptDoc {
   return { ...doc, ...overrides };
 }
 
+/** A doc from the fixture with its own id, recording name and date. */
+export function docAt(n: number, overrides: Partial<TranscriptDoc> = {}): TranscriptDoc {
+  const base = makeDoc();
+  return {
+    ...base,
+    id: `0000000${n}-0000-4000-8000-00000000000${n}`,
+    source: {
+      ...base.source,
+      fileName: `P0${n} interview.m4a`,
+      lastModified: Date.UTC(2026, 8, n),
+    },
+    ...overrides,
+  };
+}
+
 /** English texts for the five turns of `makeDoc()`. */
 export const TEST_TRANSLATION_TEXTS: Record<string, string> = {
   t1: 'Good afternoon and welcome to our conversation.',

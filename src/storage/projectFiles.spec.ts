@@ -180,7 +180,7 @@ describe('session files', () => {
   it('round-trips a transcript file, translation included', async () => {
     const folder = memoryFolder();
     const doc = withTranslation(makeDoc());
-    const { name, stat } = await writeTranscriptFile(folder, doc);
+    const { name, stat } = await writeTranscriptFile(folder, doc, { expected: 'new' });
     expect(name).toBe('interview--00000000.transcript.json');
     const read = await readTranscriptFile(folder, name);
     expect(read.stat).toEqual(stat);
@@ -194,7 +194,10 @@ describe('session files', () => {
 
   it('writes under a given name', async () => {
     const folder = memoryFolder();
-    const { name } = await writeTranscriptFile(folder, makeDoc(), { name: 'kept.transcript.json' });
+    const { name } = await writeTranscriptFile(folder, makeDoc(), {
+      name: 'kept.transcript.json',
+      expected: 'new',
+    });
     expect(name).toBe('kept.transcript.json');
     expect(folder.paths()).toEqual(['sessions/kept.transcript.json']);
   });
@@ -244,11 +247,11 @@ describe('session files', () => {
   });
 
   describe('the expected check', () => {
-    it('writes when expected is null and the file is new, and refuses when it exists', async () => {
+    it('writes when a new file is expected and the file is new, and refuses when it exists', async () => {
       const folder = memoryFolder();
-      const { name } = await writeTranscriptFile(folder, makeDoc(), { expected: null });
+      const { name } = await writeTranscriptFile(folder, makeDoc(), { expected: 'new' });
       await expect(
-        writeTranscriptFile(folder, makeDoc(), { name, expected: null }),
+        writeTranscriptFile(folder, makeDoc(), { name, expected: 'new' }),
       ).rejects.toMatchObject({
         kind: 'changed',
       });
@@ -256,7 +259,7 @@ describe('session files', () => {
 
     it('writes when the file still has the expected stat', async () => {
       const folder = memoryFolder();
-      const first = await writeTranscriptFile(folder, makeDoc());
+      const first = await writeTranscriptFile(folder, makeDoc(), { expected: 'new' });
       const second = await writeTranscriptFile(folder, makeDoc({ id: makeDoc().id }), {
         name: first.name,
         expected: first.stat,
@@ -266,7 +269,7 @@ describe('session files', () => {
 
     it('refuses when someone else changed or removed the file', async () => {
       const folder = memoryFolder();
-      const { name, stat } = await writeTranscriptFile(folder, makeDoc());
+      const { name, stat } = await writeTranscriptFile(folder, makeDoc(), { expected: 'new' });
       folder.put(`sessions/${name}`, 'their edit');
       await expect(
         writeTranscriptFile(folder, makeDoc(), { name, expected: stat }),
@@ -283,11 +286,13 @@ describe('session files', () => {
       expect(folder.text(`sessions/${name}`)).toBeUndefined();
     });
 
-    it('writes without a check when expected is left out', async () => {
+    it("writes over anything with 'overwrite'", async () => {
       const folder = memoryFolder();
-      const { name } = await writeTranscriptFile(folder, makeDoc());
+      const { name } = await writeTranscriptFile(folder, makeDoc(), { expected: 'new' });
       folder.put(`sessions/${name}`, 'their edit');
-      await expect(writeTranscriptFile(folder, makeDoc(), { name })).resolves.toMatchObject({
+      await expect(
+        writeTranscriptFile(folder, makeDoc(), { name, expected: 'overwrite' }),
+      ).resolves.toMatchObject({
         name,
       });
     });
@@ -301,7 +306,7 @@ describe('summary files', () => {
   it('writes a summary indented, and reads it back unchanged', async () => {
     const folder = memoryFolder();
     const file = makeSummaryFile(doc);
-    const { stat } = await writeSummaryFile(folder, file, name);
+    const { stat } = await writeSummaryFile(folder, file, name, 'new');
     expect(folder.text(summaryPath(doc))).toBe(`${JSON.stringify(file, null, 2)}\n`);
     await expect(readSummaryFile(folder, name)).resolves.toEqual({ file, stat });
   });
@@ -342,21 +347,35 @@ describe('summary files', () => {
     expect(await providerOf('f--6')).toBeUndefined();
   });
 
+  it("refuses a new file where there is one, and writes over it with 'overwrite'", async () => {
+    const folder = memoryFolder();
+    const file = makeSummaryFile(doc);
+    folder.put(`sessions/${name}`, 'their summary');
+    await expect(writeSummaryFile(folder, file, name, 'new')).rejects.toMatchObject({
+      kind: 'changed',
+      path: `sessions/${name}`,
+    });
+    expect(folder.text(`sessions/${name}`)).toBe('their summary');
+    await writeSummaryFile(folder, file, name, 'overwrite');
+    await expect(readSummaryFile(folder, name)).resolves.toMatchObject({ file });
+  });
+
   describe('a hand edit (Phase 39)', () => {
     it('writes when the file still has the expected stat, and refuses when it changed or is gone', async () => {
       const folder = memoryFolder();
       const file = makeSummaryFile(doc);
-      const first = await writeSummaryFile(folder, file, name);
-      const second = await writeSummaryFile(folder, file, name, { expected: first.stat });
+      const first = await writeSummaryFile(folder, file, name, 'new');
+      const second = await writeSummaryFile(folder, file, name, first.stat);
       expect(second.stat.lastModified).toBeGreaterThan(first.stat.lastModified);
       folder.put(`sessions/${name}`, 'their edit');
-      await expect(
-        writeSummaryFile(folder, file, name, { expected: second.stat }),
-      ).rejects.toMatchObject({ kind: 'changed', path: `sessions/${name}` });
+      await expect(writeSummaryFile(folder, file, name, second.stat)).rejects.toMatchObject({
+        kind: 'changed',
+        path: `sessions/${name}`,
+      });
       folder.remove(`sessions/${name}`);
-      await expect(
-        writeSummaryFile(folder, file, name, { expected: second.stat }),
-      ).rejects.toMatchObject({ kind: 'changed' });
+      await expect(writeSummaryFile(folder, file, name, second.stat)).rejects.toMatchObject({
+        kind: 'changed',
+      });
       expect(folder.text(`sessions/${name}`)).toBeUndefined();
     });
 
@@ -374,7 +393,7 @@ describe('summary files', () => {
       };
       const folder = memoryFolder('P', { [`sessions/${name}`]: JSON.stringify(withUnknown) });
       const { file, stat } = await readSummaryFile(folder, name);
-      await writeSummaryFile(folder, file, name, { expected: stat });
+      await writeSummaryFile(folder, file, name, stat);
       const written: unknown = JSON.parse(folder.text(`sessions/${name}`) ?? '');
       expect(written).toEqual(withUnknown);
     });

@@ -105,6 +105,19 @@ export const useTranscriptStore = defineStore('transcript', () => {
     setLink({ docId: current.id, projectId: open.id, projectName: open.name, fileName, stat });
   }
 
+  /**
+   * Whether this session is the one on Output, linked to its file in the open project. The same session can be in two
+   * projects: a link to the other one doesn't count.
+   */
+  function isOpenHere(sessionId: string): boolean {
+    const link = projectLink.value;
+    return (
+      doc.value?.id === sessionId &&
+      link?.docId === sessionId &&
+      link.projectId === project.project?.id
+    );
+  }
+
   // --- Saving -------------------------------------------------------------------------------------
 
   /** One write of `current` to its file. */
@@ -114,7 +127,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
         project.saveSessionTranscript(
           toRaw(current),
           link.fileName,
-          mode === 'check' ? link.stat : undefined,
+          mode === 'check' ? link.stat : 'overwrite',
         ),
       isOpen: () => doc.value?.id === current.id,
       isLatest: () => doc.value === current,
@@ -146,6 +159,13 @@ export const useTranscriptStore = defineStore('transcript', () => {
   async function saveToBrowser(): Promise<void> {
     const current = doc.value;
     if (current) saveFailed.value = !(await saveLastTranscript(toRaw(current)));
+  }
+
+  /** Saves any waiting change now. Throws what stopped saving to the folder: its file doesn't have every change then. */
+  async function saveToFolder(): Promise<void> {
+    await folder.flush();
+    if (folderConflict.value) throw new FolderError('changed', FOLDER_MESSAGES.changed);
+    if (folderSaveError.value) throw folderSaveError.value;
   }
 
   function scheduleSave(): void {
@@ -593,6 +613,8 @@ export const useTranscriptStore = defineStore('transcript', () => {
     clear,
     loadAutosave,
     linkToProject,
+    isOpenHere,
+    saveToFolder,
     flush: folder.flush,
     addToProject,
     openFromProject,

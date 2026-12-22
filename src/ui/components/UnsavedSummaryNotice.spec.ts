@@ -6,7 +6,7 @@ import { useNavStore } from '../../stores/nav';
 import { useProjectStore } from '../../stores/project';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { makeProjectFile, makeSummaryFile } from '../../testing/projectSeed';
-import { makeProjectSession } from '../../testing/projectSessions';
+import { makeProjectSession, openForTest } from '../../testing/projectSessions';
 import { toSessionText } from '../../domain/corpus/sessionText';
 import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
@@ -30,7 +30,7 @@ describe('UnsavedSummaryNotice', () => {
   /** A draft titled "Mine" that met a conflict when it was left. */
   async function left() {
     const project = useProjectStore();
-    project.project = makeProjectFile();
+    openForTest(project, makeProjectFile());
     project.sessions = [makeProjectSession(toSessionText(doc), [], { file: makeSummaryFile(doc) })];
     project.status = 'ready';
     const edit = useSummaryEditStore();
@@ -61,7 +61,7 @@ describe('UnsavedSummaryNotice', () => {
 
   it('with another project open, says which one to open', async () => {
     const { project } = await left();
-    project.project = makeProjectFile({ id: 'other', name: 'Other' });
+    openForTest(project, makeProjectFile({ id: 'other', name: 'Other' }));
     await wrapper!.vm.$nextTick();
     expect(wrapper!.text()).toContain('Open “Hearing at home 2026” in Analyse mode');
     expect(button('Open summary')).toBeUndefined();

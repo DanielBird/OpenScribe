@@ -105,6 +105,25 @@ function changed(path: string): FolderError {
   return new FolderError('changed', FOLDER_MESSAGES.changed, path);
 }
 
+/**
+ * What a write expects of its file (audit of 21 December 2026, DES-2): that there is none yet, that it is as it was when
+ * this stat was taken, or, for **Keep mine**, that whatever is there may go. Every write says which.
+ */
+export type ExpectedFile = FileStat | 'new' | 'overwrite';
+
+/** Throws `changed` if the file at `path` isn't as `expected`. */
+export async function checkExpected(
+  folder: ProjectFolder,
+  path: string,
+  expected: ExpectedFile,
+): Promise<void> {
+  if (expected === 'overwrite') return;
+  const current = await folder.stat(path);
+  const asExpected =
+    expected === 'new' ? current === null : current !== null && sameStat(current, expected);
+  if (!asExpected) throw changed(path);
+}
+
 // --- describe-project.json ----------------------------------------------------------------------------
 
 /** `not_found` when the folder isn't a project; `invalid` when the file can't be used. */
@@ -166,8 +185,7 @@ export async function writeProject(
   project: ProjectFile,
   expected: FileStat,
 ): Promise<FileStat> {
-  const current = await folder.stat(PROJECT_FILE);
-  if (current === null || !sameStat(current, expected)) throw changed(PROJECT_FILE);
+  await checkExpected(folder, PROJECT_FILE, expected);
   return folder.writeText(PROJECT_FILE, serializeProject(project));
 }
 
@@ -222,26 +240,18 @@ export async function readTranscriptFile(
 }
 
 /**
- * Writes a transcript file, by default under the name made from the recording and the session id. `expected`:
- * leave it out for no check, `null` when the file must not exist yet, or the stat it must still have (`changed`
- * otherwise).
+ * Writes a transcript file, by default under the name made from the recording and the session id. Refuses (`changed`)
+ * if the file isn't as `expected`.
  */
 export async function writeTranscriptFile(
   folder: ProjectFolder,
   doc: TranscriptDoc,
-  opts: { name?: string; expected?: FileStat | null } = {},
+  opts: { name?: string; expected: ExpectedFile },
 ): Promise<{ name: string; stat: FileStat; savedAt: string }> {
   const name =
     opts.name ?? sessionFileName(sessionBaseName(doc.source.fileName, doc.id), 'transcript');
   const path = sessionPath(name);
-  if (opts.expected !== undefined) {
-    const current = await folder.stat(path);
-    const unchanged =
-      opts.expected === null
-        ? current === null
-        : current !== null && sameStat(current, opts.expected);
-    if (!unchanged) throw changed(path);
-  }
+  await checkExpected(folder, path, opts.expected);
   const file: SessionTranscriptFile = {
     kind: 'describe.transcript',
     schemaVersion: SESSION_TRANSCRIPT_SCHEMA_VERSION,
@@ -263,22 +273,15 @@ export async function readSummaryFile(
   return { file: parseJsonFile(SessionSummaryFileSchema, text, path), stat };
 }
 
-/**
- * Writes a summary file under `name`. A regenerated summary is written with no check: the newest one wins
- * (PROJECTS.md §5.2). A hand edit (Phase 39) passes `expected`, the stat the file must still have (`changed`
- * otherwise), so a colleague's edit or new summary isn't overwritten without a choice.
- */
+/** Writes a summary file under `name`. Refuses (`changed`) if the file isn't as `expected`. */
 export async function writeSummaryFile(
   folder: ProjectFolder,
   file: SessionSummaryFile,
   name: string,
-  opts: { expected?: FileStat } = {},
+  expected: ExpectedFile,
 ): Promise<{ name: string; stat: FileStat }> {
   const path = sessionPath(name);
-  if (opts.expected !== undefined) {
-    const current = await folder.stat(path);
-    if (current === null || !sameStat(current, opts.expected)) throw changed(path);
-  }
+  await checkExpected(folder, path, expected);
   // Indented: summaries are small.
   const stat = await folder.writeText(path, `${JSON.stringify(file, null, 2)}\n`);
   return { name, stat };

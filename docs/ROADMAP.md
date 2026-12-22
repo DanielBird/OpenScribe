@@ -127,6 +127,8 @@ src/
                                 search, Copy text, the session-file and chat-file writes
     pipeline.ts                 Add to project / Summarise / Regenerate: a queue of save → translate → summarise,
                                 Resume, Cancel, the statuses it adds (queued, running, failed)
+    sessionDocs.ts              a session's transcript read and changed in one way, open on Output or only in its file
+    sessionWork.ts              who is working on a session's summary, so the pipeline and the summary editor keep apart
     chat.ts                     the project chat: the conversation, its frozen snapshot, streaming (parsed once a
                                 frame), Stop, Try again, New chat, the notices; saving it to chats/, opening a saved
                                 one and resuming it, a copy of a colleague's (D29); /compact (D33)

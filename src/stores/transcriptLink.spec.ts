@@ -134,6 +134,27 @@ describe('the link', () => {
     expect(transcript.projectLink?.projectId).toBe(TEST_PROJECT_ID);
   });
 
+  it('a save that ends after its project was opened again is no conflict', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { project, transcript } = await openLinked(folder);
+    const release = folder.holdWrites();
+    transcript.renameSpeaker('speaker_0', 'Ingrid');
+    const saving = transcript.flush();
+    await writeStarted(folder);
+    pickNext({ ...folder, name: 'P' }); // another folder object, as the browser would give
+    await project.openProject();
+    release();
+    await saving;
+    const stat = await folder.stat(path);
+    // The rescan that follows sees the saved file.
+    await vi.waitFor(() => expect(project.sessions[0]!.transcriptFile.stat).toEqual(stat));
+    expect(transcript.folderConflict).toBe(false);
+    transcript.renameSpeaker('speaker_0', 'Anna');
+    await transcript.flush();
+    expect(transcript.folderNotice).toBeNull();
+    expect(folder.text(path)).toContain('Anna');
+  });
+
   it('Open transcript shows the session linked to its file, and remembers the link', async () => {
     const folder = memoryFolder('P', projectFiles([doc]));
     const { transcript } = await openLinked(folder);

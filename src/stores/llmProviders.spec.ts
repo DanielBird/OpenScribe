@@ -20,7 +20,7 @@ import { geminiSse } from '../testing/geminiSse';
 import { fakeLlmBridge, textTokens, type FakeLlmBridge } from '../testing/localLlmBridge';
 import { memoryFolder } from '../testing/memoryFolder';
 import { makeProjectFile, projectFiles, summaryPath } from '../testing/projectSeed';
-import { makeProjectSession, makeSessionText } from '../testing/projectSessions';
+import { makeProjectSession, makeSessionText, openForTest } from '../testing/projectSessions';
 import { summaryReplyForInput } from '../testing/summary';
 import { makeDoc, withTranslation } from '../testing/transcriptDoc';
 import { useChatStore, type ChatAssistantMessage } from './chat';
@@ -172,7 +172,7 @@ const translationOf = (doc: TranscriptDoc) =>
 function seedChat() {
   const project = useProjectStore();
   const text = makeSessionText(1);
-  project.project = makeProjectFile();
+  openForTest(project, makeProjectFile());
   project.corpus = [text];
   project.sessions = [makeProjectSession(text)];
   project.saveChat = vi.fn(async (file) => ({

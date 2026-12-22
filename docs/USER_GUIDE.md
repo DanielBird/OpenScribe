@@ -444,7 +444,8 @@ Click **Done** (or press **Escape**) when you have finished.
   **Keep mine** saves yours over it.
 - If your changes can't be saved when you leave the summary, DeScribe keeps them until you close it, and says so on every
   page. **Open summary** goes back to them, and **Discard changes** drops them. You can't edit another summary until then.
-- **Regenerate** makes a new summary and replaces your changes.
+- **Regenerate** makes a new summary and replaces your changes. If a colleague has just changed the summary, it stops and
+  loads their version first, so you can look before you try again.
 - A chat that is already open keeps the summaries it started with. It says how many sessions changed; **New chat**
   uses your corrections.
 

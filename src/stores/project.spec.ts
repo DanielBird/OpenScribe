@@ -8,7 +8,6 @@ import { toSessionText } from '../domain/corpus/sessionText';
 import type { TranscriptDoc } from '../domain/transcript';
 import { clearCorpusCache, getCachedSession, putCachedSession } from '../storage/corpusCache';
 import type { ChatFile } from '../domain/chat';
-import { makeCorpus } from '../testing/corpus';
 import {
   folderMocks as mocks,
   handleFor,
@@ -34,36 +33,20 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../testing/projectSeed';
-import { makeDoc, withTranslation } from '../testing/transcriptDoc';
+import { docAt, makeDoc, withTranslation } from '../testing/transcriptDoc';
 import {
   MAX_RECENT_PROJECTS,
   PROJECT_MESSAGES,
   REFRESH_DELAY_MS,
   RESCAN_INTERVAL_MS,
-  SEARCH_HITS_PER_SESSION,
-  SEARCH_PAGE_SESSIONS,
   useProjectStore,
 } from './project';
+import { useProjectSearchStore } from './projectSearch';
 
 // The browser side of storage/folder.ts is replaced: a "handle" here carries the MemoryFolder it opens.
 vi.mock('../storage/folder', async (importOriginal) =>
   (await import('../testing/folderMocks')).mockFolderModule(await importOriginal()),
 );
-
-/** A doc from the fixture with its own id, recording name and date. */
-function docAt(n: number, overrides: Partial<TranscriptDoc> = {}): TranscriptDoc {
-  const base = makeDoc();
-  return {
-    ...base,
-    id: `0000000${n}-0000-4000-8000-00000000000${n}`,
-    source: {
-      ...base.source,
-      fileName: `P0${n} interview.m4a`,
-      lastModified: Date.UTC(2026, 8, n),
-    },
-    ...overrides,
-  };
-}
 
 const transcriptReads = (folder: MemoryFolder) =>
   folder.reads.filter((path) => path.startsWith('sessions/'));
@@ -670,101 +653,6 @@ describe('the brief', () => {
   });
 });
 
-describe('search', () => {
-  async function corpusStore() {
-    const { docs, planted } = makeCorpus({ hours: 30, seed: 7 });
-    const folder = memoryFolder('P', projectFiles(docs));
-    return { project: await readyStore(folder), docs, planted };
-  }
-
-  it('finds the planted phrases across sessions, in English and in the original text', async () => {
-    const { project, planted } = await corpusStore();
-    expect(planted.some((p) => p.field === 'english')).toBe(true);
-    expect(planted.some((p) => p.field === 'original')).toBe(true);
-    for (const plant of planted) {
-      const outcome = project.search(`"${plant.phrase}"`);
-      expect(outcome.kind).toBe('result');
-      if (outcome.kind !== 'result') continue;
-      const session = outcome.result.sessions.find((s) => s.sessionId === plant.sessionId);
-      expect(
-        session?.hits.map((h) => h.turnId),
-        plant.phrase,
-      ).toContain(plant.turnId);
-      expect(session?.hits.find((h) => h.turnId === plant.turnId)?.field).toBe(plant.field);
-    }
-  });
-
-  it("gives a bad query's message", async () => {
-    const { project } = await corpusStore();
-    expect(project.search('"charger')).toEqual({
-      kind: 'error',
-      message: 'Close the quotation marks.',
-    });
-  });
-
-  it('pages by sessions, at most 4 hits each', async () => {
-    const { project } = await corpusStore();
-    const first = project.search('the OR die OR le');
-    if (first.kind !== 'result') throw new Error('expected a result');
-    expect(SEARCH_HITS_PER_SESSION).toBe(4);
-    expect(first.result.sessions.length).toBeLessThanOrEqual(SEARCH_PAGE_SESSIONS);
-    expect(first.result.sessions.every((s) => s.hits.length <= SEARCH_HITS_PER_SESSION)).toBe(true);
-    if (first.result.nextOffset !== null) {
-      const next = project.search('the OR die OR le', first.result.nextOffset);
-      if (next.kind !== 'result') throw new Error('expected a result');
-      expect(next.result.sessions[0]?.sessionId).not.toBe(first.result.sessions[0]?.sessionId);
-    }
-  });
-
-  it("lists every hit in one session, starting with the page's", async () => {
-    const { project } = await corpusStore();
-    const page = project.search('the OR die OR le');
-    if (page.kind !== 'result') throw new Error('expected a result');
-    const listed = page.result.sessions[0]!;
-    expect(listed.hitCount).toBeGreaterThan(SEARCH_HITS_PER_SESSION);
-    const all = project.searchSession('the OR die OR le', listed.sessionId);
-    expect(all?.sessionId).toBe(listed.sessionId);
-    expect(all?.hits).toHaveLength(listed.hitCount);
-    expect(all?.hits.slice(0, listed.hits.length)).toEqual(listed.hits);
-  });
-
-  it('lists no hits in one session for a bad query, or one that no longer finds it', async () => {
-    const { project, docs } = await corpusStore();
-    expect(project.searchSession('"charger', docs[0]!.id)).toBeNull();
-    expect(project.searchSession('zzzzqqq', docs[0]!.id)).toBeNull();
-  });
-
-  it('copies the whole English turn with its citation, saying when it was translated', async () => {
-    const translated = withTranslation(docAt(1));
-    const english = docAt(2, {
-      result: { ...makeDoc().result, languageCode: 'eng' },
-    });
-    const folder = memoryFolder('P', projectFiles([translated, english]));
-    const project = await readyStore(folder);
-    const turn = translated.turns[0]!;
-    const citation = project.citationFor(translated.id, turn.id);
-    expect(citation).toBe(
-      `"${translated.translations.en!.texts[turn.id]}" — ${translated.speakers[0]!.label}, 00:00:00, ` +
-        'P01 interview.m4a (translated from German)',
-    );
-    const englishTurn = english.turns[1]!;
-    expect(project.citationFor(english.id, englishTurn.id)).toMatch(
-      new RegExp(`^".+" — .+, 00:00:\\d\\d, P02 interview\\.m4a$`),
-    );
-    expect(project.citationFor(english.id, 'nope')).toBeNull();
-  });
-
-  it('copies the original text of a session that has no translation', async () => {
-    const folder = memoryFolder('P', projectFiles([docAt(1)]));
-    const project = await readyStore(folder);
-    const turn = docAt(1).turns[2]!;
-    expect(project.citationFor(docAt(1).id, turn.id)).toContain(
-      `"${turn.text.replace(/\s+/g, ' ').trim()}"`,
-    );
-    expect(project.citationFor(docAt(1).id, turn.id)).not.toContain('translated');
-  });
-});
-
 describe('recent projects', () => {
   const B_ID = '99999999-0000-4000-8000-000000000000';
   const A = { id: TEST_PROJECT_ID, name: 'Hearing at home 2026' };
@@ -936,6 +824,79 @@ describe('a project folder that is gone (moved or renamed)', () => {
   });
 });
 
+describe('switching projects', () => {
+  const B_ID = '99999999-2222-4333-8444-555555555555';
+  const b = () => memoryFolder('B', projectFiles([docAt(3)], { id: B_ID, name: 'B' }));
+
+  it.each(['Open project', 'a recent project'] as const)(
+    'changes the folder, the project and the status in one step (%s)',
+    async (how) => {
+      const folderB = b();
+      mocks.recent = [recentEntry(folderB, B_ID, 'B')];
+      const project = await readyStore(memoryFolder('A', projectFiles([docAt(1)])));
+      const seen: unknown[] = [];
+      const look = () => [
+        project.connection?.folder.name,
+        project.project?.name,
+        project.projectName,
+        project.sessions.length,
+      ];
+      // Sync: every step in between would show.
+      watch(
+        () => project.status,
+        (status) => seen.push([status, ...look()]),
+        { flush: 'sync' },
+      );
+      if (how === 'Open project') {
+        pickNext(folderB);
+        await project.openProject();
+      } else {
+        await project.openRecent(B_ID);
+      }
+      expect(seen).toEqual([
+        ['loading', 'B', 'B', 'B', 0],
+        ['ready', 'B', 'B', 'B', 1],
+      ]);
+    },
+  );
+
+  it("doesn't take a save in a project for one in its copy, which has the same id", async () => {
+    const original = memoryFolder('P', projectFiles([docAt(1)]));
+    const copy = memoryFolder('P - Copy', projectFiles([docAt(1)]));
+    const project = await readyStore(original);
+    const { name, stat: before } = project.sessions[0]!.transcriptFile;
+    const release = original.holdWrites();
+    const edited = docAt(1);
+    edited.turns = edited.turns.map((t, i) => (i === 0 ? { ...t, text: 'Only here.' } : t));
+    const saving = project.saveSessionTranscript(edited, name, before);
+    await vi.waitFor(() => expect(original.writes).toHaveLength(1));
+    pickNext(copy);
+    await project.openProject();
+    release();
+    const stat = await saving;
+    expect(project.project?.id).toBe(TEST_PROJECT_ID);
+    expect(project.sessions[0]!.text.turns[0]!.text).toBe(docAt(1).turns[0]!.text);
+    expect(await getCachedSession(TEST_PROJECT_ID, name, stat)).toBeNull();
+    expect(copy.writes).toEqual([]);
+  });
+
+  it('a save that ends after its project was opened again is found by a rescan', async () => {
+    const folder = memoryFolder('P', projectFiles([docAt(1)]));
+    const project = await readyStore(folder);
+    const { name, stat: before } = project.sessions[0]!.transcriptFile;
+    const release = folder.holdWrites();
+    const saving = project.saveSessionTranscript(docAt(1), name, before);
+    await vi.waitFor(() => expect(folder.writes).toHaveLength(1));
+    // Opening it again gives another folder object, as the browser's handle would.
+    pickNext({ ...folder, name: 'P' });
+    await project.openProject();
+    release();
+    const stat = await saving;
+    expect(project.sessions[0]!.transcriptFile.stat).not.toEqual(stat);
+    await vi.waitFor(() => expect(project.sessions[0]!.transcriptFile.stat).toEqual(stat));
+  });
+});
+
 describe('work that ends after its project was closed', () => {
   const other = () =>
     memoryFolder('B', {
@@ -972,9 +933,9 @@ describe('work that ends after its project was closed', () => {
   it('a save during Clear saved data brings nothing back', async () => {
     const folder = memoryFolder('P', projectFiles([docAt(1)]));
     const project = await readyStore(folder);
-    const { name } = project.sessions[0]!.transcriptFile;
+    const { name, stat: before } = project.sessions[0]!.transcriptFile;
     const release = folder.holdWrites();
-    const saving = project.saveSessionTranscript(docAt(1), name);
+    const saving = project.saveSessionTranscript(docAt(1), name, before);
     await started(folder.writes);
     await project.forget();
     release();
@@ -991,7 +952,11 @@ describe('work that ends after its project was closed', () => {
       const release = a.holdWrites();
       const save = {
         transcript: () =>
-          project.saveSessionTranscript(docAt(1), project.sessions[0]!.transcriptFile.name),
+          project.saveSessionTranscript(
+            docAt(1),
+            project.sessions[0]!.transcriptFile.name,
+            'overwrite',
+          ),
         summary: () => project.saveSessionSummary(docAt(1).id, makeSummaryFile(docAt(1))),
         chat: () => project.saveChat(makeChatFile(), null),
         brief: () => project.saveBrief('A renamed', TEST_BRIEF, project.projectStat!),
@@ -1007,6 +972,7 @@ describe('work that ends after its project was closed', () => {
       expect(project.corpus).toEqual([]);
       expect(project.chats).toEqual([]);
       expect(mocks.stored).toMatchObject({ projectName: 'B' });
+      expect(project.recentProjects.map((r) => r.name)).toEqual(['B', 'Hearing at home 2026']);
     },
   );
 
@@ -1017,6 +983,7 @@ describe('work that ends after its project was closed', () => {
     const saving = project.saveSessionTranscript(
       docAt(1),
       project.sessions[0]!.transcriptFile.name,
+      'overwrite',
     );
     const refused = expect(saving).rejects.toMatchObject({ kind: 'permission' });
     await started(a.writes);
@@ -1072,8 +1039,12 @@ describe('summaries', () => {
       summary: null,
       summaryFile: null,
     });
-    expect(project.sessionTitle(summarised.id)).toBe('Summary of P01 interview.m4a');
-    expect(project.citationFor(summarised.id, 't2')).toContain('Summary of P01 interview.m4a');
+    expect(useProjectSearchStore().sessionTitle(summarised.id)).toBe(
+      'Summary of P01 interview.m4a',
+    );
+    expect(useProjectSearchStore().citationFor(summarised.id, 't2')).toContain(
+      'Summary of P01 interview.m4a',
+    );
   });
 
   it('marks a summary out of date when the transcript changed since', async () => {
@@ -1098,86 +1069,6 @@ describe('summaries', () => {
     const saved = await project.saveBrief('P', TEST_BRIEF, project.projectStat!);
     expect(saved).toEqual({ ok: true });
     expect(project.sessions.map((s) => s.status)).toEqual(['stale', 'stale']);
-  });
-
-  describe('dismissing the out-of-date notice (D73)', () => {
-    /** Two sessions whose summaries were made from older transcripts. */
-    async function twoStale() {
-      const [a, b] = [english(1), english(2)];
-      const older = { transcriptHash: 'older text' };
-      const folder = memoryFolder('P', {
-        ...projectFiles([a, b]),
-        [summaryPath(a)]: summaryFileText(a, older),
-        [summaryPath(b)]: summaryFileText(b, older),
-      });
-      return { a, b, folder, project: await readyStore(folder) };
-    }
-
-    it('holds for that session only, also after a restart, and the summary stays out of date', async () => {
-      const { a, b, folder, project } = await twoStale();
-      expect(project.isStaleDismissed(a.id)).toBe(false);
-      project.dismissStale(a.id);
-      expect(project.isStaleDismissed(a.id)).toBe(true);
-      expect(project.isStaleDismissed(b.id)).toBe(false);
-      expect(project.session(a.id)!.status).toBe('stale');
-
-      setActivePinia(createPinia());
-      const restarted = await readyStore(folder);
-      expect(restarted.isStaleDismissed(a.id)).toBe(true);
-      expect(restarted.isStaleDismissed(b.id)).toBe(false);
-    });
-
-    it('ends when the transcript is edited again, and can be repeated', async () => {
-      const { a, folder, project } = await twoStale();
-      project.dismissStale(a.id);
-      const edited = { ...a, speakers: a.speakers.map((s) => ({ ...s, label: `${s.label}!` })) };
-      folder.put(transcriptPath(a), transcriptFileText(edited, '2026-12-01T10:00:00.000Z'));
-      await project.refresh();
-      expect(project.session(a.id)!.status).toBe('stale');
-      expect(project.isStaleDismissed(a.id)).toBe(false);
-      project.dismissStale(a.id);
-      expect(project.isStaleDismissed(a.id)).toBe(true);
-    });
-
-    it('ends when the brief is edited', async () => {
-      const { a, project } = await twoStale();
-      project.dismissStale(a.id);
-      await project.saveBrief('P', TEST_BRIEF, project.projectStat!);
-      expect(project.isStaleDismissed(a.id)).toBe(false);
-    });
-
-    it('does not carry over to a newer summary', async () => {
-      const { a, folder, project } = await twoStale();
-      project.dismissStale(a.id);
-      folder.put(
-        summaryPath(a),
-        summaryFileText(a, { transcriptHash: 'other', createdAt: '2026-12-01T10:00:00.000Z' }),
-      );
-      await project.refresh();
-      expect(project.session(a.id)!.status).toBe('stale');
-      expect(project.isStaleDismissed(a.id)).toBe(false);
-    });
-
-    it('keeps a dismissal made in another window', async () => {
-      const { a, b, folder, project } = await twoStale();
-      setActivePinia(createPinia());
-      const other = await readyStore(folder);
-      other.dismissStale(b.id);
-      project.dismissStale(a.id);
-      setActivePinia(createPinia());
-      const restarted = await readyStore(folder);
-      expect(restarted.isStaleDismissed(a.id)).toBe(true);
-      expect(restarted.isStaleDismissed(b.id)).toBe(true);
-    });
-
-    it('is forgotten with the saved data', async () => {
-      const { a, folder, project } = await twoStale();
-      project.dismissStale(a.id);
-      await project.forget();
-      expect(localStorage.getItem('describe.v1.dismissedStale')).toBeNull();
-      setActivePinia(createPinia());
-      expect((await readyStore(folder)).isStaleDismissed(a.id)).toBe(false);
-    });
   });
 
   it('is up to date when it was made with the current brief', async () => {
@@ -1289,7 +1180,7 @@ describe('summaries', () => {
       await expect(
         project.saveEditedSummary(doc.id, summary!, summaryFile!.stat),
       ).rejects.toMatchObject({ kind: 'changed' });
-      await project.saveEditedSummary(doc.id, summary!);
+      await project.saveEditedSummary(doc.id, summary!, 'overwrite');
       expect(JSON.parse(folder.text(summaryPath(doc))!)).toEqual(summary);
     });
 
@@ -1380,14 +1271,16 @@ describe('session files', () => {
     };
     const stat = await project.saveSessionTranscript(edited, file.name, file.stat);
     expect(project.sessions[0]).toMatchObject({ status: 'stale', transcriptFile: { stat } });
-    expect(project.speakerLabel(doc.id, 'speaker_0')).toBe('Interviewer');
+    expect(useProjectSearchStore().speakerLabel(doc.id, 'speaker_0')).toBe('Interviewer');
 
     // Someone else wrote the file since.
     folder.put(`sessions/${file.name}`, transcriptFileText(doc));
     await expect(project.saveSessionTranscript(edited, file.name, stat)).rejects.toMatchObject({
       kind: 'changed',
     });
-    await expect(project.saveSessionTranscript(edited, file.name)).resolves.toMatchObject({
+    await expect(
+      project.saveSessionTranscript(edited, file.name, 'overwrite'),
+    ).resolves.toMatchObject({
       size: expect.any(Number),
     });
     expect(JSON.parse(folder.text(`sessions/${file.name}`)!).doc.speakers[0].label).toBe(

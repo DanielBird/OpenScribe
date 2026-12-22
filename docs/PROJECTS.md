@@ -128,6 +128,8 @@ disk, and OneDrive shares it outside DeScribe.
   - Before autosaving a transcript or an edited summary (D60), DeScribe checks that the file hasn't changed since it
     was opened. If it has changed, autosave stops and the user picks **Reload** or **Keep mine**. **Reload** reads the
     file that represents the session now, which can be a conflict copy, and saving goes on there.
+  - **Regenerate** and **Summarise** replace a summary only as DeScribe last read it. If the file is new or has changed
+    since, they stop, before the request or before the save, and DeScribe reads it again (D79).
   - An edited summary that can't be saved is kept in memory when the user leaves it or opens another project, until it's
     saved or discarded.
   - DeScribe recognises OneDrive's conflict copies (`….summary-LAPTOP-123.json`: OneDrive puts the device name
@@ -487,8 +489,16 @@ src/
     corpusCache.ts IndexedDB cache of SessionText
   stores/
     nav.ts         + mode: 'home' | 'transcribe' | 'project'
-    project.ts     connection state, project file, sessions and their statuses, corpus loading, brief save
+    project.ts     connection state, loading and rescans; puts together the parts in project/:
+      openProject.ts the open project as one value (folder and project file), and what the parts may ask of the store
+      sessions.ts    sessions and their statuses, the corpus and its cache, transcript and summary files
+      grouping.ts    which of several copies stands for a session or a chat
+      chats.ts, brief.ts, recent.ts   saved chats; the brief and its conflict copies; the recent projects
+    projectSearch.ts keyword search and citations
+    staleNotice.ts the dismissed out-of-date notices (D73)
     pipeline.ts    Add to project / Summarise / Regenerate queue (save → translate → summarise)
+    sessionDocs.ts a session's current text and its translation, on Output or in its file, for the pipeline
+    sessionWork.ts who is working on a session's summary: the pipeline or the summary editor
     chat.ts        conversation, streaming state, quotes, usage, Stop / New chat
     transcript.ts  + an optional link to a project file, for saving back with the change check
   ui/

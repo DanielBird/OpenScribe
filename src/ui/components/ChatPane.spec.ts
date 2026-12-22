@@ -14,7 +14,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { askedFor } from '../../testing/llmSetup';
 import { setUpFoundry } from '../../testing/foundry';
 import { COLLEAGUE, makeChatFile, makeProjectFile } from '../../testing/projectSeed';
-import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
+import { makeProjectSession, makeSessionText, openForTest } from '../../testing/projectSessions';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import ChatPane from './ChatPane.vue';
 
@@ -71,7 +71,7 @@ describe('ChatPane', () => {
     vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
     const project = useProjectStore();
     const texts = [makeSessionText(1), makeSessionText(2)];
-    project.project = makeProjectFile();
+    openForTest(project, makeProjectFile());
     project.sessions = texts.map((t) => makeProjectSession(t));
     project.corpus = texts;
     // The folder: saves work unless a test says otherwise.
@@ -334,10 +334,10 @@ describe('ChatPane', () => {
     const project = useProjectStore();
     show();
     await box().setValue('Who charges at night?');
-    project.project = makeProjectFile({ id: '99999999-2222-4333-8444-555555555555' });
+    openForTest(project, makeProjectFile({ id: '99999999-2222-4333-8444-555555555555' }));
     await flushPromises();
     expect(box().element.value).toBe('');
-    project.project = makeProjectFile();
+    openForTest(project, makeProjectFile());
     await flushPromises();
     expect(box().element.value).toBe('Who charges at night?');
   });

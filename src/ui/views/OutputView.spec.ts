@@ -13,7 +13,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
 import { makeProjectFile, makeSummaryFile } from '../../testing/projectSeed';
-import { makeProjectSession } from '../../testing/projectSessions';
+import { makeProjectSession, openForTest } from '../../testing/projectSessions';
 import {
   makeDoc,
   TEST_TRANSLATION_TEXTS,
@@ -102,7 +102,7 @@ describe('OutputView', () => {
       await transcript.setDoc(doc);
       const project = useProjectStore();
       project.status = 'ready';
-      project.project = makeProjectFile();
+      openForTest(project, makeProjectFile());
       const session = makeProjectSession(
         toSessionText(doc),
         [],

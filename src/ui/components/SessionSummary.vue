@@ -16,6 +16,7 @@ import { formatDate, formatTimestamp, languageName } from '../../domain/transcri
 import { projectModelLabel } from '../../providers/llm/models';
 import { usePipelineStore } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
+import { useStaleNoticeStore } from '../../stores/staleNotice';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { summaryReplaceSource } from '../composables/replaceSource';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
@@ -45,6 +46,7 @@ const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ back: [] }>();
 
 const project = useProjectStore();
+const staleNotice = useStaleNoticeStore();
 const pipeline = usePipelineStore();
 const edit = useSummaryEditStore();
 const opener = useOpenTranscript();
@@ -59,7 +61,7 @@ const failure = computed(() => pipeline.failureFor(props.sessionId));
 const file = computed(() => session.value?.summary ?? null);
 /** The out-of-date notice was dismissed (D73): hidden until the transcript or the brief is edited again. */
 const staleDismissed = computed(
-  () => status.value === 'stale' && project.isStaleDismissed(props.sessionId),
+  () => status.value === 'stale' && staleNotice.isStaleDismissed(props.sessionId),
 );
 const text = computed(() => session.value?.text ?? null);
 
@@ -169,7 +171,7 @@ function summarise(): void {
 
 /** The button goes with the notice, so focus moves on: to the title or, while editing, to **Done**. */
 function dismissStale(): void {
-  project.dismissStale(props.sessionId);
+  staleNotice.dismissStale(props.sessionId);
   (editing.value ? editButton.value : heading.value)?.focus();
 }
 
