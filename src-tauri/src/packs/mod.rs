@@ -1,6 +1,7 @@
 //! The model packs the desktop app downloads when the user asks (DECISIONS.md D50, D51, D54; Phase 40, Task 3): the
 //! speech models (`speech.rs`) and Gemma (`llm.rs`). Each pack's list is a `pack.json` compiled into the exe. Both
-//! share the check of a folder (`files.rs`) and the download (`download.rs`).
+//! share the check of a folder (`files.rs`), the download (`download.rs`) and the lock that keeps two open copies of the
+//! app apart (`lock.rs`).
 //!
 //! Each pack has its own root (`Place`): `<app folder>/speech-pack/` and `<app folder>/llm-pack/`. A folder
 //! `<root>/<pack id>/` holds a pack's files and `receipt.json`, which names the pack's kind. A pack cleans up only
@@ -11,6 +12,7 @@ pub mod download;
 mod download_tests;
 pub mod files;
 pub mod llm;
+pub mod lock;
 pub mod speech;
 
 use crate::app_folder;
@@ -137,13 +139,17 @@ pub(crate) fn is_plain_name(name: &str) -> bool {
   matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
 }
 
-/// At start, off the main thread: each pack's partial files this build won't finish (D54).
+/// At start, off the main thread: each pack's partial files this build won't finish (D54). Not those of a pack that
+/// another open copy of the app has: the next start cleans up.
 pub fn clean_stale_parts_at_start() {
-  if let Some(root) = root(&speech::SPEECH) {
-    files::clean_stale_parts(&root, speech::definition());
-  }
-  if let Some(root) = root(&llm::LLM) {
-    files::clean_stale_parts(&root, llm::definition());
+  let packs: [(Option<PathBuf>, &dyn Listed); 2] =
+    [(root(&speech::SPEECH), speech::definition()), (root(&llm::LLM), llm::definition())];
+  for (root, def) in packs {
+    if let Some(root) = root.filter(|root| root.is_dir())
+      && let Ok(_lock) = lock::to_change_now(&root)
+    {
+      files::clean_stale_parts(&root, def);
+    }
   }
 }
 
@@ -169,6 +175,7 @@ pub mod testing {
   impl Drop for TempDir {
     fn drop(&mut self) {
       let _ = std::fs::remove_dir_all(&self.0);
+      let _ = std::fs::remove_file(lock::path(&self.0));
     }
   }
 

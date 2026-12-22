@@ -9,6 +9,7 @@
 use super::error::{LlmError, LlmErrorKind};
 use super::host::{Action, WorkerId, Host, Input, LoadSpec, Outcome, PageEvent};
 use super::protocol::{Device, Event, GenerateRequest, Request, WORKER_FLAG};
+use crate::packs::lock::PackLock;
 use crate::stt::power::KeepAwake;
 use crate::stt::worker::{Stopper, hidden_command};
 use std::collections::HashMap;
@@ -29,7 +30,14 @@ const EXIT_WAIT: Duration = Duration::from_secs(5);
 type OnEvent = Box<dyn FnMut(PageEvent) + Send>;
 
 enum Msg {
-  Generate { id: String, request: GenerateRequest, load: LoadSpec, on_event: OnEvent, done: SyncSender<Outcome> },
+  Generate {
+    id: String,
+    request: GenerateRequest,
+    load: LoadSpec,
+    model: Option<Arc<PackLock>>,
+    on_event: OnEvent,
+    done: SyncSender<Outcome>,
+  },
   Input(Input),
   /// `MakeWay` or `EndForRemoval`, answered once any worker it ended has exited.
   Ask(Input, SyncSender<bool>),
@@ -60,18 +68,20 @@ impl LlmHost {
   }
 
   /// Queues `request` (its id is set to `id`), loading a worker as `load` says if needed. `on_event` hears its
-  /// progress; the receiver gets its outcome once.
+  /// progress; the receiver gets its outcome once. `model` keeps other copies of the app from changing the model's file
+  /// (`packs/lock.rs`), until the request is done and any worker loaded for it has ended.
   pub fn generate(
     &self,
     id: String,
     mut request: GenerateRequest,
     load: LoadSpec,
+    model: Option<Arc<PackLock>>,
     on_event: impl FnMut(PageEvent) + Send + 'static,
   ) -> Receiver<Outcome> {
     let (done, outcome) = sync_channel(1);
     request.id = id.clone();
     let failed = done.clone();
-    if !self.send(Msg::Generate { id, request, load, on_event: Box::new(on_event), done }) {
+    if !self.send(Msg::Generate { id, request, load, model, on_event: Box::new(on_event), done }) {
       let _ = failed.send(Err(LlmError::new(LlmErrorKind::Engine, "Gemma's host has stopped")));
     }
     outcome
@@ -120,6 +130,7 @@ impl Drop for LlmHost {
 struct Sink {
   on_event: OnEvent,
   done: SyncSender<Outcome>,
+  model: Option<Arc<PackLock>>,
 }
 
 /// A worker process, as the host's thread holds it.
@@ -128,6 +139,8 @@ struct Proc {
   stopper: Option<Stopper>,
   /// Told when the process has exited and its stdout has been read.
   exited: Receiver<()>,
+  /// The model's file is mapped until the process ends.
+  _model: Option<Arc<PackLock>>,
 }
 
 impl Proc {
@@ -175,8 +188,8 @@ impl Thread {
       let mut answer = None;
       let input = match msg {
         None => Input::Tick,
-        Some(Msg::Generate { id, request, load, on_event, done }) => {
-          self.sinks.insert(id.clone(), Sink { on_event, done });
+        Some(Msg::Generate { id, request, load, model, on_event, done }) => {
+          self.sinks.insert(id.clone(), Sink { on_event, done, model });
           Input::Generate { id, request, load }
         }
         Some(Msg::Input(input)) => {
@@ -295,7 +308,9 @@ impl Thread {
       say(Input::Exited { wid, code, stderr });
       let _ = exited_tx.send(());
     });
-    let mut proc = Proc { stdin, stopper, exited };
+    // A worker is started for a request that waits, so there is one to share its lock.
+    let model = self.sinks.values().find_map(|sink| sink.model.clone());
+    let mut proc = Proc { stdin, stopper, exited, _model: model };
     proc.send(load);
     self.workers.insert(wid, proc);
   }

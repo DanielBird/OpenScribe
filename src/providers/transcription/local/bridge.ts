@@ -32,6 +32,7 @@ export const DOWNLOAD_ERROR_KINDS = [
   'gone',
   'cancelled',
   'in-use',
+  'other-window',
 ] as const;
 export type DownloadErrorKind = (typeof DOWNLOAD_ERROR_KINDS)[number];
 /** The failures a user can act on (Phase 35, Task 2). */

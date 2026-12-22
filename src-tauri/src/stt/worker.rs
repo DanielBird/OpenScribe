@@ -12,7 +12,7 @@ use super::protocol::{
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,6 +25,15 @@ const STDERR_LINES: usize = 12;
 /// card until its worker says whether the card is there (audit GPU-2). Listing took 0.23–0.44 s on the maintainer's
 /// PC.
 pub const LISTING_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long a worker that has given its result, failed or been cancelled is waited for. Exiting takes milliseconds, but a
+/// driver that hangs might not let it end, and then the app carries on without it (audit BUG-2 of 21 December 2026).
+/// With `CANCEL_CHECK`, less than a new run waits for a cancelled one (`CANCELLED_RUN_WAIT`).
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+
+/// How often a cancel is looked for while the worker says nothing. Only one that a cancel couldn't end is noticed this
+/// way: otherwise its stdout closes at once.
+const CANCEL_CHECK: Duration = Duration::from_millis(250);
 
 /// Listing the graphics cards took longer than `LISTING_TIMEOUT`: a driver that hangs while listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,11 +218,12 @@ fn devices_in(stdout: impl std::io::Read) -> Vec<GpuDevice> {
     .unwrap_or_default()
 }
 
-/// Runs `job` in a worker, calling `on_event` for each `Started` and `Progress` event. Blocks until the worker exits,
-/// except when listing the job's card hangs (audit GPU-2): that worker is ended and not waited for, as the probe isn't.
-pub fn run(job: &Job, running: &Running, on_event: impl FnMut(&Event)) -> Result<Finished, SttError> {
+/// Runs `job` in a worker, which is `exe`: the app, or in a test the app it built. Calls `on_event` for each `Started` and
+/// `Progress` event. Blocks until the worker exits, or for `EXIT_WAIT` after it said how it ended or was cancelled. When
+/// listing the job's card hangs (audit GPU-2), the worker is ended and not waited for, as the probe isn't.
+pub fn run(exe: &Path, job: &Job, running: &Running, on_event: impl FnMut(&Event)) -> Result<Finished, SttError> {
   let request = Request {
-    exe: &this_exe()?,
+    exe,
     args: &[],
     line: serde_json::to_string(job).unwrap_or_default(),
     recording: &job.recording,
@@ -229,7 +239,7 @@ pub fn run(job: &Job, running: &Running, on_event: impl FnMut(&Event)) -> Result
 }
 
 /// Converts a recording for Microsoft Foundry in a worker, which is `exe`: the app, or in a test the app it built.
-/// Calls `on_event` as `run` does, and blocks until the worker exits.
+/// Calls `on_event` and blocks as `run` does.
 pub fn convert(
   exe: &Path,
   job: &ConvertJob,
@@ -267,7 +277,7 @@ struct Request<'a> {
   on_a_card: bool,
 }
 
-/// Starts a worker for `request` and listens to it until it ends. With how it ended, its peak memory.
+/// Starts a worker for `request` and listens until it says how it ended, or exits. With that, its peak memory.
 fn ask(
   request: &Request,
   running: &Running,
@@ -314,13 +324,18 @@ fn ask(
     }
     return Ok((Ending::ListingHung, None));
   }
-  let status = child.wait();
+  let status = exit_within(&mut child, EXIT_WAIT);
   #[cfg(windows)]
   let peak = native::peak_working_set(&child);
   #[cfg(not(windows))]
   let peak = None;
+  if status.is_none() {
+    // It has nothing more to say, but won't exit: ended if it can be, and neither it nor its stderr is waited for.
+    running.end();
+    let _ = child.kill();
+  }
   running.release();
-  if let Some(thread) = stderr_thread {
+  if let Some(thread) = stderr_thread.filter(|_| status.is_some()) {
     let _ = thread.join();
   }
 
@@ -331,10 +346,22 @@ fn ask(
     Some(Ok(ending)) => Ok((ending, peak)),
     Some(Err(error)) => Err(error),
     None => {
-      let code = status.ok().and_then(|s| s.code());
+      let code = status.and_then(|s| s.code());
       let tail = stderr_tail.lock().map(|t| t.join("\n")).unwrap_or_default();
       let error = crashed(code, &tail, request.recording);
       Err(if request.on_a_card { on_a_card(error) } else { error })
+    }
+  }
+}
+
+/// How `child` exited, if it does within `wait`.
+fn exit_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
+  let until = Instant::now() + wait;
+  loop {
+    match child.try_wait() {
+      Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+      Ok(status) => return status,
+      Err(_) => return None,
     }
   }
 }
@@ -363,9 +390,10 @@ fn lines_of(stdout: impl std::io::Read + Send + 'static) -> Receiver<String> {
   lines
 }
 
-/// Reads the worker's events until its stdout closes, calling `on_event` for each `Started` and `Progress` event.
-/// Returns how the run ended, if the worker said. On `Failed` it ends the worker at once: the worker would otherwise
-/// exit only once its other threads have worked through their queues (`run.rs`). `DeviceMissing` ends it too.
+/// Reads the worker's events, calling `on_event` for each `Started` and `Progress` event, until the worker says how the
+/// run ended, which is returned at once: whatever the worker does afterwards can't hold it up. `None` if its stdout closes
+/// first, or the run is cancelled. On `Failed` it ends the worker, which would otherwise exit only once its other threads
+/// have worked through their queues (`run.rs`). `DeviceMissing` ends it too. After a result it is left to exit by itself.
 ///
 /// With a `deadline`, the worker must say `DeviceFound` (or `DeviceMissing`) by then. If it hasn't, listing the cards
 /// has hung: the worker is ended, and the run ends with `ListingHung` without waiting for its stdout (audit GPU-2).
@@ -375,26 +403,21 @@ fn read_events(
   mut deadline: Option<Instant>,
   mut on_event: impl FnMut(&Event),
 ) -> Option<Result<Ending, SttError>> {
-  let mut outcome = None;
-  loop {
-    let line = match deadline {
-      None => match lines.recv() {
-        Ok(line) => line,
-        Err(_) => break,
-      },
-      Some(at) => match lines.recv_timeout(at.saturating_duration_since(Instant::now())) {
-        Ok(line) => line,
-        Err(RecvTimeoutError::Timeout) => {
-          running.end();
-          return Some(Ok(Ending::ListingHung));
-        }
-        Err(RecvTimeoutError::Disconnected) => break,
-      },
+  while !running.is_cancelled() {
+    let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+    let line = match lines.recv_timeout(left.unwrap_or(CANCEL_CHECK).min(CANCEL_CHECK)) {
+      Ok(line) => line,
+      Err(RecvTimeoutError::Disconnected) => return None,
+      Err(RecvTimeoutError::Timeout) if deadline.is_some_and(|at| Instant::now() >= at) => {
+        running.end();
+        return Some(Ok(Ending::ListingHung));
+      }
+      Err(RecvTimeoutError::Timeout) => continue,
     };
     match Event::from_line(&line) {
       Some(Event::DeviceFound) => deadline = None,
-      Some(Event::Done(result)) => outcome = Some(Ok(Ending::Done(result))),
-      Some(Event::Converted(converted)) => outcome = Some(Ok(Ending::Converted(converted))),
+      Some(Event::Done(result)) => return Some(Ok(Ending::Done(result))),
+      Some(Event::Converted(converted)) => return Some(Ok(Ending::Converted(converted))),
       Some(Event::Failed { kind, detail }) => {
         running.end();
         return Some(Err(SttError::new(kind, detail)));
@@ -407,7 +430,7 @@ fn read_events(
       None => {}
     }
   }
-  outcome
+  None
 }
 
 /// The error for a worker that exited without saying why.
@@ -585,6 +608,26 @@ mod tests {
     assert_eq!(seen, vec![Event::Started { duration_sec: None }], "device-found isn't passed on");
   }
 
+  /// Audit BUG-2 of 21 December 2026: a worker that a driver won't let end keeps its stdout open.
+  #[test]
+  fn a_worker_that_wont_exit_holds_up_neither_its_result_nor_a_cancel() {
+    let (still_open, lines) = std::sync::mpsc::channel::<String>();
+    still_open.send(Event::Done(result()).to_line()).unwrap();
+    assert!(matches!(read_events(&lines, &Running::default(), None, |_| {}), Some(Ok(Ending::Done(_)))));
+
+    let running = Arc::new(Running::default());
+    let cancelling = Arc::clone(&running);
+    std::thread::spawn(move || {
+      std::thread::sleep(Duration::from_millis(50));
+      cancelling.cancel();
+    });
+    let started = Instant::now();
+    assert!(read_events(&lines, &running, None, |_| {}).is_none());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // So Start again finds the place free.
+    assert!(EXIT_WAIT + CANCEL_CHECK < super::super::CANCELLED_RUN_WAIT);
+  }
+
   #[test]
   fn a_card_found_missing_before_the_deadline_is_missing() {
     let lines = says_after(Duration::from_millis(20), vec![Event::DeviceMissing { reason: "x".into() }]);
@@ -617,8 +660,6 @@ mod tests {
     use super::super::*;
     use super::stdout_of;
     use std::os::windows::io::AsHandle;
-    use std::process::{Child, ExitStatus};
-    use std::time::{Duration, Instant};
 
     /// A process that would run for half a minute.
     fn long_child() -> Child {
@@ -635,17 +676,6 @@ mod tests {
       Some(Stopper::Process(child.as_handle().try_clone_to_owned().unwrap()))
     }
 
-    fn ended_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
-      let start = Instant::now();
-      while start.elapsed() < wait {
-        if let Some(status) = child.try_wait().unwrap() {
-          return Some(status);
-        }
-        std::thread::sleep(Duration::from_millis(20));
-      }
-      None
-    }
-
     #[test]
     fn cancel_ends_a_worker_through_its_job() {
       let mut child = long_child();
@@ -654,7 +684,7 @@ mod tests {
       assert!(matches!(stopper, Some(Stopper::Job(_))));
       running.hold(stopper);
       running.cancel();
-      assert_eq!(ended_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
+      assert_eq!(exit_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
       running.release();
     }
 
@@ -665,7 +695,7 @@ mod tests {
       assert!(running.hold(its_process(&child)));
       assert!(child.try_wait().unwrap().is_none());
       running.cancel();
-      assert_eq!(ended_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
+      assert_eq!(exit_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
       running.release();
     }
 
@@ -675,7 +705,7 @@ mod tests {
       let running = Running::default();
       running.cancel();
       running.hold(its_process(&child));
-      assert!(ended_within(&mut child, Duration::from_secs(5)).is_some());
+      assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
       running.release();
     }
 
@@ -694,7 +724,7 @@ mod tests {
       let outcome = read_events(&stdout, &running, None, |_| seen += 1);
       assert!(matches!(outcome, Some(Err(SttError { kind: SttErrorKind::Unreadable, .. }))));
       assert_eq!(seen, 2);
-      assert!(ended_within(&mut child, Duration::from_secs(5)).is_some());
+      assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
       assert!(!running.is_cancelled());
       running.release();
     }
@@ -712,7 +742,7 @@ mod tests {
       let outcome = read_events(&stdout, &running, None, |_| seen += 1);
       assert!(matches!(&outcome, Some(Ok(Ending::DeviceMissing(r))) if r == reason), "audit GPU-3: {outcome:?}");
       assert_eq!(seen, 0);
-      assert!(ended_within(&mut child, Duration::from_secs(5)).is_some());
+      assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
       assert!(!running.is_cancelled());
       running.release();
     }
@@ -726,7 +756,7 @@ mod tests {
       let (_still_open, lines) = std::sync::mpsc::channel::<String>();
       let outcome = read_events(&lines, &running, Some(Instant::now() + Duration::from_millis(50)), |_| {});
       assert!(matches!(outcome, Some(Ok(Ending::ListingHung))), "{outcome:?}");
-      assert!(ended_within(&mut child, Duration::from_secs(5)).is_some());
+      assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
       assert!(!running.is_cancelled());
       running.release();
     }
@@ -738,7 +768,7 @@ mod tests {
       running.hold(its_process(&child));
       let stdout = stdout_of(&[Event::Started { duration_sec: None }, Event::Progress { done_sec: 1.0 }]);
       assert!(read_events(&stdout, &running, None, |_| {}).is_none());
-      assert!(ended_within(&mut child, Duration::from_millis(300)).is_none());
+      assert!(exit_within(&mut child, Duration::from_millis(300)).is_none());
       running.release();
       let _ = child.kill();
       let _ = child.wait();
@@ -752,7 +782,7 @@ mod tests {
       running.release();
       running.cancel();
       assert!(running.is_cancelled());
-      assert!(ended_within(&mut child, Duration::from_millis(300)).is_none());
+      assert!(exit_within(&mut child, Duration::from_millis(300)).is_none());
       let _ = child.kill();
       let _ = child.wait();
     }

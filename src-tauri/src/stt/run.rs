@@ -161,17 +161,7 @@ pub fn main() -> i32 {
       }
     },
   };
-  match transcribe(&job, gpu, &mut emitter) {
-    Ok(result) => {
-      emitter.emit(&Event::Done(result));
-      0
-    }
-    Err((kind, detail)) => {
-      let detail = clean(&detail, &job);
-      emitter.emit(&Event::Failed { kind, detail });
-      1
-    }
-  }
+  transcribe(&job, gpu, &mut emitter)
 }
 
 /// The worker's job, from the app, on stdin. For timing runs by hand (pinrun doesn't pass stdin on): `--job <file>`.
@@ -278,12 +268,32 @@ impl Loading {
   }
 }
 
-/// Transcribes `job` on the processor (`gpu` -1) or the card `gpu` counts to, both models alike.
-fn transcribe<W: Write>(job: &Job, gpu: i32, emitter: &mut Emitter<W>) -> Result<WorkerResult, (SttErrorKind, String)> {
+type Finished = Result<WorkerResult, (SttErrorKind, String)>;
+
+/// Tells the app how the run ended, and returns the exit code.
+fn say<W: Write>(finished: Finished, job: &Job, emitter: &mut Emitter<W>) -> i32 {
+  match finished {
+    Ok(result) => {
+      emitter.emit(&Event::Done(result));
+      0
+    }
+    Err((kind, detail)) => {
+      emitter.emit(&Event::Failed { kind, detail: clean(&detail, job) });
+      1
+    }
+  }
+}
+
+/// Transcribes `job` on the processor (`gpu` -1) or the card `gpu` counts to, both models alike. Tells the app how it
+/// ended, and returns the exit code.
+fn transcribe<W: Write>(job: &Job, gpu: i32, emitter: &mut Emitter<W>) -> i32 {
   let started = Instant::now();
   // On a card this is the Vulkan engine, which the processor's engine can stand in for.
   let unloadable = if gpu == PROCESSOR { SttErrorKind::Engine } else { SttErrorKind::Gpu };
-  let api = Api::load(&job.runtime_dir).map_err(|e| (unloadable, e))?;
+  let api = match Api::load(&job.runtime_dir) {
+    Ok(api) => api,
+    Err(error) => return say(Err((unloadable, error)), job, emitter),
+  };
   let ran_on = match job.device.as_ref().filter(|_| gpu != PROCESSOR) {
     Some(device) => RanOn { threads: None, device: Some(device.clone()) },
     None => RanOn {
@@ -291,34 +301,46 @@ fn transcribe<W: Write>(job: &Job, gpu: i32, emitter: &mut Emitter<W>) -> Result
       device: None,
     },
   };
-  let (to_main, messages) = channel::<Msg>();
   let (to_words, words_in) = sync_channel::<Block>(QUEUE);
   let (to_speakers, speakers_in) = sync_channel::<Block>(QUEUE);
 
   let loading = Loading { gpu, lock: Mutex::new(()) };
 
-  std::thread::scope(|scope| {
-    let (api, loading) = (&api, &loading);
+  let (api, loading) = (&api, &loading);
+  run_threads(job, emitter, started, ran_on, |scope, to_main| {
     let tx = to_main.clone();
     scope.spawn(move || decoder_thread(&job.recording, to_words, to_speakers, tx));
     let tx = to_main.clone();
     scope.spawn(move || words_thread(api, &job.words_model, loading, words_in, tx, started));
-    let tx = to_main.clone();
-    scope.spawn(move || speakers_thread(api, &job.speakers_model, loading, speakers_in, tx, started));
-    drop(to_main);
-    collect(messages, emitter, started, ran_on)
+    scope.spawn(move || speakers_thread(api, &job.speakers_model, loading, speakers_in, to_main, started));
   })
 }
 
-/// Turns the threads' messages into events, and their results into the worker's. Returns at the first failure, but
-/// `transcribe`'s scope still waits for the other threads to work through their queues, so the app ends the worker
-/// as soon as it reads `Failed` (`worker.rs`).
+/// Runs the threads that `start` spawns, each with a sender, and says how the run ended as soon as `collect` knows. Only
+/// then does the scope wait for the threads, which may still have queues to work through after a failure, or a model to
+/// free that a driver won't let go of. The app doesn't wait for that: it ends the worker (`worker.rs`; audit BUG-1 and
+/// BUG-2 of 21 December 2026).
+fn run_threads<'env, W: Write>(
+  job: &Job,
+  emitter: &mut Emitter<W>,
+  started: Instant,
+  ran_on: RanOn,
+  start: impl for<'scope> FnOnce(&'scope std::thread::Scope<'scope, 'env>, Sender<Msg>),
+) -> i32 {
+  std::thread::scope(|scope| {
+    let (to_main, messages) = channel::<Msg>();
+    start(scope, to_main);
+    say(collect(messages, emitter, started, ran_on), job, emitter)
+  })
+}
+
+/// Turns the threads' messages into events, and their results into the worker's. Returns at the first failure.
 fn collect<W: Write>(
   messages: Receiver<Msg>,
   emitter: &mut Emitter<W>,
   started: Instant,
   ran_on: RanOn,
-) -> Result<WorkerResult, (SttErrorKind, String)> {
+) -> Finished {
   let (mut words_at, mut speakers_at, mut reported) = (0.0f64, 0.0f64, Instant::now() - PROGRESS_EVERY);
   let (mut decoded, mut words, mut speakers) = (None, None, None);
   for message in messages {
@@ -555,6 +577,64 @@ mod tests {
     assert_eq!(fake_card_missing(&job(on("RTX", 0)), &[]), Some("the Vulkan engine found no graphics card".into()));
   }
 
+  /// The worker's stdout, which tells a thread each line as it is written.
+  struct Told(Sender<String>);
+
+  impl Write for Told {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+      let _ = self.0.send(String::from_utf8_lossy(buf).into_owned());
+      Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+      Ok(())
+    }
+  }
+
+  /// Runs a thread that sends `messages` beside one that is busy until the app has been told `said`. Whether it was
+  /// told in time, and the exit code.
+  fn told_while_a_thread_is_busy(messages: Vec<Msg>, said: &'static str) -> (bool, i32) {
+    let job = Job {
+      recording: "a.wav".into(),
+      runtime_dir: "r".into(),
+      words_model: "w".into(),
+      speakers_model: "s".into(),
+      fake: None,
+      device: None,
+    };
+    let (written, lines) = channel();
+    let (told, was_told) = channel();
+    let code = run_threads(&job, &mut Emitter(Told(written)), Instant::now(), RanOn { threads: None, device: None }, |scope, tx| {
+      let busy = tx.clone();
+      scope.spawn(move || {
+        let mut text = String::new();
+        while !text.contains(said) {
+          match lines.recv_timeout(Duration::from_secs(5)) {
+            Ok(more) => text.push_str(&more),
+            Err(_) => break,
+          }
+        }
+        let _ = told.send(text.contains(said));
+        drop(busy);
+      });
+      scope.spawn(move || messages.into_iter().for_each(|m| _ = tx.send(m)));
+    });
+    (was_told.recv().unwrap(), code)
+  }
+
+  /// Audit BUG-1 and BUG-2 of 21 December 2026: how the run ended is said before the other threads are waited for.
+  #[test]
+  fn the_app_is_told_at_once_how_a_run_ended() {
+    let failed = vec![Msg::Failed(SttErrorKind::Unreadable, "x".into())];
+    assert_eq!(told_while_a_thread_is_busy(failed, "\"failed\""), (true, 1));
+    let done = vec![
+      Msg::Decoded { seconds: 5.0, decode_sec: 0.1 },
+      Msg::Words { words: vec![], languages: vec![], seconds: 1.0 },
+      Msg::Speakers { segments: vec![], seconds: 1.0 },
+    ];
+    assert_eq!(told_while_a_thread_is_busy(done, "\"done\""), (true, 0));
+  }
+
   /// Audit GPU-3: an engine that won't load says why, without its folder, so a run's record can tell it from a card
   /// that isn't there.
   #[test]
@@ -698,9 +778,10 @@ mod tests {
       None => PROCESSOR,
     };
     let job = Job { recording, runtime_dir, words_model, speakers_model, fake: None, device };
-    let result = transcribe(&job, gpu, &mut Emitter(Vec::new()));
-    assert!(result.is_ok(), "{:?}", result.err().map(|(kind, detail)| (kind, clean(&detail, &job))));
-    let result = result.unwrap();
+    let mut emitter = Emitter(Vec::new());
+    transcribe(&job, gpu, &mut emitter);
+    let said = String::from_utf8(emitter.0).unwrap();
+    let Some(Event::Done(result)) = said.lines().last().and_then(Event::from_line) else { panic!("no result: {said}") };
     assert_eq!(result.duration_sec.round(), 5.0);
     result
   }

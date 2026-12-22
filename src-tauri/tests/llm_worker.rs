@@ -5,6 +5,7 @@ use describe_lib::llm::error::LlmErrorKind;
 use describe_lib::llm::host::{LoadSpec, Outcome, PageEvent};
 use describe_lib::llm::protocol::{Device, GenerateRequest, Sampling, Segment};
 use describe_lib::llm::worker::LlmHost;
+use describe_lib::packs::lock::{self, LockError};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -37,7 +38,7 @@ type Events = Arc<Mutex<Vec<PageEvent>>>;
 fn ask(host: &LlmHost, id: &str, script: &str) -> (Receiver<Outcome>, Events) {
   let events: Events = Arc::default();
   let heard = Arc::clone(&events);
-  let outcome = host.generate(id.into(), request(), load(script), move |e| heard.lock().unwrap().push(e));
+  let outcome = host.generate(id.into(), request(), load(script), None, move |e| heard.lock().unwrap().push(e));
   (outcome, events)
 }
 
@@ -134,4 +135,24 @@ fn a_transcription_on_its_card_ends_an_idle_worker() {
   let (outcome, _) = ask(&host, "b", "fake-structured.json");
   assert!(wait(&outcome).expect("a reply").timings.loaded_now);
   assert!(host.end_for_removal(), "idle: Remove may go on");
+}
+
+/// Audit BUG-3 of 21 December 2026: the model's file is mapped as long as the worker lives, so another open copy of the app
+/// can't change it until then. The lock is per file handle, so this process can stand in for the other copy.
+#[test]
+fn a_loaded_model_keeps_its_pack_locked_until_the_worker_ends() {
+  let root = std::env::temp_dir().join(format!("describe-llm-lock-{}", std::process::id()));
+  let host = host(Duration::from_secs(600));
+  let model = lock::to_use(&root).unwrap();
+  let outcome = host.generate("a".into(), request(), load("fake-structured.json"), Some(Arc::new(model)), |_| {});
+  wait(&outcome).expect("a reply");
+  assert!(!host.is_busy());
+  let held = lock::to_change(&root);
+  let ended = host.end_for_removal();
+  let free = lock::to_change(&root);
+  let ok = free.is_ok();
+  drop(free);
+  let _ = std::fs::remove_file(root.with_extension("lock"));
+  assert!(matches!(held, Err(LockError::Held)), "the idle worker has the file");
+  assert!(ended && ok);
 }

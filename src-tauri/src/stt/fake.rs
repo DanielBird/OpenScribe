@@ -37,6 +37,9 @@ pub struct Script {
   /// processor the script runs as if it weren't there, so **Try on the processor** works.
   #[serde(default)]
   pub card_failure: Option<Failure>,
+  /// Go on this long after the result or the failure, as a worker does whose driver hangs while it frees the models.
+  #[serde(default)]
+  pub linger_ms: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,6 +100,7 @@ fn play<W: Write>(script: Script, device: Option<&Device>, emitter: &mut Emitter
   };
   if let Some(failure) = failure {
     emitter.emit(&Event::Failed { kind: failure.kind, detail: failure.detail });
+    std::thread::sleep(Duration::from_millis(script.linger_ms));
     return 1;
   }
   let total_sec = started.elapsed().as_secs_f64();
@@ -114,6 +118,7 @@ fn play<W: Write>(script: Script, device: Option<&Device>, emitter: &mut Emitter
       device: device.cloned(),
     },
   }));
+  std::thread::sleep(Duration::from_millis(script.linger_ms));
   0
 }
 

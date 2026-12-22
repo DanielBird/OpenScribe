@@ -120,6 +120,11 @@ describe('the Gemma store (Phase 40)', () => {
     bridge.removeFails = new SpeechPackError('in-use', 'a request runs');
     await expect(store.remove()).resolves.toBe('failed');
     expect(store.error?.userMessage).toBe('Wait for Gemma to finish, then try again.');
+    bridge.removeFails = new SpeechPackError('other-window', 'held');
+    await store.remove();
+    expect(store.error?.userMessage).toBe(
+      'Another DeScribe window is using Gemma. Close it, then try again.',
+    );
     bridge.removeFails = new SpeechPackError('write', 'access denied');
     await store.remove();
     expect(store.error?.userMessage).toContain("couldn't remove Gemma");

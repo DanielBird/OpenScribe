@@ -250,6 +250,8 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
     again** sits where **Cancel** was, so a new `stt_start` waits up to 3 s for a cancelled run to leave. A run that
     wasn't cancelled is refused with `busy` at once.
   - The place is freed by a guard's `Drop`, so a panic can't leave it held.
+  - A worker that a hung driver keeps from exiting is let go of 2 s after its result, its failure or a cancel
+    (`EXIT_WAIT` in `stt/worker.rs`; AUDIT-2026-12-21, BUG-2). The worker says how the run ended before it frees the models.
 - **The recording:** Rust chooses it (the dialog, or a native drop) and posts the page a read-only file handle with
   `PostWebMessageAsJsonWithAdditionalObjects`. The page calls `getFile()` (`src/desktop/recordings.ts`). The other way
   round fails: wry's message handler runs first and stops WebView2 calling later ones for any non-string message
@@ -316,12 +318,16 @@ DECISIONS.md D54; the downloader as built and the S checks in [local-stt.md](loc
   | Command | What it does |
   |---|---|
   | `stt_status` | Also `downloading`, with `receivedBytes` and `totalBytes`, while a download runs |
-  | `stt_download { downloadId, onProgress }` | Downloads the files `pack.json` lists, progress on the channel; fails with a kind (`blocked`, `offline`, `busy`, `disk`, `write`, `mismatch`, `gone`, `cancelled`, `in-use`) and a detail |
+  | `stt_download { downloadId, onProgress }` | Downloads the files `pack.json` lists, progress on the channel; fails with a kind (`blocked`, `offline`, `busy`, `disk`, `write`, `mismatch`, `gone`, `cancelled`, `in-use`, `other-window`) and a detail |
   | `stt_download_cancel { downloadId }` | Stops that download; the `.part` file is kept. One that comes before the download begins is kept, as for `stt_cancel` |
   | `stt_remove_models` | Deletes the models, their parts and receipts, and older packs' folders |
 
   None takes a URL, a host or a folder. A run, a download and a removal refuse each other (`in-use`, or
   `downloading` for `stt_start`).
+- **Two open copies of the app** share the models, so each pack has a lock between them (`packs/lock.rs`; AUDIT-2026-12-21,
+  BUG-3): Windows' lock on `speech-pack.lock` or `llm-pack.lock`, beside the pack's folder. A download or a removal has
+  the pack to itself (`other-window` if it can't). A run, and Gemma's worker for as long as it lives, share it; they are
+  refused with `downloading` or `not-ready` while another copy changes the pack. The files are empty and stay.
 - **Where the models live:** `%LOCALAPPDATA%\Packages\<family name>\LocalCache\speech-pack\<pack id>\` installed
   (removed on uninstall, kept across updates: Phase 33's D7); `%LOCALAPPDATA%\io.github.danielbird.describe\speech-pack\`
   unpackaged. `receipt.json` beside the files remembers their hashes.
@@ -391,6 +397,7 @@ DECISIONS.md D58; the engines and the numbers in [local-stt.md](local-stt.md#as-
 
   The fake script's `cardFailure` (a kind, such as `gpu`) ends a run on a card with that failure, as given; on the
   processor the script runs as usual. `fixtures/local-stt/fake-gpu.json` is `fake-run.json` with `cardFailure: gpu`.
+  Its `lingerMs` keeps the worker running that long after its result or failure, as a hung driver would.
 
   **Which failures are the card's (`gpu`):** in a run on a card, the worker gives `gpu` for the models' failures
   (loading, recognising, out of memory) and for the Vulkan engine not loading. The app adds a worker that dies without
@@ -429,7 +436,7 @@ DECISIONS.md D63, D64; the file, the engine, the worker, placement and the numbe
   | `llm_status` | `missing`, `downloading`, `ready`, or `unusable` (`cpu`, `damaged`, `outdated`), with the pack's info |
   | `llm_download { downloadId, onProgress }` | Downloads the file `llm-pack/pack.json` lists, as `stt_download` does (D54), with 1 GB to spare checked first |
   | `llm_download_cancel { downloadId }` | Stops that download; the `.part` file is kept |
-  | `llm_remove_model` | Ends an idle worker, then deletes the file, its part and receipt; `in-use` while a request runs or waits |
+  | `llm_remove_model` | Ends an idle worker, then deletes the file, its part and receipt; `in-use` while a request runs or waits, `other-window` while another copy of the app has Gemma |
   | `llm_generate { requestId, device, request, onEvent }` | Queues one request; starts the worker on the first; events `waiting`, `loading`, `prompt`, `token` |
   | `llm_cancel { requestId }` | Drops a waiting request, or cancels the running one (the worker is ended if it hasn't confirmed in 5 s) |
 

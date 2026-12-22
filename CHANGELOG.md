@@ -99,6 +99,14 @@ The HTML file keeps keys as before.
   and could fail every time. They now do what the session needs, and keep English you have corrected.
 - A session whose summary failed on your computer stayed marked as failed after a colleague had summarised it, and
   **Summarise all** made it again. It now shows the colleague's summary as usual.
+- **Desktop app:** if a recording had a gap in its sound, every time after the gap was too early by the gap's length when you
+  transcribed on this computer or with Microsoft Foundry. The times are now right.
+- **Desktop app:** if a graphics driver hung while you transcribed on this computer, a finished transcript could be held back,
+  and after **Cancel** you couldn't transcribe again until you restarted DeScribe. Neither waits for the driver now, and
+  errors appear sooner.
+- **Desktop app:** two open DeScribe windows could ruin each other's download of the speech models or Gemma, or remove models the
+  other was using. The second window now says that another one is using them.
+- **Desktop app:** cancelling a download of the speech models or Gemma could, very rarely, crash DeScribe.
 - **HTML file:** ticking **Remember keys** when the browser's storage was full lost the key at the next reload.
 
 ## [2.0.0] - 2026-12-15

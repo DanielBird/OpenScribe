@@ -255,6 +255,9 @@ r is the correlation of a 10 s excerpt at the best lag within ±100 ms.
 - **Audio that starts later than the file** (a video's, often) loses its wait: the reader gives only the samples. `decode.rs`
   puts silence there (Phase 42), so times match the page's player. WebM and MKV samples carry their time; for an MP4 the
   reader says 0, so `mp4.rs` reads the audio track's edit list. Checked against Edge for both.
+- **A gap inside the audio** is a jump in the samples' times and nothing else: the reader doesn't fill it, and sets no
+  stream tick flag (MP4, MKV and WebM tried). `decode.rs` puts silence in a gap of 0.1 s or more, so later times match the
+  file's, which Edge usually seeks by. Played straight through, Edge closes the gap up instead (AUDIT-2026-12-21, BUG-5).
 - **Choice: Media Foundation.**
 
 ## From the page to Rust (Task 5)
@@ -408,10 +411,12 @@ DECISIONS.md D54; the commands, folders and debug switches in [desktop.md](deskt
   - Each file to `<file>.part`; `Range: bytes=<part>-` when a part is there. A `206` must carry
     `Content-Range: bytes <part>-…/<size>`, else the part is dropped (`blocked`); a `200` starts the file again.
   - The size on offer, then the size received, then the SHA-256, and only then the file's name and its receipt entry.
+  - **Asynchronous mode since 22 December 2026** (AUDIT-2026-12-21, BUG-4): only the download's thread uses or closes a
+    handle, and Cancel wakes it. Closing a synchronous request's handle from another thread isn't allowed.
   - **A synchronous `WinHttpReadData` waits until its whole buffer is full,** so the first build's progress moved a
     megabyte at a time and Cancel kept only whole megabytes. The reader asks `WinHttpQueryDataAvailable` first and
     reads what has arrived.
-  - Cancel sets a flag and closes the request handle, so a read that waits returns at once (`cargo test`: a stalled
+  - Cancel sets a flag and wakes the thread, so a read that waits ends at once (`cargo test`: a stalled
     server, cancelled after 0.4 s).
   - Free space checked first: the files still to fetch plus 100 MB.
 - **What a detail says:** the file, the status and each hop's host (`words.gguf: HTTP 403 (huggingface.co 302 →

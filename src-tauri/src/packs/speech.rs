@@ -127,11 +127,6 @@ pub fn check(root: &Path, def: &PackDef) -> PackState {
   }
 }
 
-/// **Remove** in Settings (`files::remove`).
-pub fn remove(root: &Path, def: &PackDef) -> std::io::Result<()> {
-  files::remove(root, def)
-}
-
 #[cfg(test)]
 mod tests {
   use super::super::testing::*;

@@ -8,6 +8,9 @@
 //!   Windows' certificate store, where a company's inspecting CA lives. Revocation isn't checked
 //!   (`WINHTTP_ENABLE_SSL_REVOCATION` is never set): the work laptop's network can't answer it (D5), and the pinned
 //!   hash is the guarantee.
+//! - WinHTTP's asynchronous mode (audit BUG-4 of 21 December 2026): it works on threads of its own and says when each
+//!   step is done, and the download's thread waits for that or for a cancel. Only that thread uses or closes a handle.
+//!   A synchronous request can't be stopped safely: Microsoft forbids closing its handle from another thread.
 //! - Each file is written as `<file>.part`, checked, and only then given its name (decision 2). A `.part` is resumed
 //!   with a Range request; a server that answers `200` starts the file again (decision 3, D5).
 //! - Free space first: the bytes the files still need and the pack's margin (`Place::margin`), or `disk` before any
@@ -17,12 +20,15 @@
 //!   hosts and statuses, never a whole (signed) URL or a folder.
 
 use super::files::{self as pack, FileState, PART};
+use super::lock::{self, LockError, PackLock};
 use super::{Listed, ModelDef, Place};
 use crate::stt::error::without_path;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// More redirects than this is not a file server.
@@ -51,6 +57,8 @@ pub enum DownloadErrorKind {
   Cancelled,
   /// A transcription or another download is running.
   InUse,
+  /// Another open copy of the app is using, downloading or removing the pack (`lock.rs`).
+  OtherWindow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -79,8 +87,8 @@ use DownloadErrorKind as Kind;
 #[derive(Debug)]
 pub struct Downloading {
   cancelled: AtomicBool,
-  /// The WinHTTP request handle being read, so cancel can close it and a stalled read returns at once (0 if none).
-  request: AtomicIsize,
+  /// Wakes the download's thread while it waits for the network (none when no request is open).
+  waiting: Mutex<Option<Sender<Event>>>,
   received: AtomicU64,
   total: u64,
   removal: bool,
@@ -88,7 +96,7 @@ pub struct Downloading {
 
 impl Downloading {
   pub fn new(total: u64) -> Self {
-    Self { cancelled: AtomicBool::new(false), request: AtomicIsize::new(0), received: AtomicU64::new(0), total, removal: false }
+    Self { cancelled: AtomicBool::new(false), waiting: Mutex::new(None), received: AtomicU64::new(0), total, removal: false }
   }
 
   /// A removal: refuses runs and downloads while it lasts, and is never reported as downloading.
@@ -109,14 +117,27 @@ impl Downloading {
     self.cancelled.load(Ordering::SeqCst)
   }
 
-  /// Stops the download: the flag ends the read loop, and closing the request ends a read that is waiting.
+  /// Stops the download: the flag ends the loops, and the event ends a wait for the network.
   pub fn cancel(&self) {
     self.cancelled.store(true, Ordering::SeqCst);
-    let handle = self.request.swap(0, Ordering::SeqCst);
-    if handle != 0 {
-      http::close(handle);
+    if let Some(waiting) = self.waiting().as_ref() {
+      let _ = waiting.send(Event::Cancelled);
     }
   }
+
+  fn waiting(&self) -> MutexGuard<'_, Option<Sender<Event>>> {
+    self.waiting.lock().unwrap_or_else(|e| e.into_inner())
+  }
+}
+
+/// What ends the download thread's wait for the network.
+#[derive(Debug)]
+enum Event {
+  /// The step WinHTTP was asked for is done; for a read, or a look at what has arrived, with its bytes.
+  Done(u32),
+  /// The step failed, with WinHTTP's code.
+  Failed(u32),
+  Cancelled,
 }
 
 pub struct Options<'a> {
@@ -163,7 +184,7 @@ impl Progress<'_> {
 }
 
 /// Downloads every file of `def` that isn't already in `<root>/<id>/` and verified, then deletes the folders other
-/// packs of its kind left.
+/// packs of its kind left. Refused while another copy of the app has the pack.
 pub fn download(
   def: &dyn Listed,
   root: &Path,
@@ -174,6 +195,7 @@ pub fn download(
   let place = def.place();
   let dir = root.join(def.id());
   let io = |what: &str, e: std::io::Error| io_error(place, root, what, &e);
+  let _lock = lock_to_change(place, root)?;
   pack::claim(&dir, def).map_err(|e| io("making the folder", e))?;
 
   let receipt = pack::read_receipt(&dir);
@@ -216,6 +238,19 @@ pub fn download(
   let _ = pack::remove_other_packs(root, def);
   progress.report(done, true);
   Ok(())
+}
+
+/// **Remove** in Settings (`files::remove`). Refused while another copy of the app has the pack.
+pub fn remove(def: &dyn Listed, root: &Path) -> Result<(), DownloadError> {
+  let _lock = lock_to_change(def.place(), root)?;
+  pack::remove(root, def).map_err(|e| io_error(def.place(), root, "removing", &e))
+}
+
+fn lock_to_change(place: &Place, root: &Path) -> Result<PackLock, DownloadError> {
+  lock::to_change(root).map_err(|e| match e {
+    LockError::Held => DownloadError::new(Kind::OtherWindow, "another copy of the app has the models"),
+    LockError::Io(e) => io_error(place, root, "locking the folder", &e),
+  })
 }
 
 fn cancelled() -> DownloadError {
@@ -405,7 +440,7 @@ fn receive(
     let n = match response.read(&mut buffer) {
       Ok(n) => n,
       Err(_) if state.is_cancelled() => return Err(cancelled()),
-      Err(e) => return Err(http::classify_io(&e).at(&hops, "", state)),
+      Err(e) => return Err(NetError::from(e).at(&hops, "", state)),
     };
     if n == 0 {
       break;
@@ -428,6 +463,21 @@ fn receive(
 pub struct NetError {
   kind: Kind,
   detail: String,
+}
+
+impl std::fmt::Display for NetError {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(&self.detail)
+  }
+}
+
+impl std::error::Error for NetError {}
+
+/// A read's failure, which `Response` passes through `std::io::Read`.
+impl From<std::io::Error> for NetError {
+  fn from(e: std::io::Error) -> Self {
+    e.downcast::<NetError>().unwrap_or_else(|e| NetError { kind: Kind::Offline, detail: format!("reading: {e}") })
+  }
 }
 
 impl NetError {
@@ -465,12 +515,24 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
 
 #[cfg(windows)]
 mod http {
-  use super::{Downloading, Head, Kind, NetError};
+  use super::{Downloading, Event, Head, Kind, NetError};
+  use std::cell::UnsafeCell;
+  use std::ffi::c_void;
   use std::io::Read;
   use std::path::Path;
-  use std::sync::atomic::Ordering;
+  use std::sync::Arc;
+  use std::sync::mpsc::{Receiver, Sender, channel};
+  use std::time::Duration;
   use windows::Win32::Networking::WinHttp::*;
   use windows::core::{HSTRING, PCWSTR};
+
+  /// Resolving the name, connecting and sending: each at most this long.
+  const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+  /// A receive that waits this long with nothing arriving ends the attempt.
+  const RECEIVE_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
+  /// The most one read takes.
+  const READ_BYTES: usize = 1 << 18;
+  const CANCELLED: u32 = 12017; // ERROR_WINHTTP_OPERATION_CANCELLED
 
   /// Win32 codes as WinHTTP reports them (sometimes wrapped as HRESULTs, 0x8007xxxx).
   fn code_of(raw: u32) -> u32 {
@@ -484,7 +546,7 @@ mod http {
       12007 | 12029 | 12002 | 12030 | 12152 => Kind::Offline,
       // A certificate that isn't trusted, is for another name, has expired, or a client certificate is asked for.
       12175 | 12045 | 12038 | 12037 | 12057 | 12169 | 12044 => Kind::Blocked,
-      // Anything else, 12017 included (closed by cancel, which `NetError::at` reports as cancelled).
+      // Anything else, 12017 included (a cancel, which `NetError::at` reports as cancelled).
       _ => Kind::Offline,
     };
     NetError { kind, detail: format!("{stage}: WinHTTP error {code}") }
@@ -492,20 +554,6 @@ mod http {
 
   fn last(stage: &str) -> NetError {
     classify(windows::core::Error::from_thread().code().0 as u32, stage)
-  }
-
-  pub fn classify_io(e: &std::io::Error) -> NetError {
-    match e.raw_os_error() {
-      Some(code) => classify(code as u32, "reading"),
-      None => NetError { kind: Kind::Offline, detail: format!("reading: {e}") },
-    }
-  }
-
-  pub fn close(handle: isize) {
-    // SAFETY: a WinHTTP handle this module opened, closed once (whoever swaps it out of `Downloading::request`).
-    unsafe {
-      let _ = WinHttpCloseHandle(handle as *mut core::ffi::c_void);
-    }
   }
 
   pub fn free_bytes(path: &Path) -> Option<u64> {
@@ -518,24 +566,120 @@ mod http {
     Some(free)
   }
 
-  pub struct Session(*mut core::ffi::c_void);
+  /// What WinHTTP's threads have of a request, through `on_status`. WinHTTP holds it from `Request::open` until it says
+  /// the handle is closed (`HANDLE_CLOSING`, its last word on a handle), so what it writes to outlives a cancelled read.
+  struct Shared {
+    events: Sender<Event>,
+    /// WinHTTP writes here from `WinHttpReadData` until that read's event. The download's thread reads it only after.
+    buffer: UnsafeCell<Box<[u8]>>,
+  }
+
+  /// WinHTTP's word on a request, on one of its threads or inside a call of ours. `context` is the request's `Shared`.
+  unsafe extern "system" fn on_status(_handle: *mut c_void, context: usize, status: u32, info: *mut c_void, info_len: u32) {
+    if context == 0 {
+      return;
+    }
+    let shared = context as *const Shared;
+    let event = match status {
+      WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => Event::Done(0),
+      // SAFETY: `info` points to a DWORD for this status.
+      WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE => Event::Done(unsafe { *info.cast::<u32>() }),
+      WINHTTP_CALLBACK_STATUS_READ_COMPLETE => Event::Done(info_len),
+      // SAFETY: `info` points to a WINHTTP_ASYNC_RESULT for this status.
+      WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => Event::Failed(unsafe { (*info.cast::<WINHTTP_ASYNC_RESULT>()).dwError }),
+      WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING => {
+        // SAFETY: the reference `Request::open` gave WinHTTP, which never names this context again.
+        drop(unsafe { Arc::from_raw(shared) });
+        return;
+      }
+      _ => return,
+    };
+    // SAFETY: WinHTTP's reference keeps it alive until HANDLE_CLOSING. Nobody listens after a cancel, which is fine.
+    let _ = unsafe { &*shared }.events.send(event);
+  }
+
+  /// A session or a connection, closed when dropped.
+  struct Handle(*mut c_void);
+
+  impl Drop for Handle {
+    fn drop(&mut self) {
+      // SAFETY: a WinHTTP handle this module opened. No call uses it: only the thread that owns it has it.
+      unsafe {
+        let _ = WinHttpCloseHandle(self.0);
+      }
+    }
+  }
+
+  /// An open request. Only the download's thread has it. Dropping it closes the handle, which in this mode is how a step
+  /// that is still going is cancelled.
+  struct Request {
+    handle: Handle,
+    shared: Arc<Shared>,
+    events: Receiver<Event>,
+  }
+
+  impl Request {
+    /// Takes over `handle`, a new request, and has WinHTTP report on it.
+    fn open(handle: Handle) -> Result<Request, NetError> {
+      let (sender, events) = channel();
+      let shared = Arc::new(Shared { events: sender, buffer: UnsafeCell::new(vec![0; READ_BYTES].into_boxed_slice()) });
+      let theirs = Arc::into_raw(Arc::clone(&shared));
+      // SAFETY: the handle is open, and `theirs` stays valid until HANDLE_CLOSING gives it back.
+      let listening = unsafe {
+        WinHttpSetOption(Some(handle.0), WINHTTP_OPTION_CONTEXT_VALUE, Some(&(theirs as usize).to_ne_bytes()))
+          .map_err(|_| last("naming the request"))
+          .and_then(|()| {
+            let before = WinHttpSetStatusCallback(handle.0, Some(on_status), WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+            // WINHTTP_INVALID_STATUS_CALLBACK
+            if before.is_some_and(|f| f as usize == usize::MAX) { Err(last("listening to the request")) } else { Ok(()) }
+          })
+      };
+      if let Err(e) = listening {
+        // SAFETY: WinHTTP has no callback to give this reference back with.
+        drop(unsafe { Arc::from_raw(theirs) });
+        return Err(e);
+      }
+      Ok(Request { handle, shared, events })
+    }
+
+    /// Asks WinHTTP for one step with `start`, and waits until it is done or the download is cancelled. A cancel ends the
+    /// request: its step may still be going, so no other may follow.
+    fn step(&self, stage: &str, start: impl FnOnce(*mut c_void) -> windows::core::Result<()>) -> Result<u32, NetError> {
+      start(self.handle.0).map_err(|_| last(stage))?;
+      match self.events.recv() {
+        Ok(Event::Done(bytes)) => Ok(bytes),
+        Ok(Event::Failed(code)) => Err(classify(code, stage)),
+        Ok(Event::Cancelled) | Err(_) => Err(classify(CANCELLED, stage)),
+      }
+    }
+  }
+
+  pub struct Session(Handle);
 
   impl Session {
     pub fn open(user_agent: &str) -> Result<Session, super::DownloadError> {
-      // SAFETY: plain WinHTTP calls; the handle is closed in Drop.
+      // SAFETY: a plain WinHTTP call; `Handle` closes the session.
       let session = unsafe {
-        WinHttpOpen(&HSTRING::from(user_agent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0)
+        WinHttpOpen(
+          &HSTRING::from(user_agent),
+          WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+          PCWSTR::null(),
+          PCWSTR::null(),
+          WINHTTP_FLAG_ASYNC,
+        )
       };
       if session.is_null() {
         let e = last("WinHttpOpen");
         return Err(super::DownloadError::new(e.kind, e.detail));
       }
-      // Resolve, connect and send: 30 s; a receive that waits 60 s with nothing arriving ends the attempt.
-      let _ = unsafe { WinHttpSetTimeouts(session, 30_000, 30_000, 30_000, 60_000) };
+      let session = Handle(session);
+      let (connect, receive) = (CONNECT_TIMEOUT.as_millis() as i32, RECEIVE_TIMEOUT.as_millis() as i32);
+      // SAFETY: the session is open.
+      let _ = unsafe { WinHttpSetTimeouts(session.0, connect, connect, connect, receive) };
       Ok(Session(session))
     }
 
-    /// One GET, no redirects followed. The request is registered in `state`, so cancel can close it.
+    /// One GET, no redirects followed. `state` can wake it while it waits, so a cancel ends it at once.
     pub fn get<'a>(&self, url: &tauri::Url, range: Option<u64>, state: &'a Downloading) -> Result<Response<'a>, NetError> {
       let secure = url.scheme() == "https";
       let host = url.host_str().unwrap_or_default();
@@ -545,14 +689,15 @@ mod http {
         target.push('?');
         target.push_str(query);
       }
-      // SAFETY: plain WinHTTP calls on handles this function owns until Response takes them.
-      unsafe {
-        let connect = WinHttpConnect(self.0, &HSTRING::from(host), port, 0);
-        if connect.is_null() {
+      // SAFETY: plain WinHTTP calls on open handles, each owned by a `Handle` as soon as it exists.
+      let (connection, request) = unsafe {
+        let connection = WinHttpConnect(self.0.0, &HSTRING::from(host), port, 0);
+        if connection.is_null() {
           return Err(last("connecting"));
         }
+        let connection = Handle(connection);
         let request = WinHttpOpenRequest(
-          connect,
+          connection.0,
           &HSTRING::from("GET"),
           &HSTRING::from(target.as_str()),
           PCWSTR::null(),
@@ -561,46 +706,50 @@ mod http {
           if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) },
         );
         if request.is_null() {
-          let e = last("opening the request");
-          let _ = WinHttpCloseHandle(connect);
-          return Err(e);
+          return Err(last("opening the request"));
         }
-        state.request.store(request as isize, Ordering::SeqCst);
-        let response = Response { connect, state, head: Head::default() };
-        if state.is_cancelled() {
-          return Err(NetError { kind: Kind::Offline, detail: "cancelled".into() });
-        }
-        // Redirects are followed by the caller, which refuses anything but HTTPS and logs only each hop's host.
-        let disable = WINHTTP_DISABLE_REDIRECTS.to_le_bytes();
-        let _ = WinHttpSetOption(Some(request as *const _), WINHTTP_OPTION_DISABLE_FEATURE, Some(&disable));
+        (connection, Request::open(Handle(request))?)
+      };
+      *state.waiting() = Some(request.shared.events.clone());
+      let mut response = Response { request, _connection: connection, state, head: Head::default() };
+      // A cancel before that line woke nobody.
+      if state.is_cancelled() {
+        return Err(classify(CANCELLED, "cancelled"));
+      }
+      let request = &response.request;
+      let handle = request.handle.0;
+      // Redirects are followed by the caller, which refuses anything but HTTPS and logs only each hop's host.
+      let disable = WINHTTP_DISABLE_REDIRECTS.to_le_bytes();
+      // SAFETY: the request is open, and WinHTTP copies what these are given.
+      unsafe {
+        let _ = WinHttpSetOption(Some(handle), WINHTTP_OPTION_DISABLE_FEATURE, Some(&disable));
         if let Some(from) = range {
           let header: Vec<u16> = format!("Range: bytes={from}-").encode_utf16().collect();
-          WinHttpAddRequestHeaders(request, &header, WINHTTP_ADDREQ_FLAG_ADD).map_err(|_| last("the Range header"))?;
+          WinHttpAddRequestHeaders(handle, &header, WINHTTP_ADDREQ_FLAG_ADD).map_err(|_| last("the Range header"))?;
         }
-        WinHttpSendRequest(request, None, None, 0, 0, 0).map_err(|_| last("sending"))?;
-        WinHttpReceiveResponse(request, std::ptr::null_mut()).map_err(|_| last("waiting for the answer"))?;
-        let mut response = response;
-        response.head = Head {
-          status: header(request, WINHTTP_QUERY_STATUS_CODE).and_then(|s| s.trim().parse().ok()).unwrap_or(0),
-          location: header(request, WINHTTP_QUERY_LOCATION),
-          content_type: header(request, WINHTTP_QUERY_CONTENT_TYPE),
-          content_length: header(request, WINHTTP_QUERY_CONTENT_LENGTH).and_then(|s| s.trim().parse().ok()),
-          content_range: header(request, WINHTTP_QUERY_CONTENT_RANGE),
-          retry_after: header(request, WINHTTP_QUERY_RETRY_AFTER),
-        };
-        Ok(response)
       }
-    }
-  }
-
-  impl Drop for Session {
-    fn drop(&mut self) {
-      close(self.0 as isize);
+      let context = Arc::as_ptr(&request.shared) as usize;
+      // SAFETY: the request is open, with nothing going on, and its context is the one it already has.
+      request.step("sending", |h| unsafe { WinHttpSendRequest(h, None, None, 0, 0, context) })?;
+      // SAFETY: as above, and the request has been sent.
+      request.step("waiting for the answer", |h| unsafe { WinHttpReceiveResponse(h, std::ptr::null_mut()) })?;
+      // SAFETY: the answer's headers have arrived.
+      let header = |level| unsafe { header(handle, level) };
+      let head = Head {
+        status: header(WINHTTP_QUERY_STATUS_CODE).and_then(|s| s.trim().parse().ok()).unwrap_or(0),
+        location: header(WINHTTP_QUERY_LOCATION),
+        content_type: header(WINHTTP_QUERY_CONTENT_TYPE),
+        content_length: header(WINHTTP_QUERY_CONTENT_LENGTH).and_then(|s| s.trim().parse().ok()),
+        content_range: header(WINHTTP_QUERY_CONTENT_RANGE),
+        retry_after: header(WINHTTP_QUERY_RETRY_AFTER),
+      };
+      response.head = head;
+      Ok(response)
     }
   }
 
   /// A header as text, or `None` if the response has none.
-  unsafe fn header(request: *mut core::ffi::c_void, level: u32) -> Option<String> {
+  unsafe fn header(request: *mut c_void, level: u32) -> Option<String> {
     let mut len = 0u32;
     let mut index = 0u32;
     let _ = unsafe { WinHttpQueryHeaders(request, level, PCWSTR::null(), None, &mut len, &mut index) };
@@ -616,44 +765,82 @@ mod http {
     Some(String::from_utf16_lossy(&buffer[..len as usize / 2]))
   }
 
-  /// An answer whose body can be read. The request handle lives in `state`, so cancel can close it from another
-  /// thread; whoever swaps it out closes it.
+  /// An answer whose body can be read. A read that fails, or that a cancel ends, is the last.
   pub struct Response<'a> {
-    connect: *mut core::ffi::c_void,
+    // Dropped in this order: the request is closed before its connection.
+    request: Request,
+    _connection: Handle,
     state: &'a Downloading,
     pub head: Head,
   }
 
   impl Read for Response<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-      let request = self.state.request.load(Ordering::SeqCst);
-      if request == 0 {
-        return Err(std::io::Error::from_raw_os_error(12017)); // ERROR_WINHTTP_OPERATION_CANCELLED
-      }
-      let failed = |e: windows::core::Error| std::io::Error::from_raw_os_error(code_of(e.code().0 as u32) as i32);
-      // A synchronous WinHttpReadData waits until the whole buffer is full, so progress would move a megabyte at a
-      // time and a cancel would lose what had arrived. Ask what has arrived (waiting for some), and read only that.
-      let mut available = 0u32;
-      // SAFETY: the out pointer is valid; a handle closed by cancel makes the call fail, not crash.
-      unsafe { WinHttpQueryDataAvailable(request as *mut _, &mut available) }.map_err(failed)?;
+      let failed = |e: NetError| std::io::Error::other(e);
+      // A WinHttpReadData may wait until the whole buffer is full, so progress would move a buffer at a time and a cancel
+      // would lose what had arrived. Ask what has arrived (waiting for some), and read only that.
+      let available = self
+        .request
+        // SAFETY: the request is open with nothing going on; in this mode the count comes with the event.
+        .step("reading", |h| unsafe { WinHttpQueryDataAvailable(h, std::ptr::null_mut()) })
+        .map_err(failed)?;
       if available == 0 {
         return Ok(0); // the end of the body
       }
-      let wanted = buffer.len().min(available as usize) as u32;
-      let mut read = 0u32;
-      // SAFETY: the buffer is valid for `wanted` bytes; a handle closed by cancel makes the call fail, not crash.
-      unsafe { WinHttpReadData(request as *mut _, buffer.as_mut_ptr() as *mut _, wanted, &mut read) }.map_err(failed)?;
-      Ok(read as usize)
+      let wanted = buffer.len().min(READ_BYTES).min(available as usize);
+      let theirs = self.request.shared.buffer.get();
+      let read = self
+        .request
+        // SAFETY: no read is going on, so nothing else touches the buffer. It has room for `wanted` bytes, and lives until
+        // WinHTTP lets go of `Shared`.
+        .step("reading", |h| unsafe {
+          WinHttpReadData(h, (*theirs).as_mut_ptr().cast(), wanted as u32, std::ptr::null_mut())
+        })
+        .map_err(failed)? as usize;
+      // SAFETY: that read is done, so WinHTTP no longer writes here.
+      buffer[..read].copy_from_slice(unsafe { &(&*theirs)[..read] });
+      Ok(read)
     }
   }
 
   impl Drop for Response<'_> {
     fn drop(&mut self) {
-      let request = self.state.request.swap(0, Ordering::SeqCst);
-      if request != 0 {
-        close(request);
+      *self.state.waiting() = None;
+    }
+  }
+
+  #[cfg(test)]
+  mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// Audit BUG-4 of 21 December 2026: what WinHTTP writes to stays until it has closed the handle, and then goes.
+    #[test]
+    fn a_request_dropped_mid_step_is_kept_until_winhttp_lets_go() {
+      let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+      let port = silent.local_addr().unwrap().port();
+      let session = Session::open("test").unwrap();
+      // SAFETY: plain WinHTTP calls on open handles.
+      let (_connection, request) = unsafe {
+        let connection = Handle(WinHttpConnect(session.0.0, &HSTRING::from("127.0.0.1"), port, 0));
+        let (get, path, flags) = (HSTRING::from("GET"), HSTRING::from("/"), WINHTTP_OPEN_REQUEST_FLAGS(0));
+        let none = PCWSTR::null();
+        let request = Handle(WinHttpOpenRequest(connection.0, &get, &path, none, none, std::ptr::null(), flags));
+        (connection, Request::open(request).unwrap())
+      };
+      let shared = Arc::downgrade(&request.shared);
+      let context = Arc::as_ptr(&request.shared) as usize;
+      // SAFETY: the request is open with nothing going on.
+      request.step("sending", |h| unsafe { WinHttpSendRequest(h, None, None, 0, 0, context) }).unwrap();
+      // The server never answers, so this step is still going when the request is dropped.
+      unsafe { WinHttpReceiveResponse(request.handle.0, std::ptr::null_mut()) }.unwrap();
+      assert_eq!(shared.strong_count(), 2, "ours and WinHTTP's");
+      drop(request);
+      let until = Instant::now() + Duration::from_secs(3);
+      while shared.strong_count() > 0 {
+        assert!(Instant::now() < until, "WinHTTP never let go");
+        std::thread::sleep(Duration::from_millis(5));
       }
-      close(self.connect as isize);
     }
   }
 }
@@ -662,12 +849,6 @@ mod http {
 mod http {
   use super::{Downloading, Head, Kind, NetError};
   use std::path::Path;
-
-  pub fn classify_io(e: &std::io::Error) -> NetError {
-    NetError { kind: Kind::Offline, detail: e.to_string() }
-  }
-
-  pub fn close(_handle: isize) {}
 
   pub fn free_bytes(_path: &Path) -> Option<u64> {
     None

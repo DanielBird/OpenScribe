@@ -229,6 +229,30 @@ fn a_whole_download_is_ready_with_its_receipt_and_progress() {
   assert!(!root.0.join(&def.id).join("words.gguf.part").exists());
 }
 
+/// Audit BUG-3 of 21 December 2026: two copies of the app once wrote to one `.part`. The lock is per file handle, so this
+/// process can stand in for both.
+#[test]
+fn a_pack_another_copy_has_is_neither_downloaded_nor_removed() {
+  let server = good_server();
+  let root = TempDir::new("two-copies");
+  let def = served(&server, "1.0.0");
+  let part = root.0.join(&def.id).join("words.gguf.part");
+  std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+  std::fs::write(&part, &WORDS[..5]).unwrap();
+
+  let other = super::lock::to_use(&root.0).unwrap();
+  assert_eq!(kind(run(&def, &root.0).0), DownloadErrorKind::OtherWindow);
+  assert_eq!(kind(remove(&def, &root.0)), DownloadErrorKind::OtherWindow);
+  assert_eq!(std::fs::read(&part).unwrap(), &WORDS[..5], "the other copy's file is left alone");
+  assert!(server.requests().is_empty());
+
+  drop(other);
+  run(&def, &root.0).0.unwrap();
+  assert!(matches!(super::speech::check(&root.0, &def), super::speech::PackState::Ready(_)));
+  remove(&def, &root.0).unwrap();
+  assert!(!root.0.exists());
+}
+
 #[test]
 fn a_redirect_is_followed_and_the_file_decides() {
   let server = Server::start(|seen| match seen.path.as_str() {
@@ -414,6 +438,68 @@ fn cancel_stops_a_stalled_download_at_once_and_keeps_the_part() {
   let (result, _) = run_with(&def, &root.0, &state, &plenty);
   assert_eq!(kind(result), DownloadErrorKind::Cancelled);
   assert!(started.elapsed() < Duration::from_secs(3), "took {:?}", started.elapsed());
+  assert_eq!(std::fs::read(root.0.join(&def.id).join("words.gguf.part")).unwrap(), &WORDS[..5]);
+}
+
+/// A server that takes the request and never answers.
+#[test]
+fn cancel_ends_the_wait_for_an_answer_at_once() {
+  let server = Server::start(|_| {
+    std::thread::sleep(Duration::from_secs(20));
+    Reply::status(404)
+  });
+  let root = TempDir::new("dl-cancel-answer");
+  let def = served(&server, "1.0.0");
+  let state = Arc::new(Downloading::new(def.info().download_bytes));
+  let canceller = Arc::clone(&state);
+  std::thread::spawn(move || {
+    std::thread::sleep(Duration::from_millis(400));
+    canceller.cancel();
+  });
+  let started = Instant::now();
+  assert_eq!(kind(run_with(&def, &root.0, &state, &plenty).0), DownloadErrorKind::Cancelled);
+  assert!(started.elapsed() < Duration::from_secs(3), "took {:?}", started.elapsed());
+}
+
+/// Audit BUG-4 of 21 December 2026: cancel once closed the request's handle while the download's thread used it.
+#[test]
+fn a_cancel_at_any_moment_ends_the_download_and_the_next_one_finishes_it() {
+  let body = vec![7u8; 4_000_000];
+  let mut def = test_def("1.0.0");
+  def.models.truncate(1);
+  (def.models[0].bytes, def.models[0].sha256) = (body.len() as u64, hash(&body));
+  let server = Server::start(move |seen| Reply::ranged(&body, seen));
+  def.models[0].url = server.url("/words.gguf");
+  let root = TempDir::new("dl-cancel-any");
+  for i in 0..60u64 {
+    let state = Downloading::new(def.download_bytes());
+    let result = std::thread::scope(|scope| {
+      scope.spawn(|| {
+        std::thread::sleep(Duration::from_micros(i * 250));
+        state.cancel();
+      });
+      run_with(&def, &root.0, &state, &plenty).0
+    });
+    match result {
+      Ok(()) => super::files::remove(&root.0, &def).unwrap(),
+      Err(e) => assert_eq!(e.kind, DownloadErrorKind::Cancelled, "{e:?}"),
+    }
+  }
+  run(&def, &root.0).0.unwrap();
+  assert_eq!(hash(&std::fs::read(root.0.join(&def.id).join("words.gguf")).unwrap()), def.models[0].sha256);
+}
+
+/// `RECEIVE_TIMEOUT` is 5 s in tests; the server would wait 20.
+#[test]
+fn a_download_that_stalls_ends_by_itself_and_keeps_the_part() {
+  let server = Server::start(|_| Reply { stall_after: Some(5), ..Reply::file(WORDS) });
+  let root = TempDir::new("dl-stall");
+  let def = served(&server, "1.0.0");
+  let started = Instant::now();
+  let error = run(&def, &root.0).0.unwrap_err();
+  assert_eq!(error.kind, DownloadErrorKind::Offline);
+  assert!(error.detail.contains("12002"), "{}", error.detail);
+  assert!(started.elapsed() < Duration::from_secs(15), "took {:?}", started.elapsed());
   assert_eq!(std::fs::read(root.0.join(&def.id).join("words.gguf.part")).unwrap(), &WORDS[..5]);
 }
 

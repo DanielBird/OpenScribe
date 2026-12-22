@@ -16,6 +16,8 @@ export interface PackWording {
   gone: string;
   /** What a removal or a download waits for (`in-use`). */
   inUse: string;
+  /** Another open copy of DeScribe has the pack (`other-window`). */
+  otherWindow: string;
   /** "DeScribe couldn't remove the speech models." */
   remove: string;
 }
@@ -25,6 +27,7 @@ export const SPEECH_WORDING: PackWording = {
   save: "DeScribe couldn't save the speech models.",
   gone: "This version of DeScribe can't download its speech models any more.",
   inUse: 'Wait for the transcription to finish, then try again.',
+  otherWindow: 'Another DeScribe window is using the speech models. Close it, then try again.',
   remove: "DeScribe couldn't remove the speech models.",
 };
 
@@ -59,6 +62,8 @@ function message(
       return { kind: 'validation', text: `${words.gone} Update DeScribe.` };
     case 'in-use':
       return { kind: 'unknown', text: words.inUse };
+    case 'other-window':
+      return { kind: 'unknown', text: words.otherWindow };
     case 'cancelled':
       return { kind: 'aborted', text: 'Download cancelled.' };
   }
@@ -79,7 +84,9 @@ export function toRemoveProviderError(
   error: SpeechPackError,
   words: PackWording = SPEECH_WORDING,
 ): ProviderError {
-  if (error.kind === 'in-use') return toDownloadProviderError(error, '', words);
+  if (error.kind === 'in-use' || error.kind === 'other-window') {
+    return toDownloadProviderError(error, '', words);
+  }
   return new ProviderError(
     'unknown',
     `${words.remove} Close other apps that might use them, and try again.`,

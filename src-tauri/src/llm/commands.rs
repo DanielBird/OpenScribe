@@ -9,11 +9,12 @@ use super::worker::LlmHost;
 use crate::packs::Listed;
 use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use crate::packs::files::{PackState, Unusable};
-use crate::packs::llm::{self as pack, LLM, LlmPackDef};
+use crate::packs::llm::{self as pack, LlmPackDef};
+use crate::packs::lock::{self, LockError, PackLock};
 use crate::stt::commands::{DownloadProgress, UnusableReason};
 use crate::stt::{Slot, cpu, is_usable_id, power};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::ipc::Channel;
@@ -174,14 +175,19 @@ impl Llm {
   /// **Remove**: refused while Gemma works; otherwise the worker is ended first (its memory map holds the file).
   fn remove(&self) -> Result<(), DownloadError> {
     let _held = self.begin_download(Downloading::removal(), None)?;
-    if !self.host.end_for_removal() {
-      return Err(DownloadError::new(DownloadErrorKind::InUse, "Gemma is working"));
-    }
+    self.end_worker()?;
     match pack::root() {
-      Some(root) => crate::packs::files::remove(&root, pack::definition())
-        .map_err(|e| download::io_error(&LLM, &root, "removing", &e)),
+      Some(root) => download::remove(pack::definition(), &root),
       None => Ok(()),
     }
+  }
+
+  /// Before Gemma's file changes: ends an idle worker, which has the file and its lock. Refused while Gemma works.
+  fn end_worker(&self) -> Result<(), DownloadError> {
+    if self.host.end_for_removal() {
+      return Ok(());
+    }
+    Err(DownloadError::new(DownloadErrorKind::InUse, "Gemma is working"))
   }
 
   /// Checks a request before it is queued, and says how the worker loads for it.
@@ -226,6 +232,7 @@ impl Llm {
     request: PageRequest,
     on_event: impl FnMut(PageEvent) + Send + 'static,
   ) -> Result<std::sync::mpsc::Receiver<super::host::Outcome>, LlmError> {
+    let models = hold_model(pack::root().as_deref())?;
     let (request, load) = self.prepare(&id, device, request)?;
     let downloads = self.downloads();
     if downloads.current().is_some() {
@@ -235,9 +242,21 @@ impl Llm {
     if !load.model.is_file() {
       return Err(LlmError::new(LlmErrorKind::NotReady, "Gemma isn't downloaded"));
     }
-    let outcome = self.host.generate(id, request, load, on_event);
+    let outcome = self.host.generate(id, request, load, models, on_event);
     drop(downloads);
     Ok(outcome)
+  }
+}
+
+/// Keeps another open copy of the app from changing Gemma's file in `root`, for a request and the worker it loads.
+/// Refused while one does. If the lock itself can't be had, the request goes on without it.
+fn hold_model(root: Option<&Path>) -> Result<Option<Arc<PackLock>>, LlmError> {
+  match root.map(lock::to_use) {
+    Some(Ok(lock)) => Ok(Some(Arc::new(lock))),
+    Some(Err(LockError::Held)) => {
+      Err(LlmError::new(LlmErrorKind::NotReady, "another copy of the app is downloading or removing Gemma"))
+    }
+    Some(Err(LockError::Io(_))) | None => Ok(None),
   }
 }
 
@@ -322,6 +341,7 @@ pub async fn llm_download<R: Runtime>(
   tauri::async_runtime::spawn_blocking(move || {
     let def = pack::definition();
     let held = llm.begin_download(Downloading::new(def.download_bytes()), Some(&download_id))?;
+    llm.end_worker()?;
     let root = pack::root()
       .ok_or_else(|| DownloadError::new(DownloadErrorKind::Write, "the app has no folder to keep it in"))?;
     let _awake = power::KeepAwake::new("DeScribe is downloading Gemma");

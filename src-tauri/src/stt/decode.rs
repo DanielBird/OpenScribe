@@ -5,8 +5,9 @@
 //! The reader is asked for 16 kHz mono 16-bit PCM, which it converts to itself. If it refuses, it gives floats at the
 //! file's own rate, mixed down to mono here; the engine resamples any rate from 8 to 96 kHz itself.
 //!
-//! Audio that starts later than the recording, as a video's can, has silence before it, so a sample's place is its time
-//! in the page's player.
+//! Audio that starts later than the recording, as a video's can, has silence before it, and a gap inside it is filled
+//! with silence (audit BUG-5 of 21 December 2026), so a sample's place is its time in the file, which the page's player
+//! seeks by.
 
 /// A decoding failure: the stage, Media Foundation's HRESULT (0 for others) and its message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,14 +27,29 @@ impl DecodeError {
   }
 }
 
-/// The longest silence put before audio that starts late. A later start is taken for a clock's time.
-const MAX_LEAD_SEC: f64 = 3600.0;
+/// The longest silence put before audio that starts late, or in a gap. More is taken for a clock's time.
+const MAX_SILENCE_SEC: f64 = 3600.0;
+
+/// The shortest gap that is filled. In whole recordings of every format tried, the samples' times and the audio before
+/// them differ by 12 ms at most.
+const MIN_GAP_SEC: f64 = 0.1;
 
 /// How much silence goes before the audio: `start_sec`, unless that can't be right for a file of `duration_sec`.
 fn lead_samples(start_sec: f64, duration_sec: Option<f64>, rate: u32) -> u64 {
-  let possible = start_sec <= MAX_LEAD_SEC && duration_sec.is_none_or(|length| start_sec < length);
+  let possible = start_sec <= MAX_SILENCE_SEC && duration_sec.is_none_or(|length| start_sec < length);
   // A negative start is 0 as u64.
   if possible { (start_sec * rate as f64).round() as u64 } else { 0 }
+}
+
+/// How much silence goes before a sample whose place is `place_sec`, once `given` samples have been given. `None` if the
+/// jump can't be right for a file of `duration_sec`: the sample then follows on, and places are counted from it.
+fn gap_samples(place_sec: f64, given: u64, duration_sec: Option<f64>, rate: u32) -> Option<u64> {
+  let gap = place_sec - given as f64 / rate as f64;
+  if gap < MIN_GAP_SEC {
+    return Some(0);
+  }
+  let possible = gap <= MAX_SILENCE_SEC && duration_sec.is_none_or(|length| place_sec < length);
+  possible.then(|| (gap * rate as f64).round() as u64)
 }
 
 #[cfg(windows)]
@@ -41,7 +57,7 @@ pub use native::Decoder;
 
 #[cfg(windows)]
 mod native {
-  use super::{DecodeError, lead_samples};
+  use super::{DecodeError, gap_samples, lead_samples};
   use crate::stt::mp4;
   use std::path::Path;
   use windows::Win32::Media::MediaFoundation::*;
@@ -68,11 +84,13 @@ mod native {
     com: bool,
     /// When the audio starts, if only the file's edit list says so (`mp4.rs`).
     edit_start_sec: f64,
-    /// Whether the first samples have been read.
-    begun: bool,
+    /// What the reader's time is at the start of what is given, once the first samples have been read.
+    zero_sec: Option<f64>,
+    /// Samples given or held so far, silence included.
+    given: u64,
     /// Silence still to give before `held`.
-    lead: u64,
-    /// The first samples, while the silence before them is given.
+    silence: u64,
+    /// The samples just read, while the silence before them is given.
     held: Vec<f32>,
   }
 
@@ -100,8 +118,9 @@ mod native {
             finished: false,
             com,
             edit_start_sec: mp4::audio_start_sec(path),
-            begun: false,
-            lead: 0,
+            zero_sec: None,
+            given: 0,
+            silence: 0,
             held: Vec::new(),
           }),
           Err(e) => {
@@ -158,14 +177,14 @@ mod native {
       self.duration_sec
     }
 
-    /// Appends the next decoded samples (mono, -1..1) to `out`, with silence first if the audio starts late. Returns
-    /// false at the end of the recording.
+    /// Appends the next decoded samples (mono, -1..1) to `out`, with silence first if the audio starts late, and in
+    /// its gaps. Returns false at the end of the recording.
     pub fn next_block(&mut self, out: &mut Vec<f32>) -> Result<bool, DecodeError> {
-      if self.lead > 0 {
-        let silence = self.lead.min(SILENCE_BLOCK);
-        self.lead -= silence;
+      if self.silence > 0 {
+        let silence = self.silence.min(SILENCE_BLOCK);
+        self.silence -= silence;
         out.resize(out.len() + silence as usize, 0.0);
-        if self.lead == 0 {
+        if self.silence == 0 {
           out.append(&mut self.held);
         }
         return Ok(true);
@@ -197,14 +216,26 @@ mod native {
             );
           }
           buffer.Unlock().map_err(wrap("Unlock"))?;
-          if !self.begun {
-            self.begun = true;
-            // The reader gives the time for WebM and MKV, and 0 for an MP4 whatever its edit list says.
-            let start_sec = (at as f64 / 10_000_000.0).max(self.edit_start_sec);
-            self.lead = lead_samples(start_sec, self.duration_sec, self.rate);
-            if self.lead > 0 {
-              self.held = out.split_off(before);
+          let at_sec = at as f64 / 10_000_000.0;
+          let given_sec = self.given as f64 / self.rate as f64;
+          self.silence = match self.zero_sec {
+            None => {
+              // The reader gives the time for WebM and MKV, and 0 for an MP4 whatever its edit list says.
+              let lead = lead_samples(at_sec.max(self.edit_start_sec), self.duration_sec, self.rate);
+              self.zero_sec = Some(at_sec - lead as f64 / self.rate as f64);
+              lead
             }
+            // A gap shows only as a jump in the times: Media Foundation doesn't fill it, and sets no flag.
+            Some(zero_sec) => {
+              gap_samples(at_sec - zero_sec, self.given, self.duration_sec, self.rate).unwrap_or_else(|| {
+                self.zero_sec = Some(at_sec - given_sec);
+                0
+              })
+            }
+          };
+          self.given += self.silence + (out.len() - before) as u64;
+          if self.silence > 0 {
+            self.held = out.split_off(before);
           }
         }
         if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
@@ -290,6 +321,33 @@ mod tests {
       let rate = decoder.rate() as f64;
       let first = samples.iter().position(|s| s.abs() > 0.1).expect("the tone") as f64 / rate;
       assert!((first - 2.0).abs() < 0.05, "{name}: the tone starts at {first} s");
+    }
+  }
+
+  #[test]
+  fn only_a_possible_gap_is_filled() {
+    assert_eq!(gap_samples(6.0, 64_000, Some(12.0), 16_000), Some(32_000));
+    assert_eq!(gap_samples(6.0, 64_000, None, 16_000), Some(32_000));
+    assert_eq!(gap_samples(4.05, 64_000, None, 16_000), Some(0), "the times aren't that exact");
+    assert_eq!(gap_samples(3.0, 64_000, None, 16_000), Some(0), "a time that goes back");
+    assert_eq!(gap_samples(12.0, 64_000, Some(12.0), 16_000), None, "it would go on after the end");
+    assert_eq!(gap_samples(1_000_000.0, 64_000, None, 16_000), None, "a clock's time");
+  }
+
+  /// Audit BUG-5 of 21 December 2026: 5 s with a tone at 0-1 s and 4-5 s, and no audio at all between 1.5 and 3.5 s.
+  #[test]
+  fn a_gap_in_the_audio_is_silence() {
+    for name in ["gap-2s.mp4", "gap-2s.webm"] {
+      let mut decoder = Decoder::open(&fixture(name)).unwrap();
+      let mut samples = Vec::new();
+      while decoder.next_block(&mut samples).unwrap() {}
+      let rate = decoder.rate() as f64;
+      let seconds = samples.len() as f64 / rate;
+      assert!((seconds - 5.0).abs() < 0.1, "{name}: decoded {seconds} s");
+      let from = (2.0 * rate) as usize;
+      let second = samples[from..].iter().position(|s| s.abs() > 0.1).expect("the second tone") + from;
+      let second = second as f64 / rate;
+      assert!((second - 4.0).abs() < 0.05, "{name}: the second tone starts at {second} s");
     }
   }
 

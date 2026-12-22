@@ -3,6 +3,7 @@
 
 use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use super::error::{SttError, SttErrorKind};
+use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
 use super::protocol::{Device, Event, GpuDevice, Job, Segment, Word};
 use super::worker::{self, Finished, ListingHung, Outcome, Running};
@@ -352,14 +353,14 @@ pub fn stt_download_cancel(download_id: String, stt: State<'_, Arc<Stt>>) {
   stt.cancel_download(&download_id);
 }
 
-/// **Remove** in Settings: deletes the speech models and anything a download left (`pack::remove`).
+/// **Remove** in Settings: deletes the speech models and anything a download left (`download::remove`).
 #[tauri::command]
 pub async fn stt_remove_models(stt: State<'_, Arc<Stt>>) -> Result<(), DownloadError> {
   let stt = Arc::clone(&stt);
   tauri::async_runtime::spawn_blocking(move || {
     let _held = stt.begin_download(Downloading::removal(), None, CANCELLED_RUN_WAIT)?;
     match pack::root() {
-      Some(root) => pack::remove(&root, pack::definition()).map_err(|e| download::io_error(&pack::SPEECH, &root, "removing", &e)),
+      Some(root) => download::remove(pack::definition(), &root),
       None => Ok(()),
     }
   })
@@ -396,6 +397,7 @@ fn run(
   if !cpu::can_run_engine() {
     return Err(SttError::new(SttErrorKind::Cpu, "the processor lacks AVX2"));
   }
+  let _models = hold_models(pack::root().filter(|_| fake_script().is_none()).as_deref())?;
   let ready = match pack_state() {
     PackState::Ready(ready) => ready,
     PackState::Missing => return Err(SttError::new(SttErrorKind::PackMissing, "no speech models")),
@@ -430,7 +432,9 @@ fn run(
     }
     _ => {}
   };
-  let (outcome, missing) = run_job(job, processor.ok(), listing_hung, |job| worker::run(job, running, &mut on_event))?;
+  let exe = worker::this_exe()?;
+  let work = |job: &Job| worker::run(&exe, job, running, &mut on_event);
+  let (outcome, missing) = run_job(job, processor.ok(), listing_hung, work)?;
   let fell_back = skipped.or(missing).zip(requested).map(|(reason, device)| FellBack { device, reason });
   let r = outcome.result;
   Ok(LocalSttResult {
@@ -449,6 +453,18 @@ fn run(
       fell_back,
     },
   })
+}
+
+/// Keeps another open copy of the app from changing the models in `root` during a run. Refused while one does. If the
+/// lock itself can't be had, the run goes on without it.
+fn hold_models(root: Option<&Path>) -> Result<Option<PackLock>, SttError> {
+  match root.map(lock::to_use) {
+    Some(Ok(lock)) => Ok(Some(lock)),
+    Some(Err(LockError::Held)) => {
+      Err(SttError::new(SttErrorKind::Downloading, "another copy of the app is downloading or removing the speech models"))
+    }
+    Some(Err(LockError::Io(_))) | None => Ok(None),
+  }
 }
 
 /// The processor engine's folder; a scripted engine needs none.
@@ -612,6 +628,21 @@ pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, stt: &Stt, event: &Dr
 mod tests {
   use super::*;
 
+  /// Audit BUG-3 of 21 December 2026. The lock is per file handle, so this test can stand in for another copy of the app.
+  #[test]
+  fn a_run_keeps_another_copy_from_changing_its_models() {
+    let root = crate::packs::testing::TempDir::new("run-lock");
+    let run = hold_models(Some(&root.0)).unwrap();
+    assert!(run.is_some());
+    assert!(hold_models(Some(&root.0)).unwrap().is_some(), "two copies may transcribe at once");
+    assert!(matches!(lock::to_change_now(&root.0), Err(LockError::Held)));
+    drop(run);
+    let changing = lock::to_change_now(&root.0).unwrap();
+    assert_eq!(hold_models(Some(&root.0)).unwrap_err().kind, SttErrorKind::Downloading);
+    drop(changing);
+    assert!(hold_models(None).unwrap().is_none());
+  }
+
   #[test]
   fn the_page_gets_the_shapes_bridge_ts_reads() {
     let pack = pack::definition().info();
@@ -641,6 +672,7 @@ mod tests {
       serde_json::to_value(DownloadError::new(DownloadErrorKind::InUse, "x")).unwrap(),
       serde_json::json!({ "kind": "in-use", "detail": "x" })
     );
+    assert_eq!(serde_json::to_value(DownloadErrorKind::OtherWindow).unwrap(), "other-window");
     assert_eq!(serde_json::to_value(Progress::Preparing).unwrap(), serde_json::json!({ "phase": "preparing" }));
     assert_eq!(
       serde_json::to_value(Progress::Transcribing { done_sec: 1.5, total_sec: None }).unwrap(),

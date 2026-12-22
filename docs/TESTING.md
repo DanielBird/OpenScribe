@@ -153,7 +153,9 @@ Phase 42, task 5: the desktop app's screens for it (`src/testing/foundry.ts` set
 
 Task 6, the recording converted for it, is all in `npm run desktop:test` (`src-tauri/src/foundry/`): the WAV and its header, reading a
 range of it, a stereo recording at another rate, Ogg Opus, a full disk, releasing, the start-up sweep, cancelling, an unknown
-token and the command lists. `stt/decode.rs` and `stt/mp4.rs` cover audio that starts late (`fixtures/audio/late-2s.*`). `src-tauri/tests/convert_worker.rs` converts and cancels with the real `describe.exe`.
+token and the command lists. `stt/decode.rs` and `stt/mp4.rs` cover audio that starts late (`fixtures/audio/late-2s.*`) and a gap inside it (`gap-2s.*`). `src-tauri/tests/convert_worker.rs` converts and cancels with the real `describe.exe`,
+and `src-tauri/tests/stt_worker.rs` plays scripted transcriptions with it, among them workers that don't exit.
+`packs/lock.rs`, `packs/download_tests.rs` and `src-tauri/tests/llm_worker.rs` cover the lock between two open copies of the app.
 
 Task 7, the transcription provider (`src/providers/transcription/foundry/`). Nothing has run against MAI. The replies are
 `fixtures/foundry/` (written from Microsoft's documentation) and conversations from `src/testing/foundrySpeech.ts`.

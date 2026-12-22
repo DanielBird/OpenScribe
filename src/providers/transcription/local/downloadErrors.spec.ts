@@ -36,6 +36,9 @@ describe('download failures', () => {
     expect(toRemoveProviderError(new SpeechPackError('in-use', 'x')).userMessage).toBe(
       'Wait for the transcription to finish, then try again.',
     );
+    expect(toRemoveProviderError(new SpeechPackError('other-window', 'x')).userMessage).toBe(
+      'Another DeScribe window is using the speech models. Close it, then try again.',
+    );
     expect(toRemoveProviderError(new SpeechPackError('write', 'x')).userMessage).toContain(
       "couldn't remove",
     );

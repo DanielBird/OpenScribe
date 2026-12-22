@@ -46,3 +46,6 @@ src-tauri/stt-runtime/
 src-tauri/llm-runtime/
 .llm-runtime-build/
 .llm-pack/
+# The lock beside each of those folders (src-tauri/src/packs/lock.rs)
+.speech-pack.lock
+.llm-pack.lock

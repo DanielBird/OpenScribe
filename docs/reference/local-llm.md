@@ -517,7 +517,7 @@ None takes a URL, a host or a folder from the page.
 | `llm_status` | — | `{ state: 'missing' \| 'ready', pack }`, `{ state: 'downloading', pack, receivedBytes, totalBytes }`, or `{ state: 'unusable', pack, reason: 'cpu' \| 'damaged' \| 'outdated' }`; `pack` is `{ id, version, downloadBytes }` |
 | `llm_download` | `downloadId`, `onProgress` (`{ receivedBytes, totalBytes }`) | nothing, or a `DownloadError` `{ kind, detail }` as the speech pack's |
 | `llm_download_cancel` | `downloadId` | — |
-| `llm_remove_model` | — | nothing, or a `DownloadError`; `in-use` while a request runs or waits |
+| `llm_remove_model` | — | nothing, or a `DownloadError`; `in-use` while a request runs or waits, `other-window` while another copy of the app has Gemma |
 | `llm_generate` | `requestId`, `device` (`{ name, nth }` or null), `request`, `onEvent` | `{ stop, usage, timings }`, or an `LlmError` `{ kind, detail }` |
 | `llm_cancel` | `requestId` | — |
 

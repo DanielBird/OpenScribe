@@ -263,6 +263,7 @@ describe('the bridge', () => {
         'mismatch',
         'gone',
         'in-use',
+        'other-window',
       ]) {
         invoke.mockRejectedValueOnce({ kind, detail: 'huggingface.co 403' });
         const error = await download().catch((e: unknown) => e);

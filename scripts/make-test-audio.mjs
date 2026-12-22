@@ -10,6 +10,11 @@
 // and `-c:a libopus`:
 //   ffmpeg -itsoffset 2 -i tone-5s.wav -t 4 -ac 1 -b:a 24k -map_metadata -1 -fflags +bitexact -flags:a +bitexact
 //     -c:a aac late-2s.mp4
+// Nor gap-2s.mp4 and gap-2s.webm: a tone at 0-1 s and 4-5 s, with no audio packets between 1.5 and 3.5 s. Encode, then
+// drop the packets (gap.mp4 is only in between; again `-c:a libopus` for the WebM):
+//   ffmpeg -f lavfi -i "aevalsrc='0.5*sin(2*PI*440*t)*(lt(t,1)+gte(t,4))':s=48000:d=5" -b:a 24k -c:a aac gap.mp4
+//   ffmpeg -i gap.mp4 -c copy -bsf:a "noise=drop='between(pts*tb,1.5,3.5)'" -map_metadata -1 -fflags +bitexact
+//     gap-2s.mp4
 // Usage: node scripts/make-test-audio.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
