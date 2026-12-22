@@ -16,8 +16,20 @@ import {
 } from '../domain/corpus/sessionText';
 import type { ChatFile } from '../domain/chat';
 import { hashParts } from '../domain/hash';
-import { briefHash, cleanLines, type ProjectBrief, type ProjectFile } from '../domain/project';
-import { classifySessionFile, PROJECT_FILE, sessionFileName } from '../domain/sessionFiles';
+import {
+  briefHash,
+  cleanLines,
+  projectCopyKey,
+  sameBrief,
+  type ProjectBrief,
+  type ProjectFile,
+} from '../domain/project';
+import {
+  classifySessionFile,
+  PROJECT_FILE,
+  sessionFileName,
+  SESSIONS_DIR,
+} from '../domain/sessionFiles';
 import type { SessionSummaryFile } from '../domain/summary';
 import type { TranscriptDoc } from '../domain/transcript';
 import { themeVocabulary as vocabularyOf, type ThemeCount } from '../features/summary/themes';
@@ -25,6 +37,7 @@ import { listChatFiles, readChatFile, writeChatFile } from '../storage/chatFiles
 import {
   clearCorpusCache,
   getCachedSession,
+  keepCachedProjects,
   pruneCorpusCache,
   putCachedSession,
 } from '../storage/corpusCache';
@@ -49,8 +62,10 @@ import {
 import { readJson, removeKey, writeJson } from '../storage/local';
 import {
   createProject,
+  listProjectCopies,
   listSessionFiles,
   readProject,
+  readProjectCopy,
   readSummaryFile,
   readTranscriptFile,
   sameStat,
@@ -63,10 +78,10 @@ import {
 export type ProjectStatus = 'unsupported' | 'none' | 'reconnect' | 'loading' | 'ready' | 'error';
 
 /**
- * A summary's status as the files show it (PROJECTS.md §5.3): none yet, up to date, or out of date because the
- * transcript or the brief changed. The pipeline adds `queued`, `running` and `failed` (`pipeline.statusOf`).
+ * A summary's status as the files show it (PROJECTS.md §5.3): none yet, up to date, out of date because the
+ * transcript or the brief changed, or there but not readable, so it mustn't be taken for missing. The pipeline adds `queued`, `running` and `failed` (`pipeline.statusOf`).
  */
-export type FileSummaryStatus = 'none' | 'ok' | 'stale';
+export type FileSummaryStatus = 'none' | 'ok' | 'stale' | 'unreadable';
 
 export interface ProjectSession {
   sessionId: string;
@@ -85,6 +100,13 @@ export interface ProjectSession {
 export interface ProjectChat {
   file: ChatFile;
   name: string;
+  stat: FileStat;
+}
+
+/** Another version of the project file, set aside by OneDrive when two people changed the brief (D78). */
+export interface BriefCopy {
+  name: string;
+  file: ProjectFile;
   stat: FileStat;
 }
 
@@ -147,6 +169,9 @@ export const PROJECT_MESSAGES = {
     'whether folder access is blocked.',
   projectGone: (name: string) =>
     `DeScribe can't find “${name}”. It may have been moved or deleted. If it was moved, open it from its new folder.`,
+  summaryUnread:
+    "This session has a summary file that DeScribe hasn't read, so it wasn't replaced. Look at the summary again " +
+    'before you make a new one.',
   unexpected: 'Something went wrong. Try again.',
 } as const;
 
@@ -177,6 +202,9 @@ function messageOf(err: unknown): string {
 }
 
 const isPermissionError = (err: unknown) => err instanceof FolderError && err.kind === 'permission';
+/** The project file is gone, and with it, usually, the whole folder: it was moved, renamed or deleted. */
+const isProjectGone = (err: unknown) =>
+  err instanceof FolderError && err.kind === 'not_found' && err.path === PROJECT_FILE;
 
 function projectFileMessage(err: unknown): string {
   if (err instanceof FolderError && err.path === PROJECT_FILE) {
@@ -260,6 +288,9 @@ function groupSessions(
     }
   }
 
+  const unread = new Set(
+    listing.filter((f) => f.kind === 'summary' && !summaries.has(f.name)).map((f) => f.name),
+  );
   const sessions: ProjectSession[] = [];
   for (const [sessionId, group] of transcriptsById) {
     const [winner, ...others] = group.sort(newestFirst);
@@ -275,7 +306,9 @@ function groupSessions(
       summary: file,
       summaryFile: summary?.info ?? null,
       status: !file
-        ? 'none'
+        ? unread.has(sessionFileName(winner.info.base, 'summary'))
+          ? 'unreadable'
+          : 'none'
         : file.transcriptHash === text.transcriptHash && file.briefHash === currentBriefHash
           ? 'ok'
           : 'stale',
@@ -355,6 +388,21 @@ export const useProjectStore = defineStore('project', () => {
   /** The saved chats (D29), newest activity first, and the chat files that couldn't be read. */
   const chats = shallowRef<ProjectChat[]>([]);
   const chatProblems = shallowRef<FileProblem[]>([]);
+  /** The copies of the project file in the folder (D78), and those that couldn't be read. */
+  const projectCopies = shallowRef<BriefCopy[]>([]);
+  const briefProblems = shallowRef<FileProblem[]>([]);
+  /** The copies the user has to choose about: they say something else than the project file, and nobody has chosen yet. */
+  const briefCopies = computed(() => {
+    const current = project.value;
+    if (!current) return [];
+    const settled = new Set(current.settledCopies);
+    return projectCopies.value.filter(
+      ({ name, file }) =>
+        file.id === current.id &&
+        !sameBrief(file, current) &&
+        !settled.has(projectCopyKey(name, file)),
+    );
+  });
   /** Whether the chats have been read since the project opened, so "No chats yet" isn't shown too soon. */
   const chatsLoaded = ref(false);
   /** Project folders opened on this computer, most recent first (D49). Plain objects: IndexedDB can't clone proxies. */
@@ -419,6 +467,13 @@ export const useProjectStore = defineStore('project', () => {
   function setRecent(next: RecentFolder[]): void {
     recent.value = next;
     void saveRecentFolders(next);
+    void dropOldText();
+  }
+
+  /** The text cache keeps only the open project and those in the recent list. */
+  function dropOldText(): Promise<void> {
+    const ids = recent.value.map((r) => r.projectId);
+    return keepCachedProjects(project.value ? [project.value.id, ...ids] : ids);
   }
 
   /** Puts the open project first in the recent list under its current name. Saves only when that changes the list. */
@@ -443,6 +498,8 @@ export const useProjectStore = defineStore('project', () => {
     sessions.value = [];
     corpus.value = [];
     problems.value = [];
+    projectCopies.value = [];
+    briefProblems.value = [];
     knownChats = new Map();
     chats.value = [];
     chatProblems.value = [];
@@ -472,11 +529,15 @@ export const useProjectStore = defineStore('project', () => {
     else setTimeout(prepare, 0);
   }
 
-  /** A transcript's text: what was read already, the cache, or the file itself. `permission` is passed on. */
+  /**
+   * A transcript's text: what was read already, the cache, or the file itself. `permission` is passed on. A read that
+   * went stale caches nothing: **Clear saved data** may have emptied the cache meanwhile.
+   */
   async function readSession(
     f: ProjectFolder,
     projectId: string,
     info: SessionFileInfo,
+    stale: () => boolean,
   ): Promise<KnownFile | FileProblem> {
     const prior = known.get(info.name);
     if (prior && sameStat(prior.stat, info.stat)) return prior;
@@ -485,10 +546,12 @@ export const useProjectStore = defineStore('project', () => {
     try {
       const { file, stat } = await readTranscriptFile(f, info.name);
       const read: KnownFile = { stat, savedAt: file.savedAt, text: toSessionText(file.doc) };
-      await putCachedSession(projectId, info.name, stat, {
-        savedAt: read.savedAt,
-        text: read.text,
-      });
+      if (!stale()) {
+        await putCachedSession(projectId, info.name, stat, {
+          savedAt: read.savedAt,
+          text: read.text,
+        });
+      }
       return read;
     } catch (err) {
       if (isPermissionError(err)) throw err;
@@ -545,7 +608,7 @@ export const useProjectStore = defineStore('project', () => {
 
     for (const info of files) {
       if (info.kind !== 'transcript') continue;
-      const result = await readSession(f, projectId, info);
+      const result = await readSession(f, projectId, info, stale);
       if (stale()) return null;
       if ('text' in result) next.set(info.name, result);
       else failed.push(result);
@@ -602,6 +665,32 @@ export const useProjectStore = defineStore('project', () => {
     chats.value = groupChats(next);
   }
 
+  /** Looks for copies of the project file (D78), and reads those that are new or changed. A lost permission is passed on. */
+  async function scanBriefCopies(f: ProjectFolder, stale: () => boolean): Promise<void> {
+    const files = await listProjectCopies(f);
+    if (stale()) return;
+    const before = projectCopies.value;
+    const next: BriefCopy[] = [];
+    const failed: FileProblem[] = [];
+    for (const { name, stat } of files) {
+      const prior = before.find((c) => c.name === name && sameStat(c.stat, stat));
+      if (prior) {
+        next.push(prior);
+        continue;
+      }
+      try {
+        next.push({ name, ...(await readProjectCopy(f, name)) });
+      } catch (err) {
+        if (isPermissionError(err)) throw err;
+        failed.push({ file: name, message: messageOf(err) });
+      }
+      if (stale()) return;
+    }
+    if (next.length !== before.length || next.some((c, i) => c !== before[i]))
+      projectCopies.value = next;
+    if (!sameProblems(failed, briefProblems.value)) briefProblems.value = failed;
+  }
+
   // --- Loading -------------------------------------------------------------------------------------
 
   /** Reads the project file and every session's files, with progress, then the chats. */
@@ -629,8 +718,11 @@ export const useProjectStore = defineStore('project', () => {
       publish(files, read.next, read.nextSummaries, read.failed);
       status.value = 'ready';
       await pruneCorpusCache(opened.project.id, [...read.next.keys()]);
-      // The sessions show first; the chats follow. Other failures wait for the next rescan.
+      await dropOldText();
+      // The sessions show first; the brief's copies and the chats follow. Other failures wait for the next rescan.
       try {
+        await scanBriefCopies(f, stale);
+        if (stale()) return;
         await scanChats(f, stale);
       } catch (err) {
         if (!stale() && isPermissionError(err)) status.value = 'reconnect';
@@ -692,10 +784,18 @@ export const useProjectStore = defineStore('project', () => {
         publish(files, next, nextSummaries, failed);
         await pruneCorpusCache(current.id, [...next.keys()]);
       }
+      await scanBriefCopies(f, stale);
+      if (stale()) return;
       // Colleagues' chats arrive through OneDrive too.
       await scanChats(f, stale);
     } catch (err) {
-      if (!stale() && isPermissionError(err)) status.value = 'reconnect';
+      if (stale()) return;
+      if (isPermissionError(err)) status.value = 'reconnect';
+      else if (isProjectGone(err)) {
+        // What was read is kept, with its cache, for **Try again**.
+        error.value = projectFileMessage(err);
+        status.value = 'error';
+      }
       // Anything else: keep what's shown, and try again on the next focus.
     } finally {
       refreshing = false;
@@ -767,7 +867,11 @@ export const useProjectStore = defineStore('project', () => {
     else status.value = 'reconnect';
   }
 
-  /** Makes the picked folder current, remembers it, and loads it. */
+  /**
+   * Makes the picked folder current, remembers it, and loads it. Nothing may wait between the new folder and `load`,
+   * which at once ends `ready` and makes older work stale: until then a write for the old project would go to the new
+   * folder.
+   */
   async function adopt(
     picked: FileSystemDirectoryHandle,
     f: ProjectFolder,
@@ -777,8 +881,7 @@ export const useProjectStore = defineStore('project', () => {
     handleAdopted = true;
     folder = f;
     projectName.value = name;
-    await saveFolderHandle(picked, name);
-    await load();
+    await Promise.all([load(), saveFolderHandle(picked, name)]);
   }
 
   /** Asks for a folder. `null` if the picker was dismissed or failed (then `notice` says why). */
@@ -899,17 +1002,9 @@ export const useProjectStore = defineStore('project', () => {
    * Saves the name and the brief. `base` is the project file's stat when the editing started, so a colleague's
    * change in between is never overwritten without a choice (`changed`: offer **Reload**).
    */
-  async function saveBrief(
-    name: string,
-    brief: ProjectBrief,
-    base: FileStat,
-  ): Promise<SaveBriefResult> {
-    const f = folder;
-    const current = project.value;
-    if (!f || !current)
-      return { ok: false, reason: 'failed', message: PROJECT_MESSAGES.unexpected };
+  function saveBrief(name: string, brief: ProjectBrief, base: FileStat): Promise<SaveBriefResult> {
     // Spread, so fields a newer build wrote are kept (D38).
-    const next: ProjectFile = {
+    return changeProjectFile(base, (current) => ({
       ...current,
       name: name.trim(),
       updatedAt: new Date().toISOString(),
@@ -919,9 +1014,49 @@ export const useProjectStore = defineStore('project', () => {
         context: brief.context.trim(),
         metadataFields: cleanLines(brief.metadataFields),
       },
-    };
+    }));
+  }
+
+  /**
+   * Settles a conflict copy of the project file (D78): the project's name and brief become the copy's, or stay. Either
+   * way the choice is noted in the project file, so colleagues aren't asked again; the copy itself is left in the
+   * folder. `base` is the project file's stat when the two versions were shown.
+   */
+  function settleBriefCopy(
+    copy: BriefCopy,
+    use: 'current' | 'copy',
+    base: FileStat,
+  ): Promise<SaveBriefResult> {
+    return changeProjectFile(base, (current) => ({
+      ...current,
+      ...(use === 'copy' && {
+        name: copy.file.name,
+        brief: copy.file.brief,
+        updatedAt: new Date().toISOString(),
+      }),
+      settledCopies: [
+        ...new Set([
+          ...(current.settledCopies ?? []),
+          ...(copy.file.settledCopies ?? []),
+          projectCopyKey(copy.name, copy.file),
+        ]),
+      ],
+    }));
+  }
+
+  async function changeProjectFile(
+    base: FileStat,
+    change: (current: ProjectFile) => ProjectFile,
+  ): Promise<SaveBriefResult> {
+    const f = folder;
+    const current = project.value;
+    // While another project loads, the folder is already that one's.
+    if (!f || !current || status.value === 'loading')
+      return { ok: false, reason: 'failed', message: PROJECT_MESSAGES.unexpected };
+    const next = change(current);
     try {
       const stat = await writeProject(f, next, base);
+      if (f !== folder) return { ok: true }; // another folder is open: this one's name isn't its
       setProject(next, stat);
       if (handle) await saveFolderHandle(handle, next.name);
       return { ok: true };
@@ -939,10 +1074,11 @@ export const useProjectStore = defineStore('project', () => {
     if (!f) return null;
     try {
       const reread = await readProject(f);
+      if (f !== folder) return null;
       setProject(reread.project, reread.stat);
       return reread.stat;
     } catch (err) {
-      if (isPermissionError(err)) status.value = 'reconnect';
+      if (f === folder && isPermissionError(err)) status.value = 'reconnect';
       return null;
     }
   }
@@ -959,10 +1095,29 @@ export const useProjectStore = defineStore('project', () => {
     return { f, current };
   }
 
+  /**
+   * Whether this project is still the open one. A read or write can end after another project was opened, or after
+   * **Clear saved data**: its file is right, but nothing about it may be kept here or in the cache.
+   */
+  function isOpen(projectId: string): boolean {
+    return project.value?.id === projectId;
+  }
+
   /** Marks access as lost when a write or read finds it gone. */
-  function noteError(err: unknown): never {
-    if (isPermissionError(err) && status.value === 'ready') status.value = 'reconnect';
+  function noteError(err: unknown, projectId: string): never {
+    if (isOpen(projectId) && isPermissionError(err) && status.value === 'ready') {
+      status.value = 'reconnect';
+    }
     throw err;
+  }
+
+  /** What Describe now knows about a summary file it wrote or read. */
+  function recordSummary(projectId: string, name: string, known: KnownSummary): void {
+    if (!isOpen(projectId)) return;
+    writes++;
+    listing = withFile(listing, fileInfo(name, known.stat));
+    knownSummaries = new Map(knownSummaries).set(name, known);
+    rebuild();
   }
 
   /** What Describe now knows about a transcript file it wrote or read, without reading it again. */
@@ -973,6 +1128,7 @@ export const useProjectStore = defineStore('project', () => {
     savedAt: string,
     doc: TranscriptDoc,
   ): void {
+    if (!isOpen(projectId)) return;
     writes++;
     const text = toSessionText(doc);
     listing = withFile(listing, fileInfo(name, stat));
@@ -991,7 +1147,7 @@ export const useProjectStore = defineStore('project', () => {
       recordTranscript(current.id, name, stat, savedAt, doc);
       return { name, stat };
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1011,7 +1167,7 @@ export const useProjectStore = defineStore('project', () => {
       recordTranscript(current.id, name, written.stat, written.savedAt, doc);
       return written.stat;
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1026,7 +1182,7 @@ export const useProjectStore = defineStore('project', () => {
       }
       return { doc: file.doc, name, stat };
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1039,20 +1195,40 @@ export const useProjectStore = defineStore('project', () => {
     return readSessionFile(session.transcriptFile.name);
   }
 
-  /** Writes a session's summary file, next to its transcript (`<base>.summary.json`). */
+  /**
+   * Refuses to replace a summary file that is there but hasn't been read: it may hold a colleague's edits. One that has
+   * been read can be replaced (D60). Asked before a summary is paid for, and again before it is written.
+   */
+  async function checkSummaryTarget(sessionId: string): Promise<void> {
+    const { f, current } = readyFolder();
+    const base = sessionMap.value.get(sessionId)?.transcriptFile.base;
+    if (base === undefined) throw new FolderError('not_found', FOLDER_MESSAGES.notFound);
+    const name = sessionFileName(base, 'summary');
+    if (knownSummaries.has(name)) return;
+    try {
+      if ((await f.stat(`${SESSIONS_DIR}/${name}`)) === null) return;
+    } catch (err) {
+      noteError(err, current.id);
+    }
+    scheduleRefresh();
+    throw new FolderError('changed', PROJECT_MESSAGES.summaryUnread, name);
+  }
+
+  /**
+   * Writes a session's summary file, next to its transcript (`<base>.summary.json`). Refuses as `checkSummaryTarget`
+   * does.
+   */
   async function saveSessionSummary(sessionId: string, file: SessionSummaryFile): Promise<void> {
-    const { f } = readyFolder();
+    const { f, current } = readyFolder();
     const session = sessionMap.value.get(sessionId);
     if (!session) throw new FolderError('not_found', FOLDER_MESSAGES.notFound);
     const name = sessionFileName(session.transcriptFile.base, 'summary');
+    await checkSummaryTarget(sessionId);
     try {
       const { stat } = await writeSummaryFile(f, file, name);
-      writes++;
-      listing = withFile(listing, fileInfo(name, stat));
-      knownSummaries = new Map(knownSummaries).set(name, { stat, file });
-      rebuild();
+      recordSummary(current.id, name, { stat, file });
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1065,18 +1241,15 @@ export const useProjectStore = defineStore('project', () => {
     file: SessionSummaryFile,
     expected?: FileStat,
   ): Promise<FileStat> {
-    const { f } = readyFolder();
+    const { f, current } = readyFolder();
     const name = sessionMap.value.get(sessionId)?.summaryFile?.name;
     if (!name) throw new FolderError('not_found', FOLDER_MESSAGES.notFound);
     try {
       const { stat } = await writeSummaryFile(f, file, name, expected ? { expected } : {});
-      writes++;
-      listing = withFile(listing, fileInfo(name, stat));
-      knownSummaries = new Map(knownSummaries).set(name, { stat, file });
-      rebuild();
+      recordSummary(current.id, name, { stat, file });
       return stat;
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1084,22 +1257,19 @@ export const useProjectStore = defineStore('project', () => {
   async function readSessionSummary(
     sessionId: string,
   ): Promise<{ file: SessionSummaryFile; stat: FileStat }> {
-    const { f } = readyFolder();
+    const { f, current } = readyFolder();
     const name = sessionMap.value.get(sessionId)?.summaryFile?.name;
     if (!name) throw new FolderError('not_found', FOLDER_MESSAGES.notFound);
     try {
       const read = await readSummaryFile(f, name);
       const prior = knownSummaries.get(name);
       if (!prior || !sameStat(prior.stat, read.stat)) {
-        writes++;
-        listing = withFile(listing, fileInfo(name, read.stat));
-        knownSummaries = new Map(knownSummaries).set(name, read);
-        rebuild();
+        recordSummary(current.id, name, read);
         return read;
       }
       return prior;
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1110,15 +1280,17 @@ export const useProjectStore = defineStore('project', () => {
    * was last saved with: `changed` if the file isn't as it was.
    */
   async function saveChat(file: ChatFile, expected: FileStat | null): Promise<ProjectChat> {
-    const { f } = readyFolder();
+    const { f, current } = readyFolder();
     try {
       const { name, stat } = await writeChatFile(f, file, expected);
-      writes++;
-      knownChats = new Map(knownChats).set(name, { file, stat, conflictCopy: false });
-      chats.value = groupChats(knownChats);
+      if (isOpen(current.id)) {
+        writes++;
+        knownChats = new Map(knownChats).set(name, { file, stat, conflictCopy: false });
+        chats.value = groupChats(knownChats);
+      }
       return { file, name, stat };
     } catch (err) {
-      noteError(err);
+      noteError(err, current.id);
     }
   }
 
@@ -1257,6 +1429,8 @@ export const useProjectStore = defineStore('project', () => {
     corpus,
     progress,
     problems,
+    briefCopies,
+    briefProblems,
     error,
     notice,
     chats,
@@ -1274,11 +1448,13 @@ export const useProjectStore = defineStore('project', () => {
     reconnect,
     retry,
     saveBrief,
+    settleBriefCopy,
     reloadProject,
     addSessionTranscript,
     saveSessionTranscript,
     readSessionFile,
     readSessionDoc,
+    checkSummaryTarget,
     saveSessionSummary,
     saveEditedSummary,
     readSessionSummary,

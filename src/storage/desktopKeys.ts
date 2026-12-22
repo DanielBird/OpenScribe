@@ -107,6 +107,13 @@ export function createDesktopKeys(
   /** It comes ticked, but not where that would store keys unencrypted: the user has to ask for that (decision 15). */
   const ticked = () => choice ?? !blocked;
 
+  /**
+   * No key is stored unencrypted without the user's own tick (decision 15): where Credential Manager is blocked, one that
+   * is ticked only because the box comes so is kept in Rust's memory, as an unticked key is.
+   */
+  const allowed = (wanted: Wanted): Wanted =>
+    blocked && wanted.remember && choice !== true ? { ...wanted, remember: false } : wanted;
+
   const remembered = (slot: Slot) => (slot.unread ? ticked() : slot.wanted.remember);
 
   // --- Status -------------------------------------------------------------------------------------
@@ -202,7 +209,11 @@ export function createDesktopKeys(
       case 'none':
         return slotFor(NO_KEY);
       case 'known': {
-        const wanted = { key: loaded.key, remember: loaded.remember && !unticked };
+        const kept = { key: loaded.key, remember: loaded.remember && !unticked };
+        // One that Rust couldn't save before F5 is stored anew, so it needs the user's own tick where that is unencrypted.
+        // A copy in localStorage shows that they ticked it, also in 2.0.0, which kept no record of that.
+        const agreed = loaded.saved || providers.some((other) => readCopy(other) !== '');
+        const wanted = agreed ? kept : allowed(kept);
         // If that isn't how it is stored, the settings store's start asks for it again.
         const stored = loaded.saved && wanted.remember === loaded.remember;
         return slotFor(wanted, { done: stored ? wanted : null });
@@ -279,7 +290,8 @@ export function createDesktopKeys(
   // --- Writing ------------------------------------------------------------------------------------
 
   /** Asks for `wanted` to be stored. `always`: also if it is stored already. */
-  function request(p: KeyProvider, wanted: Wanted, always = false): void {
+  function request(p: KeyProvider, asked: Wanted, always = false): void {
+    const wanted = allowed(asked);
     const slot = slotOf(p);
     const latest = slot.pending ?? slot.running ?? (always ? null : slot.done);
     slot.unread = false;
@@ -351,6 +363,11 @@ export function createDesktopKeys(
   async function keepUnencrypted(p: KeyProvider, slot: Slot, write: Write): Promise<void> {
     // The user may have unticked or forgotten the key since: then it must not reach localStorage.
     if (hasNewer(slot)) return;
+    // This save found the block, and the user never ticked the box: it is stored again as an unticked key.
+    if (!allowed(write).remember) {
+      request(p, write);
+      return;
+    }
     if (writeCopy(p, write.key)) {
       await bridge.forget(p);
       return;

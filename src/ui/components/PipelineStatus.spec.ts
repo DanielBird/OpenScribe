@@ -33,6 +33,7 @@ const failure = (patch: Partial<PipelineFailure> = {}): PipelineFailure => ({
   provider: 'claude',
   reconnect: false,
   partial: null,
+  summaryBefore: null,
   ...patch,
 });
 

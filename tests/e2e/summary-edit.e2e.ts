@@ -523,6 +523,29 @@ test('a file someone else changed stops saving, and Keep mine overwrites theirs'
   expect(saved(folder).summary.synopsis).toBe('Mine.');
 });
 
+test("changes that couldn't be saved when the summary was left are kept, and said on every page", async ({
+  page,
+}) => {
+  const folder = await openSummary(page);
+  await edit(page);
+  await folder.put(
+    ROOT,
+    summaryFile,
+    JSON.stringify({ ...seeded, summary: { ...seeded.summary, synopsis: 'Theirs.' } }),
+  );
+  await typeOver(page, seeded.summary.synopsis, 'Mine.');
+  // Leaves without waiting for the notice on the summary itself.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const notice = page.getByText("Your changes to the summary “P07 – home visit” aren't saved.");
+  await expect(notice).toBeVisible();
+  await page.getByRole('button', { name: 'Open summary' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByText('Mine.')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(page.getByText("The project's copy of this summary has changed.")).toHaveCount(0);
+  expect(saved(folder).summary.synopsis).toBe('Mine.');
+});
+
 for (const width of [375, 1280]) {
   test(`nothing moves when Edit is pressed (${width}px wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

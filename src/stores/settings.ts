@@ -454,7 +454,7 @@ export const useSettingsStore = defineStore('settings', () => {
   secrets.onKeyStatus((status) => {
     keyStatus.value = status;
     // The box came ticked, and a save has now found Credential Manager blocked. Storing keys unencrypted takes the user's
-    // own tick (decision 15), so this unticks it before any is.
+    // own tick (decision 15), which desktopKeys.ts sees to: this shows the box as it now is.
     if (status.blocked && rememberKeys.value && !secrets.choseToRemember()) keepKeys(false);
   });
 

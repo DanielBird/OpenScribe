@@ -112,7 +112,10 @@ export interface ProjectFolder {
   /** `null` when there is no such file. */
   stat(path: string): Promise<FileStat | null>;
   readText(path: string): Promise<{ text: string; stat: FileStat }>;
-  /** Creates missing folders and replaces the file in one step (`createWritable`). Returns the new stat. */
+  /**
+   * Creates missing folders and replaces the file in one step (`createWritable`). Returns the new stat. If it fails, an
+   * old file stays whole and a new one isn't left behind.
+   */
   writeText(path: string, text: string): Promise<FileStat>;
 }
 
@@ -123,11 +126,43 @@ export function openFolder(handle: FileSystemDirectoryHandle): ProjectFolder {
     return current;
   }
 
-  async function fileHandle(path: string, create: boolean): Promise<FileSystemFileHandle> {
+  /** The folder a file is in, and the file's name there. */
+  async function locate(
+    path: string,
+    create: boolean,
+  ): Promise<{ dir: FileSystemDirectoryHandle; name: string }> {
     const names = segments(path);
     const name = names.pop();
     if (name === undefined) throw new FolderError('invalid', FOLDER_MESSAGES.badPath, path);
-    return (await directory(names, create)).getFileHandle(name, { create });
+    return { dir: await directory(names, create), name };
+  }
+
+  async function fileHandle(path: string): Promise<FileSystemFileHandle> {
+    const { dir, name } = await locate(path, false);
+    return dir.getFileHandle(name);
+  }
+
+  async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+    try {
+      await dir.getFileHandle(name);
+      return true;
+    } catch (err) {
+      if (errorName(err) === 'NotFoundError') return false;
+      throw err;
+    }
+  }
+
+  /**
+   * Deletes the empty file that a failed first write leaves: the browser makes the file before it is written, and the
+   * next try would take it for someone else's. One that has text by now is someone else's, and stays.
+   */
+  async function removeEmpty(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
+    try {
+      const file = await (await dir.getFileHandle(name)).getFile();
+      if (file.size === 0) await dir.removeEntry(name);
+    } catch {
+      // Best effort: the write's own error is what the user needs.
+    }
   }
 
   return {
@@ -147,7 +182,7 @@ export function openFolder(handle: FileSystemDirectoryHandle): ProjectFolder {
 
     async stat(path) {
       try {
-        return statOf(await (await fileHandle(path, false)).getFile());
+        return statOf(await (await fileHandle(path)).getFile());
       } catch (err) {
         // A missing file, or a folder where the file should be: there is no such file.
         if (errorName(err) === 'TypeMismatchError') return null;
@@ -159,7 +194,7 @@ export function openFolder(handle: FileSystemDirectoryHandle): ProjectFolder {
 
     async readText(path) {
       try {
-        const file = await (await fileHandle(path, false)).getFile();
+        const file = await (await fileHandle(path)).getFile();
         return { text: await file.text(), stat: statOf(file) };
       } catch (err) {
         throw toFolderError(err, 'read', path);
@@ -168,8 +203,12 @@ export function openFolder(handle: FileSystemDirectoryHandle): ProjectFolder {
 
     async writeText(path, text) {
       let writable: FileSystemWritableFileStream | null = null;
+      /** Where the file is, if this write is the one that makes it. */
+      let made: { dir: FileSystemDirectoryHandle; name: string } | null = null;
       try {
-        const file = await fileHandle(path, true);
+        const place = await locate(path, true);
+        if (!(await exists(place.dir, place.name))) made = place;
+        const file = await place.dir.getFileHandle(place.name, { create: true });
         // The default mode: overlapping writes don't fail, and the last close() wins (F12). The change check
         // before writing is what protects a colleague's edit.
         writable = await file.createWritable();
@@ -179,6 +218,7 @@ export function openFolder(handle: FileSystemDirectoryHandle): ProjectFolder {
         return statOf(await file.getFile());
       } catch (err) {
         await writable?.abort().catch(() => undefined);
+        if (made) await removeEmpty(made.dir, made.name);
         throw toFolderError(err, 'write', path);
       }
     },

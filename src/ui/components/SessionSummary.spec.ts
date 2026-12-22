@@ -142,6 +142,7 @@ describe('SessionSummary', () => {
   ) {
     const text = options.text ?? sessionText();
     const project = useProjectStore();
+    project.project ??= makeProjectFile();
     const withSummary = options.summary ?? true;
     project.sessions = [
       makeProjectSession(
@@ -396,6 +397,14 @@ describe('SessionSummary', () => {
     expect(summarise).toHaveBeenCalledWith(['session-7']);
   });
 
+  it("a summary that can't be read: says so, and doesn't offer Summarise", async () => {
+    const { project } = show({ summary: false });
+    project.sessions = [{ ...project.sessions[0]!, status: 'unreadable' }];
+    await flushPromises();
+    expect(wrapper!.get('.status').text()).toContain("couldn't read it");
+    expect(wrapper!.get('.status').find('button').exists()).toBe(false);
+  });
+
   it('failed: shows the error, with Try again', async () => {
     useSettingsStore().claudeKey = 'test-key';
     const pipeline = usePipelineStore();
@@ -412,6 +421,7 @@ describe('SessionSummary', () => {
       provider: 'claude',
       reconnect: false,
       partial: null,
+      summaryBefore: null,
     };
     vi.spyOn(pipeline, 'statusOf').mockReturnValue('failed');
     vi.spyOn(pipeline, 'failureFor').mockReturnValue(failure);

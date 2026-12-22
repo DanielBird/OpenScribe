@@ -9,7 +9,7 @@ import {
 import { briefHash } from '../domain/project';
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
 import { normalizeLanguage, type LlmProviderId, type TranscriptDoc } from '../domain/transcript';
-import { staleTurnIds, type TranslationTexts } from '../domain/translation';
+import { resumeTexts, staleTurnIds, type TranslationTexts } from '../domain/translation';
 import { summariseSession } from '../features/summary/summarise';
 import { TranslationError, translateTranscript } from '../features/translation/translate';
 import { ProviderError } from '../providers/errors';
@@ -44,7 +44,10 @@ export interface PipelineJob {
   status: 'queued' | 'running';
 }
 
-/** The last attempt on this computer failed (never written to the folder). Resume starts from `step`. */
+/**
+ * The last attempt on this computer failed (never written to the folder). `steps` and `step` say what it was doing: the
+ * next attempt plans its own steps. It's over once the session gets another summary, such as a colleague's.
+ */
 export interface PipelineFailure {
   sessionId: string;
   title: string;
@@ -61,6 +64,8 @@ export interface PipelineFailure {
    * changed since (DECISIONS.md D39).
    */
   partial: TranslationTexts | null;
+  /** The `createdAt` of the summary the session had then, or `null`. */
+  summaryBefore: string | null;
 }
 
 export const PIPELINE_MESSAGES = {
@@ -135,7 +140,8 @@ const unloadGuard = createUnloadGuard();
 //   queued ──▶ running ──done──▶ (removed; the summary file is in the folder)
 //                 │ error: a failure is kept (statusOf → 'failed'); `auth`, `quota` or a lost folder stops the queue
 //                 │ cancel: the queue is cleared; what was saved stays saved
-// Resume (or Summarise again) continues a failed session from the step that failed.
+// Resume (or Summarise again) plans the steps from the session as it is then, so what is done isn't done again. Only the
+// turns already translated are kept from the attempt that failed.
 export const usePipelineStore = defineStore('pipeline', () => {
   const project = useProjectStore();
   const transcript = useTranscriptStore();
@@ -178,23 +184,27 @@ export const usePipelineStore = defineStore('pipeline', () => {
   });
 
   /**
-   * Sessions that **Summarise all** would summarise: no summary, out of date, or failed. Not one whose summary is
-   * being edited by hand (Phase 39), or has changes that couldn't be saved: **Done**, or the notice, comes first.
+   * Sessions that **Summarise all** would summarise: no summary, out of date, or failed. Not one whose summary can't be
+   * read, is being edited by hand (Phase 39), or has changes that couldn't be saved: **Done**, or the notice, comes first.
    */
   const summariseAllIds = computed(() =>
     project.sessions
       .map((s) => s.sessionId)
       .filter((id) => {
         const status = statusOf(id);
-        return (
-          (status === 'none' || status === 'stale' || status === 'failed') && !isBeingEdited(id)
-        );
+        const wanted = status === 'none' || status === 'stale' || status === 'failed';
+        return wanted && !isBeingEdited(id);
       }),
   );
 
   /** The edit store is asked when needed, not at setup: it asks this store in turn. */
   function isBeingEdited(sessionId: string): boolean {
     return useSummaryEditStore().needsUser(sessionId);
+  }
+
+  /** Its summary is being edited, or is there but can't be read: a new one would replace it. */
+  function isLeftAlone(sessionId: string): boolean {
+    return isBeingEdited(sessionId) || project.session(sessionId)?.status === 'unreadable';
   }
 
   /** A job as the UI sees it: only the running one has progress and Gemma's wait. */
@@ -210,8 +220,10 @@ export const usePipelineStore = defineStore('pipeline', () => {
   function statusOf(sessionId: string): SummaryStatus {
     const job = jobs.value.find((j) => j.sessionId === sessionId);
     if (job) return job.status;
-    if (failures.value.has(sessionId)) return 'failed';
-    return project.session(sessionId)?.status ?? 'none';
+    const inFolder = project.session(sessionId)?.status ?? 'none';
+    // Trying again would replace a summary that nobody here has seen.
+    if (inFolder === 'unreadable') return inFolder;
+    return failures.value.has(sessionId) ? 'failed' : inFolder;
   }
 
   function jobFor(sessionId: string): PipelineJob | null {
@@ -283,10 +295,34 @@ export const usePipelineStore = defineStore('pipeline', () => {
     return transcript.folderSaveError;
   }
 
+  /**
+   * The steps a job needs, from the session as it is now: it may have changed since it was queued, or since it failed.
+   * An added session is saved unless it's in the project already.
+   */
+  function planSteps(
+    sessionId: string,
+    kind: PipelineJob['kind'],
+    summarises: boolean,
+  ): PipelineStep[] {
+    const session = project.session(sessionId);
+    const onOutput = transcript.doc?.id === sessionId ? transcript.doc : null;
+    const save = kind === 'add' && (!session || (onOutput !== null && !transcript.projectLink));
+    const steps: PipelineStep[] = save ? ['save'] : [];
+    if (!summarises) return steps;
+    // The session open on Output may have changed since the folder was read: ask its transcript.
+    const open = save || isOpenOnOutput(sessionId) ? onOutput : null;
+    const translate = open ? needsTranslation(open) : !!session && lacksEnglish(session.text);
+    if (translate) steps.push('translate');
+    steps.push('summarise');
+    return steps;
+  }
+
   async function run(start: JobRecord): Promise<void> {
     const ctrl = new AbortController();
     controller = ctrl;
-    let job = replace(start, { status: 'running' });
+    // Queued a while ago, perhaps: the session may have been edited since.
+    const steps = planSteps(start.sessionId, start.kind, start.steps.includes('summarise'));
+    let job = replace(start, { status: 'running', steps });
     progress.value = null;
     gemma.value = null;
     // Read the provider and its key now, not when queued: Resume after an auth error uses the corrected key.
@@ -297,7 +333,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
     try {
       // Only a job that translates or summarises needs the model and the key (D62).
-      const needsModel = usesModel(job.steps, job.current);
+      const needsModel = usesModel(job.steps);
       const found = needsModel
         ? llmSetupFor(providerId, model, settings, (wait) => {
             if (isCurrent()) gemma.value = wait;
@@ -308,9 +344,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
       }
       const provider = found ? getLlmProvider(found.setup) : null;
-      const first = job.current ? job.steps.indexOf(job.current) : 0;
 
-      for (const step of job.steps.slice(Math.max(first, 0))) {
+      for (const step of job.steps) {
         job = replace(job, { current: step });
         progress.value = null;
         gemma.value = null;
@@ -346,6 +381,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
         provider: providerId,
         reconnect: error instanceof FolderError && error.kind === 'permission',
         partial: err instanceof TranslationError ? err.completed : latest.partial,
+        summaryBefore: project.session(job.sessionId)?.summary?.createdAt ?? null,
       });
       lastFailed.value = job.sessionId;
       remove(latest);
@@ -393,7 +429,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
     const result = await translateTranscript(source, provider, {
       signal,
       // Only English whose turn still has the text it was made from is kept; the other batches are sent.
-      resumeFrom: job.partial ?? source.translations.en,
+      resumeFrom: resumeTexts(source, job.partial),
       onProgress: (p) => {
         if (isCurrent()) progress.value = p;
       },
@@ -450,6 +486,8 @@ export const usePipelineStore = defineStore('pipeline', () => {
     }
     const open = project.project;
     if (!open) throw new FolderError('permission', FOLDER_MESSAGES.permission);
+    // Before the request is paid for: the save would refuse too.
+    await project.checkSummaryTarget(job.sessionId);
     // The brief sent, not the one current when the reply comes: it may be edited meanwhile.
     const madeWith = briefHash(open.brief);
 
@@ -478,7 +516,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   // --- Starting -----------------------------------------------------------------------------------
 
-  /** Queues a job; `front` puts it right after the running one. A failed session resumes where it stopped. */
+  /** Queues a job; `front` puts it right after the running one. */
   function enqueue(job: JobRecord, front: boolean): void {
     stopped.value = null;
     const list = jobs.value.slice();
@@ -489,13 +527,14 @@ export const usePipelineStore = defineStore('pipeline', () => {
     queueProgress.value = { ...queueProgress.value, total: queueProgress.value.total + 1 };
   }
 
+  /** Another attempt, with the steps the session needs now. What it is for stays: a save alone, or a summary too. */
   function fromFailure(failure: PipelineFailure): JobRecord {
     return {
       sessionId: failure.sessionId,
       title: failure.title,
       kind: failure.kind,
-      steps: failure.steps,
-      current: failure.step,
+      steps: planSteps(failure.sessionId, failure.kind, failure.steps.includes('summarise')),
+      current: null,
       status: 'queued',
       partial: failure.partial,
     };
@@ -503,18 +542,13 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   /**
    * **Add to project** on Output, after the dialog: save, then, when `summarise` is set, translate if needed and
-   * summarise (D62). A failed add resumes where it stopped, whatever `summarise` says. Resolves when the queue is idle
+   * summarise (D62). A failed add does what it was for, whatever `summarise` says. Resolves when the queue is idle
    * again.
    */
   function addCurrentTranscript(options: { summarise: boolean }): Promise<void> {
     const doc = transcript.doc;
     if (!doc || jobs.value.some((j) => j.sessionId === doc.id)) return whenIdle();
     const failure = failures.value.get(doc.id);
-    const steps: PipelineStep[] = !options.summarise
-      ? ['save']
-      : needsTranslation(doc)
-        ? ['save', 'translate', 'summarise']
-        : ['save', 'summarise'];
     enqueue(
       failure
         ? fromFailure(failure)
@@ -522,7 +556,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
             sessionId: doc.id,
             title: doc.source.fileName,
             kind: 'add',
-            steps,
+            steps: planSteps(doc.id, 'add', options.summarise),
             current: null,
             status: 'queued',
             partial: null,
@@ -535,11 +569,11 @@ export const usePipelineStore = defineStore('pipeline', () => {
 
   /**
    * **Summarise**, **Regenerate** and **Summarise all**: queued one after another. Resolves when idle. A summary
-   * being edited by hand is left alone.
+   * being edited by hand, or that can't be read, is left alone.
    */
   function summarise(sessionIds: readonly string[]): Promise<void> {
     for (const id of sessionIds) {
-      if (jobs.value.some((j) => j.sessionId === id) || isBeingEdited(id)) continue;
+      if (jobs.value.some((j) => j.sessionId === id) || isLeftAlone(id)) continue;
       const failure = failures.value.get(id);
       if (failure) {
         enqueue(fromFailure(failure), false);
@@ -547,15 +581,12 @@ export const usePipelineStore = defineStore('pipeline', () => {
       }
       const session = project.session(id);
       if (!session) continue;
-      // The session open on Output may have changed since the folder was read: ask its transcript.
-      const open = isOpenOnOutput(id) ? transcript.doc : null;
-      const translate = open ? needsTranslation(open) : lacksEnglish(session.text);
       enqueue(
         {
           sessionId: id,
           title: session.title,
           kind: 'summarise',
-          steps: translate ? ['translate', 'summarise'] : ['summarise'],
+          steps: planSteps(id, 'summarise', true),
           current: null,
           status: 'queued',
           partial: null,
@@ -567,14 +598,14 @@ export const usePipelineStore = defineStore('pipeline', () => {
     return whenIdle();
   }
 
-  /** Continues the session that failed last (or `sessionId`), from the step that failed. */
+  /** Tries the session that failed last (or `sessionId`) again, doing only what it still needs. */
   function resume(sessionId?: string): Promise<void> {
     const id = sessionId ?? lastFailed.value;
     const failure = id ? failures.value.get(id) : undefined;
     if (
       !failure ||
       jobs.value.some((j) => j.sessionId === failure.sessionId) ||
-      isBeingEdited(failure.sessionId)
+      isLeftAlone(failure.sessionId)
     ) {
       return whenIdle();
     }
@@ -604,6 +635,19 @@ export const usePipelineStore = defineStore('pipeline', () => {
       lastFailed.value = null;
       stopped.value = null;
     },
+  );
+
+  // A failure is over once the session has another summary: a colleague's, or one made on another computer. A hand edit
+  // keeps `createdAt` (D60), so it's still the summary that was there.
+  watch(
+    () => project.sessions,
+    () => {
+      for (const failure of failures.value.values()) {
+        const now = project.session(failure.sessionId)?.summary?.createdAt;
+        if (now !== undefined && now !== failure.summaryBefore) setFailure(failure.sessionId, null);
+      }
+    },
+    { flush: 'sync' },
   );
 
   onScopeDispose(() => {

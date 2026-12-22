@@ -333,6 +333,43 @@ test("never overwrites a colleague's brief: Save says so, and Reload shows their
   });
 });
 
+test('two versions of the brief are compared, and the one chosen is used from then on', async ({
+  page,
+}) => {
+  const copy = 'describe-project-LAPTOP.json';
+  const brief = { researchQuestions: ['Who helps?'], context: 'Theirs', metadataFields: [] };
+  const mine = projectFileText({ brief: { ...brief, context: 'Mine' } });
+  const folder = await useProjectFolder(page, {
+    [ROOT]: { ...projectFiles([], { brief }), [copy]: mine },
+  });
+  await openSeeded(page);
+  const notice = page.getByText('This project has two versions of its brief.');
+  await expect(notice).toBeVisible();
+  const compare = page.getByRole('button', { name: 'Compare…' });
+  await compare.click();
+  const dialog = page.getByRole('dialog', { name: 'Which brief should the project use?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog.getByRole('region', { name: 'In use now' })).toContainText('Theirs');
+  await expect(dialog.getByRole('region', { name: 'From LAPTOP' })).toContainText('Mine');
+  // Only what differs is shown.
+  await expect(dialog).not.toContainText('Research questions');
+  await page.keyboard.press('Escape');
+  await expect(compare).toBeFocused();
+
+  await compare.click();
+  await dialog.getByRole('button', { name: 'Use the other one' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(notice).toBeHidden();
+  expect(JSON.parse(folder.files(ROOT)[PROJECT_FILE]!)).toMatchObject({
+    brief: { ...brief, context: 'Mine' },
+  });
+  expect(folder.files(ROOT)[copy]).toBe(mine);
+
+  await reloadProject(page);
+  await expect(page.getByRole('button', { name: 'Brief' })).toBeVisible();
+  await expect(notice).toBeHidden();
+});
+
 test('the model defaults to Sonnet 5.5 and remembers Opus 5.5 across a reload', async ({
   page,
 }) => {

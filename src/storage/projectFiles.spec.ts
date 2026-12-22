@@ -162,6 +162,15 @@ describe('session files', () => {
     );
   });
 
+  it('does not take a project folder that is gone for an empty project', async () => {
+    const folder = memoryFolder('P', { [PROJECT_FILE]: '{}' });
+    folder.failAll('not_found');
+    await expect(listSessionFiles(folder)).rejects.toMatchObject({
+      kind: 'not_found',
+      path: PROJECT_FILE,
+    });
+  });
+
   it('passes on a lost permission while listing', async () => {
     const folder = memoryFolder('P', { 'sessions/a--1.transcript.json': '{}' });
     folder.failAll('permission');

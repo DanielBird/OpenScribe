@@ -80,7 +80,8 @@ export function loadKey(p: KeyProvider): string {
 
 /**
  * Stores the trimmed key in exactly one place. An empty value deletes it from both. In the desktop app, one that couldn't
- * be read isn't deleted, and nothing is written if nothing changed.
+ * be read isn't deleted, and nothing is written if nothing changed. In the HTML file, a ticked key that localStorage
+ * refuses (it is full) goes in sessionStorage, so a reload keeps it.
  */
 export function saveKey(p: KeyProvider, value: string, remember: boolean): void {
   if (__DESKTOP__) return desktop().save(p, value, remember);
@@ -89,8 +90,18 @@ export function saveKey(p: KeyProvider, value: string, remember: boolean): void 
     forgetKey(p);
     return;
   }
-  writeJson(remember ? 'local' : 'session', storageKey(p), key);
-  removeKey(remember ? 'session' : 'local', storageKey(p));
+  const name = storageKey(p);
+  // One that is there already stays there, even if it can't be written again.
+  if (
+    remember &&
+    (writeJson('local', name, key) || readJson('local', name, '', isString) === key)
+  ) {
+    removeKey('session', name);
+    return;
+  }
+  writeJson('session', name, key);
+  // Always: an older key there would win at the next start, and an unticked one mustn't stay on the computer.
+  removeKey('local', name);
 }
 
 /** Whether a key is stored "on this computer". For one that couldn't be read, whether the checkbox is ticked. */

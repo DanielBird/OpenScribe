@@ -8,7 +8,13 @@ import {
 } from '../testing/transcriptDoc';
 import { hashText } from './hash';
 import type { TranscriptDoc } from './transcript';
-import { currentTexts, originalLanguageName, staleTurnIds, turnSourceHashes } from './translation';
+import {
+  currentTexts,
+  originalLanguageName,
+  resumeTexts,
+  staleTurnIds,
+  turnSourceHashes,
+} from './translation';
 
 describe('turnSourceHashes', () => {
   it("hashes each turn's text, by turn id", () => {
@@ -16,6 +22,23 @@ describe('turnSourceHashes', () => {
     const hashes = turnSourceHashes(doc.turns);
     expect(Object.keys(hashes)).toEqual(doc.turns.map((t) => t.id));
     expect(hashes.t1).toBe(hashText(doc.turns[0]!.text));
+  });
+});
+
+describe('resumeTexts', () => {
+  const doc = withEditedTurn(withSourceHashes(withTranslation(makeDoc())), 't2', 'Danke schön.');
+  const made = {
+    texts: { t1: 'made', t2: 'made', t3: 'made' },
+    sourceHashes: turnSourceHashes(doc.turns),
+  };
+
+  it("takes the doc's own current English first, then what the failed run made", () => {
+    expect(resumeTexts(doc, made).texts).toEqual({ ...TEST_TRANSLATION_TEXTS, t2: 'made' });
+    expect(resumeTexts(doc, null).texts).not.toHaveProperty('t2');
+  });
+
+  it('leaves out a turn that changed after the failed run too', () => {
+    expect(resumeTexts(withEditedTurn(doc, 't2', 'Neu.'), made).texts).not.toHaveProperty('t2');
   });
 });
 

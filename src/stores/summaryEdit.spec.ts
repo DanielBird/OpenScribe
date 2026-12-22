@@ -336,14 +336,69 @@ describe('summaryEdit', () => {
     expect(fileOnDisk().summary.title).toBe('Left');
   });
 
-  it("stop ends editing even when the draft can't be saved, and no longer asks before leaving", async () => {
-    const { edit } = await inConflict();
+  it("stop keeps a draft that can't be saved, with its notice, until Keep mine saves it", async () => {
+    const { edit } = await ready();
+    await edit.start(doc.id);
+    edit.change(titled(edit.draft!, 'Mine'));
+    folder.put(summaryPath(doc), summaryFileText(doc, { model: 'theirs' }));
+    expect(await edit.stop()).toBe(false); // only this last save finds the conflict
+    expect(edit.isEditing(doc.id)).toBe(false);
+    expect(edit.summaryOf(doc.id)?.title).toBe('Mine');
+    expect(edit.folderNotice).toEqual({ kind: 'conflict' });
+    expect(edit.needsUser(doc.id)).toBe(true);
     expect(asksBeforeLeaving()).toBe(true);
-    await edit.stop();
+    await edit.resolveConflict('keep');
+    expect(fileOnDisk().summary.title).toBe('Mine');
     expect(edit.sessionId).toBeNull();
-    expect(edit.conflict).toBe(false);
-    expect(edit.unsaved).toBe(false);
     expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a kept draft can be edited again, or discarded', async () => {
+    const { edit } = await inConflict();
+    await edit.stop();
+    expect(await edit.start(doc.id)).toBe(true);
+    expect(edit.draft?.title).toBe('Mine');
+    await edit.stop();
+    edit.discard();
+    expect(edit.sessionId).toBeNull();
+    expect(edit.folderNotice).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(fileOnDisk().summary.title).not.toBe('Mine');
+  });
+
+  it("won't start on another session while the first one's changes can't be saved", async () => {
+    const other = withTranslation(
+      makeDoc({ id: 'other', source: { ...doc.source, fileName: 'other.mp3' } }),
+    );
+    folder.put(transcriptPath(other), transcriptFileText(other));
+    folder.put(summaryPath(other), summaryFileText(other));
+    const { edit } = await inConflict();
+    expect(await edit.start('other')).toBe(false);
+    expect(edit.summaryOf(doc.id)?.title).toBe('Mine');
+  });
+
+  it('a kept draft is saved once the folder is reconnected from elsewhere', async () => {
+    const { edit, project } = await ready();
+    await edit.start(doc.id);
+    edit.change(titled(edit.draft!, 'Mine'));
+    folder.failAll('permission');
+    expect(await edit.stop()).toBe(false);
+    expect(edit.folderNotice?.kind).toBe('reconnect');
+    folder.failAll(null);
+    await project.reconnect();
+    await vi.waitFor(() => expect(edit.sessionId).toBeNull());
+    expect(fileOnDisk().summary.title).toBe('Mine');
+  });
+
+  it('leaving while the folder loads again keeps the draft, and it is saved after', async () => {
+    const { edit, project } = await ready();
+    await edit.start(doc.id);
+    edit.change(titled(edit.draft!, 'Mine'));
+    const loading = project.load();
+    expect(await edit.stop()).toBe(false);
+    await loading;
+    await vi.waitFor(() => expect(edit.sessionId).toBeNull());
+    expect(fileOnDisk().summary.title).toBe('Mine');
   });
 
   it('starting on another session saves and ends the first', async () => {
@@ -361,7 +416,7 @@ describe('summaryEdit', () => {
     expect(fileOnDisk().summary.title).toBe('Left');
   });
 
-  it('a save that fails after editing ended shows nothing on the next session', async () => {
+  it("a draft that isn't saved waits for its own project, and touches no other", async () => {
     const { edit, project } = await ready();
     await edit.start(doc.id);
     const release = folder.holdWrites();
@@ -374,11 +429,20 @@ describe('summaryEdit', () => {
     );
     mocks.picks.push(other);
     await project.openProject();
-    expect(edit.sessionId).toBeNull(); // the draft belongs to the folder it was read from
-    folder.failAll('offline');
+    // The other project has a session with the same id: the draft isn't its.
+    expect(edit.hasDraft(doc.id)).toBe(false);
+    folder.failOn(summaryPath(doc), 'offline');
     release();
     await saving;
-    expect(edit.saveError).toBeNull();
+    expect(edit.folderNotice).toMatchObject({ kind: 'otherProject' });
+    await edit.flush();
+    expect(other.writes).toEqual([]);
+
+    folder.failOn(summaryPath(doc), null);
+    mocks.picks.push(folder);
+    await project.openProject();
+    await vi.waitFor(() => expect(edit.sessionId).toBeNull());
+    expect(fileOnDisk().summary.title).toBe('Mine');
     expect(other.writes).toEqual([]);
   });
 

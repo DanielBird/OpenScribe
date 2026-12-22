@@ -38,6 +38,7 @@ const STATUS_TEXT: Record<SummaryStatus, string> = {
   stale: 'Summary out of date',
   failed: 'Summary failed',
   none: 'No summary',
+  unreadable: "Summary couldn't be read",
 };
 
 // The line under the open session's name: "DE · 01:32:10 · 14 Sept 2026" on screen, "German, 01:32:10, 14 Sept 2026"
@@ -63,9 +64,12 @@ const copies = computed(() =>
   project.sessions.flatMap((s) => s.copies.map((copy) => ({ copy, of: s.transcriptFile.name }))),
 );
 
+/** A copy of the brief that can't be read is listed too (D78). */
+const unreadableFiles = computed(() => [...project.briefProblems, ...project.problems]);
+
 const problemsSummary = computed(() => {
   const parts: string[] = [];
-  const unreadable = project.problems.length;
+  const unreadable = unreadableFiles.value.length;
   if (unreadable > 0) parts.push(`${plural(unreadable, 'file', 'files')} couldn't be read`);
   if (copies.value.length > 0)
     parts.push(plural(copies.value.length, 'conflict copy', 'conflict copies'));
@@ -165,7 +169,7 @@ watch(
     <details v-if="problemsSummary" class="problems">
       <summary>{{ problemsSummary }}</summary>
       <ul>
-        <li v-for="p in project.problems" :key="p.file">
+        <li v-for="p in unreadableFiles" :key="p.file">
           <span class="file">{{ p.file }}</span
           >: {{ p.message }}
         </li>

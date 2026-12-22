@@ -34,6 +34,18 @@ export interface ProjectFile {
   createdAt: string; // ISO
   updatedAt: string; // ISO
   brief: ProjectBrief;
+  /** The conflict copies of this file someone has chosen about (`projectCopyKey`, D78), so nobody is asked again. */
+  settledCopies?: string[] | undefined;
+}
+
+/** Whether two versions of the project file say the same: the same name and brief. */
+export function sameBrief(a: ProjectFile, b: ProjectFile): boolean {
+  return a.name === b.name && briefHash(a.brief) === briefHash(b.brief);
+}
+
+/** A conflict copy as `settledCopies` lists it: the file's name and what it says, so a changed copy is a new one. */
+export function projectCopyKey(fileName: string, copy: ProjectFile): string {
+  return hashParts([fileName, copy.name, briefHash(copy.brief)]);
 }
 
 /** Brief lines as they are saved: trimmed, without empty lines (the prompt and `briefHash` use them as given). */

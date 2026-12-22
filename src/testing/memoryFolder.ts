@@ -28,7 +28,10 @@ export interface MemoryFolder extends ProjectFolder {
   paths(): string[];
   /** Makes reads and writes of `path` throw a FolderError of `kind` (`null` stops it). */
   failOn(path: string, kind: FolderErrorKind | null): void;
-  /** Makes every operation throw a FolderError of `kind`, e.g. `permission` (`null` stops it). */
+  /**
+   * Makes every operation throw a FolderError of `kind`, e.g. `permission` (`null` stops it). With `not_found`, as when
+   * the project folder was moved, `stat` gives `null`, as the real one does.
+   */
   failAll(kind: FolderErrorKind | null): void;
   /** Holds every read until the returned function is called. */
   hold(): () => void;
@@ -114,6 +117,7 @@ export function memoryFolder(name = 'Project', seed: Record<string, string> = {}
     },
 
     async stat(path) {
+      if (failEverything === 'not_found') return null;
       check(path, false);
       const file = files.get(path);
       return file ? statOf(file) : null;

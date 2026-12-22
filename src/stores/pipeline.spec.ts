@@ -17,10 +17,11 @@ import { clearLastTranscript, saveTranscriptLink } from '../storage/idb';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { askedFor } from '../testing/llmSetup';
-import { rememberFolder, resetFolderMocks } from '../testing/folderMocks';
+import { folderMocks, pickNext, rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
   projectFiles,
+  projectFileText,
   summaryFileText,
   summaryPath,
   TEST_BRIEF,
@@ -166,6 +167,243 @@ afterEach(() => {
   usePipelineStore().$dispose();
   useTranscriptStore().$dispose();
   useProjectStore().$dispose();
+});
+
+describe('trying again after a failure (BUG-4)', () => {
+  const busy = () => {
+    throw new ProviderError('server', 'Claude is busy. Try again.');
+  };
+  const translated = (id = 's1') => withSourceHashes(withTranslation(german(id)));
+
+  it('translates a turn that was edited since, then summarises', async () => {
+    const doc = translated();
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const claude = fakeClaude(folder);
+    await readyProject(folder);
+    const pipeline = usePipelineStore();
+    const transcript = useTranscriptStore();
+    claude.state.respond = busy;
+    await pipeline.summarise([doc.id]);
+    await transcript.openFromProject(doc.id);
+    transcript.editTurnText('t2', 'Ganz anders.');
+
+    claude.state.respond = null;
+    const before = claude.requests.length;
+    await pipeline.summarise([doc.id]);
+    expect(claude.requests.slice(before).map((r) => r.schemaName)).toEqual([
+      'translation_batch',
+      'session_summary',
+    ]);
+    expect(pipeline.statusOf(doc.id)).toBe('ok');
+  });
+
+  it('does the same when the translation was already done before the failure', async () => {
+    const folder = memoryFolder('P', projectFiles([]));
+    const claude = fakeClaude(folder);
+    await readyProject(folder);
+    const doc = german('de-1');
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(doc);
+    claude.state.respond = (req) => (req.schemaName === 'session_summary' ? busy() : undefined);
+    const pipeline = usePipelineStore();
+    await pipeline.addCurrentTranscript({ summarise: true });
+    expect(pipeline.failureFor(doc.id)).toMatchObject({ step: 'summarise' });
+    transcript.editTurnText('t2', 'Ganz anders.');
+
+    claude.state.respond = null;
+    await pipeline.resume();
+    expect(pipeline.statusOf(doc.id)).toBe('ok');
+  });
+
+  it("is over once a colleague's summary arrives, which Summarise all leaves alone", async () => {
+    const doc = translated();
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const claude = fakeClaude(folder);
+    const project = await readyProject(folder);
+    const pipeline = usePipelineStore();
+    claude.state.respond = busy;
+    await pipeline.summarise([doc.id]);
+    await project.refresh();
+    expect(pipeline.statusOf(doc.id)).toBe('failed');
+    folder.put(summaryPath(doc), summaryFileText(doc, { model: 'theirs' }));
+    await project.refresh();
+    expect(pipeline.failureFor(doc.id)).toBeNull();
+    expect(pipeline.statusOf(doc.id)).toBe('ok');
+    expect(pipeline.summariseAllIds).toEqual([]);
+  });
+
+  it('stays failed while the summary is the one that was there before', async () => {
+    const doc = translated();
+    const folder = memoryFolder('P', {
+      ...projectFiles([doc]),
+      [summaryPath(doc)]: summaryFileText(doc),
+    });
+    const claude = fakeClaude(folder);
+    const project = await readyProject(folder);
+    const pipeline = usePipelineStore();
+    claude.state.respond = busy;
+    await pipeline.summarise([doc.id]);
+    // Edited by hand elsewhere: the same summary.
+    const same = JSON.parse(folder.text(summaryPath(doc))!) as SessionSummaryFile;
+    folder.put(
+      summaryPath(doc),
+      JSON.stringify({ ...same, summary: { ...same.summary, title: 'By hand' } }),
+    );
+    await project.refresh();
+    expect(pipeline.statusOf(doc.id)).toBe('failed');
+  });
+
+  it("keeps English corrected since, over the failed translation's", async () => {
+    const doc = withEditedTurn(translated(), 't2', 'Ganz anders.');
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const claude = fakeClaude(folder);
+    await readyProject(folder);
+    const pipeline = usePipelineStore();
+    const transcript = useTranscriptStore();
+    // Translated, but not saved: the texts are kept for the next try.
+    claude.state.respond = () => {
+      folder.failOn(transcriptPath(doc), 'io');
+      return undefined;
+    };
+    await pipeline.summarise([doc.id]);
+    expect(pipeline.failureFor(doc.id)?.partial?.texts.t1).toBe('EN t1');
+    folder.failOn(transcriptPath(doc), null);
+    claude.state.respond = null;
+    await transcript.openFromProject(doc.id);
+    const before = claude.requests.length;
+    await pipeline.resume();
+    expect(claude.requests.slice(before).map((r) => r.schemaName)).toEqual(['session_summary']);
+    // t1's English was current all along; only t2 needed the new one.
+    expect(docOf(folder, doc).translations.en?.texts).toMatchObject({
+      t1: doc.translations.en!.texts.t1,
+      t2: 'EN t2',
+    });
+  });
+});
+
+describe('while another project is being opened', () => {
+  it("never writes into it, and doesn't list it under the old name", async () => {
+    const doc = english('e');
+    const a = memoryFolder('A', projectFiles([doc]));
+    const b = memoryFolder('B', projectFiles([], { id: 'b', name: 'B' }));
+    const claude = fakeClaude(a);
+    const project = await readyProject(a);
+    const pipeline = usePipelineStore();
+    const reply = held();
+    claude.state.respond = () => reply.promise;
+    const run = pipeline.summarise([doc.id]);
+    await vi.waitFor(() => expect(claude.requests).toHaveLength(1));
+
+    // A rescan is rereading A's changed project file as B is opened.
+    a.put('describe-project.json', projectFileText({ name: 'A, renamed' }));
+    const releaseA = a.hold();
+    const rescan = project.refresh();
+    await flushPromises();
+    // Remembering B's folder takes a while, and so does reading it.
+    let saved!: () => void;
+    folderMocks.saveGate = new Promise((resolve) => (saved = resolve));
+    pickNext(b);
+    const opening = project.openProject();
+    await flushPromises();
+    releaseA();
+    await rescan;
+    reply.release();
+    await run;
+    saved();
+    await opening;
+
+    expect(project.project?.name).toBe('B');
+    expect(b.writes).toEqual([]);
+    const names = folderMocks.recent.map((r) => [r.projectName, r.handle.name]);
+    expect(names).toContainEqual(['B', 'B']);
+    expect(names).not.toContainEqual(['A, renamed', 'B']);
+  });
+
+  it('refuses writes from the moment the folder changes', async () => {
+    const doc = english('e');
+    const a = memoryFolder('A', projectFiles([doc]));
+    const b = memoryFolder('B', projectFiles([], { id: 'b', name: 'B' }));
+    const project = await readyProject(a);
+    // The first read (is it a project?) goes through; the load waits.
+    let release = () => {};
+    const readText = b.readText.bind(b);
+    b.readText = async (path) => {
+      const read = await readText(path);
+      release = b.hold();
+      return read;
+    };
+    pickNext(b);
+    const opening = project.openProject();
+    await vi.waitFor(() => expect(project.status).toBe('loading'));
+    await expect(project.addSessionTranscript(german('new'))).rejects.toMatchObject({
+      kind: 'permission',
+    });
+    const { project: file, projectStat } = project;
+    expect(await project.saveBrief('A', file!.brief, projectStat!)).toMatchObject({ ok: false });
+    b.readText = readText;
+    release();
+    await opening;
+    expect(b.writes).toEqual([]);
+  });
+});
+
+describe("a summary that can't be read", () => {
+  const doc = english('e');
+
+  it('is not taken for missing: nothing summarises over it, and it is back once it can be read', async () => {
+    const hand = summaryFileText(doc, { model: 'by hand' });
+    const folder = memoryFolder('P', { ...projectFiles([doc]), [summaryPath(doc)]: hand });
+    folder.failOn(summaryPath(doc), 'offline');
+    const claude = fakeClaude(folder);
+    const project = await readyProject(folder);
+    const pipeline = usePipelineStore();
+    expect(pipeline.statusOf(doc.id)).toBe('unreadable');
+    expect(pipeline.summariseAllIds).toEqual([]);
+    folder.failOn(summaryPath(doc), null);
+    await pipeline.summarise([doc.id]);
+    expect(claude.requests).toEqual([]);
+    expect(folder.text(summaryPath(doc))).toBe(hand);
+
+    await project.refresh();
+    expect(pipeline.statusOf(doc.id)).toBe('ok');
+  });
+
+  it("isn't replaced when it was written by a newer build", async () => {
+    const newer = JSON.stringify({ kind: 'describe.summary', schemaVersion: 2 });
+    const folder = memoryFolder('P', { ...projectFiles([doc]), [summaryPath(doc)]: newer });
+    await readyProject(folder);
+    expect(usePipelineStore().statusOf(doc.id)).toBe('unreadable');
+    expect(usePipelineStore().summariseAllIds).toEqual([]);
+  });
+
+  it('refuses before the request when a file arrived since the last look', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const claude = fakeClaude(folder);
+    const project = await readyProject(folder);
+    const pipeline = usePipelineStore();
+    const theirs = summaryFileText(doc, { model: 'theirs' });
+    folder.put(summaryPath(doc), theirs);
+    await pipeline.summarise([doc.id]);
+    expect(claude.requests).toEqual([]);
+    expect(pipeline.failureFor(doc.id)?.error.kind).toBe('changed');
+    expect(folder.text(summaryPath(doc))).toBe(theirs);
+    // Once it has been read, Summarise all has nothing to do there.
+    await project.refresh();
+    expect(pipeline.summariseAllIds).toEqual([]);
+  });
+
+  it('refuses the save when a file arrived during the request', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const claude = fakeClaude(folder);
+    await readyProject(folder);
+    const theirs = summaryFileText(doc, { model: 'theirs' });
+    claude.state.respond = () => {
+      folder.put(summaryPath(doc), theirs);
+      return undefined;
+    };
+    await usePipelineStore().summarise([doc.id]);
+    expect(folder.text(summaryPath(doc))).toBe(theirs);
+  });
 });
 
 describe('needsTranslation', () => {

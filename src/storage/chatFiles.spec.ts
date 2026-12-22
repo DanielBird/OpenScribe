@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryFolder } from '../testing/memoryFolder';
 import { chatFileText, chatPath, makeChatFile, withFutureChatFields } from '../testing/projectSeed';
+import { PROJECT_FILE } from '../domain/sessionFiles';
 import { chatFileNameOf, listChatFiles, readChatFile, writeChatFile } from './chatFiles';
 
 describe('chat files', () => {
@@ -104,6 +105,13 @@ describe('chat files', () => {
   });
 
   it('lists none when the project has no chats folder yet', async () => {
-    await expect(listChatFiles(memoryFolder())).resolves.toEqual([]);
+    const folder = memoryFolder('P', { [PROJECT_FILE]: '{}' });
+    await expect(listChatFiles(folder)).resolves.toEqual([]);
+  });
+
+  it('does not take a project folder that is gone for one without chats', async () => {
+    const folder = memoryFolder('P', { [PROJECT_FILE]: '{}' });
+    folder.failAll('not_found');
+    await expect(listChatFiles(folder)).rejects.toMatchObject({ kind: 'not_found' });
   });
 });

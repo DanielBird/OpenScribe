@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_NAME_MAX,
   classifySessionFile,
+  isProjectFileCopy,
+  projectCopyDevice,
   sessionBaseName,
   sessionFileName,
 } from './sessionFiles';
@@ -71,6 +73,16 @@ describe('classifySessionFile', () => {
       base,
       conflictCopy: false,
     });
+  });
+
+  it('recognises copies of the project file, and the computer OneDrive names', () => {
+    expect(isProjectFileCopy('describe-project-LAPTOP-123.json')).toBe(true);
+    expect(isProjectFileCopy('describe-project - Copy.json')).toBe(true);
+    expect(isProjectFileCopy('describe-project.json')).toBe(false);
+    expect(isProjectFileCopy('describe-project.json.crswap')).toBe(false);
+    expect(isProjectFileCopy('notes.json')).toBe(false);
+    expect(projectCopyDevice('describe-project-LAPTOP-123.json')).toBe('LAPTOP-123');
+    expect(projectCopyDevice('describe-project - Copy.json')).toBeNull();
   });
 
   it('marks conflict copies: OneDrive puts the device name before .json, Explorer adds " - Copy"', () => {

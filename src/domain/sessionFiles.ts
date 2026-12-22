@@ -9,6 +9,19 @@ import type { TranscriptDoc } from './transcript';
 export const PROJECT_FILE = 'describe-project.json';
 export const SESSIONS_DIR = 'sessions';
 
+// `describe-project<extra>.json`; the project file itself has no extra.
+const PROJECT_FILE_COPY = /^describe-project(.+)\.json$/i;
+
+/** Whether a file beside the project file is a copy of it: OneDrive's (`-LAPTOP-123`), Explorer's ` - Copy`, … */
+export function isProjectFileCopy(name: string): boolean {
+  return PROJECT_FILE_COPY.test(name);
+}
+
+/** The computer OneDrive named a conflict copy of the project file after, or `null` if the name doesn't say. */
+export function projectCopyDevice(name: string): string | null {
+  return /^-(\S.*)$/.exec(PROJECT_FILE_COPY.exec(name)?.[1] ?? '')?.[1] ?? null;
+}
+
 export type SessionFileKind = 'transcript' | 'summary';
 
 export const SESSION_TRANSCRIPT_SCHEMA_VERSION = 1 as const;

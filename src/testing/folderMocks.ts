@@ -18,6 +18,8 @@ export const folderMocks = {
   requests: 0,
   /** What the next folder pickers return, in order; a picker with nothing queued is dismissed. */
   picks: [] as (MemoryFolder | null)[],
+  /** Remembering the folder waits for this, as a slow IndexedDB would. */
+  saveGate: null as Promise<void> | null,
 };
 
 export function resetFolderMocks(): void {
@@ -29,6 +31,7 @@ export function resetFolderMocks(): void {
   folderMocks.grantOnRequest = true;
   folderMocks.requests = 0;
   folderMocks.picks = [];
+  folderMocks.saveGate = null;
 }
 
 export const handleFor = (folder: MemoryFolder) => ({
@@ -82,6 +85,7 @@ export function mockFolderModule(actual: typeof FolderModule): typeof FolderModu
     loadFolderHandle: async () =>
       folderMocks.stored as { handle: FileSystemDirectoryHandle; projectName: string } | null,
     saveFolderHandle: async (handle, projectName) => {
+      await folderMocks.saveGate;
       folderMocks.stored = { handle, projectName };
     },
     forgetFolderHandle: async () => {

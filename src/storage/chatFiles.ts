@@ -10,7 +10,7 @@ import {
 } from '../domain/chat';
 import { z } from '../lib/zod';
 import { FOLDER_MESSAGES, FolderError, type FileStat, type ProjectFolder } from './folder';
-import { parseJsonFile, sameStat } from './projectFiles';
+import { listProjectDir, parseJsonFile, sameStat } from './projectFiles';
 
 // A chat is read and written back, so it keeps the fields this build doesn't know, at every level (D38).
 const ChatQuestionSchema = z.looseObject({
@@ -73,16 +73,10 @@ export function chatFileNameOf(file: ChatFile): string {
 
 /**
  * The chat files in `chats/`, with their sizes and dates, sorted by name. Other files are ignored. A project with no
- * `chats/` folder yet has none.
+ * `chats/` folder yet has none (`listProjectDir`).
  */
 export async function listChatFiles(folder: ProjectFolder): Promise<ChatFileInfo[]> {
-  let entries;
-  try {
-    entries = await folder.list(CHATS_DIR);
-  } catch (err) {
-    if (err instanceof FolderError && err.kind === 'not_found') return [];
-    throw err;
-  }
+  const entries = await listProjectDir(folder, CHATS_DIR);
   const files: ChatFileInfo[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'file') continue;

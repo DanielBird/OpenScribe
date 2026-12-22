@@ -3,6 +3,7 @@ import { computed, nextTick, useTemplateRef, watch, type Component } from 'vue';
 import { useNavStore, type Mode, type Step } from './stores/nav';
 import { useProjectStore } from './stores/project';
 import AppHeader from './ui/components/AppHeader.vue';
+import UnsavedSummaryNotice from './ui/components/UnsavedSummaryNotice.vue';
 import { useBrowserHistory } from './ui/composables/useBrowserHistory';
 import GlossaryView from './ui/views/GlossaryView.vue';
 import HomeView from './ui/views/HomeView.vue';
@@ -44,6 +45,7 @@ watch(view, async () => {
   <div class="app">
     <AppHeader />
     <main ref="main" class="app-main" :class="{ column: nav.mode === 'transcribe' }">
+      <UnsavedSummaryNotice />
       <component :is="views[view]" />
     </main>
     <!-- Not on Settings itself: the top row already names it. -->

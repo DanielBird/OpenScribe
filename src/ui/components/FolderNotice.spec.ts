@@ -1,9 +1,14 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toSessionText } from '../../domain/corpus/sessionText';
 import { FOLDER_MESSAGES, FolderError } from '../../storage/folder';
+import { useProjectStore } from '../../stores/project';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
+import { makeProjectFile, makeSummaryFile } from '../../testing/projectSeed';
+import { makeProjectSession } from '../../testing/projectSessions';
+import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
 import FolderNotice from './FolderNotice.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -98,8 +103,12 @@ describe('FolderNotice', () => {
   });
 
   it('a summary being edited (Phase 39): the same notice, from the edit store', async () => {
+    const doc = withTranslation(makeDoc());
+    const project = useProjectStore();
+    project.project = makeProjectFile();
+    project.sessions = [makeProjectSession(toSessionText(doc), [], { file: makeSummaryFile(doc) })];
     const edit = useSummaryEditStore();
-    edit.sessionId = 'session';
+    await edit.start(doc.id);
     edit.conflict = true;
     const resolve = vi.spyOn(edit, 'resolveConflict').mockResolvedValue(undefined);
     wrapper = mount(FolderNotice, { props: { source: 'summary' } });

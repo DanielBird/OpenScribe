@@ -77,6 +77,9 @@ const summary = computed(() => edit.summaryOf(props.sessionId));
 /** The draft has changes that **Regenerate** would replace: **Done**, or the notice for a failed save, comes first. */
 const keepsChanges = computed(() => edit.needsUser(props.sessionId));
 
+/** Another summary's changes couldn't be saved: they come first (UnsavedSummaryNotice, above the view). */
+const waitsForOther = computed(() => edit.folderNotice !== null && !edit.hasDraft(props.sessionId));
+
 const { cardOf, quoteCards } = useQuoteCards(() => {
   const s = session.value;
   const t = text.value;
@@ -144,7 +147,8 @@ async function toggleEditing(): Promise<void> {
 // Offered when **Edit** is, and not while editing, as on Output.
 const replaceSource = summaryReplaceSource(() => props.sessionId);
 
-// Selecting another session or leaving Project mode ends editing, once what was typed or replaced is saved.
+// Selecting another session or leaving Project mode ends editing, once what was typed or replaced is saved. If it can't
+// be, the store keeps it, and UnsavedSummaryNotice says so on every page.
 onBeforeUnmount(() => {
   if (edit.hasDraft(props.sessionId)) void edit.stop();
 });
@@ -228,7 +232,7 @@ watch(
         <span class="icon-tip" aria-hidden="true">Open transcript</span>
       </button>
       <button
-        v-if="file && !working"
+        v-if="file && !working && !waitsForOther"
         ref="editButton"
         type="button"
         class="button button-icon"
@@ -241,7 +245,7 @@ watch(
       </button>
       <EditorToolbar v-if="editing && editor" :key="edit.generation" :editor="editor.editor" />
       <FindReplace
-        v-if="file && !working && !editing"
+        v-if="file && !working && !editing && !waitsForOther"
         :source="replaceSource"
         selectable=".session-summary :is(h2, h4, p, li, dt, dd, blockquote)"
       />
@@ -273,6 +277,12 @@ watch(
     <div v-else-if="status === 'none'" class="status">
       <p>No summary yet.</p>
       <button type="button" class="button button-primary" @click="summarise">Summarise</button>
+    </div>
+
+    <div v-else-if="status === 'unreadable'" class="status">
+      <p>
+        This session has a summary, but DeScribe couldn't read it. See the file under the sessions.
+      </p>
     </div>
 
     <template v-if="summary">

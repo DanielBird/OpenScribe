@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue';
 import { useProjectStore } from '../../stores/project';
+import BriefCopyNotice from '../components/BriefCopyNotice.vue';
 import BriefDialog from '../components/BriefDialog.vue';
 import ChatList from '../components/ChatList.vue';
 import ChatPane from '../components/ChatPane.vue';
@@ -227,51 +228,54 @@ onMounted(() => {
       <p v-if="project.notice" class="notice" role="alert">{{ project.notice }}</p>
     </div>
 
-    <div v-else class="panes" :class="{ 'has-selection': ui.selected !== null }">
-      <div class="sessions-pane">
-        <div class="tabs" role="tablist">
-          <button
-            v-for="(tab, index) in tabs"
-            :id="`sidebar-tab-${tab.id}`"
-            :key="tab.id"
-            type="button"
-            class="tab"
-            role="tab"
-            :aria-selected="ui.sidebarTab === tab.id"
-            :aria-controls="`sidebar-panel-${tab.id}`"
-            :tabindex="ui.sidebarTab === tab.id ? 0 : -1"
-            @click="ui.sidebarTab = tab.id"
-            @keydown="onTabKeydown($event, index)"
+    <template v-else>
+      <BriefCopyNotice />
+      <div class="panes" :class="{ 'has-selection': ui.selected !== null }">
+        <div class="sessions-pane">
+          <div class="tabs" role="tablist">
+            <button
+              v-for="(tab, index) in tabs"
+              :id="`sidebar-tab-${tab.id}`"
+              :key="tab.id"
+              type="button"
+              class="tab"
+              role="tab"
+              :aria-selected="ui.sidebarTab === tab.id"
+              :aria-controls="`sidebar-panel-${tab.id}`"
+              :tabindex="ui.sidebarTab === tab.id ? 0 : -1"
+              @click="ui.sidebarTab = tab.id"
+              @keydown="onTabKeydown($event, index)"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+          <!-- Both stay mounted, so the lists' places survive a change of tab. -->
+          <div
+            v-show="ui.sidebarTab === 'sessions'"
+            id="sidebar-panel-sessions"
+            class="tab-panel"
+            role="tabpanel"
+            aria-labelledby="sidebar-tab-sessions"
           >
-            {{ tab.label }}
-          </button>
+            <SessionList ref="list" />
+          </div>
+          <div
+            v-show="ui.sidebarTab === 'chats'"
+            id="sidebar-panel-chats"
+            class="tab-panel"
+            role="tabpanel"
+            aria-labelledby="sidebar-tab-chats"
+          >
+            <ChatList @new="onNewChat" />
+          </div>
         </div>
-        <!-- Both stay mounted, so the lists' places survive a change of tab. -->
-        <div
-          v-show="ui.sidebarTab === 'sessions'"
-          id="sidebar-panel-sessions"
-          class="tab-panel"
-          role="tabpanel"
-          aria-labelledby="sidebar-tab-sessions"
-        >
-          <SessionList ref="list" />
-        </div>
-        <div
-          v-show="ui.sidebarTab === 'chats'"
-          id="sidebar-panel-chats"
-          class="tab-panel"
-          role="tabpanel"
-          aria-labelledby="sidebar-tab-chats"
-        >
-          <ChatList @new="onNewChat" />
+        <!-- The selected summary, or the chat, kept while a summary is shown. -->
+        <div class="detail-pane" @keydown="onDetailKeydown">
+          <SessionSummary v-if="ui.selected" :session-id="ui.selected" @back="back" />
+          <ChatPane v-show="!ui.selected" ref="chatPane" />
         </div>
       </div>
-      <!-- The selected summary, or the chat, kept while a summary is shown. -->
-      <div class="detail-pane" @keydown="onDetailKeydown">
-        <SessionSummary v-if="ui.selected" :session-id="ui.selected" @back="back" />
-        <ChatPane v-show="!ui.selected" ref="chatPane" />
-      </div>
-    </div>
+    </template>
 
     <BriefDialog :open="ui.briefOpen" @close="ui.briefOpen = false" />
     <ConfirmDialog v-bind="openDialog" />

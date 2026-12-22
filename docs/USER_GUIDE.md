@@ -328,6 +328,10 @@ click **Reconnect "…"** once and allow access when the browser asks.
 (one per line) and the respondent details to look for (one per line, for example Age or Country). Summaries will
 use it. If a colleague changed the brief while you were editing it, DeScribe says so: **Reload** shows their version.
 
+If two of you changed the brief before OneDrive had synced, Analyse says that the project has two versions of it. Click
+**Compare…** to see what differs, and choose the one to use. The choice counts for everyone in the project, and the other
+version's file stays in the project folder.
+
 **Model** (at the top): the model for project work. Claude: **Sonnet 5.5** or **Opus 5.5**, which costs about twice
 as much. Gemini: **Gemini 4 Hydrogen** or **Gemini 4 Carbon**, which costs about 2.7 times as much. In the Windows app,
 **Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry** are the models in your
@@ -342,7 +346,9 @@ computer, and the **Add to project** dialog shows and changes the same one.
 - The first time you open a project on a computer, DeScribe reads every transcript once, which can take a minute if
   the files are only in OneDrive. After that it opens quickly.
 - A colleague's new session appears when you come back to the DeScribe window, once OneDrive has synced it.
-- Files that couldn't be read, and copies OneDrive made after a conflict, are listed under the sessions.
+- Files that couldn't be read, and copies OneDrive made after a conflict, are listed under the sessions. If a session's
+  summary couldn't be read, DeScribe won't make a new one over it. If the file is damaged, delete it from the project's
+  `sessions` folder first.
 
 **Search:** under the chat's question box, switch **Chat** to **Search**. The box then searches every session, in
 English and in the original language, and the hits show where the chat was. Click a hit to read its whole turn, and
@@ -379,7 +385,7 @@ model's key (Claude or Gemini) if it's missing. Click **Add**. DeScribe then, in
 3. if **Summarise** is ticked, writes its summary.
 
 You can keep reading and renaming speakers meanwhile. If a step fails, the session stays in the project and
-**Resume** carries on from that step; **Cancel** stops, and what was saved stays saved.
+**Resume** does what is left, with any edits you made since; **Cancel** stops, and what was saved stays saved.
 
 From then on the header says **In <project>**, and every change you make on the Output step is saved to the project
 too. Once its summary is written, **Open summary** takes the place of **Add to project…**: it shows the summary in
@@ -436,6 +442,8 @@ Click **Done** (or press **Escape**) when you have finished.
   quote, remove the quote.
 - If a colleague changed the summary while you were editing it, saving stops. **Reload** shows their version, and
   **Keep mine** saves yours over it.
+- If your changes can't be saved when you leave the summary, DeScribe keeps them until you close it, and says so on every
+  page. **Open summary** goes back to them, and **Discard changes** drops them. You can't edit another summary until then.
 - **Regenerate** makes a new summary and replaces your changes.
 - A chat that is already open keeps the summaries it started with. It says how many sessions changed; **New chat**
   uses your corrections.

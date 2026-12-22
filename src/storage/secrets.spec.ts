@@ -70,6 +70,46 @@ describe('storage/secrets', () => {
     expect(isRemembered('gemini')).toBe(false);
   });
 
+  describe('when localStorage is full', () => {
+    const fill = () => {
+      const real = window.localStorage;
+      vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+        length: real.length,
+        clear: () => real.clear(),
+        key: (index) => real.key(index),
+        getItem: (name) => real.getItem(name),
+        removeItem: (name) => real.removeItem(name),
+        setItem: () => {
+          throw new DOMException('full', 'QuotaExceededError');
+        },
+      });
+    };
+
+    it('ticking the box keeps the key for this tab', () => {
+      saveKey('claude', 'test-key', false);
+      fill();
+      saveKey('claude', 'test-key', true);
+      expect(loadKey('claude')).toBe('test-key');
+      expect(isRemembered('claude')).toBe(false);
+    });
+
+    it('an edited key doesn’t leave the old one to come back', () => {
+      saveKey('claude', 'test-key-old', true);
+      fill();
+      saveKey('claude', 'test-key-new', true);
+      expect(loadKey('claude')).toBe('test-key-new');
+      expect(local('claude')).toBeNull();
+    });
+
+    it('a remembered key stays remembered when it is saved again', () => {
+      saveKey('claude', 'test-key', true);
+      fill();
+      saveKey('claude', 'test-key', true);
+      expect(isRemembered('claude')).toBe(true);
+      expect(session('claude')).toBeNull();
+    });
+  });
+
   it.each([true, false])(
     'deletes the key from both stores for an empty value (remember %s)',
     (remember) => {
@@ -901,6 +941,7 @@ describe('storage/secrets, in the desktop app', () => {
       bridge.blocked = 'load';
       await open();
       expect(status()).toEqual({ blocked: true, faults: {} });
+      chooseToRemember(true);
       saveKey('foundry', 'test-key', true);
       // At once, so closing the window now loses nothing.
       expect(local('foundry')).toBe('"test-key"');
@@ -918,6 +959,7 @@ describe('storage/secrets, in the desktop app', () => {
     it('writes an edit there at once, also while Rust is busy with the one before', async () => {
       bridge.blocked = 'load';
       await open();
+      chooseToRemember(true);
       const release = bridge.hold();
       saveKey('foundry', 'test-key-1', true);
       saveKey('foundry', 'test-key-2', true);
@@ -931,6 +973,7 @@ describe('storage/secrets, in the desktop app', () => {
       bridge.blocked = 'save';
       await open();
       expect(status().blocked).toBe(false);
+      chooseToRemember(true);
       saveKey('foundry', 'test-key', true);
       await settle();
       expect(status()).toEqual({ blocked: true, faults: {} });
@@ -939,6 +982,49 @@ describe('storage/secrets, in the desktop app', () => {
       saveKey('claude', 'test-key-c', true);
       await settle();
       expect(writes()).toEqual(['save foundry test-key ticked', 'forget foundry', 'forget claude']);
+    });
+
+    // Decision 15. No listener answers here, as the settings store does: the rule can't depend on one.
+    it.each(['load', 'save'] as const)(
+      'never stores a key unencrypted without the user’s own tick, when a %s finds the block',
+      async (found) => {
+        bridge.blocked = found;
+        await open();
+        const written: string[] = [];
+        interceptWrites((_name, value) => written.push(value));
+        saveKey('foundry', 'test-key', true);
+        await settle();
+        expect(status()).toEqual({ blocked: true, faults: {} });
+        expect(written.join()).not.toContain('test-key');
+        expectNoKeyInWebStorage();
+        expect(loadKey('foundry')).toBe('test-key');
+        expect(isRemembered('foundry')).toBe(false);
+        expect(bridge.memory.get('foundry')).toEqual({ key: 'test-key', remember: false });
+      },
+    );
+
+    it('nor after F5, when Rust still has it as a ticked key', async () => {
+      bridge.blocked = 'save';
+      await bridge.save('foundry', 'test-key', true).catch(() => {});
+      bridge.blocked = 'load';
+      await open();
+      saveAll();
+      await settle();
+      expectNoKeyInWebStorage();
+      expect(loadKey('foundry')).toBe('test-key');
+      expect(remembersKeys()).toBe(false);
+      expect(choice()).toBeNull();
+    });
+
+    it('stores it once the user ticks the box', async () => {
+      bridge.blocked = 'save';
+      await open();
+      saveKey('foundry', 'test-key', true);
+      await settle();
+      tick(true);
+      await settle();
+      expect(local('foundry')).toBe('"test-key"');
+      expect(bridge.memory.size).toBe(0);
     });
 
     it('keeps an unticked key in Rust’s memory only', async () => {
@@ -960,6 +1046,7 @@ describe('storage/secrets, in the desktop app', () => {
       async (_name, change) => {
         bridge.blocked = 'load';
         await open();
+        chooseToRemember(true);
         saveKey('foundry', 'test-key', true);
         saveKey('claude', 'test-key-c', true);
         await settle();
@@ -979,6 +1066,7 @@ describe('storage/secrets, in the desktop app', () => {
     ])('a key %s while its save finds out never reaches localStorage', async (_name, change) => {
       bridge.blocked = 'save';
       await open();
+      chooseToRemember(true);
       const written = new Map<string, string>();
       interceptWrites((name, value) => written.set(name, value));
       const release = bridge.hold();
@@ -987,6 +1075,7 @@ describe('storage/secrets, in the desktop app', () => {
       release();
       await settle();
       expect(status().blocked).toBe(true);
+      chooseToRemember(true); // forgetting the last key forgot the tick
       saveKey('claude', 'test-key-c', true);
       expect([...written].filter(([, value]) => value.includes('test-key'))).toEqual([
         ['describe.v1.key.claude', '"test-key-c"'], // and one that is ticked does
@@ -995,6 +1084,7 @@ describe('storage/secrets, in the desktop app', () => {
 
     it('a save that still works doesn’t delete a newer copy', async () => {
       await open();
+      chooseToRemember(true);
       const release = bridge.hold();
       saveKey('foundry', 'test-key-1', true);
       // Another key finds the block while this one is being saved.
@@ -1040,6 +1130,7 @@ describe('storage/secrets, in the desktop app', () => {
       bridge.fails('read', 'foundry', 1312);
       bridge.fails('delete', 'foundry', 1312);
       await open();
+      chooseToRemember(true);
       saveKey('foundry', 'test-key-newer', true);
       await settle();
       expect(entries()).toEqual({ foundry: 'test-key-older' });
@@ -1068,6 +1159,7 @@ describe('storage/secrets, in the desktop app', () => {
     it('says that a save failed if localStorage refuses the key too', async () => {
       bridge.blocked = 'load';
       await open();
+      chooseToRemember(true);
       interceptWrites(() => {
         throw new DOMException('full', 'QuotaExceededError');
       });

@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
-import { createStore, keys, set } from 'idb-keyval';
+import { createStore, get, keys, set } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { toSessionText } from '../domain/corpus/sessionText';
+import { SESSION_TEXT_VERSION, toSessionText } from '../domain/corpus/sessionText';
 import { makeDoc, withTranslation } from '../testing/transcriptDoc';
 import {
   clearCorpusCache,
   getCachedSession,
+  keepCachedProjects,
   pruneCorpusCache,
   putCachedSession,
 } from './corpusCache';
@@ -50,8 +51,16 @@ describe('the corpus cache', () => {
 
   it.each([
     ['not an object', 'x'],
-    ['no text', { ...STAT, savedAt: 'x' }],
-    ['a damaged turn', { ...STAT, savedAt: 'x', text: { ...SESSION.text, turns: [{ id: 't1' }] } }],
+    ['no text', { version: SESSION_TEXT_VERSION, ...STAT, savedAt: 'x' }],
+    [
+      'a damaged turn',
+      {
+        version: SESSION_TEXT_VERSION,
+        ...STAT,
+        savedAt: 'x',
+        text: { ...SESSION.text, turns: [{ id: 't1' }] },
+      },
+    ],
   ])('ignores a bad entry (%s)', async (_name, value) => {
     await set('p1/a.transcript.json', value, rawStore());
     await expect(getCachedSession('p1', 'a.transcript.json', STAT)).resolves.toBeNull();
@@ -66,6 +75,24 @@ describe('the corpus cache', () => {
       'p1/a.transcript.json',
       'p2/b.transcript.json',
     ]);
+  });
+
+  it.each([
+    ['no version, from before there was one', undefined],
+    ['another version', SESSION_TEXT_VERSION + 1],
+  ])('misses for an entry with %s', async (_name, version) => {
+    await putCachedSession('p1', 'a.transcript.json', STAT, SESSION);
+    const entry = await get<object>('p1/a.transcript.json', rawStore());
+    await set('p1/a.transcript.json', { ...entry, version }, rawStore());
+    await expect(getCachedSession('p1', 'a.transcript.json', STAT)).resolves.toBeNull();
+  });
+
+  it('drops the projects that are not kept', async () => {
+    for (const id of ['p1', 'p2', 'p10']) {
+      await putCachedSession(id, 'a.transcript.json', STAT, SESSION);
+    }
+    await keepCachedProjects(['p1', 'p2']);
+    expect(await keys(rawStore())).toEqual(['p1/a.transcript.json', 'p2/a.transcript.json']);
   });
 
   it('clears every project', async () => {
@@ -89,6 +116,7 @@ describe('without IndexedDB', () => {
     await expect(cache.putCachedSession('p1', 'a', STAT, SESSION)).resolves.toBeUndefined();
     await expect(cache.getCachedSession('p1', 'a', STAT)).resolves.toBeNull();
     await expect(cache.pruneCorpusCache('p1', [])).resolves.toBeUndefined();
+    await expect(cache.keepCachedProjects([])).resolves.toBeUndefined();
     await expect(cache.clearCorpusCache()).resolves.toBeUndefined();
   });
 });

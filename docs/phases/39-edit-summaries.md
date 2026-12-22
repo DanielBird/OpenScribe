@@ -164,7 +164,7 @@ here is a draft (D13).
       it) and **Keep mine** (the draft overwrites theirs). Reuse `FolderNotice`'s wording and layout; don't write a
       second one.
     - A failed save (folder gone, permission lost) shows the existing folder error with **Reconnect**, and the draft
-      is kept until it's saved or the user leaves.
+      is kept until it's saved or discarded, also after the user leaves (changed 2026-12-22, see the Handoff).
     - Nothing is shown when a save succeeds (D13: the user sees their text).
 17. **While the pipeline works on the session** (queued or running), **Edit** is hidden. **While editing**,
     **Regenerate**, **Summarise** and **Try again** are hidden; after **Done** they're back, and **Regenerate** replaces
@@ -378,7 +378,10 @@ each editable element gets its attributes from `blockAttrs()`, so there's no sep
 - **The store's names** follow the transcript store's, so `FolderNotice` serves both through a `source` prop:
   `resolveConflict('reload' | 'keep')`, `retryFolderSave()`, `reconnectFolder()`. There is also `stop()`: leaving
   the summary saves what it can and ends editing, while `done()` keeps editing (with the notice) if the file can't
-  be written yet.
+  be written yet. *Changed 2026-12-22 (BUG-3 of `docs/AUDIT-2026-12-21-projects.md`):* `stop()` keeps a draft that can't
+  be saved, no longer in edit mode, and resolves `false`. `UnsavedSummaryNotice`, on every page, offers **Open summary**
+  and **Discard changes** (`discard()`). The draft waits for its own project if another is opened, and is saved when that
+  project is ready again. Until then no other summary can be edited.
 - **Done tidies:** themes with no name, description or quotes, and detail rows with neither field nor value, are
   removed, and the title and synopsis trimmed (`tidySummary`).
 - **Added:** **Add theme** at the end of the themes in edit mode (a summary without themes had no way to get one),

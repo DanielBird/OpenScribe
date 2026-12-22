@@ -126,10 +126,15 @@ disk, and OneDrive shares it outside DeScribe.
     or both edit one transcript.
   - Writes use `createWritable()`, which replaces a file in one step.
   - Before autosaving a transcript or an edited summary (D60), DeScribe checks that the file hasn't changed since it
-    was opened. If it has changed, autosave stops and the user picks **Reload** or **Keep mine**.
+    was opened. If it has changed, autosave stops and the user picks **Reload** or **Keep mine**. **Reload** reads the
+    file that represents the session now, which can be a conflict copy, and saving goes on there.
+  - An edited summary that can't be saved is kept in memory when the user leaves it or opens another project, until it's
+    saved or discarded.
   - DeScribe recognises OneDrive's conflict copies (`….summary-LAPTOP-123.json`: OneDrive puts the device name
     before `.json`, Phase 10) by their duplicate `id`. The copy with the newest `savedAt` wins. The session view
     mentions the other copy in a `<details>`.
+  - A conflict copy of the project file (`describe-project-LAPTOP-123.json`) isn't settled by date, since the brief guides
+    every summary: the user compares the two and chooses (D78).
 
 **Contracts.** The zod schemas live in `storage/projectFiles.ts`. `TranscriptDocSchema` moves from
 `storage/idb.ts` to `storage/schemas.ts` so both files can use it.
@@ -148,6 +153,7 @@ interface ProjectFile {
     context: string;              // objectives, discussion guide, anything the summariser should know
     metadataFields: string[];     // respondent details to extract, e.g. 'Age', 'Country', 'Hearing aids used'
   };
+  settledCopies?: string[];       // the conflict copies someone has chosen about (D78)
 }
 
 // sessions/<base>.transcript.json
@@ -209,6 +215,10 @@ asking for the key first when it's missing. Project mode runs the same pipeline 
 
 A summary is **out of date** when its `transcriptHash` or its `briefHash` no longer matches. It's still shown,
 with **Regenerate**.
+
+A summary file that is there but can't be read (offline, damaged, or from a newer build) makes the session's status
+`unreadable`, not `none`. **Summarise** and **Summarise all** leave it alone, and a new summary never replaces a file that
+hasn't been read (`checkSummaryTarget`, asked before the request and before the save).
 
 **The summary call** is one structured-output request, `LlmProvider.generateStructured`, with the project model.
 Phase 13 makes it stream internally, so long sessions don't hit timeouts. The input is:

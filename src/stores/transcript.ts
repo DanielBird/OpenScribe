@@ -95,10 +95,12 @@ export const useTranscriptStore = defineStore('transcript', () => {
     if (before || next) void saveTranscriptLink(next);
   }
 
-  /** Links the current transcript to its file in the open project (**Add to project**, **Open transcript**). */
-  function linkToProject(fileName: string, stat: FileStat): void {
+  /**
+   * Links the current transcript to its file in `open` (**Add to project**, **Open transcript**): the project the file
+   * was written to or read from, which may not be the open one any more.
+   */
+  function linkToProject(fileName: string, stat: FileStat, open = project.project): void {
     const current = doc.value;
-    const open = project.project;
     if (!current || !open) return;
     setLink({ docId: current.id, projectId: open.id, projectName: open.name, fileName, stat });
   }
@@ -423,11 +425,12 @@ export const useTranscriptStore = defineStore('transcript', () => {
       syncLink();
       return;
     }
+    const open = project.project;
     adding = true;
     try {
       const { name, stat } = await project.addSessionTranscript(toRaw(current));
       if (doc.value?.id !== current.id) return;
-      linkToProject(name, stat);
+      linkToProject(name, stat, open);
       // Changed while the file was written: save that too.
       if (doc.value !== current) {
         folderUnsaved.value = true;
@@ -440,10 +443,11 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   /** Opens a project session on Output, linked to its file. The current transcript's changes are saved first. */
   async function openFromProject(sessionId: string): Promise<void> {
+    const open = project.project;
     const read = await project.readSessionDoc(sessionId);
     await folder.flush();
     const saving = setDoc(read.doc);
-    linkToProject(read.name, read.stat);
+    linkToProject(read.name, read.stat, open);
     await saving;
   }
 
@@ -466,14 +470,16 @@ export const useTranscriptStore = defineStore('transcript', () => {
       return;
     }
     try {
-      const read = await project.readSessionFile(link.fileName);
+      // The file the project shows now: a colleague's version can be a conflict copy, under another name.
+      const session = link.projectId === project.project?.id ? project.session(current.id) : null;
+      const read = await project.readSessionFile(session?.transcriptFile.name ?? link.fileName);
       if (doc.value?.id !== current.id || read.doc.id !== current.id) return;
       folder.cancelWait();
       docVersion++;
       doc.value = read.doc;
       mergeUndo.value = null;
       if (!read.doc.translations.en) view.value = 'original';
-      setLink({ ...link, stat: read.stat });
+      setLink({ ...link, fileName: read.name, stat: read.stat });
       folder.reset();
       await saveToBrowser();
     } catch (err) {

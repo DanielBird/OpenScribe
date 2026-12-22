@@ -47,6 +47,24 @@ export function currentTexts(
 }
 
 /**
+ * The English a translation of `doc` starts from: its own for every turn where that is current, since it may have been
+ * corrected, then `partial`, what an earlier run that failed had made.
+ */
+export function resumeTexts(
+  doc: TranscriptDoc,
+  partial: TranslationTexts | null,
+): TranslationTexts {
+  const en = doc.translations.en;
+  return {
+    texts: {
+      ...(partial ? currentTexts(partial, doc.turns) : {}),
+      ...(en ? currentTexts(en, doc.turns) : {}),
+    },
+    sourceHashes: turnSourceHashes(doc.turns),
+  };
+}
+
+/**
  * The turns whose English translation is out of date: translated from a text that has changed since, or never
  * translated. Empty for a transcript without a translation.
  */

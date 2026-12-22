@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hashParts } from '../hash';
 import { mergeSameName } from '../speakers';
 import {
   makeDoc,
@@ -13,6 +14,7 @@ import {
   isEnglishSession,
   isTranslatedSession,
   lacksEnglish,
+  SESSION_TEXT_VERSION,
   toSessionText,
   transcriptHash,
 } from './sessionText';
@@ -44,6 +46,18 @@ describe('toSessionText', () => {
       text: doc.turns[0]?.text,
       en: null,
     });
+  });
+
+  // The text cache keeps this between builds. If this fails, raise SESSION_TEXT_VERSION and put the new values here.
+  it('has a new version whenever what it makes changes', () => {
+    const docs = [
+      makeDoc(),
+      withTranslation(makeDoc()),
+      withTranslation(englishDoc()),
+      withEditedTurn(withSourceHashes(withTranslation(makeDoc())), 't1', 'Changed.'),
+    ];
+    const made = hashParts(docs.map((doc) => JSON.stringify(toSessionText(doc))));
+    expect({ version: SESSION_TEXT_VERSION, made }).toEqual({ version: 1, made: '129053dcc6f604' });
   });
 
   it('drops the word timings', () => {

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef 
 import { useNavStore } from '../../stores/nav';
 import { useSavedDataStore } from '../../stores/savedData';
 import { useSettingsStore, type KeyNotice, type KeyProvider } from '../../stores/settings';
+import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
 import AccordionBand from '../components/AccordionBand.vue';
 import AboutSection from '../components/AboutSection.vue';
@@ -18,6 +19,7 @@ import { useConfirm } from '../composables/useConfirm';
 const settings = useSettingsStore();
 const savedData = useSavedDataStore();
 const transcript = useTranscriptStore();
+const summaryEdit = useSummaryEditStore();
 const nav = useNavStore();
 const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -114,7 +116,8 @@ async function clearSavedData(): Promise<void> {
       `${desktop ? 'app' : 'browser'}. Your API keys stay, and so do the project's files.` +
       (transcript.unsavedInProject
         ? " Your last transcript's latest changes aren't saved in its project."
-        : ''),
+        : '') +
+      (summaryEdit.unsaved ? " Your changes to a summary aren't saved in its project." : ''),
     confirmLabel: 'Clear',
     danger: true,
   });

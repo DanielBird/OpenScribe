@@ -72,6 +72,30 @@ The HTML file keeps keys as before.
 - A change made to a transcript less than half a second before the page was reloaded or closed was lost. It is now saved.
 - An edit made to a transcript while **Keep mine** was saving could be missing from the project's file. It is now saved
   too.
+- If the first save of a new project or transcript failed, for example because the disk was full, trying again said that
+  someone else had changed the file. It now saves.
+- A project folder that was moved or renamed while it was open looked like an empty project. DeScribe now says that it
+  can't find it, and saves your changes once it is back and you click **Try again**.
+- **Clear saved data** while a project was loading could leave one session's text on the computer.
+- When two people changed a project's brief before OneDrive had synced, one version was set aside without a word. Analyse now
+  says that there are two versions: **Compare…** shows what differs, and you choose which one the project uses.
+- A summary, session or chat saved just as you opened another project could be written into that project's folder.
+- A session saved just as you opened another project could show in that project until its next refresh.
+- The text of projects that are no longer in the recent list stayed on the computer until **Clear saved data**. It is now
+  deleted.
+- An update could keep using a session's text as an older version had read it. DeScribe now reads each session again once
+  after such an update.
+- **Reload** on a transcript whose newer version was in a conflict copy kept showing the old text. It now shows the newer
+  version, and saves to that file.
+- A summary file that DeScribe couldn't read, for example because it was offline, counted as missing, so **Summarise
+  all** could replace it. DeScribe now says that it couldn't be read, and never replaces a summary it hasn't read.
+- Changes to a summary that couldn't be saved were lost without a message when you left the summary. They are now kept,
+  and a notice on every page offers **Open summary** and **Discard changes**.
+- After a summary failed, **Try again** and **Resume** repeated the same steps even if the transcript had been edited since,
+  and could fail every time. They now do what the session needs, and keep English you have corrected.
+- A session whose summary failed on your computer stayed marked as failed after a colleague had summarised it, and
+  **Summarise all** made it again. It now shows the colleague's summary as usual.
+- **HTML file:** ticking **Remember keys** when the browser's storage was full lost the key at the next reload.
 
 ## [2.0.0] - 2026-12-15
 

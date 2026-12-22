@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watch } from 'vue';
+import type { ProjectFile } from '../domain/project';
 import { PROJECT_FILE } from '../domain/sessionFiles';
+import { toSessionText } from '../domain/corpus/sessionText';
 import type { TranscriptDoc } from '../domain/transcript';
-import { clearCorpusCache } from '../storage/corpusCache';
+import { clearCorpusCache, getCachedSession, putCachedSession } from '../storage/corpusCache';
 import type { ChatFile } from '../domain/chat';
 import { makeCorpus } from '../testing/corpus';
 import {
@@ -449,8 +451,88 @@ describe('refresh', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS + 10);
     vi.useRealTimers();
     await vi.waitFor(() => expect(project.sessions).toHaveLength(2));
-    // One listing of sessions/ and one of chats/.
-    expect(folder.listCount).toBe(lists + 2);
+    // One listing of sessions/, one of the project folder (copies of the brief) and one of chats/.
+    expect(folder.listCount).toBe(lists + 3);
+  });
+
+  describe('a conflict copy of the brief (D78)', () => {
+    const COPY = 'describe-project-LAPTOP.json';
+    const theirs = { ...TEST_BRIEF, context: 'Theirs' };
+    const mine = { ...TEST_BRIEF, context: 'Mine' };
+    const read = (folder: MemoryFolder) => JSON.parse(folder.text(PROJECT_FILE)!) as ProjectFile;
+    /** As OneDrive leaves it: the online version under the usual name, this computer's renamed. */
+    async function conflicted() {
+      const folder = memoryFolder('P', projectFiles([], { brief: TEST_BRIEF }));
+      const project = await readyStore(folder);
+      expect(project.briefCopies).toEqual([]);
+      folder.put(PROJECT_FILE, projectFileText({ brief: theirs }));
+      folder.put(COPY, projectFileText({ brief: mine, name: 'Mine' }));
+      await project.refresh();
+      return { folder, project };
+    }
+
+    it('is found by a rescan and by a load, and read once', async () => {
+      const { folder, project } = await conflicted();
+      expect(project.project?.brief.context).toBe('Theirs');
+      expect(project.briefCopies.map((c) => [c.name, c.file.brief.context])).toEqual([
+        [COPY, 'Mine'],
+      ]);
+      await project.refresh();
+      expect(folder.reads.filter((path) => path === COPY)).toHaveLength(1);
+      setActivePinia(createPinia());
+      expect((await readyStore(folder)).briefCopies).toHaveLength(1);
+    });
+
+    it('its version can be used, which colleagues are then not asked about', async () => {
+      const { folder, project } = await conflicted();
+      expect(
+        await project.settleBriefCopy(project.briefCopies[0]!, 'copy', project.projectStat!),
+      ).toEqual({ ok: true });
+      expect(read(folder)).toMatchObject({ name: 'Mine', brief: mine });
+      expect(project.briefCopies).toEqual([]);
+      // The copy stays in the folder, and stays settled when the brief is edited later.
+      expect(folder.text(COPY)).toBeDefined();
+      await project.saveBrief('Mine', theirs, project.projectStat!);
+      expect(project.briefCopies).toEqual([]);
+      setActivePinia(createPinia());
+      expect((await readyStore(folder)).briefCopies).toEqual([]);
+    });
+
+    it('the version in use can be kept, and a copy that changes is asked about again', async () => {
+      const { folder, project } = await conflicted();
+      const before = read(folder);
+      await project.settleBriefCopy(project.briefCopies[0]!, 'current', project.projectStat!);
+      const { settledCopies, ...rest } = read(folder);
+      expect(rest).toEqual(before);
+      expect(settledCopies).toHaveLength(1);
+      expect(project.briefCopies).toEqual([]);
+      folder.put(COPY, projectFileText({ brief: { ...mine, context: 'Newer' } }));
+      await project.refresh();
+      expect(project.briefCopies.map((c) => c.file.brief.context)).toEqual(['Newer']);
+    });
+
+    it("isn't settled over a brief that has changed since", async () => {
+      const { folder, project } = await conflicted();
+      const newest = projectFileText({ brief: { ...theirs, context: 'Newest' } });
+      folder.put(PROJECT_FILE, newest);
+      expect(
+        await project.settleBriefCopy(project.briefCopies[0]!, 'copy', project.projectStat!),
+      ).toMatchObject({ ok: false, reason: 'changed' });
+      expect(folder.text(PROJECT_FILE)).toBe(newest);
+    });
+
+    it("ignores the same brief and another project's, and lists one that can't be read", async () => {
+      const { folder, project } = await conflicted();
+      folder.put(COPY, projectFileText({ brief: theirs }));
+      folder.put('describe-project-B.json', projectFileText({ id: 'other', brief: mine }));
+      folder.put('describe-project-C.json', '{');
+      await project.refresh();
+      expect(project.briefCopies).toEqual([]);
+      expect(project.briefProblems.map((p) => p.file)).toEqual(['describe-project-C.json']);
+      folder.remove('describe-project-C.json');
+      await project.refresh();
+      expect(project.briefProblems).toEqual([]);
+    });
   });
 
   describe('every two minutes', () => {
@@ -811,11 +893,139 @@ describe('recent projects', () => {
     expect(mocks.requests).toBe(0);
   });
 
+  it('keeps cached text only for the open project and the recent ones', async () => {
+    const stat = { size: 1, lastModified: 1 };
+    const session = { savedAt: '2026-10-02T00:00:00.000Z', text: toSessionText(docAt(1)) };
+    const cached = async (id: string) => (await getCachedSession(id, 'x', stat)) !== null;
+    await putCachedSession(B.id, 'x', stat, session);
+    await putCachedSession('long-gone', 'x', stat, session);
+    const { project } = await aOpenWithB(folderA(), memoryFolder('Emptied'));
+    expect([await cached(B.id), await cached('long-gone')]).toEqual([true, false]);
+
+    // B leaves the list: its folder is gone.
+    await project.openRecent(B.id);
+    await vi.waitFor(async () => expect(await cached(B.id)).toBe(false));
+  });
+
   it('forgets the list with the saved data', async () => {
     const { project } = await aOpenWithB();
     await project.forget();
     expect(project.recentProjects).toEqual([]);
     expect(mocks.recent).toEqual([]);
+  });
+});
+
+describe('a project folder that is gone (moved or renamed)', () => {
+  it('says so at the next rescan, and keeps the sessions and the cache', async () => {
+    const folder = memoryFolder('P', projectFiles([docAt(1), docAt(2)]));
+    const project = await readyStore(folder);
+    folder.failAll('not_found');
+    await project.refresh();
+    expect(project.status).toBe('error');
+    expect(project.error).toBe(PROJECT_MESSAGES.projectFileMissing);
+    expect(project.sessions).toHaveLength(2);
+
+    // Back again: Try again reads no transcript, from memory or, in a new store, from the cache.
+    folder.failAll(null);
+    folder.reads.length = 0;
+    await project.retry();
+    expect(project.status).toBe('ready');
+    setActivePinia(createPinia());
+    expect((await readyStore(folder)).sessions).toHaveLength(2);
+    expect(transcriptReads(folder)).toEqual([]);
+  });
+});
+
+describe('work that ends after its project was closed', () => {
+  const other = () =>
+    memoryFolder('B', {
+      [PROJECT_FILE]: projectFileText(makeProjectFile({ id: 'other-project', name: 'B' })),
+    });
+  const started = (list: string[]) => vi.waitFor(() => expect(list.length).toBeGreaterThan(0));
+
+  it('a read during Clear saved data leaves nothing in the cache', async () => {
+    const folder = memoryFolder('P', projectFiles([docAt(1)]));
+    rememberFolder(folder);
+    const project = useProjectStore();
+    const name = transcriptPath(docAt(1)).slice('sessions/'.length);
+    const stat = (await folder.stat(transcriptPath(docAt(1))))!;
+    const readText = folder.readText.bind(folder);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const waiting: string[] = [];
+    vi.spyOn(folder, 'readText').mockImplementation(async (path) => {
+      if (path.startsWith('sessions/')) {
+        waiting.push(path);
+        await gate;
+      }
+      return readText(path);
+    });
+    const loading = project.init();
+    await started(waiting);
+    await project.forget();
+    release();
+    await loading;
+    expect(project.status).toBe('none');
+    expect(await getCachedSession(TEST_PROJECT_ID, name, stat)).toBeNull();
+  });
+
+  it('a save during Clear saved data brings nothing back', async () => {
+    const folder = memoryFolder('P', projectFiles([docAt(1)]));
+    const project = await readyStore(folder);
+    const { name } = project.sessions[0]!.transcriptFile;
+    const release = folder.holdWrites();
+    const saving = project.saveSessionTranscript(docAt(1), name);
+    await started(folder.writes);
+    await project.forget();
+    release();
+    const stat = await saving;
+    expect(project.sessions).toEqual([]);
+    expect(await getCachedSession(TEST_PROJECT_ID, name, stat)).toBeNull();
+  });
+
+  it.each(['transcript', 'summary', 'chat', 'brief'] as const)(
+    'a %s saved in the first project does not show in the next',
+    async (what) => {
+      const a = memoryFolder('A', projectFiles([docAt(1)]));
+      const project = await readyStore(a);
+      const release = a.holdWrites();
+      const save = {
+        transcript: () =>
+          project.saveSessionTranscript(docAt(1), project.sessions[0]!.transcriptFile.name),
+        summary: () => project.saveSessionSummary(docAt(1).id, makeSummaryFile(docAt(1))),
+        chat: () => project.saveChat(makeChatFile(), null),
+        brief: () => project.saveBrief('A renamed', TEST_BRIEF, project.projectStat!),
+      }[what];
+      const saving = save();
+      await started(a.writes);
+      pickNext(other());
+      await expect(project.openProject()).resolves.toBe(true);
+      release();
+      await saving;
+      expect(project.projectName).toBe('B');
+      expect(project.sessions).toEqual([]);
+      expect(project.corpus).toEqual([]);
+      expect(project.chats).toEqual([]);
+      expect(mocks.stored).toMatchObject({ projectName: 'B' });
+    },
+  );
+
+  it('a permission lost in the first project does not disconnect the next', async () => {
+    const a = memoryFolder('A', projectFiles([docAt(1)]));
+    const project = await readyStore(a);
+    const release = a.holdWrites();
+    const saving = project.saveSessionTranscript(
+      docAt(1),
+      project.sessions[0]!.transcriptFile.name,
+    );
+    const refused = expect(saving).rejects.toMatchObject({ kind: 'permission' });
+    await started(a.writes);
+    pickNext(other());
+    await project.openProject();
+    a.failAll('permission');
+    release();
+    await refused;
+    expect(project.status).toBe('ready');
   });
 });
 
@@ -997,7 +1207,7 @@ describe('summaries', () => {
     expect(p1.title).toBe('Newer');
     expect(p1.summaryFile?.name).toBe(copy.slice('sessions/'.length));
     expect(p1.copies).toEqual([summaryPath(a).slice('sessions/'.length)]);
-    expect(project.sessions.find((s) => s.sessionId === b.id)!.status).toBe('none');
+    expect(project.sessions.find((s) => s.sessionId === b.id)!.status).toBe('unreadable');
     expect(project.problems).toEqual([
       {
         file: summaryPath(b).slice('sessions/'.length),

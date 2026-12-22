@@ -50,11 +50,15 @@ const session = computed(() => {
   if (project.status !== 'ready' || project.project?.id !== link.projectId) return null;
   return project.session(docId.value);
 });
-/** With a summary, up to date or not. */
-const showSummary = computed(() => session.value?.summary != null);
+/** With a summary, up to date or not, or one that can't be read: Analyse mode says so. */
+const showSummary = computed(
+  () =>
+    session.value != null &&
+    (session.value.summary != null || session.value.status === 'unreadable'),
+);
 /** Added without a summary (D62). Not while a translation runs: the summary would read the English it changes. */
 const showSummarise = computed(
-  () => session.value != null && session.value.summary == null && !translation.isRunning,
+  () => session.value != null && !showSummary.value && !translation.isRunning,
 );
 const translates = computed(() => (transcript.doc ? needsTranslation(transcript.doc) : false));
 

@@ -35,6 +35,12 @@ function translationTexts(doc: TranscriptDoc): Record<string, string> | null {
   return en ? currentTexts(en, doc.turns) : null;
 }
 
+/**
+ * The version of what `toSessionText` makes. Raise it with every change to that or to the hash: the text cache
+ * (storage/corpusCache.ts) then makes its entries again, instead of keeping an older build's.
+ */
+export const SESSION_TEXT_VERSION = 1;
+
 export function toSessionText(doc: TranscriptDoc): SessionText {
   const texts = translationTexts(doc);
   return {

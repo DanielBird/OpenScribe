@@ -20,11 +20,15 @@ const unloadGuard = createUnloadGuard();
 // transcript's are (folderSave.ts), into the file the summary was read from, with every other field of the file kept.
 // A find and replace (D74) is saved through the same draft without turning editing on: that draft goes once the file
 // has it.
+// A draft that can't be saved is never dropped without the user's choice: it outlives leaving the summary, and opening
+// another project, until it's saved or discarded (UnsavedSummaryNotice.vue).
 export const useSummaryEditStore = defineStore('summaryEdit', () => {
   const project = useProjectStore();
 
   /** The session the draft is of, or `null` when there is none. */
   const sessionId = ref<string | null>(null);
+  /** The project the draft's summary is in. */
+  const owner = shallowRef<{ id: string; name: string } | null>(null);
   const draft = shallowRef<SessionSummary | null>(null);
   /** The draft is typed in (**Edit**), until **Done**. Otherwise it only holds a replacement until it's saved. */
   const typing = ref(false);
@@ -38,9 +42,14 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
   let base: SessionSummaryFile | null = null;
   let baseStat: FileStat | null = null;
 
-  const folderNotice = computed<FolderNotice | null>(() =>
-    sessionId.value === null ? null : folder.notice(project.projectName ?? ''),
-  );
+  /** The draft's project is the open one. */
+  const isHere = computed(() => owner.value !== null && project.project?.id === owner.value.id);
+
+  const folderNotice = computed<FolderNotice | null>(() => {
+    if (sessionId.value === null || !owner.value) return null;
+    if (isHere.value) return folder.notice(owner.value.name);
+    return unsaved.value ? { kind: 'otherProject', projectName: owner.value.name } : null;
+  });
 
   /** The theme names the project's sessions other than `id` use, as `themeKey`s (A3). */
   const themesBeside = (id: string) =>
@@ -57,12 +66,12 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
 
   /** Whether the session's summary is being edited by hand (**Edit**). */
   function isEditing(id: string): boolean {
-    return sessionId.value === id && typing.value;
+    return hasDraft(id) && typing.value;
   }
 
   /** Whether the session's summary has a draft: it's being edited, or a replacement isn't saved yet. */
   function hasDraft(id: string): boolean {
-    return sessionId.value === id;
+    return sessionId.value === id && isHere.value;
   }
 
   /** Whether the user has to finish with the draft first: **Done**, or the notice for a save that stopped. */
@@ -82,7 +91,9 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     const id = sessionId.value;
     const current = draft.value;
     const stat = baseStat;
-    if (id === null || !current || !base || !stat) return null;
+    if (id === null || !current || !base || !stat || !isHere.value) return null;
+    // The save follows once the project is ready again (below).
+    if (project.status === 'loading') return null;
     const file: SessionSummaryFile = { ...base, summary: toRaw(current) };
     return {
       write: (mode) => project.saveEditedSummary(id, file, mode === 'check' ? stat : undefined),
@@ -124,8 +135,10 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
 
   // --- Editing ------------------------------------------------------------------------------------
 
+  /** Ends editing and drops the draft, saved or not (**Discard changes**). */
   function clear(): void {
     sessionId.value = null;
+    owner.value = null;
     draft.value = null;
     typing.value = false;
     base = null;
@@ -139,9 +152,11 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     const status = usePipelineStore().statusOf(id);
     if (status === 'queued' || status === 'running') return false;
     const session = project.session(id);
-    if (!session?.summary || !session.summaryFile) return false;
+    const current = project.project;
+    if (!session?.summary || !session.summaryFile || !current) return false;
     folder.reset();
     sessionId.value = id;
+    owner.value = { id: current.id, name: current.name };
     base = session.summary;
     baseStat = session.summaryFile.stat;
     draft.value = session.summary.summary;
@@ -150,13 +165,13 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
 
   /**
    * Starts editing a session's summary (**Edit**). Refuses (`false`) while the pipeline works on the session, or
-   * when it has no summary. Editing another session first ends that one.
+   * when it has no summary. Editing another session first ends that one, and refuses if its changes can't be saved.
    */
   async function start(id: string): Promise<boolean> {
     if (isEditing(id)) return true;
-    if (sessionId.value !== null && sessionId.value !== id) await stop();
-    // A replacement's draft that isn't saved yet is gone on with.
-    if (sessionId.value !== id && !open(id)) return false;
+    if (sessionId.value !== null && !hasDraft(id) && !(await stop())) return false;
+    // A draft that isn't saved yet (a replacement's, or one that was left) is gone on with.
+    if (!hasDraft(id) && !open(id)) return false;
     typing.value = true;
     generation.value++;
     return true;
@@ -209,14 +224,23 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     return true;
   }
 
-  /** Leaving the summary (another session, Project mode closed): saves what it can, then ends editing. */
-  async function stop(): Promise<void> {
-    if (sessionId.value === null) return;
+  /**
+   * Leaving the summary (another session, Project mode closed): saves the draft and ends editing. A draft that can't be
+   * saved is kept with its notice, as a replacement's is (`false`): it goes once it's saved or discarded.
+   */
+  async function stop(): Promise<boolean> {
+    if (sessionId.value === null) return true;
     const id = sessionId.value;
     const current = draft.value;
     if (current) change(tidySummary(current));
     await folder.flush();
-    if (sessionId.value === id) clear();
+    if (sessionId.value !== id) return true;
+    if (unsaved.value) {
+      typing.value = false;
+      return false;
+    }
+    clear();
+    return true;
   }
 
   /**
@@ -260,11 +284,21 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     await save();
   }
 
-  // Another project, or none: the draft belongs to the folder it was read from.
+  // Another project: the draft belongs to the folder it was read from, and waits for it if it isn't saved. None
+  // (**Clear saved data**): it goes.
   watch(
     () => project.project?.id,
-    (next, before) => {
-      if (next !== before && sessionId.value !== null) clear();
+    (next) => {
+      if (sessionId.value === null || isHere.value) return;
+      if (next === undefined || !unsaved.value) clear();
+      else typing.value = false;
+    },
+  );
+  // Its project is ready again, after **Reconnect** or once it's opened again.
+  watch(
+    () => project.status,
+    (status) => {
+      if (status === 'ready' && isHere.value && unsaved.value && !conflict.value) void save();
     },
   );
 
@@ -287,6 +321,7 @@ export const useSummaryEditStore = defineStore('summaryEdit', () => {
     flush: folder.flush,
     done,
     stop,
+    discard: clear,
     resolveConflict,
     retryFolderSave,
     reconnectFolder,

@@ -11,7 +11,7 @@ import {
   loadTranscriptLink,
   saveTranscriptLink,
 } from '../storage/idb';
-import { folderMocks, rememberFolder, resetFolderMocks } from '../testing/folderMocks';
+import { folderMocks, pickNext, rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
   makeProjectFile,
@@ -98,6 +98,42 @@ afterEach(() => {
 });
 
 describe('the link', () => {
+  it('stays when the project folder is gone, and later changes are saved once it is back', async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { project, transcript } = await openLinked(folder);
+    folder.failAll('not_found');
+    await project.refresh();
+    expect(transcript.projectLink?.fileName).toBe(fileName);
+    transcript.renameSpeaker(doc.speakers[0]!.id, 'Anna');
+    await transcript.flush();
+    expect(transcript.unsavedInProject).toBe(true);
+    expect(transcript.folderNotice).not.toBeNull();
+
+    folder.failAll(null);
+    await project.retry();
+    await vi.waitFor(() => expect(labels(fileDoc(folder))?.[0]).toBe('Anna'));
+    expect(transcript.folderNotice).toBeNull();
+  });
+
+  it('Add to project links to the project it wrote to, also if another was opened meanwhile', async () => {
+    const folder = memoryFolder('P', projectFiles([]));
+    const project = await readyProject(folder);
+    const transcript = useTranscriptStore();
+    await transcript.setDoc(doc);
+    const release = folder.holdWrites();
+    const adding = transcript.addToProject();
+    await writeStarted(folder);
+    pickNext(
+      memoryFolder('B', {
+        'describe-project.json': projectFileText(makeProjectFile({ id: 'other', name: 'B' })),
+      }),
+    );
+    await project.openProject();
+    release();
+    await adding;
+    expect(transcript.projectLink?.projectId).toBe(TEST_PROJECT_ID);
+  });
+
   it('Open transcript shows the session linked to its file, and remembers the link', async () => {
     const folder = memoryFolder('P', projectFiles([doc]));
     const { transcript } = await openLinked(folder);
@@ -319,6 +355,25 @@ describe('saving to the folder', () => {
     transcript.renameSpeaker('speaker_1', 'Anna');
     await transcript.flush();
     expect(fileDoc(folder).speakers.map((s) => s.label)).toEqual(['Theirs', 'Anna']);
+  });
+
+  it("Reload takes a colleague's version from a conflict copy, and saving goes on there", async () => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { project, transcript } = await openLinked(folder);
+    const copy = path.replace('.json', '-LAPTOP.json');
+    folder.put(copy, transcriptFileText(relabelled(doc, 'Theirs'), '2099-01-01T00:00:00.000Z'));
+    await project.refresh();
+    await vi.waitFor(() => expect(transcript.folderConflict).toBe(true));
+
+    await transcript.resolveConflict('reload');
+    expect(labels(transcript.doc)?.[0]).toBe('Theirs');
+    expect(transcript.folderNotice).toBeNull();
+    expect(transcript.projectLink?.fileName).toBe(copy.slice('sessions/'.length));
+
+    transcript.renameSpeaker('speaker_1', 'Anna');
+    await transcript.flush();
+    expect(labels(fileDoc(folder, copy))).toEqual(['Theirs', 'Anna']);
+    expect(labels(fileDoc(folder))).toEqual(labels(doc));
   });
 
   it('offers Reconnect when access ends, keeps saving to IndexedDB, and saves once reconnected', async () => {

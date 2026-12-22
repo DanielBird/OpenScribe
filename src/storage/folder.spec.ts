@@ -62,6 +62,8 @@ class FakeDirectoryHandle {
   readonly children = new Map<string, FakeDirectoryHandle | FakeFileHandle>();
   permission: PermissionState = 'granted';
   failWith: string | null = null;
+  /** What a file made here from now on does on its first write. */
+  onNewFile: ((file: FakeFileHandle) => void) | null = null;
   constructor(readonly name: string) {}
 
   async getDirectoryHandle(name: string, opts: { create?: boolean } = {}) {
@@ -82,8 +84,13 @@ class FakeDirectoryHandle {
     if (child) throw domError('TypeMismatchError');
     if (!opts.create) throw domError('NotFoundError');
     const file = new FakeFileHandle(name);
+    this.onNewFile?.(file);
     this.children.set(name, file);
     return file;
+  }
+
+  async removeEntry(name: string) {
+    if (!this.children.delete(name)) throw domError('NotFoundError');
   }
 
   async *values() {
@@ -201,6 +208,39 @@ describe('openFolder', () => {
     expect((error as FolderError).userMessage).toMatch(/couldn't save/);
     expect(handle.aborted).toBe(true);
     expect(handle.text).toBe('old');
+  });
+
+  describe('when the first write of a new file fails', () => {
+    function failing(change: (file: FakeFileHandle) => void = () => {}) {
+      const { root, folder } = project();
+      root.onNewFile = (file) => {
+        file.failWith = { op: 'write', name: 'QuotaExceededError' };
+        change(file);
+      };
+      return { root, folder };
+    }
+
+    it('leaves no empty file, so the next try works', async () => {
+      const { root, folder } = failing();
+      await expect(folder.writeText('new.json', 'text')).rejects.toMatchObject({ kind: 'io' });
+      expect(await folder.stat('new.json')).toBeNull();
+      root.onNewFile = null;
+      await folder.writeText('new.json', 'text');
+      expect((await folder.readText('new.json')).text).toBe('text');
+    });
+
+    it('keeps the file if someone else has written it by then', async () => {
+      const { folder } = failing((file) => (file.text = 'theirs'));
+      await expect(folder.writeText('new.json', 'mine')).rejects.toMatchObject({ kind: 'io' });
+      expect((await folder.readText('new.json')).text).toBe('theirs');
+    });
+
+    it('keeps an empty file that was there before', async () => {
+      const { root, folder } = project();
+      root.add('old.json', '').failWith = { op: 'write', name: 'QuotaExceededError' };
+      await expect(folder.writeText('old.json', 'x')).rejects.toMatchObject({ kind: 'io' });
+      expect(await folder.stat('old.json')).toMatchObject({ size: 0 });
+    });
   });
 
   it.each(['', 'sessions/', '/x.json', 'sessions//x.json', '../x.json', 'sessions/./x.json'])(

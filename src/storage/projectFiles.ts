@@ -9,6 +9,7 @@ import {
 } from '../domain/project';
 import {
   classifySessionFile,
+  isProjectFileCopy,
   PROJECT_FILE,
   SESSION_TRANSCRIPT_SCHEMA_VERSION,
   sessionBaseName,
@@ -20,7 +21,13 @@ import {
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
 import type { TranscriptDoc } from '../domain/transcript';
 import { z } from '../lib/zod';
-import { FOLDER_MESSAGES, FolderError, type FileStat, type ProjectFolder } from './folder';
+import {
+  FOLDER_MESSAGES,
+  FolderError,
+  type FileStat,
+  type FolderEntry,
+  type ProjectFolder,
+} from './folder';
 import { SessionSummarySchema, TranscriptDocSchema } from './schemas';
 
 // The project file is read and written back, so it keeps the fields this build doesn't know (D38).
@@ -38,6 +45,7 @@ export const ProjectFileSchema = z.looseObject({
   createdAt: z.string(),
   updatedAt: z.string(),
   brief: BriefSchema,
+  settledCopies: z.array(z.string()).optional().catch(undefined),
 }) satisfies z.ZodType<ProjectFile>;
 
 // The wrapper is made anew on every save (`writeTranscriptFile`), so new fields go in `doc`, which keeps them (D38).
@@ -107,6 +115,28 @@ export async function readProject(
   return { project: parseJsonFile(ProjectFileSchema, text, PROJECT_FILE), stat };
 }
 
+/** The copies of the project file beside it, such as OneDrive's conflict copies (D78), sorted by name. */
+export async function listProjectCopies(
+  folder: ProjectFolder,
+): Promise<{ name: string; stat: FileStat }[]> {
+  const copies: { name: string; stat: FileStat }[] = [];
+  for (const entry of await folder.list()) {
+    if (entry.kind !== 'file' || !isProjectFileCopy(entry.name)) continue;
+    const stat = await folder.stat(entry.name);
+    if (stat !== null) copies.push({ name: entry.name, stat });
+  }
+  return copies.sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/** Reads and validates a copy of the project file. `invalid` when it can't be used. */
+export async function readProjectCopy(
+  folder: ProjectFolder,
+  name: string,
+): Promise<{ file: ProjectFile; stat: FileStat }> {
+  const { text, stat } = await folder.readText(name);
+  return { file: parseJsonFile(ProjectFileSchema, text, name), stat };
+}
+
 /** Writes a new project file with an empty brief. Refuses (`changed`) if the folder already has one. */
 export async function createProject(
   folder: ProjectFolder,
@@ -146,20 +176,29 @@ function serializeProject(project: ProjectFile): string {
   return `${JSON.stringify(project, null, 2)}\n`;
 }
 
+/**
+ * The entries of one of the project's own folders. One that isn't there yet has none, but only while the project file is
+ * there: a project folder that was moved, renamed or deleted gives the same error, and mustn't look like an empty
+ * project. Then it throws `not_found` for the project file.
+ */
+export async function listProjectDir(folder: ProjectFolder, dir: string): Promise<FolderEntry[]> {
+  try {
+    return await folder.list(dir);
+  } catch (err) {
+    if (!(err instanceof FolderError && err.kind === 'not_found')) throw err;
+    if ((await folder.stat(PROJECT_FILE)) !== null) return [];
+    throw new FolderError('not_found', FOLDER_MESSAGES.notFound, PROJECT_FILE);
+  }
+}
+
 // --- sessions/ ----------------------------------------------------------------------------------------
 
 /**
  * The transcript and summary files in `sessions/`, with their sizes and dates, sorted by name. Other files are
- * ignored. A project with no `sessions/` folder yet has none.
+ * ignored. A project with no `sessions/` folder yet has none (`listProjectDir`).
  */
 export async function listSessionFiles(folder: ProjectFolder): Promise<SessionFileInfo[]> {
-  let entries;
-  try {
-    entries = await folder.list(SESSIONS_DIR);
-  } catch (err) {
-    if (err instanceof FolderError && err.kind === 'not_found') return [];
-    throw err;
-  }
+  const entries = await listProjectDir(folder, SESSIONS_DIR);
   const files: SessionFileInfo[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'file') continue;

@@ -325,7 +325,9 @@ summarise them.
   query.
 - **Why:** nothing to rebuild or re-embed while fieldwork goes on. The corpus is ~30 MB of text in memory.
 - **Consequence:** the session text is cached in IndexedDB per file, keyed by name, `lastModified` and size, so a
-  computer reads each transcript once.
+  computer reads each transcript once. An entry also has `SESSION_TEXT_VERSION`: raising it when `toSessionText` or the
+  transcript hash changes makes every computer read its files again (2026-12-21). Only the open project and those in the
+  recent list (D49) stay cached.
 - **Words** (maintainer, Phase 12, 2026-10-19): a word is a run of letters and digits, so apostrophes and hyphens
   separate words. "doctor" finds "doctor's" and "appareil" finds "l'appareil". A typed `don't` or `e-mail` is
   searched as a phrase, so it still matches, and "don" also finds "don't". The quote check uses the same words.
@@ -1654,3 +1656,18 @@ summarise them.
   - It reads the version on screen, as Find and replace does (D59), and adds to the turns already ticked.
   - It can't tell a listener's "Yes." from an answer to a question, so it ticks both. A turn that asks ("Okay?"), says no ("No.",
     "Uh-uh.") or gives an opinion ("Exactly.") is left alone.
+
+### D78 — Two versions of the brief: the user chooses (2026-12-22)
+- **Decision** (maintainer): when the project folder holds a conflict copy of `describe-project.json` with another name or brief,
+  Analyse says so. **Compare…** shows the parts that differ, side by side, and the user keeps the one in use or takes the other.
+- **Why:** OneDrive keeps the online version under the usual name and renames the one on this computer (F10). Of two people who
+  changed the brief, one silently lost theirs, and it guides every summary. The newest isn't taken by itself, as it is for sessions
+  and chats: either may hold work the other lacks.
+- **Consequences:**
+  - The choice is noted in the project file (`settledCopies`, optional, so D18 holds and older versions keep it, D38). Colleagues
+    aren't asked again. An entry is a hash of the copy's name and content, so a copy that changes is asked about again.
+  - The copy's file is never deleted or changed: DeScribe deletes no one's files. Taking the other version replaces the one that was
+    in use, with the usual change check.
+  - There is no merging. To combine the two, copy the text from the dialog into **Brief**.
+  - Each rescan also lists the project folder itself. A copy that can't be read is listed with the other unreadable files, and one of
+    another project (another `id`) is ignored.

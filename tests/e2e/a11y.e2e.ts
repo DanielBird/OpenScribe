@@ -30,6 +30,7 @@ import { agentMessage, apiError, textBlock } from '../../src/testing/agent';
 import { makeCorpus } from '../../src/testing/corpus';
 import {
   projectFiles,
+  projectFileText,
   summaryFileText,
   summaryPath,
   transcriptFileText,
@@ -323,6 +324,17 @@ test('Project: every state, search results and the Brief dialog', async ({ page 
   await page.getByRole('button', { name: 'Brief' }).click();
   await expect(page.getByRole('dialog', { name: 'Brief' })).toBeVisible();
   await expectAccessible(page, testInfo, 'Brief dialog');
+  await page.keyboard.press('Escape');
+
+  // Two versions of the brief.
+  await folder.put(
+    'Hearing at home',
+    'describe-project-LAPTOP.json',
+    projectFileText({ brief: { researchQuestions: [], context: 'Mine', metadataFields: [] } }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('button', { name: 'Compare…' }).click();
+  await expectAccessible(page, testInfo, 'Two versions of the brief');
   await page.keyboard.press('Escape');
 
   // Change: the chooser, with a refused folder's notice.
