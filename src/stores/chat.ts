@@ -17,21 +17,20 @@ import {
   NO_USAGE,
   type AgentConversation,
   type AgentProvider,
-  type AgentEvent,
   type AgentUsage,
 } from '../providers/llm/types';
+import { createAnswerDraft, type AnswerSoFar } from './chat/draft';
 import {
   CHAT_MESSAGES,
-  chatError,
   hasNewAnswers,
   messagesFromFile,
   now,
   pastExchanges,
-  type ChatActivity,
   type ChatAssistantMessage,
   type ChatCompactionMessage,
   type ChatMessage,
 } from './chat/messages';
+import { createChatRun } from './chat/run';
 import { createChatSaver } from './chat/saving';
 import { createChatSnapshot } from './chat/snapshot';
 import { llmMissingError, llmSetupFor } from './llmRequest';
@@ -80,18 +79,11 @@ export const useChatStore = defineStore('chat', () => {
   const lastRequestTokens = ref(0);
   /** Why the last command did nothing; cleared by the next one, or a question. */
   const commandNote = ref<string | null>(null);
-  /** While a Gemma request waits for the model to load or for another request (Phase 40, decision 13). */
-  const gemma = ref<GemmaWait>(null);
+  const run = createChatRun();
 
   /** The latest question's conversation, its tool results included, for `/compact` to summarise. */
   let conversation: AgentConversation | null = null;
-  let controller: AbortController | null = null;
   let lastQuestion = '';
-  /**
-   * Ends the running answer as stopped, keeping what was written, or takes the running compaction away. Set while
-   * either runs.
-   */
-  let stopDraft: (() => void) | null = null;
 
   const last = computed(() => messages.value[messages.value.length - 1] ?? null);
   /** An answer or a compaction is running. */
@@ -134,10 +126,8 @@ export const useChatStore = defineStore('chat', () => {
   });
 
   /** The agent for the chat's model, with Settings as they are now. Throws what its provider still needs. */
-  function agentFor(frozenModel: string, isCurrent: () => boolean): AgentProvider {
-    const found = llmSetupFor(projectProviderOf(frozenModel), frozenModel, settings, (wait) => {
-      if (isCurrent()) gemma.value = wait;
-    });
+  function agentFor(frozenModel: string, onGemma: (wait: GemmaWait) => void): AgentProvider {
+    const found = llmSetupFor(projectProviderOf(frozenModel), frozenModel, settings, onGemma);
     if (found.missing) throw llmMissingError(found, 'validation');
     return getAgentProvider(found.setup);
   }
@@ -198,13 +188,12 @@ export const useChatStore = defineStore('chat', () => {
     lastQuestion = text;
     const past = pastExchanges(messages.value);
 
-    const answerId = crypto.randomUUID();
     messages.value = [
       ...messages.value,
       { role: 'user', id: crypto.randomUUID(), text, at: now() },
       {
         role: 'assistant',
-        id: answerId,
+        id: crypto.randomUUID(),
         text: '',
         blocks: [],
         activity: [],
@@ -216,118 +205,79 @@ export const useChatStore = defineStore('chat', () => {
       },
     ];
 
-    const ctrl = new AbortController();
-    controller = ctrl;
-    const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
-
-    // The answer so far; published at most once per frame.
-    let draft = '';
-    let activity: ChatActivity[] = [];
-    let usage: AgentUsage = NO_USAGE;
+    /** The answer as far as it was written, which may end inside a quote. */
+    const partial = ({ text, activity, usage }: AnswerSoFar) => ({
+      text,
+      blocks: parseAnswer(text, quotes(), { unfinished: true }),
+      activity,
+      usage,
+    });
+    const draft = createAnswerDraft((soFar) => replaceLast(partial(soFar)));
     let measured = false;
-    let frame: number | null = null;
 
-    const flush = () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      if (!isCurrent() || last.value?.id !== answerId) return;
-      replaceLast({
-        text: draft,
-        blocks: parseAnswer(draft, quotes(), { unfinished: true }),
-        activity,
-        usage,
-      });
-    };
-    const schedule = () => {
-      frame ??= requestAnimationFrame(flush);
-    };
-    stopDraft = () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      replaceLast({
-        text: draft,
-        blocks: parseAnswer(draft, quotes(), { unfinished: true }),
-        activity,
-        usage,
-        costUsd: estimateCostUsd(frozenModel, usage),
-        status: 'stopped',
-        at: now(),
-      });
-      persist();
-    };
-
-    const onEvent = (event: AgentEvent) => {
-      if (!isCurrent()) return;
-      if (event.type === 'text') draft += event.delta;
-      // A request sent again: what its failed reply streamed goes, so Stop never saves it twice (audit BUG-5).
-      else if (event.type === 'retry')
-        draft = draft.slice(0, Math.max(0, draft.length - event.discard));
-      else if (event.type === 'tool')
-        activity = [
-          ...activity,
-          { tool: event.name, line: event.activity, isError: event.isError },
-        ];
-      else {
-        usage = addUsage(usage, event.usage);
-        // Only the question's first request: the chat so far, without this question's own reading (D47, D48).
-        if (!measured) {
-          measured = true;
-          const u = event.usage;
-          lastRequestTokens.value = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
-        }
-      }
-      schedule();
-    };
-
-    try {
-      const agent = agentFor(frozenModel, isCurrent);
-      // Every question goes on from the earlier questions and answers as text, as an opened chat does (D29, D47).
-      const result = await askProject({
-        provider: agent,
-        corpus,
-        context,
-        conversation: past.length > 0 ? agent.resume(past) : null,
-        question: text,
-        effort: settings.agentEffort,
-        limits: settings.agentLimitsFor(frozenModel),
-        signal: ctrl.signal,
-        onEvent,
-      });
-      if (!isCurrent()) return;
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      conversation = result.conversation;
-      replaceLast({
-        text: result.text,
-        blocks: recheckQuotes(result.blocks, quotes()),
-        activity,
-        usage: result.usage,
-        costUsd: estimateCostUsd(frozenModel, result.usage),
-        status: result.stopped === 'limit' ? 'limit' : 'done',
-        at: now(),
-      });
-      persist();
-    } catch (err) {
-      if (!isCurrent()) return;
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      // Text may have streamed before a refusal or a dropped connection: the partial answer goes (Phase 16 Handoff).
-      replaceLast({
-        text: '',
-        blocks: [],
-        activity,
-        usage,
-        costUsd: estimateCostUsd(frozenModel, usage),
-        status: 'error',
-        error: chatError(err),
-      });
-    } finally {
-      if (controller === ctrl) {
-        controller = null;
-        stopDraft = null;
-        gemma.value = null;
-      }
-    }
+    await run.start({
+      async request({ signal, onGemma }) {
+        const agent = agentFor(frozenModel, onGemma);
+        // Every question goes on from the earlier questions and answers as text, as an opened chat does (D29, D47).
+        return askProject({
+          provider: agent,
+          corpus,
+          context,
+          conversation: past.length > 0 ? agent.resume(past) : null,
+          question: text,
+          effort: settings.agentEffort,
+          limits: settings.agentLimitsFor(frozenModel),
+          signal,
+          onEvent: (event) => {
+            if (signal.aborted) return;
+            // Only the question's first request: the chat so far, without this question's own reading (D47, D48).
+            if (event.type === 'usage' && !measured) {
+              measured = true;
+              const u = event.usage;
+              lastRequestTokens.value = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+            }
+            draft.onEvent(event);
+          },
+        });
+      },
+      ended: draft.end,
+      done(result) {
+        conversation = result.conversation;
+        replaceLast({
+          text: result.text,
+          blocks: recheckQuotes(result.blocks, quotes()),
+          activity: draft.soFar().activity,
+          usage: result.usage,
+          costUsd: estimateCostUsd(frozenModel, result.usage),
+          status: result.stopped === 'limit' ? 'limit' : 'done',
+          at: now(),
+        });
+        persist();
+      },
+      failed(error) {
+        // Text may have streamed before a refusal or a dropped connection: the partial answer goes (Phase 16 Handoff).
+        const { activity, usage } = draft.soFar();
+        replaceLast({
+          text: '',
+          blocks: [],
+          activity,
+          usage,
+          costUsd: estimateCostUsd(frozenModel, usage),
+          status: 'error',
+          error,
+        });
+      },
+      stopped() {
+        const soFar = draft.soFar();
+        replaceLast({
+          ...partial(soFar),
+          costUsd: estimateCostUsd(frozenModel, soFar.usage),
+          status: 'stopped',
+          at: now(),
+        });
+        persist();
+      },
+    });
   }
 
   /**
@@ -362,74 +312,59 @@ export const useChatStore = defineStore('chat', () => {
       },
     ];
 
-    const ctrl = new AbortController();
-    controller = ctrl;
-    const isCurrent = () => controller === ctrl && !ctrl.signal.aborted;
     let usage: AgentUsage = NO_USAGE;
-    stopDraft = () => {
-      messages.value = messages.value.filter((m) => m.id !== entryId);
-    };
-
-    try {
-      const agent = agentFor(frozenModel, isCurrent);
-      // An opened chat goes on from its questions and answers (D29); `hasNewAnswers` means there are some.
-      conversation ??= agent.resume(past);
-      const result = await compactChat({
-        provider: agent,
-        corpus,
-        context,
-        conversation,
-        focus,
-        effort: settings.agentEffort,
-        signal: ctrl.signal,
-        // The summary isn't shown as it streams; only its cost is kept.
-        onEvent: (event) => {
-          if (isCurrent() && event.type === 'usage') usage = addUsage(usage, event.usage);
-        },
-      });
-      if (!isCurrent()) return;
-      conversation = result.conversation;
-      // The next request is small again, and its size will say so.
-      lastRequestTokens.value = 0;
-      patchCompaction(entryId, {
-        summary: result.summary,
-        blocks: parseAnswer(result.summary, quoteCorpus.value ?? corpus),
-        usage: result.usage,
-        costUsd: estimateCostUsd(frozenModel, result.usage),
-        status: 'done',
-        at: now(),
-      });
-      persist();
-    } catch (err) {
-      if (!isCurrent()) return;
-      patchCompaction(entryId, {
-        usage,
-        costUsd: estimateCostUsd(frozenModel, usage),
-        status: 'error',
-        error: chatError(err),
-      });
-    } finally {
-      if (controller === ctrl) {
-        controller = null;
-        stopDraft = null;
-        gemma.value = null;
-      }
-    }
+    await run.start({
+      async request({ signal, onGemma }) {
+        const agent = agentFor(frozenModel, onGemma);
+        // An opened chat goes on from its questions and answers (D29); `hasNewAnswers` means there are some.
+        conversation ??= agent.resume(past);
+        return compactChat({
+          provider: agent,
+          corpus,
+          context,
+          conversation,
+          focus,
+          effort: settings.agentEffort,
+          signal,
+          // The summary isn't shown as it streams; only its cost is kept.
+          onEvent: (event) => {
+            if (event.type === 'usage') usage = addUsage(usage, event.usage);
+          },
+        });
+      },
+      done(result) {
+        conversation = result.conversation;
+        // The next request is small again, and its size will say so.
+        lastRequestTokens.value = 0;
+        patchCompaction(entryId, {
+          summary: result.summary,
+          blocks: parseAnswer(result.summary, quoteCorpus.value ?? corpus),
+          usage: result.usage,
+          costUsd: estimateCostUsd(frozenModel, result.usage),
+          status: 'done',
+          at: now(),
+        });
+        persist();
+      },
+      failed(error) {
+        patchCompaction(entryId, {
+          usage,
+          costUsd: estimateCostUsd(frozenModel, usage),
+          status: 'error',
+          error,
+        });
+      },
+      stopped() {
+        messages.value = messages.value.filter((m) => m.id !== entryId);
+      },
+    });
   }
 
   /**
    * Ends the running answer at once: it stays as written so far, and the conversation is as before the question. A
    * running compaction goes, and the conversation is as before it.
    */
-  function stop(): void {
-    if (!controller) return;
-    const finish = stopDraft;
-    controller.abort();
-    controller = null;
-    stopDraft = null;
-    gemma.value = null;
-    finish?.();
-  }
+  const { stop } = run;
 
   /** The last question, or compaction, again after an error. */
   async function retry(): Promise<void> {
@@ -447,10 +382,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Forgets the conversation, and its snapshot: the next question starts afresh. Saved chats stay saved. */
   function newChat(): void {
-    controller?.abort();
-    controller = null;
-    stopDraft = null;
-    gemma.value = null;
+    run.cancel();
     messages.value = [];
     model.value = null;
     frozen.clear();
@@ -485,7 +417,7 @@ export const useChatStore = defineStore('chat', () => {
     },
   );
 
-  onScopeDispose(() => controller?.abort());
+  onScopeDispose(() => void run.cancel());
 
   return {
     messages,
@@ -501,7 +433,7 @@ export const useChatStore = defineStore('chat', () => {
     ownerName,
     saveError,
     commandNote,
-    gemma,
+    gemma: run.gemma,
     submit,
     ask,
     compact,
