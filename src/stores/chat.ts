@@ -3,23 +3,20 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import {
   CHAT_SCHEMA_VERSION,
   chatTitle,
-  historyOf,
   parseChatCommand,
   type ChatAuthor,
-  type ChatExchange,
   type ChatFile,
   type ChatFileMessage,
   type ChatFileQuestion,
 } from '../domain/chat';
 import { EMPTY_BRIEF } from '../domain/project';
 import type { SessionSummaryFile } from '../domain/summary';
-import { parseAnswer, recheckQuotes, type AnswerBlock } from '../features/agent/answer';
+import { parseAnswer, recheckQuotes } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
-import { compactChat, compactedHistory } from '../features/agent/compact';
+import { compactChat } from '../features/agent/compact';
 import { renderContext } from '../features/agent/context';
 import { createCorpusReader, type CorpusReader } from '../features/agent/corpus';
 import { AGENT_LIMITS } from '../features/agent/limits';
-import { ProviderError } from '../providers/errors';
 import { getAgentProvider } from '../providers/index';
 import {
   estimateCostUsd,
@@ -37,65 +34,32 @@ import {
 } from '../providers/llm/types';
 import { FolderError, type FileStat } from '../storage/folder';
 import { sameStat } from '../storage/projectFiles';
+import {
+  CHAT_MESSAGES,
+  chatError,
+  hasNewAnswers,
+  messagesFromFile,
+  now,
+  pastExchanges,
+  settledMessages,
+  type ChatActivity,
+  type ChatAssistantMessage,
+  type ChatCompactionMessage,
+  type ChatMessage,
+} from './chat/messages';
 import { llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useProjectStore, type ProjectChat } from './project';
 import { useSettingsStore } from './settings';
 
-export interface ChatUserMessage {
-  role: 'user';
-  id: string;
-  text: string;
-  /** When it was asked (ISO); saved with the chat. */
-  at?: string;
-}
-
-/** One tool call, as the answer's details list it. */
-export interface ChatActivity {
-  tool: string;
-  line: string;
-  isError: boolean;
-}
-
-export interface ChatAssistantMessage {
-  role: 'assistant';
-  id: string;
-  text: string;
-  blocks: AnswerBlock[];
-  activity: ChatActivity[];
-  usage: AgentUsage;
-  costUsd: number | null;
-  status: 'streaming' | 'done' | 'stopped' | 'limit' | 'error';
-  error: ProviderError | null;
-  /** When it ended (ISO), and the model that wrote it; saved with the chat. */
-  at?: string;
-  model?: string;
-}
-
-/** A `/compact` (Phase 22, D33): the summary that later questions start from. */
-export interface ChatCompactionMessage {
-  role: 'compaction';
-  id: string;
-  summary: string;
-  blocks: AnswerBlock[];
-  /** What `/compact` was asked to keep; '' for nothing. */
-  focus: string;
-  usage: AgentUsage;
-  costUsd: number | null;
-  status: 'running' | 'done' | 'error';
-  error: ProviderError | null;
-  /** When it ended (ISO), and the model that wrote it; saved with the chat. */
-  at?: string;
-  model?: string;
-}
-
-export type ChatMessage = ChatUserMessage | ChatAssistantMessage | ChatCompactionMessage;
-
-export const CHAT_MESSAGES = {
-  unexpected: 'Something went wrong. Try again.',
-  notSaved: "DeScribe couldn't save this chat to the project folder.",
-  nothingToCompact: 'Nothing to compact yet.',
-} as const;
+export {
+  CHAT_MESSAGES,
+  type ChatActivity,
+  type ChatAssistantMessage,
+  type ChatCompactionMessage,
+  type ChatMessage,
+  type ChatUserMessage,
+} from './chat/messages';
 
 /** What a conversation is frozen with when it starts (PROJECTS.md §5.5): the corpus, its context, the session keys. */
 interface Snapshot {
@@ -130,67 +94,6 @@ interface ChatTarget {
    * are kept (D38).
    */
   opened: ChatFile | null;
-}
-
-const now = () => new Date().toISOString();
-
-/** What went wrong, as a `ProviderError` the chat can show. */
-function chatError(err: unknown): ProviderError {
-  return err instanceof ProviderError
-    ? err
-    : new ProviderError('unknown', CHAT_MESSAGES.unexpected, {
-        detail: err instanceof Error ? err.message : String(err),
-      });
-}
-
-/**
- * The messages a file keeps: each question with an answer that ended (D29), and each compaction that did (D33).
- * Failed and running ones are left out.
- */
-function settledMessages(list: readonly ChatMessage[]): ChatFileMessage[] {
-  const kept: ChatFileMessage[] = [];
-  list.forEach((message, i) => {
-    if (message.role === 'compaction') {
-      if (message.status !== 'done') return;
-      kept.push({
-        role: 'compaction',
-        id: message.id,
-        at: message.at ?? now(),
-        summary: message.summary,
-        focus: message.focus,
-        costUsd: message.costUsd,
-        model: message.model ?? '',
-      });
-      return;
-    }
-    const answer = list[i + 1];
-    if (message.role !== 'user' || answer?.role !== 'assistant') return;
-    if (answer.status !== 'done' && answer.status !== 'limit' && answer.status !== 'stopped')
-      return;
-    kept.push(
-      { role: 'user', id: message.id, at: message.at ?? now(), text: message.text },
-      {
-        role: 'assistant',
-        id: answer.id,
-        at: answer.at ?? now(),
-        text: answer.text,
-        status: answer.status,
-        activity: answer.activity,
-        costUsd: answer.costUsd,
-        model: answer.model ?? '',
-      },
-    );
-  });
-  return kept;
-}
-
-/**
- * What the next request goes on from (D29, D47): the questions and finished answers as text, from the latest
- * compaction's summary if there is one (D33). The same for a live chat and an opened one.
- */
-function pastExchanges(list: readonly ChatMessage[]): ChatExchange[] {
-  const { summary, exchanges } = historyOf(settledMessages(list));
-  return summary === null ? exchanges : compactedHistory(summary, exchanges);
 }
 
 /**
@@ -628,15 +531,6 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** An answer that finished since the last compaction: something for `/compact` to summarise. */
-  function hasNewAnswers(): boolean {
-    for (const m of [...messages.value].reverse()) {
-      if (m.role === 'compaction' && m.status === 'done') return false;
-      if (m.role === 'assistant' && (m.status === 'done' || m.status === 'limit')) return true;
-    }
-    return false;
-  }
-
   /**
    * `/compact` (D33): the agent summarises the conversation, and the chat goes on from the summary alone. On an error
    * or **Stop** the conversation is as it was.
@@ -644,7 +538,7 @@ export const useChatStore = defineStore('chat', () => {
   async function compact(focus = ''): Promise<void> {
     if (running.value) return;
     const opened = snapshot.value;
-    if (!opened || !hasNewAnswers()) {
+    if (!opened || !hasNewAnswers(messages.value)) {
       commandNote.value = CHAT_MESSAGES.nothingToCompact;
       return;
     }
@@ -802,40 +696,7 @@ export const useChatStore = defineStore('chat', () => {
     owner.value = file.author;
     const opened = takeSnapshot(file.sessionKeys);
     snapshot.value = opened;
-    messages.value = file.messages.map((m): ChatMessage => {
-      switch (m.role) {
-        case 'user':
-          return { role: 'user', id: m.id, text: m.text, at: m.at };
-        case 'assistant':
-          return {
-            role: 'assistant',
-            id: m.id,
-            text: m.text,
-            blocks: parseAnswer(m.text, opened.corpus, { unfinished: m.status !== 'done' }),
-            activity: m.activity,
-            usage: NO_USAGE,
-            costUsd: m.costUsd,
-            status: m.status,
-            error: null,
-            at: m.at,
-            model: m.model,
-          };
-        case 'compaction':
-          return {
-            role: 'compaction',
-            id: m.id,
-            summary: m.summary,
-            blocks: parseAnswer(m.summary, opened.corpus),
-            focus: m.focus,
-            usage: NO_USAGE,
-            costUsd: m.costUsd,
-            status: 'done',
-            error: null,
-            at: m.at,
-            model: m.model,
-          };
-      }
-    });
+    messages.value = messagesFromFile(file, opened.corpus);
   }
 
   // A chat belongs to the project it was started in.
