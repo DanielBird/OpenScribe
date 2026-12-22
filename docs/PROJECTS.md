@@ -500,7 +500,11 @@ src/
     pipeline.ts    Add to project / Summarise / Regenerate queue (save → translate → summarise)
     sessionDocs.ts a session's current text and its translation, on Output or in its file, for the pipeline
     sessionWork.ts who is working on a session's summary: the pipeline or the summary editor
-    chat.ts        conversation, streaming state, quotes, usage, Stop / New chat
+    chat.ts        the conversation: asking, /compact, Try again, New chat; puts together the parts in chat/:
+      messages.ts    the messages on screen, to and from a chat's file
+      snapshot.ts    what a chat is frozen with, its session keys, and its quotes' corpus as it is now
+      run.ts, draft.ts   one request at a time, with Stop; the answer as it streams in
+      saving.ts      the chat's file: a queue of saves, and copies
     transcript.ts  + an optional link to a project file, for saving back with the change check
   ui/
     views/         HomeView.vue, ProjectView.vue

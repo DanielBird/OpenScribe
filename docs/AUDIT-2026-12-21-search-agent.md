@@ -10,7 +10,7 @@ details in BUG-1, BUG-3, BUG-5, BUG-7, DES-1, DES-3 and DES-5. The uncommitted c
 the findings. Of the files cited here they touch only `stores/project.ts`, where line 280 is now 284 and line 1134 is
 now 1173.
 
-**Fixed on 22 December 2026:** BUG-1 to BUG-5 and DES-1 to DES-3, with regression tests. Their entries describe the code
+**Fixed on 22 December 2026:** BUG-1 to BUG-5 and DES-1 to DES-4, with regression tests. Their entries describe the code
 before the fix. The other findings are open.
 
 The desktop runtime was audited separately the same day: [AUDIT-2026-12-21.md](AUDIT-2026-12-21.md). Both files number
@@ -57,7 +57,7 @@ in git at `86ddbe4`):
 | DES-1 | Medium · **Fixed** | Search tool | "No hits" doesn't say that text without English wasn't searched |
 | DES-2 | Medium · **Fixed** | Search tool | The agent can't page past a session's first five hits |
 | DES-3 | Medium · **Fixed** | Summaries | The agent isn't told that a summary is out of date |
-| DES-4 | Low | Architecture | The chat store has too many responsibilities |
+| DES-4 | Low · **Fixed** | Architecture | The chat store has too many responsibilities |
 | DES-5 | Low | Architecture | Finding and checking a quote is written three times |
 
 BUG-1 to BUG-3 matter most, although none is High on this scale: they weaken the promise that a verified quote is
@@ -229,6 +229,11 @@ genuine (T13).
 
 #### DES-4 — The chat store has too many responsibilities (Low)
 
+- **Fixed (22 December 2026):** `stores/chat.ts` puts together the parts in [stores/chat/](../src/stores/chat/): the messages,
+  the snapshot with its keys, the saving, the run that `ask` and `compact` share, and the streamed answer. Two bugs in the
+  saving came to light and are fixed too. When a chat's file had changed elsewhere, a save that was waiting behind the one
+  that made the copy made a second copy. So did **Try again** after the copy itself had failed to save, and that copy named
+  one that was never written as its origin.
 - **Where:** [chat.ts](../src/stores/chat.ts), 836 lines.
 - **What:**
   - It runs questions and compactions, takes snapshots, publishes the stream, saves and copies chat files, and opens

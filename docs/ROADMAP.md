@@ -134,7 +134,7 @@ src/
     sessionWork.ts              who is working on a session's summary, so the pipeline and the summary editor keep apart
     chat.ts                     the project chat: the conversation, its frozen snapshot, streaming (parsed once a
                                 frame), Stop, Try again, New chat, the notices; saving it to chats/, opening a saved
-                                one and resuming it, a copy of a colleague's (D29); /compact (D33)
+                                one and resuming it, a copy of a colleague's (D29); /compact (D33). Its parts are in chat/
     unloadGuard.ts              the "Leave site?" confirmation while a job, translation or pipeline runs (one each);
                                 in the desktop app, closing the window asks first (D53)
   domain/                       PURE TS — no Vue, no DOM, no I/O

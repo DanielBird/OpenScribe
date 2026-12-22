@@ -87,7 +87,11 @@ sequenceDiagram
 | [domain/corpus/citation.ts](../src/domain/corpus/citation.ts) | The text **Copy** puts on the clipboard for a verified quote |
 | [domain/corpus/sessionKeys.ts](../src/domain/corpus/sessionKeys.ts) | Session keys `s1…sN` and refs like `s12/t412` |
 | [domain/corpus/sessionText.ts](../src/domain/corpus/sessionText.ts) | `SessionText`: a transcript's turns without word timings, with their English |
-| [stores/chat.ts](../src/stores/chat.ts) | The chat: snapshot, streaming, Stop, saving and opening chats, `/compact` |
+| [stores/chat.ts](../src/stores/chat.ts) | The chat: asking, `/compact`, **Try again**, opening chats, the notices; puts together the parts below |
+| [stores/chat/snapshot.ts](../src/stores/chat/snapshot.ts) | What a chat is frozen with, its session keys, and what its quotes are checked against now |
+| [stores/chat/run.ts](../src/stores/chat/run.ts), [draft.ts](../src/stores/chat/draft.ts) | One request at a time, with Stop and errors; the answer as it streams in |
+| [stores/chat/saving.ts](../src/stores/chat/saving.ts) | Saving the chat's file, and copies |
+| [stores/chat/messages.ts](../src/stores/chat/messages.ts) | The messages on screen, to and from the file, and the history the next question starts from |
 | [ChatPane.vue](../src/ui/components/ChatPane.vue), [AnswerBlocks.vue](../src/ui/components/AnswerBlocks.vue), [QuoteCard.vue](../src/ui/components/QuoteCard.vue), [ChatActivity.vue](../src/ui/components/ChatActivity.vue) | The chat on screen: notices, answer blocks, quote cards, the activity list |
 
 The same search engine and query syntax drive the researchers' own search box in Project mode
@@ -494,7 +498,7 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
   other `features/agent/*.spec.ts` (ask, compact, context, corpus, limits, answer),
   [agentLoop.spec.ts](../src/providers/llm/agentLoop.spec.ts), `claudeAgent.spec.ts` and `geminiAgent.spec.ts` (the
   loop and requests against fake APIs), `domain/corpus/*.spec.ts` (query, search, normalisation, quote check,
-  session keys and text, citation), `stores/chat.spec.ts`, the chat components' specs (`ChatPane`, `ChatMessage`,
+  session keys and text, citation), `stores/chat.spec.ts` and `stores/chat/*.spec.ts`, the chat components' specs (`ChatPane`, `ChatMessage`,
   `ChatActivity`, `AnswerBlocks`, `QuoteCard`), and the e2e specs `chat.e2e.ts` and `chat-history.e2e.ts`.
 - The caps haven't been tuned against the real APIs yet. Live checks A1 (quote recall), A2 (cost and cache share)
   and A3 (effort `medium` against `high`) are pending in
