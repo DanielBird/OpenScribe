@@ -9,13 +9,9 @@ import {
   type ChatFileMessage,
   type ChatFileQuestion,
 } from '../domain/chat';
-import { EMPTY_BRIEF } from '../domain/project';
-import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer, recheckQuotes } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
 import { compactChat } from '../features/agent/compact';
-import { renderContext } from '../features/agent/context';
-import { createCorpusReader, type CorpusReader } from '../features/agent/corpus';
 import { AGENT_LIMITS } from '../features/agent/limits';
 import { getAgentProvider } from '../providers/index';
 import {
@@ -47,6 +43,7 @@ import {
   type ChatCompactionMessage,
   type ChatMessage,
 } from './chat/messages';
+import { createChatSnapshot } from './chat/snapshot';
 import { llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
 import { useProjectStore, type ProjectChat } from './project';
@@ -60,20 +57,6 @@ export {
   type ChatMessage,
   type ChatUserMessage,
 } from './chat/messages';
-
-/** What a conversation is frozen with when it starts (PROJECTS.md §5.5): the corpus, its context, the session keys. */
-interface Snapshot {
-  /** What the agent searches and reads. Quotes are checked against the transcripts as they are now (`quoteCorpus`). */
-  corpus: CorpusReader;
-  context: string;
-  /**
-   * Session id → key, for every session the chat has ever had: one that is missing now keeps its key, so the key is
-   * never given to another session.
-   */
-  sessionKeys: Readonly<Record<string, string>>;
-  /** The sessions as they were, by id, to notice those added, changed or removed later. */
-  sessions: ReadonlyMap<string, { transcriptHash: string; summary: SessionSummaryFile | null }>;
-}
 
 /**
  * The open chat's file (D29): its id and what stays the same in it, and the stat it was last saved or read with
@@ -117,7 +100,8 @@ export const useChatStore = defineStore('chat', () => {
   const messages = shallowRef<readonly ChatMessage[]>([]);
   /** Frozen at the first question; `null` before it. */
   const model = ref<string | null>(null);
-  const snapshot = shallowRef<Snapshot | null>(null);
+  const frozen = createChatSnapshot(project);
+  const { quoteCorpus, newSessionCount } = frozen;
   /** The size of the latest question's first request, in tokens, for the long-chat notice. */
   const lastRequestTokens = ref(0);
   /** The open chat's id, once it has been saved or was opened; `null` for a new chat. */
@@ -155,30 +139,6 @@ export const useChatStore = defineStore('chat', () => {
     );
   });
 
-  /**
-   * Sessions added or removed since the chat started, or whose transcript or summary changed. The project store keeps a
-   * summary file's object while the file is unchanged, and a save or a newer file makes a new one; a file read again
-   * with the same content (a reload of the folder) isn't a change.
-   */
-  const newSessionCount = computed(() => {
-    const before = snapshot.value?.sessions;
-    if (!before) return 0;
-    let kept = 0;
-    const addedOrChanged = project.sessions.filter((s) => {
-      const then = before.get(s.sessionId);
-      if (!then) return true;
-      kept++;
-      if (s.text.transcriptHash !== then.transcriptHash) return true;
-      const now = s.summary;
-      if (now === null || now === then.summary) return false;
-      return (
-        then.summary === null ||
-        now.createdAt !== then.summary.createdAt ||
-        JSON.stringify(now.summary) !== JSON.stringify(then.summary.summary)
-      );
-    }).length;
-    return addedOrChanged + (before.size - kept);
-  });
   /** The provider of the chat's model, or of the project model for a new chat (DECISIONS.md D26). */
   const provider = computed(() => projectProviderOf(model.value ?? settings.projectModel));
   /** The project model isn't the chat's any more: it applies to the next chat. */
@@ -227,43 +187,6 @@ export const useChatStore = defineStore('chat', () => {
     if (settings.llmMissing(projectProviderOf(next), next) !== 'setup') model.value ??= next;
     return model.value ?? next;
   }
-
-  /** The sessions' summaries as they are now, by session id. */
-  function currentSummaries(): Map<string, SessionSummaryFile> {
-    return new Map(project.sessions.flatMap((s) => (s.summary ? [[s.sessionId, s.summary]] : [])));
-  }
-
-  /** `fixedKeys`: an opened chat's session keys, which its answers' quote refs use. */
-  function takeSnapshot(fixedKeys: Readonly<Record<string, string>> = {}): Snapshot {
-    const corpus = createCorpusReader(project.corpus, currentSummaries(), fixedKeys);
-    const open = project.project;
-    return {
-      corpus,
-      context: renderContext(open?.name ?? '', open?.brief ?? EMPTY_BRIEF, corpus),
-      sessionKeys: {
-        ...fixedKeys,
-        ...Object.fromEntries(corpus.sessions.map((s) => [s.text.sessionId, s.key])),
-      },
-      sessions: new Map(
-        project.sessions.map((s) => [
-          s.sessionId,
-          { transcriptHash: s.text.transcriptHash, summary: s.summary },
-        ]),
-      ),
-    };
-  }
-
-  /**
-   * The chat's sessions as they are now, under the chat's keys: what its quotes are checked against and shown from
-   * (`null` before the first question). The agent goes on reading the snapshot, so the cached context holds, but a
-   * quote is verified only if the transcript still says it. Sessions added since have no key in this chat.
-   */
-  const quoteCorpus = computed(() => {
-    const keys = snapshot.value?.sessionKeys;
-    if (!keys) return null;
-    const texts = project.corpus.filter((text) => Object.hasOwn(keys, text.sessionId));
-    return createCorpusReader(texts, currentSummaries(), keys);
-  });
 
   // A transcript was edited, translated or removed: the quotes on screen are checked again.
   watch(quoteCorpus, (corpus) => {
@@ -324,7 +247,7 @@ export const useChatStore = defineStore('chat', () => {
   function persist(): void {
     const kept = settledMessages(messages.value);
     const current = project.project;
-    const sessionKeys = snapshot.value?.sessionKeys;
+    const sessionKeys = frozen.current.value?.sessionKeys;
     const first = kept.find((m): m is ChatFileQuestion => m.role === 'user');
     if (!first || !current || !sessionKeys) return;
     const author = settings.chatAuthor;
@@ -391,8 +314,7 @@ export const useChatStore = defineStore('chat', () => {
     const text = question.trim();
     if (text === '' || running.value) return;
 
-    snapshot.value ??= takeSnapshot();
-    const { corpus, context } = snapshot.value;
+    const { corpus, context } = frozen.current.value ?? frozen.take();
     /** What this answer's quotes are checked against: the transcripts may change while it is written. */
     const quotes = () => quoteCorpus.value ?? corpus;
     const frozenModel = freezeModel();
@@ -537,7 +459,7 @@ export const useChatStore = defineStore('chat', () => {
    */
   async function compact(focus = ''): Promise<void> {
     if (running.value) return;
-    const opened = snapshot.value;
+    const opened = frozen.current.value;
     if (!opened || !hasNewAnswers(messages.value)) {
       commandNote.value = CHAT_MESSAGES.nothingToCompact;
       return;
@@ -654,7 +576,7 @@ export const useChatStore = defineStore('chat', () => {
     gemma.value = null;
     messages.value = [];
     model.value = null;
-    snapshot.value = null;
+    frozen.clear();
     conversation = null;
     openedMessages = new Map();
     target = null;
@@ -694,9 +616,7 @@ export const useChatStore = defineStore('chat', () => {
     openedMessages = new Map(file.messages.map((m) => [m.id, m]));
     chatId.value = file.id;
     owner.value = file.author;
-    const opened = takeSnapshot(file.sessionKeys);
-    snapshot.value = opened;
-    messages.value = messagesFromFile(file, opened.corpus);
+    messages.value = messagesFromFile(file, frozen.take(file.sessionKeys).corpus);
   }
 
   // A chat belongs to the project it was started in.
