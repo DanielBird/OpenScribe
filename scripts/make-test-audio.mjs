@@ -6,7 +6,7 @@
 // Edit this script and re-run it rather than editing the WAVs.
 //
 // Not made here, since they need ffmpeg: fixtures/audio/late-2s.mp4 and late-2s.webm, whose tone starts at 2 s because
-// their audio does, not because they hold silence (src-tauri/src/stt/decode.rs). From fixtures/audio/, with `-c:a aac`
+// their audio does, not because they hold silence (src-tauri/src/shared/decode.rs). From fixtures/audio/, with `-c:a aac`
 // and `-c:a libopus`:
 //   ffmpeg -itsoffset 2 -i tone-5s.wav -t 4 -ac 1 -b:a 24k -map_metadata -1 -fflags +bitexact -flags:a +bitexact
 //     -c:a aac late-2s.mp4

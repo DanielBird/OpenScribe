@@ -325,7 +325,7 @@ one at a time, and a `cancel` at any moment.
 | `run.rs` | The process: the card, placement, loading, the request loop, `--template` and `--probe` |
 | `fake.rs` | Debug builds only: plays scripted replies from `fixtures/local-llm/fake-*.json`, named in `load.fake` (the app fills it from `DESCRIBE_LLM_FAKE`) |
 
-- **The card.** The saved card, found by name and place among this engine's cards (`stt::nemo::gpu_index`, so both
+- **The card.** The saved card, found by name and place among this engine's cards (`shared::gpu::gpu_index`, so both
   workers name cards the same way). Without a saved card, or when it's gone, the first dedicated card, else the first
   integrated one. No card, an engine that won't load (no Vulkan driver) and a processor without AVX2 are all `no-card`.
 - **Loading the model:**

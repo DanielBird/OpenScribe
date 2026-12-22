@@ -1682,3 +1682,15 @@ summarise them.
   - The file is checked before the request, so nothing is paid for in vain, and again before the save. A change made while the
     model works loses that reply.
   - Once the new version has been read, **Regenerate** replaces it as before.
+
+### D80 — The desktop app's features share code through `shared/` only (2026-12-22; audit DES-1)
+- **Decision:** in `src-tauri/src/`, `stt`, `llm` and `foundry` never name each other. What they share is in `shared/`, which names
+  none of them, nor `packs` or `keys`. Only `lib.rs` and `main.rs` know every feature.
+- **Why:** `stt` held the process control, run places, card types and decoding that Gemma, Foundry and the downloads used, so
+  they depended on each other in circles, and near-copies drifted: only one of two workers had a limit on its exit (BUG-2 of 21
+  December 2026).
+- **Consequences:**
+  - `src-tauri/tests/layering.rs` fails if a module names one it mustn't.
+  - A recording is converted for Foundry by `describe.exe --convert-worker`, no longer by a mode of the speech worker.
+  - A worker that Windows gives no way to end isn't started: the run fails with `engine`.
+  - What one feature must do for another goes through `lib.rs`, as Gemma making way for a transcription does (`BeforeCard`).

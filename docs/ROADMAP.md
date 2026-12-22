@@ -77,15 +77,18 @@ vite.config.ts                  a function of mode: vue() + viteSingleFile() + c
 src-tauri/                      the desktop app (D35): tauri.conf.json (window, CSP), capabilities/ (the app's own
                                 commands only), src/ (the app, its launch splash, the close guard), icons/ (from
                                 source.svg), msix/ (Package.appxmanifest + Assets, for winapp)
-  src/stt/                      transcribing on the computer (D50, D51, D53): the recording chosen and handed to the
-                                page, the commands, and the worker (`describe.exe
-                                --stt-worker`): Media Foundation decoding, NeMo-Speech.cpp's C API, the 30 s pieces,
-                                the graphics cards' probe (`--devices`, D58)
-  src/foundry/                  a recording converted for Microsoft Foundry (D66): the commands, the conversion (in the
-                                speech worker, `--convert`), the copies in `foundry-uploads\` and their clean-up
+  src/stt/                      transcribing on the computer (D50, D51, D53): the commands, and the worker
+                                (`describe.exe --stt-worker`): NeMo-Speech.cpp's C API, the 30 s pieces, the graphics
+                                cards' probe (`--devices`, D58)
+  src/foundry/                  a recording converted for Microsoft Foundry (D66): the commands, the conversion and its
+                                worker (`describe.exe --convert-worker`), the copies in `foundry-uploads\` and their clean-up
   src/keys/                     the API keys in Windows Credential Manager (D67): the commands, the entries' names and the
                                 thread that does the work in order (mod.rs), the rules (vault.rs), the calls to Windows
                                 (credentials.rs)
+  src/shared/                   what the features share, knowing none of them (D80): worker processes (worker.rs, ask.rs,
+                                events.rs), run places (runs.rs), the recording chosen and handed to the page
+                                (recording.rs), Media Foundation decoding (decode.rs, mp4.rs), the cards' types (gpu.rs),
+                                small Windows services
   src/app_folder.rs             the app's own folder: the model packs and those copies
   src/packs/                    both model packs (D54, D64): the shared check, receipt and clean-up (files.rs), the
                                 download over WinHTTP (download.rs), each pack's list and folder (speech.rs, llm.rs)

@@ -8,7 +8,7 @@ import {
   type DroppedRecording,
 } from './recordings';
 
-// What Rust does, faked: the command's reply, and the messages WebView2 delivers (src-tauri/src/stt/recording.rs).
+// What Rust does, faked: the command's reply, and the messages WebView2 delivers (src-tauri/src/shared/recording.rs).
 const ipc = vi.hoisted(() => ({
   invokeCommand: vi.fn<(command: string) => Promise<unknown>>(),
   listener: null as ((message: HostMessage) => void) | null,

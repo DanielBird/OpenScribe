@@ -20,7 +20,7 @@ The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX f
 | UI | Vue 3, Composition API, `<script setup lang="ts">` single-file components |
 | Language | TypeScript 6.0 (`~6.0`; `typescript-eslint` does not support 6.1+/7 yet), `strict: true`. Node ≥ 22.12. |
 | Build | Vite + `vite-plugin-singlefile` → `dist/describe.html` |
-| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). Microsoft Foundry, with the user's own resource and key (D66): MAI-Transcribe-2.5 (`src/providers/transcription/foundry/`, the recording converted first by `src-tauri/src/foundry/`) and Claude (`src/providers/llm/foundry/`). |
+| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). What the features share is in `src-tauri/src/shared/` (D80). Microsoft Foundry, with the user's own resource and key (D66): MAI-Transcribe-2.5 (`src/providers/transcription/foundry/`, the recording converted first by `src-tauri/src/foundry/`) and Claude (`src/providers/llm/foundry/`). |
 | State | Pinia |
 | Styling | Plain scoped CSS + design tokens in `src/ui/styles/tokens.css`. No UI kit, no CSS framework. |
 | Unit / component tests | Vitest + `@vue/test-utils` + `happy-dom` (+ `fake-indexeddb` where needed) |
@@ -106,6 +106,8 @@ explaining why. Dev dependencies are fine when needed.
      globals in `ipc.ts`.
    - The desktop app's commands are listed in `src-tauri/build.rs` (`AppManifest::commands`), so each needs a
      permission, and `src-tauri/capabilities/default.json` grants exactly those, nothing from Tauri's plugins.
+   - In `src-tauri/src/`, `stt/`, `llm/` and `foundry/` never name each other. What they share is in `shared/`, which names
+     none of them, nor `packs/` or `keys/`; `lib.rs` joins them. `src-tauri/tests/layering.rs` enforces it (D80).
 5. **One canonical model.** UI, export and translation consume `TranscriptDoc` from `src/domain/transcript.ts`.
    Provider-specific response shapes never leave their provider folder.
 6. **TypeScript.** No `any` (use `unknown` + narrowing or zod). No `@ts-ignore`; a justified

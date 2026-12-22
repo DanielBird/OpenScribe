@@ -231,7 +231,8 @@ with `chromium.connectOverCDP` and used `tests/e2e/helpers.ts`'s mocks. Each res
 
 DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md).
 
-- **The commands** (`src-tauri/src/stt/commands.rs`):
+- **The commands** (`src-tauri/src/stt/commands.rs`; `stt_choose_recording` is in `shared/recording.rs`, since every provider's
+  recording comes from it, and `set_close_guard` in `close_guard.rs`):
 
   | Command | What it does |
   |---|---|
@@ -251,7 +252,7 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
     wasn't cancelled is refused with `busy` at once.
   - The place is freed by a guard's `Drop`, so a panic can't leave it held.
   - A worker that a hung driver keeps from exiting is let go of 2 s after its result, its failure or a cancel
-    (`EXIT_WAIT` in `stt/worker.rs`; AUDIT-2026-12-21, BUG-2). The worker says how the run ended before it frees the models.
+    (`EXIT_WAIT` in `shared/ask.rs`; AUDIT-2026-12-21, BUG-2). The worker says how the run ended before it frees the models.
 - **The recording:** Rust chooses it (the dialog, or a native drop) and posts the page a read-only file handle with
   `PostWebMessageAsJsonWithAdditionalObjects`. The page calls `getFile()` (`src/desktop/recordings.ts`). The other way
   round fails: wry's message handler runs first and stops WebView2 calling later ones for any non-string message
@@ -513,9 +514,9 @@ Phase 42's decision 6. The page's side is `src/providers/transcription/foundry/b
   | `foundry_cancel { runId }` | Ends that conversion; its `foundry_prepare` then fails with `cancelled`, also if the cancel came first |
   | `foundry_release { job }` | Deletes the copy; one that is already gone is fine |
 
-- **The worker:** `describe.exe --stt-worker --convert`, in a job object as a local run is. It reads `{ recording, output }` on stdin,
+- **The worker:** `describe.exe --convert-worker` (`foundry/worker.rs`), in a job object as a local run is. It reads `{ recording, output }` on stdin,
   writes the file itself, and needs no speech engine or model.
-- **Errors:** the `stt_*` commands' kinds, plus `ogg-opus` (Windows can't decode it, and the page can upload it as it is) and `disk`
+- **Errors** (`foundry/error.rs`): `busy`, `recording`, `unreadable`, `out-of-memory`, `engine`, `cancelled`, `ogg-opus` (Windows can't decode it, and the page can upload it as it is) and `disk`
   (less free space than the copy needs plus 100 MB).
 - **The copies** are in `foundry-uploads\` in the app's folder (`app_folder.rs`), named by job id, 115 MB an hour.
   - Each is deleted on release, on a failed or cancelled conversion, on reload and when the window closes. One left by a crash is
