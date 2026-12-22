@@ -105,7 +105,8 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   const access: ProjectAccess = {
-    ready() {
+    ready(asked = null) {
+      if (hasProject(asked) && !isCurrent(asked)) return asked;
       const p = connection.value;
       if (status.value !== 'ready' || !hasProject(p)) {
         throw new FolderError('permission', FOLDER_MESSAGES.permission);
@@ -523,6 +524,8 @@ export const useProjectStore = defineStore('project', () => {
     chats: chatFiles.chats,
     chatProblems: chatFiles.chatProblems,
     chatsLoaded: chatFiles.chatsLoaded,
+    /** The open project, for a save that may have to wait: `saveChat` then writes where it was asked for. */
+    here: () => connection.value,
     saveChat: chatFiles.saveChat,
     briefCopies: brief.briefCopies,
     briefProblems: brief.briefProblems,

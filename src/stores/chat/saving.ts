@@ -44,7 +44,7 @@ export interface SavedState {
 }
 
 export function createChatSaver(
-  project: Pick<ReturnType<typeof useProjectStore>, 'project' | 'status' | 'saveChat'>,
+  project: Pick<ReturnType<typeof useProjectStore>, 'project' | 'status' | 'here' | 'saveChat'>,
   settings: Pick<ReturnType<typeof useSettingsStore>, 'chatAuthor'>,
   chat: SavedState,
 ) {
@@ -62,12 +62,17 @@ export function createChatSaver(
 
   /**
    * Writes one version of a chat; on `changed`, as a copy, so nothing is lost. The file's id is taken from `to` now, not
-   * when the save was asked for: a save before this one may have made the chat a copy (audit DES-4).
+   * when the save was asked for: a save before this one may have made the chat a copy (audit DES-4). The project is the one
+   * that was open then: another may be open now.
    */
-  async function write(to: ChatTarget, version: ChatFile): Promise<void> {
+  async function write(
+    to: ChatTarget,
+    version: ChatFile,
+    asked: ReturnType<typeof project.here>,
+  ): Promise<void> {
     const save = () => {
       const { id, createdAt, forkedFrom } = to;
-      return project.saveChat({ ...version, id, createdAt, forkedFrom }, to.stat);
+      return project.saveChat({ ...version, id, createdAt, forkedFrom }, to.stat, asked);
     };
     try {
       let saved: ProjectChat;
@@ -138,7 +143,8 @@ export function createChatSaver(
       // A saved message never changes, so the one that was read is written back as it was.
       messages: kept.map((m) => openedMessages.get(m.id) ?? m),
     };
-    saving = saving.then(() => write(to, file));
+    const asked = project.here();
+    saving = saving.then(() => write(to, file, asked));
   }
 
   /** **Try again** after a save failed. */

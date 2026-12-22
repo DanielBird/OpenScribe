@@ -1,13 +1,22 @@
+import 'fake-indexeddb/auto';
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, expect, it, vi } from 'vitest';
 import { shallowReactive } from 'vue';
 import type { ChatFile } from '../../domain/chat';
 import { EMPTY_BRIEF } from '../../domain/project';
 import { NO_USAGE } from '../../providers/llm/types';
 import { FolderError, type FileStat } from '../../storage/folder';
-import { makeChatFile } from '../../testing/projectSeed';
-import type { ProjectChat } from '../project';
+import { handleFor, folderMocks, pickNext, resetFolderMocks } from '../../testing/folderMocks';
+import { memoryFolder } from '../../testing/memoryFolder';
+import { makeChatFile, projectFiles } from '../../testing/projectSeed';
+import { useProjectStore, type ProjectChat } from '../project';
 import type { ChatMessage } from './messages';
 import { createChatSaver } from './saving';
+
+// The browser side of storage/folder.ts is replaced: a "handle" here carries the MemoryFolder it opens.
+vi.mock('../../storage/folder', async (importOriginal) =>
+  (await import('../../testing/folderMocks')).mockFolderModule(await importOriginal()),
+);
 
 const ME = { id: 'me', name: 'Amber Heron' };
 const AT = '2026-12-22T10:00:00.000Z';
@@ -67,6 +76,7 @@ function setUp() {
       brief: EMPTY_BRIEF,
     },
     status: 'ready' as const,
+    here: () => null,
     saveChat,
   });
   const saver = createChatSaver(
@@ -142,4 +152,46 @@ describe('createChatSaver', () => {
     expect(files.has(id)).toBe(true);
     expect(saver.chatId.value).toBeNull();
   });
+});
+
+describe('a save that waited while its project was closed', () => {
+  it.each(['another project opened', 'Clear saved data'] as const)(
+    'still ends in its own project (%s)',
+    async (how) => {
+      setActivePinia(createPinia());
+      resetFolderMocks();
+      const a = memoryFolder('A', projectFiles([]));
+      const b = memoryFolder('B', projectFiles([], { id: 'project-b', name: 'B' }));
+      folderMocks.stored = { handle: handleFor(a), projectName: 'A' };
+      folderMocks.permission = 'granted';
+      const project = useProjectStore();
+      await project.init();
+      let messages = exchange(1);
+      const saver = createChatSaver(
+        project,
+        { chatAuthor: ME },
+        { messages: () => messages, sessionKeys: () => ({}) },
+      );
+
+      const release = a.holdWrites();
+      saver.persist();
+      await vi.waitFor(() => expect(a.writes).toHaveLength(1));
+      messages = [...messages, ...exchange(2)];
+      const saved = saver.saveAgain();
+      if (how === 'Clear saved data') await project.forget();
+      else {
+        pickNext(b);
+        await project.openProject();
+      }
+      saver.clear();
+      release();
+      await saved;
+
+      const chats = a.paths().filter((path) => path.startsWith('chats/'));
+      expect(chats).toHaveLength(1);
+      expect((JSON.parse(a.text(chats[0]!)!) as ChatFile).messages).toHaveLength(4);
+      expect(b.writes).toEqual([]);
+      expect(project.chats).toEqual([]);
+    },
+  );
 });

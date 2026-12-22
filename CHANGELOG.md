@@ -84,6 +84,8 @@ The HTML file keeps keys as before.
 - When two people changed a project's brief before OneDrive had synced, one version was set aside without a word. Analyse now
   says that there are two versions: **Compare…** shows what differs, and you choose which one the project uses.
 - A summary, session or chat saved just as you opened another project could be written into that project's folder.
+- If you opened another project, or used **Clear saved data**, while a chat was still saving, its latest answer could be lost or
+  saved in the wrong project. It is now saved in its own.
 - If you used one of your chats on two computers at once, DeScribe could save more than one copy of it. It now saves one.
 - A session saved just as you opened another project could show in that project until its next refresh.
 - The text of projects that are no longer in the recent list stayed on the computer until **Clear saved data**. It is now

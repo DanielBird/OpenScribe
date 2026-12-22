@@ -6,7 +6,7 @@ import type { FileStat, ProjectFolder } from '../../storage/folder';
 import { sameStat } from '../../storage/projectFiles';
 import { groupChats, type KnownChat } from './grouping';
 import { isPermissionError, messageOf, sameProblems } from './messages';
-import type { ProjectAccess } from './openProject';
+import type { ProjectAccess, ProjectConnection } from './openProject';
 import type { FileProblem, ProjectChat } from './types';
 
 export function createChatRepository(access: ProjectAccess) {
@@ -68,10 +68,15 @@ export function createChatRepository(access: ProjectAccess) {
 
   /**
    * Saves a chat to its file in `chats/` (D29). `expected` is `null` for a chat that has no file yet, or the stat it
-   * was last saved with: `changed` if the file isn't as it was.
+   * was last saved with: `changed` if the file isn't as it was. A save that had to wait gives the project it was asked for
+   * in as `asked` (the store's `here()` at the time), and is written there, whatever is open by now.
    */
-  async function saveChat(file: ChatFile, expected: FileStat | null): Promise<ProjectChat> {
-    const p = access.ready();
+  async function saveChat(
+    file: ChatFile,
+    expected: FileStat | null,
+    asked: ProjectConnection | null = null,
+  ): Promise<ProjectChat> {
+    const p = access.ready(asked);
     try {
       const { name, stat } = await writeChatFile(p.folder, file, expected);
       if (access.isCurrent(p)) {

@@ -25,8 +25,11 @@ export function hasProject(connection: ProjectConnection | null): connection is 
 
 /** What the parts of the project store that read and write its files need from it, and no more. */
 export interface ProjectAccess {
-  /** The open project, if it is ready to be read and written. Throws `permission` otherwise. */
-  ready(): OpenProject;
+  /**
+   * The open project, if it is ready to be read and written. Throws `permission` otherwise. `asked`: the project that was
+   * open when work that had to wait was asked for. If another is open by now, or none, the work still belongs to `asked`.
+   */
+  ready(asked?: ProjectConnection | null): OpenProject;
   /**
    * Whether `p`'s folder is still the one in use. A read or write can end after another project was opened, or after
    * **Clear saved data**: its file is right, but nothing about it may be kept here or in the cache.
