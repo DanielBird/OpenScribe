@@ -4,19 +4,15 @@
 
 pub mod chunks;
 pub mod commands;
-pub mod cpu;
-pub mod decode;
 pub mod error;
 pub mod fake;
-pub mod mp4;
 pub mod nemo;
-pub mod power;
 pub mod protocol;
-pub mod recording;
 pub mod run;
 pub mod runs;
 pub mod worker;
 
+use crate::shared::recording;
 use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
 use error::{SttError, SttErrorKind};
 use runs::{RunHeld, Runs};

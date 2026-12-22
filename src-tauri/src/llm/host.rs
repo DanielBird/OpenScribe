@@ -14,7 +14,7 @@
 
 use super::error::{LlmError, LlmErrorKind};
 use super::protocol::{Device, Event, GenerateRequest, Placement, Request, Stop, Usage};
-use crate::stt::error::without_path;
+use crate::shared::detail::without_path;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;

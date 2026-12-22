@@ -3,10 +3,12 @@
 //! The worker is this exe again, with `--stt-worker` (`shared/worker.rs`). Cancel ends it, which frees all the engine's
 //! memory at once (Phase 33: 50 ms).
 
-use super::error::{SttError, SttErrorKind, without_path};
+use super::error::{SttError, SttErrorKind};
 use super::protocol::{
-  CONVERT_FLAG, ConvertJob, Converted, DEVICES_FLAG, Event, GpuDevice, Job, WORKER_FLAG, WorkerResult,
+  CONVERT_FLAG, ConvertJob, Converted, DEVICES_FLAG, Event, Job, WORKER_FLAG, WorkerResult,
 };
+use crate::shared::detail::without_path;
+use crate::shared::gpu::GpuDevice;
 use crate::shared::worker::{Running, Worker, hidden_command};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -404,7 +406,7 @@ mod tests {
 
   #[test]
   fn the_probe_reads_its_one_line_among_the_engines_logging() {
-    use super::super::protocol::GpuKind;
+    use crate::shared::gpu::GpuKind;
     let card = GpuDevice { name: "AMD Radeon 740M Graphics".into(), kind: GpuKind::IntegratedGpu, memory_bytes: 1 };
     let logging = |line: &str| line.to_owned();
     let soon = Duration::from_secs(5);

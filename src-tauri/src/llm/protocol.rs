@@ -3,7 +3,7 @@
 //! writes nothing else to stdout. Prompt and reply text pass only through this pipe (decision 3), never stderr.
 
 use super::error::LlmErrorKind;
-pub use crate::stt::protocol::Device;
+pub use crate::shared::gpu::Device;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

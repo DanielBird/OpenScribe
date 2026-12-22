@@ -22,6 +22,32 @@ use std::path::{Component, Path, PathBuf};
 
 pub use speech::Role;
 
+/// Why a pack can't be used, as the page is told it: its files, or the processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnusableReason {
+  Damaged,
+  Outdated,
+  Cpu,
+}
+
+/// A download's progress: bytes of the whole download (every file), a few times a second at most. `checkedBytes` is
+/// there only while a file that has arrived is hashed.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+  pub received_bytes: u64,
+  pub total_bytes: u64,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub checked_bytes: Option<u64>,
+}
+
+impl From<download::Report> for DownloadProgress {
+  fn from(r: download::Report) -> Self {
+    Self { received_bytes: r.received, total_bytes: r.total, checked_bytes: r.checked }
+  }
+}
+
 /// Where a pack lives, and what it calls itself.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Place {

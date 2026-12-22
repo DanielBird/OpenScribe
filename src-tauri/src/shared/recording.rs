@@ -122,7 +122,7 @@ pub fn picked_for_tests() -> Option<PathBuf> {
 pub mod native {
   //! Windows' Open dialog, and WebView2's file handles.
   use super::{MEDIA_EXTENSIONS, Posted};
-  use crate::stt::error::without_path;
+  use crate::shared::detail::without_path;
   use std::path::{Path, PathBuf};
   use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_FILE_SYSTEM_HANDLE_PERMISSION_READ_ONLY, ICoreWebView2_23, ICoreWebView2Environment14,

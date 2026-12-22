@@ -5,7 +5,7 @@
 use describe_lib::foundry::Foundry;
 use describe_lib::foundry::commands::{Place, Prepared, Progress, prepare};
 use describe_lib::stt::error::{SttError, SttErrorKind};
-use describe_lib::stt::recording::Recordings;
+use describe_lib::shared::recording::Recordings;
 use std::path::{Path, PathBuf};
 
 /// A folder of its own under the temp folder, removed at the end even when the test panics.

@@ -2,6 +2,7 @@
 //! line on its stdout. The worker writes nothing else to stdout; its stderr is the engine's own logging.
 
 use super::error::SttErrorKind;
+use crate::shared::gpu::{Device, GpuDevice};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -44,33 +45,6 @@ pub struct Converted {
   pub bytes: u64,
   pub sample_rate: u32,
   pub data_start: u32,
-}
-
-/// A graphics card as the page saves it (Phase 37, decision 3): ggml's description, and which of the cards with that
-/// description it is (from 0), since ggml's index can change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Device {
-  pub name: String,
-  pub nth: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum GpuKind {
-  Gpu,
-  IntegratedGpu,
-}
-
-/// A graphics card the Vulkan engine found, in ggml's order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuDevice {
-  /// As the driver names it, such as "AMD Radeon 740M Graphics".
-  pub name: String,
-  pub kind: GpuKind,
-  /// The card's memory as ggml reports it (an integrated card's is shared with the processor).
-  pub memory_bytes: u64,
 }
 
 /// One word, in seconds from the start of the recording.
@@ -159,6 +133,7 @@ impl Event {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::shared::gpu::GpuKind;
 
   #[test]
   fn events_round_trip_one_per_line() {

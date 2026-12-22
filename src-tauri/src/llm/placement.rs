@@ -10,7 +10,7 @@
 //! 3. else nothing is loaded: `memory`.
 
 use super::protocol::Placement;
-use crate::stt::protocol::GpuKind;
+use crate::shared::gpu::GpuKind;
 
 /// Each part counts 10 % more than measured.
 const MARGIN_PERCENT: u64 = 10;

@@ -21,6 +21,11 @@ impl DecodeError {
   /// Media Foundation can't read this kind of file (MF_E_UNSUPPORTED_BYTESTREAM_TYPE), as for Ogg Opus.
   pub const UNSUPPORTED_BYTESTREAM: i32 = 0xC00D36C4_u32 as i32;
 
+  /// Whether Windows is at fault, and not the recording.
+  pub fn is_windows_fault(&self) -> bool {
+    self.stage.starts_with("starting Media Foundation")
+  }
+
   /// A detail for D41's Technical details.
   pub fn detail(&self) -> String {
     format!("{} failed: 0x{:08X} {}", self.stage, self.hresult as u32, self.message.trim())
@@ -58,7 +63,7 @@ pub use native::Decoder;
 #[cfg(windows)]
 mod native {
   use super::{DecodeError, gap_samples, lead_samples};
-  use crate::stt::mp4;
+  use crate::shared::mp4;
   use std::path::Path;
   use windows::Win32::Media::MediaFoundation::*;
   use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};

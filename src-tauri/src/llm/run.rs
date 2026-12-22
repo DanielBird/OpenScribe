@@ -14,9 +14,9 @@ use super::prefix::MAX_CHECKPOINTS;
 use super::gguf::DOWN_EXPERTS;
 use super::protocol::{Budget, Device, Event, GenerateRequest, PROBE_FLAG, Placement, Request, TEMPLATE_FLAG};
 use super::tokens::{Token, Tokenizer};
-use crate::stt::error::without_path;
-use crate::stt::nemo::gpu_index;
-use crate::stt::protocol::{GpuDevice, GpuKind};
+use crate::shared::detail::without_path;
+use crate::shared::gpu::gpu_index;
+use crate::shared::gpu::{GpuDevice, GpuKind};
 use crate::shared::events::{Emitter, ToApp};
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
@@ -419,7 +419,7 @@ fn load_all(
   options: Options,
   cancel: Arc<AtomicBool>,
 ) -> Result<Loaded, Failure> {
-  if !crate::stt::cpu::can_run_engine() {
+  if !crate::shared::cpu::can_run_engine() {
     return Err(failure(LlmErrorKind::NoCard, "the processor lacks AVX2"));
   }
   let api = Api::load(runtime).map_err(|e| {

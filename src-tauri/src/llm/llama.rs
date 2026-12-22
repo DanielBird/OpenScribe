@@ -8,7 +8,7 @@
 
 #[cfg(windows)]
 use crate::dll::open;
-use crate::stt::protocol::{GpuDevice, GpuKind};
+use crate::shared::gpu::{DEV_TYPE_GPU, DEV_TYPE_IGPU, GpuDevice, GpuKind, RawDevice, gpus};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 use std::sync::Arc;
@@ -31,8 +31,6 @@ const TOKEN_ATTR_CONTROL: i32 = 1 << 3;
 const TOKEN_ATTR_USER_DEFINED: i32 = 1 << 4;
 const LOG_LEVEL_ERROR: i32 = 4;
 const DEFAULT_SEED: u32 = 0xFFFF_FFFF;
-const DEV_TYPE_GPU: i32 = 1;
-const DEV_TYPE_IGPU: i32 = 2;
 /// The one sequence the worker uses.
 const SEQ: i32 = 0;
 
@@ -335,10 +333,10 @@ impl Api {
   }
 
   /// The graphics cards among ggml's devices, in its order and named as the speech worker names them
-  /// (`stt::nemo::gpus`), each with what it reports free and its handle.
+  /// (`shared::gpu::gpus`), each with what it reports free and its handle.
   pub fn cards(&self) -> Vec<Card> {
     // SAFETY: the registry's devices live as long as the process; descriptions are copied.
-    let raw: Vec<(crate::stt::nemo::RawDevice, u64, Opaque)> = unsafe {
+    let raw: Vec<(RawDevice, u64, Opaque)> = unsafe {
       (0..(self.dev_count)())
         .filter_map(|i| {
           let dev = (self.dev_get)(i);
@@ -349,12 +347,12 @@ impl Api {
           let name = if text.is_null() { String::new() } else { CStr::from_ptr(text).to_string_lossy().trim().to_owned() };
           let (mut free, mut total) = (0usize, 0usize);
           (self.dev_memory)(dev, &mut free, &mut total);
-          Some((crate::stt::nemo::RawDevice { name, kind: (self.dev_type)(dev), total_bytes: total as u64 }, free as u64, dev))
+          Some((RawDevice { name, kind: (self.dev_type)(dev), total_bytes: total as u64 }, free as u64, dev))
         })
         .collect()
     };
     let devices: Vec<_> = raw.iter().map(|(d, _, _)| d.clone()).collect();
-    let named = crate::stt::nemo::gpus(&devices);
+    let named = gpus(&devices);
     let handles = raw.iter().filter(|(d, _, _)| d.kind == DEV_TYPE_GPU || d.kind == DEV_TYPE_IGPU);
     named.into_iter().zip(handles).map(|(device, (_, free, handle))| Card { device, free_bytes: *free, handle: *handle }).collect()
   }

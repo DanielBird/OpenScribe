@@ -20,13 +20,16 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 /// Converts `recording` into `output`, a file the app has made. Tells `on_event` the stated length, then the progress.
 #[cfg(windows)]
 pub fn convert(recording: &Path, output: &Path, on_event: &mut dyn FnMut(Event)) -> Result<Converted, SttError> {
-  use crate::packs::download::free_bytes;
-  use crate::stt::decode::{DecodeError, Decoder};
-  use crate::stt::run::decode_error_kind;
+  use crate::shared::disk::free_bytes;
+  use crate::shared::decode::{DecodeError, Decoder};
 
-  let unreadable = |e: DecodeError| match decode_error_kind(&e) {
-    SttErrorKind::Unreadable if is_ogg_opus(recording) => SttError::new(SttErrorKind::OggOpus, e.detail()),
-    kind => SttError::new(kind, e.detail()),
+  let unreadable = |e: DecodeError| {
+    let kind = match e.is_windows_fault() {
+      true => SttErrorKind::Engine,
+      false if is_ogg_opus(recording) => SttErrorKind::OggOpus,
+      false => SttErrorKind::Unreadable,
+    };
+    SttError::new(kind, e.detail())
   };
   let mut decoder = Decoder::open(recording).map_err(unreadable)?;
   let rate = decoder.rate();

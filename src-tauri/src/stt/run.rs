@@ -13,13 +13,15 @@
 //! `describe.exe --stt-worker --convert` converts a recording for Microsoft Foundry (`foundry/convert.rs`).
 
 use super::chunks::Chunker;
-use super::decode::DecodeError;
-use super::error::{SttErrorKind, without_path};
-use super::nemo::{Api, EngineError, Registry, Speakers, Words, gpu_index, gpus};
+use super::error::SttErrorKind;
+use super::nemo::{Api, EngineError, Registry, Speakers, Words};
 use super::protocol::{
-  CONVERT_FLAG, ConvertJob, DEVICES_FLAG, Device, Event, GpuDevice, Job, Segment, Timings, Word, WorkerResult,
+  CONVERT_FLAG, ConvertJob, DEVICES_FLAG, Event, Job, Segment, Timings, Word, WorkerResult,
 };
 use crate::foundry::convert::convert;
+use crate::shared::decode::DecodeError;
+use crate::shared::detail::without_path;
+use crate::shared::gpu::{Device, GpuDevice, gpu_index, gpus};
 use crate::shared::events::{Emitter, Line, ToApp};
 use serde::de::DeserializeOwned;
 use std::io::{BufRead, Write};
@@ -181,8 +183,8 @@ fn decode_failure(error: &DecodeError) -> Msg {
 }
 
 /// Whether the recording is at fault, or Windows.
-pub fn decode_error_kind(error: &DecodeError) -> SttErrorKind {
-  if error.stage.starts_with("starting Media Foundation") { SttErrorKind::Engine } else { SttErrorKind::Unreadable }
+fn decode_error_kind(error: &DecodeError) -> SttErrorKind {
+  if error.is_windows_fault() { SttErrorKind::Engine } else { SttErrorKind::Unreadable }
 }
 
 /// Where a run's models ran, for its timings.
@@ -331,7 +333,7 @@ fn collect<W: Write>(
 fn decoder_thread(path: &std::path::Path, words: SyncSender<Block>, speakers: SyncSender<Block>, tx: Sender<Msg>) {
   #[cfg(windows)]
   {
-    let mut decoder = match super::decode::Decoder::open(path) {
+    let mut decoder = match crate::shared::decode::Decoder::open(path) {
       Ok(decoder) => decoder,
       Err(error) => {
         let _ = tx.send(decode_failure(&error));
@@ -503,7 +505,7 @@ mod tests {
 
   #[test]
   fn a_scripted_run_finds_its_card_among_the_made_up_ones() {
-    use super::super::protocol::GpuKind;
+    use crate::shared::gpu::GpuKind;
     let card = |name: &str| GpuDevice { name: name.into(), kind: GpuKind::Gpu, memory_bytes: 1 };
     let job = |device: Option<Device>| Job {
       recording: "a.wav".into(),

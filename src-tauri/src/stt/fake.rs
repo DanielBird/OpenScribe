@@ -7,7 +7,8 @@
 //! all three.
 
 use super::error::SttErrorKind;
-use super::protocol::{Device, Event, GpuDevice, Segment, Timings, Word, WorkerResult};
+use crate::shared::gpu::{Device, GpuDevice};
+use super::protocol::{Event, Segment, Timings, Word, WorkerResult};
 use crate::shared::events::Emitter;
 use serde::Deserialize;
 use std::io::Write;

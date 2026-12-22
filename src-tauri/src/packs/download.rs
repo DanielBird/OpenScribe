@@ -22,7 +22,7 @@
 use super::files::{self as pack, FileState, PART};
 use super::lock::{self, LockError, PackLock};
 use super::{Listed, ModelDef, Place};
-use crate::stt::error::without_path;
+use crate::shared::detail::without_path;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -507,19 +507,12 @@ pub struct Head {
   pub retry_after: Option<String>,
 }
 
-/// Free bytes on the drive of `path`, or of its nearest folder that exists.
-pub fn free_bytes(path: &Path) -> Option<u64> {
-  let existing = path.ancestors().find(|p| p.exists())?;
-  http::free_bytes(existing)
-}
-
 #[cfg(windows)]
 mod http {
   use super::{Downloading, Event, Head, Kind, NetError};
   use std::cell::UnsafeCell;
   use std::ffi::c_void;
   use std::io::Read;
-  use std::path::Path;
   use std::sync::Arc;
   use std::sync::mpsc::{Receiver, Sender, channel};
   use std::time::Duration;
@@ -554,16 +547,6 @@ mod http {
 
   fn last(stage: &str) -> NetError {
     classify(windows::core::Error::from_thread().code().0 as u32, stage)
-  }
-
-  pub fn free_bytes(path: &Path) -> Option<u64> {
-    let mut free = 0u64;
-    // SAFETY: the out pointer is valid for the call.
-    unsafe {
-      windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&HSTRING::from(path.as_os_str()), Some(&mut free), None, None)
-    }
-    .ok()?;
-    Some(free)
   }
 
   /// What WinHTTP's threads have of a request, through `on_status`. WinHTTP holds it from `Request::open` until it says
@@ -848,11 +831,6 @@ mod http {
 #[cfg(not(windows))]
 mod http {
   use super::{Downloading, Head, Kind, NetError};
-  use std::path::Path;
-
-  pub fn free_bytes(_path: &Path) -> Option<u64> {
-    None
-  }
 
   pub struct Session;
 

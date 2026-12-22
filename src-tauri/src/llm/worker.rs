@@ -10,7 +10,7 @@ use super::error::{LlmError, LlmErrorKind};
 use super::host::{Action, WorkerId, Host, Input, LoadSpec, Outcome, PageEvent};
 use super::protocol::{Device, Event, GenerateRequest, Request, WORKER_FLAG};
 use crate::packs::lock::PackLock;
-use crate::stt::power::KeepAwake;
+use crate::shared::power::KeepAwake;
 use crate::shared::worker::{Worker, hidden_command};
 use std::collections::HashMap;
 use std::path::PathBuf;

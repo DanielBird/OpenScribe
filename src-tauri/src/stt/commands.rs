@@ -5,10 +5,13 @@ use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading
 use super::error::{SttError, SttErrorKind};
 use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
-use super::protocol::{Device, Event, GpuDevice, Job, Segment, Word};
+use super::protocol::{Event, Job, Segment, Word};
+use crate::packs::{DownloadProgress, UnusableReason};
+use crate::shared::gpu::{Device, GpuDevice};
+use crate::shared::{cpu, disk, power, recording};
 use super::worker::{self, Finished, ListingHung, Outcome};
 use crate::shared::worker::Running;
-use super::{CANCELLED_RUN_WAIT, Stt, cpu, fake, power, recording};
+use super::{CANCELLED_RUN_WAIT, Stt, fake};
 use crate::close_guard::CLOSE_GUARD;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -32,14 +35,6 @@ pub const COMMANDS: &[&str] = &[
 
 // ---- What the page is told (bridge.ts reads each with a zod schema) ----
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UnusableReason {
-  Damaged,
-  Outdated,
-  Cpu,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum LocalSttStatus {
@@ -48,23 +43,6 @@ pub enum LocalSttStatus {
   Unusable { pack: SpeechPackInfo, reason: UnusableReason },
   #[serde(rename_all = "camelCase")]
   Downloading { pack: SpeechPackInfo, received_bytes: u64, total_bytes: u64 },
-}
-
-/// A download's progress: bytes of the whole download (every file), a few times a second at most. `checkedBytes` is
-/// there only while a file that has arrived is hashed.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadProgress {
-  pub received_bytes: u64,
-  pub total_bytes: u64,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  pub checked_bytes: Option<u64>,
-}
-
-impl From<download::Report> for DownloadProgress {
-  fn from(r: download::Report) -> Self {
-    Self { received_bytes: r.received, total_bytes: r.total, checked_bytes: r.checked }
-  }
 }
 
 /// `TranscriptionProgress`'s local phases.
@@ -341,7 +319,7 @@ fn run_download(
   let root = pack::root()
     .ok_or_else(|| DownloadError::new(DownloadErrorKind::Write, "the app has no folder to keep them in"))?;
   let _awake = power::KeepAwake::new("DeScribe is downloading its speech models");
-  let free = download::free_bytes;
+  let free = disk::free_bytes;
   let opts = download::Options { user_agent, allow_loopback_http: pack::is_test_list(), free_bytes: &free };
   download::download(def, &root, state, &opts, &mut |report| {
     let _ = progress.send(DownloadProgress::from(report));
@@ -715,7 +693,7 @@ mod tests {
   }
 
   fn card(name: &str) -> GpuDevice {
-    GpuDevice { name: name.into(), kind: super::super::protocol::GpuKind::IntegratedGpu, memory_bytes: 512 }
+    GpuDevice { name: name.into(), kind: crate::shared::gpu::GpuKind::IntegratedGpu, memory_bytes: 512 }
   }
 
   /// A folder of its own under the temp folder, removed at the end even when the test panics.

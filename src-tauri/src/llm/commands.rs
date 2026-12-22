@@ -11,8 +11,9 @@ use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading
 use crate::packs::files::{PackState, Unusable};
 use crate::packs::llm::{self as pack, LlmPackDef};
 use crate::packs::lock::{self, LockError, PackLock};
-use crate::stt::commands::{DownloadProgress, UnusableReason};
-use crate::stt::{Slot, cpu, is_usable_id, power};
+use crate::packs::{DownloadProgress, UnusableReason};
+use crate::shared::{cpu, disk, power};
+use crate::stt::{Slot, is_usable_id};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -345,7 +346,7 @@ pub async fn llm_download<R: Runtime>(
     let root = pack::root()
       .ok_or_else(|| DownloadError::new(DownloadErrorKind::Write, "the app has no folder to keep it in"))?;
     let _awake = power::KeepAwake::new("DeScribe is downloading Gemma");
-    let free = download::free_bytes;
+    let free = disk::free_bytes;
     let opts = download::Options { user_agent, allow_loopback_http: pack::is_test_list(), free_bytes: &free };
     download::download(def, &root, &held.state, &opts, &mut |report| {
       let _ = on_progress.send(DownloadProgress::from(report));

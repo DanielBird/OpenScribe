@@ -126,7 +126,7 @@ mod win {
     use super::*;
     use crate::keys::Provider;
     use crate::keys::vault::{LoadedKey, Vault};
-    use crate::stt::recording::new_token;
+    use crate::shared::recording::new_token;
 
     const COMMENT: &str = "DeScribe's tests. Safe to delete.";
 

@@ -10,7 +10,7 @@ pub mod convert;
 pub mod uploads;
 
 use crate::stt::error::{SttError, SttErrorKind};
-use crate::stt::power::KeepAwake;
+use crate::shared::power::KeepAwake;
 use crate::stt::runs::{RunHeld, Runs};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
