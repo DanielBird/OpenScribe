@@ -1,8 +1,9 @@
 // The quote check (PROJECTS.md §5.5, DECISIONS.md T13, D44): is a quote really in a turn? Words are compared as for
 // search, so case, accents and punctuation may differ, but every word must be there, in order. An omission is
 // marked with an ellipsis, and it mustn't be able to change what was said: each part around it has at least
-// `MIN_PART_WORDS` words, and the words it leaves out include no negation. A verified quote shows the transcript's
-// own words, never the model's.
+// `MIN_PART_WORDS` words, and the words it leaves out include no negation. An ellipsis that leaves nothing out is the
+// transcript's own ("Well... I don't"), not an omission. A verified quote shows the transcript's own words, never the
+// model's.
 import { wordsWithOffsets, type MatchWord } from './normalize';
 import { englishText, type SessionText } from './sessionText';
 
@@ -69,12 +70,20 @@ function isNegation(words: readonly MatchWord[], i: number, text: string): boole
   );
 }
 
+/** The turn's own text for the words `from` to `to`, with the punctuation that ends their sentence. */
+function sourceOf(turnText: string, words: readonly MatchWord[], from: number, to: number): string {
+  const start = words[from]?.start ?? 0;
+  const end = words[to]?.end ?? start;
+  return turnText.slice(start, end + (SENTENCE_END.exec(turnText.slice(end))?.[0].length ?? 0));
+}
+
 /**
- * Checks that `quote` appears in `turnText`. Each part between omission marks (`…`, `...`, `[…]`) must match a
- * run of consecutive words in the turn, in order. `sourceText` is the turn's own text for each run, joined with
- * ` … `.
+ * Checks that `quote` appears in `turnText`. If all its words follow each other in the turn, nothing was left out,
+ * whatever ellipses it has. Otherwise each part between omission marks (`…`, `...`, `[…]`) must match a run of
+ * consecutive words in the turn, in order, and parts that follow each other there count as one. `sourceText` is the
+ * turn's own text for each run, joined with ` … `.
  *
- * A quote with an omission is `unsafe_omission` when a part has fewer than `MIN_PART_WORDS` words, or when the
+ * A quote with an omission is `unsafe_omission` when a run has fewer than `MIN_PART_WORDS` words, or when the
  * words left out include a negation. Each part matches its first run after the one before it, so a part that occurs
  * twice can leave a negation out when a later run of it wouldn't. That quote is then rejected, never wrongly
  * verified.
@@ -84,26 +93,42 @@ export function checkQuote(turnText: string, quote: string): QuoteCheck {
     .replace(EDGES, '')
     .split(OMISSION)
     .map((part) => wordsWithOffsets(part).map((w) => w.word));
-  if (parts.some((words) => words.length === 0)) return NOT_FOUND;
+  const quoteWords = parts.flat();
+  if (quoteWords.length === 0) return NOT_FOUND;
 
   const turnWords = wordsWithOffsets(turnText);
-  const runs: string[] = [];
-  let unsafe = parts.length > 1 && parts.some((words) => words.length < MIN_PART_WORDS);
-  let from = 0;
+  const whole = findRun(turnWords, quoteWords, 0);
+  if (whole >= 0) {
+    const sourceText = sourceOf(turnText, turnWords, whole, whole + quoteWords.length - 1);
+    return { status: 'verified', sourceText };
+  }
+  if (parts.some((words) => words.length === 0)) return NOT_FOUND;
+
+  /** The runs of turn words the quote is made of, first and last included. */
+  const runs: { first: number; last: number }[] = [];
+  let unsafe = false;
   for (const words of parts) {
+    const previous = runs[runs.length - 1];
+    const from = previous ? previous.last + 1 : 0;
     const at = findRun(turnWords, words, from);
-    const first = turnWords[at];
-    const last = turnWords[at + words.length - 1];
-    if (at < 0 || !first || !last) return NOT_FOUND;
+    if (at < 0) return NOT_FOUND;
+    const last = at + words.length - 1;
+    if (previous && at === from) {
+      previous.last = last;
+      continue;
+    }
     // The words this omission leaves out. Words before the first part aren't an omission.
-    for (let i = from; runs.length > 0 && i < at && !unsafe; i++) {
+    for (let i = from; previous && i < at && !unsafe; i++) {
       unsafe = isNegation(turnWords, i, turnText);
     }
-    const end = last.end + (SENTENCE_END.exec(turnText.slice(last.end))?.[0].length ?? 0);
-    runs.push(turnText.slice(first.start, end));
-    from = at + words.length;
+    runs.push({ first: at, last });
   }
-  return unsafe ? UNSAFE_OMISSION : { status: 'verified', sourceText: runs.join(' … ') };
+  if (runs.length > 1 && runs.some((run) => run.last - run.first + 1 < MIN_PART_WORDS)) {
+    unsafe = true;
+  }
+  if (unsafe) return UNSAFE_OMISSION;
+  const sources = runs.map((run) => sourceOf(turnText, turnWords, run.first, run.last));
+  return { status: 'verified', sourceText: sources.join(' … ') };
 }
 
 /**

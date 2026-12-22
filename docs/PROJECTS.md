@@ -381,7 +381,8 @@ calls and the reading to half or double (D48):
 Two notices cover the rest:
 - Once a question starts with a chat of about 600k tokens: "This chat is long. Type /compact to summarise it, or start a new chat."
   `/compact` has the agent summarise the chat and go on from the summary (Phase 22, D33).
-- When sessions are added during a chat: "3 new sessions since this chat started.", with a **New chat** button.
+- When sessions are added, changed or removed during a chat: "3 sessions added, changed or removed since this chat
+  started.", with a **New chat** button.
   Changing the frozen context would invalidate the cache.
 
 **Answers.**

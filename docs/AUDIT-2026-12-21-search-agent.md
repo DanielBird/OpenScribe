@@ -10,6 +10,9 @@ details in BUG-1, BUG-3, BUG-5, BUG-7, DES-1, DES-3 and DES-5. The uncommitted c
 the findings. Of the files cited here they touch only `stores/project.ts`, where line 280 is now 284 and line 1134 is
 now 1173.
 
+**Fixed on 22 December 2026:** BUG-1, BUG-2 and BUG-3, with regression tests. Their entries describe the code before the
+fix. The other findings are open.
+
 The desktop runtime was audited separately the same day: [AUDIT-2026-12-21.md](AUDIT-2026-12-21.md). Both files number
 their findings from BUG-1, so name the file when referring to one.
 
@@ -44,9 +47,9 @@ in git at `86ddbe4`):
 
 | ID | Severity | Area | Finding |
 |---|---|---|---|
-| BUG-1 | Medium | Saved chats | A session key can be given to another session, so an old quote can be verified against the wrong interview |
-| BUG-2 | Medium | Quote check | An exact quote is rejected when the transcript itself has an ellipsis |
-| BUG-3 | Medium | Chat | An open chat verifies quotes against the transcript as it was, and doesn't say that it changed |
+| BUG-1 | Medium · **Fixed** | Saved chats | A session key can be given to another session, so an old quote can be verified against the wrong interview |
+| BUG-2 | Medium · **Fixed** | Quote check | An exact quote is rejected when the transcript itself has an ellipsis |
+| BUG-3 | Medium · **Fixed** | Chat | An open chat verifies quotes against the transcript as it was, and doesn't say that it changed |
 | BUG-4 | Medium | Search tool | `sessions: []` searches nothing and reports "No hits" |
 | BUG-5 | Medium | Answers | A quote in an unfinished or unusual tag is shown unchecked and unmarked |
 | BUG-6 | Low | Search | `-word` doesn't leave out a turn whose other language version lacks the word |
@@ -66,6 +69,8 @@ genuine (T13).
 
 #### BUG-1 — A saved chat can attribute a quote to the wrong interview (Medium)
 
+- **Fixed (22 December 2026):** the chat's snapshot keeps every key the chat has had, and each save writes them all, also for a copy
+  of a colleague's chat. A key that an earlier version already dropped isn't recovered.
 - **Where:** [chat.ts:416](../src/stores/chat.ts#L416) (`persist`) and
   [sessionKeys.ts:12](../src/domain/corpus/sessionKeys.ts#L12) (`assignSessionKeys`).
 - **What:**
@@ -86,6 +91,9 @@ genuine (T13).
 
 #### BUG-2 — An exact quote is rejected when the transcript has an ellipsis (Medium)
 
+- **Fixed (22 December 2026):** `checkQuote` first looks for the whole quote as one run of words, and D44's rules apply only where
+  words are skipped. One case is still rejected, never wrongly verified: a quote that both starts with a short part before
+  the transcript's own ellipsis and leaves words out later, when that short part was also said earlier in the turn.
 - **Where:** [quoteCheck.ts:82](../src/domain/corpus/quoteCheck.ts#L82) (`checkQuote`), used by answers, quote cards and
   [check.ts:90](../src/features/summary/check.ts#L90).
 - **What:** every ellipsis in a quote is read as words left out. D44's rule of three words in each part then applies even
@@ -106,6 +114,9 @@ genuine (T13).
 
 #### BUG-3 — An open chat verifies quotes against an outdated transcript (Medium)
 
+- **Fixed (22 December 2026):** quotes are checked against the sessions as they are now, under the chat's keys (`quoteCorpus`), and
+  those on screen are checked again when a transcript changes. The notice also counts changed transcripts and removed
+  sessions. The agent still searches and reads the snapshot.
 - **Where:** [chat.ts:254](../src/stores/chat.ts#L254) (`newSessionCount`) and
   [chat.ts:319](../src/stores/chat.ts#L319) (`takeSnapshot`).
 - **What:**

@@ -156,14 +156,54 @@ describe('checkQuote: omissions that could change what was said (D44)', () => {
     expect(checkQuote(TURN, '… the bed …')).toEqual(verified('the bed'));
   });
 
-  it('allows an omission that leaves nothing out', () => {
+  it('takes an omission mark that leaves nothing out as no omission', () => {
     expect(checkQuote(TURN, 'I just put … them on the charger')).toEqual(
-      verified('I just put … them on the charger'),
+      verified('I just put them on the charger'),
+    );
+    expect(checkQuote(TURN, 'I … just put them … by the bed, like my phone')).toEqual(
+      verified('I just put them … by the bed, like my phone.'),
     );
   });
 
   it('says a quote is not found before it says an omission is unsafe', () => {
     expect(checkQuote(TURN, 'I … charger by my bed')).toEqual(NOT_FOUND);
+  });
+});
+
+describe('checkQuote: an ellipsis in the transcript (audit BUG-2 of 21 December 2026)', () => {
+  it.each([
+    "Well... I don't use them at night.",
+    'I... I think they are fine.',
+    'No… never at night, honestly.',
+    'I thought about it... I really did.',
+    'Yes … … I suppose so.',
+    'I [...] forgot them.',
+  ])('verifies the turn quoted word for word: %j', (turn) => {
+    expect(checkQuote(turn, turn)).toEqual(verified(turn));
+  });
+
+  it('verifies it without the ellipsis too, and shows the turn’s', () => {
+    expect(checkQuote("Well... I don't use them.", "well, I don't use them")).toEqual(
+      verified("Well... I don't use them."),
+    );
+  });
+
+  it('finds the whole quote where its first word was also said earlier', () => {
+    expect(checkQuote('I never knew. I... I think they are fine.', 'I... I think they')).toEqual(
+      verified('I... I think they'),
+    );
+  });
+
+  it('still applies the rules where words are left out', () => {
+    const turn = "Well... I don't use them at night, but I never forget them in the day.";
+    expect(checkQuote(turn, "Well... I don't use them … them in the day")).toEqual(UNSAFE);
+    expect(checkQuote(turn, 'Well... use them at night')).toEqual(UNSAFE);
+    expect(checkQuote('Well... I like them a lot at night.', 'Well... I like … at night')).toEqual(
+      UNSAFE,
+    );
+    expect(
+      checkQuote('Well... I like them a lot late at night.', 'Well... I like … late at night'),
+    ).toEqual(verified('Well... I like … late at night.'));
   });
 });
 

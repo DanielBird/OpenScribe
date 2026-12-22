@@ -50,7 +50,8 @@ sequenceDiagram
 ```
 
 1. The chat store ([stores/chat.ts](../src/stores/chat.ts)) takes a **snapshot** on the first question of a new
-   chat, or when a saved chat is opened: the corpus reader, the rendered context and each session's summary stamp.
+   chat, or when a saved chat is opened: the corpus reader, the rendered context, the session keys, and each session's
+   summary and transcript hash.
    The snapshot stays the same for the whole chat. It also rebuilds the conversation from the chat's earlier
    questions and finished answers as text (D47).
 2. `askProject()` ([features/agent/ask.ts](../src/features/agent/ask.ts)) makes a fresh budget and the four tools,
@@ -60,7 +61,7 @@ sequenceDiagram
    the next request. Text streams to the chat as it comes; the store parses the text so far at most once per
    animation frame.
 4. When a reply has no tool calls, the run ends. `askProject()` then calls `parseAnswer()`, which turns the text
-   into blocks and checks each quote.
+   into blocks and checks each quote. The store checks them again against the transcripts as they are now.
 
 ## The files
 
@@ -143,7 +144,7 @@ Every request has the same order, with what changes least first, so the provider
 Sessions are keyed `s1…sN`, oldest recording first (then by session id), as turns are `t1…tN` (T5). A ref joins
 them: `s12/t412`. Short keys keep the prompts small and make the quote tags easy to check. A saved chat stores its
 keys, so when it is opened again its sessions keep them and new sessions are numbered after the highest one: a key
-in an old answer never comes to mean another session. Sessions that are gone leave gaps.
+in an old answer never comes to mean another session. Sessions that are gone leave gaps, and the chat keeps their keys.
 
 ### English and the original
 
@@ -397,6 +398,8 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
   ellipses at either end are dropped, the rest is split at ellipses (`…`, `...`, `[…]`, `(…)`), and each part,
   normalised as for search, must be a run of consecutive words in the ref's turn, in order. It is checked against
   that turn's **English** text. The same check runs on the quotes in session summaries.
+  - **An ellipsis can be the transcript's own** ("Well... I don't"). When all the quote's words follow each other in the
+    turn, nothing was left out, and parts that follow each other count as one.
   - **An omission mustn't change what was said** (D44). With ` … ` inside a quote, each part needs at least three
     words, and the turn's words it leaves out must include no negation (*not*, *no*, *never*, *nor*, *neither*,
     *none*, *nobody*, *nothing*, *nowhere*, *cannot*, or the *t* of *n't*). `I … love … them` from "I don't love the
@@ -418,9 +421,13 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
 
 - **The snapshot is frozen.** The context and the corpus the tools search are the ones from the chat's first
   question (or from when a saved chat was opened), so the cached prefix holds. The project rescans when the window
-  comes back and every two minutes while it is visible (D43, Phase 27). When sessions are added or summarised again
-  during the chat, the chat says "3 new sessions since this chat started." with a **New chat** button. Sessions
-  that are removed aren't counted.
+  comes back and every two minutes while it is visible (D43, Phase 27). When sessions are added or removed during the
+  chat, or their transcript or summary changes, the chat says "3 sessions added, changed or removed since this chat
+  started." with a **New chat** button.
+- **Quotes follow the transcripts, not the snapshot.** They are checked against the sessions as they are now, under the
+  chat's keys, and those on screen are checked again when a transcript changes. So the agent can quote words from its
+  snapshot that have been corrected since, and they are marked "Not found in the transcript". A session added since has
+  no key in the chat.
 - **Each question starts from the text** (D47). A follow-up is sent after the earlier questions and their finished
   answers as plain text (`AgentProvider.resume`): from the latest compaction's summary if there is one, and without
   stopped answers, failed ones or answers with no text. Their thinking, tool calls and tool results stay behind, so a

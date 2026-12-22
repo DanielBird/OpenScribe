@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
+import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionText } from '../domain/corpus/sessionText';
 import type { LlmProviderId } from '../domain/transcript';
@@ -450,6 +451,89 @@ describe('chat store', () => {
     const edited = { ...file, summary: { ...file.summary, title: 'Edited' } };
     project.sessions = [makeProjectSession(one, [], { file: edited }), second!];
     expect(chat.newSessionCount).toBe(1);
+  });
+
+  it('counts a session whose transcript changed, or that was removed', async () => {
+    const { project, one } = seedProject();
+    fakeAgent([answers('First.')]);
+    const chat = useChatStore();
+    await chat.ask('One');
+    const [first, second] = project.sessions;
+
+    project.sessions = [{ ...first!, text: { ...one, transcriptHash: 'edited' } }, second!];
+    expect(chat.newSessionCount).toBe(1);
+    project.sessions = [first!];
+    expect(chat.newSessionCount).toBe(1);
+    project.sessions = [first!, second!];
+    expect(chat.newSessionCount).toBe(0);
+  });
+
+  describe('when a transcript changes during the chat (audit BUG-3 of 21 December 2026)', () => {
+    const QUOTE = '<quote ref="s1/t2">I put them on the charger by the bed.</quote>';
+    const editedText = (text: SessionText): SessionText => ({
+      ...text,
+      transcriptHash: 'edited',
+      turns: text.turns.map((t) =>
+        t.id === 't2' ? { ...t, text: 'I never put them on the charger.' } : t,
+      ),
+    });
+    const checks = (message: unknown) =>
+      (message as ChatAssistantMessage).blocks.flatMap((b) =>
+        b.kind === 'quote' ? [b.check.status] : [],
+      );
+
+    it('checks a new answer against the transcript as it is now; the agent keeps its snapshot', async () => {
+      const { project, one, two } = seedProject();
+      const { requests } = fakeAgent([answers('First.'), answers(QUOTE)]);
+      const chat = useChatStore();
+      await chat.ask('One');
+
+      project.corpus = [editedText(one), two];
+      await chat.ask('Two');
+      expect(checks(answer(chat))).toEqual(['not_found']);
+      expect(requests[1]!.context).toBe(requests[0]!.context);
+    });
+
+    it('checks the quotes on screen again, and once more when the words are back', async () => {
+      const { project, one, two } = seedProject();
+      fakeAgent([answers(QUOTE)]);
+      const chat = useChatStore();
+      await chat.ask('One');
+      expect(checks(answer(chat))).toEqual(['verified']);
+
+      project.corpus = [editedText(one), two];
+      await nextTick();
+      expect(checks(answer(chat))).toEqual(['not_found']);
+      project.corpus = [two];
+      await nextTick();
+      expect(answer(chat).blocks[0]).toMatchObject({ sessionId: null, citation: null });
+      project.corpus = [one, two];
+      await nextTick();
+      expect(checks(answer(chat))).toEqual(['verified']);
+    });
+
+    it('checks an answer against an edit made while it was written', async () => {
+      const { project, one, two } = seedProject();
+      fakeAgent([
+        (req) => {
+          project.corpus = [editedText(one), two];
+          return answers(QUOTE)(req);
+        },
+      ]);
+      const chat = useChatStore();
+      await chat.ask('One');
+      expect(checks(answer(chat))).toEqual(['not_found']);
+    });
+
+    it('gives a session added during the chat no key', async () => {
+      const { project } = seedProject();
+      fakeAgent([answers('<quote ref="s3/t2">I put them on the charger by the bed.</quote>')]);
+      const chat = useChatStore();
+      const asking = chat.ask('One');
+      project.corpus = [...project.corpus, makeSessionText(3)];
+      await asking;
+      expect(checks(answer(chat))).toEqual(['not_found']);
+    });
   });
 
   it('notices a model change during the chat', async () => {
@@ -1032,6 +1116,47 @@ describe('saved chats (D29)', () => {
     expect(saves[0]!.file.sessionKeys).toEqual({ 'session-1': 's7', 'session-2': 's3' });
     expect(saves[0]!.file.messages).toHaveLength(6);
   });
+
+  it.each([
+    ['your own chat', true],
+    ["a copy of a colleague's chat", false],
+  ])(
+    'keeps the key of a session that is missing, in %s (audit BUG-1 of 21 December 2026)',
+    async (_, mine) => {
+      const { project, one, two } = seedProject();
+      const saves = folderSaves();
+      fakeAgent([answers('Yes.')]);
+      const saved = savedChat(mine ? { author: useSettingsStore().chatAuthor } : {});
+      const chat = useChatStore();
+
+      // Session 1, which the chat quotes as s7, can't be read.
+      project.corpus = [two];
+      project.sessions = [makeProjectSession(two)];
+      chat.open(saved);
+      await chat.ask('Even on trips?');
+      await vi.waitFor(() => expect(saves).toHaveLength(1));
+      const { file } = saves[0]!;
+      expect(file.sessionKeys).toEqual({ 'session-1': 's7', 'session-2': 's3' });
+
+      // Another session with the same words in the same turn never gets s7.
+      const others = [3, 4, 5, 6, 7].map((n) => makeSessionText(n));
+      const reopen = (texts: SessionText[], size: number) => {
+        project.corpus = texts;
+        project.sessions = texts.map((t) => makeProjectSession(t));
+        chat.newChat();
+        chat.open({ ...saved, file, stat: { size, lastModified: size } });
+        return (chat.messages[1] as ChatAssistantMessage).blocks.find((b) => b.kind === 'quote');
+      };
+      expect(reopen([two, ...others], 300)).toMatchObject({
+        sessionId: null,
+        check: { status: 'not_found' },
+      });
+      expect(reopen([one, two, ...others], 301)).toMatchObject({
+        sessionId: 'session-1',
+        check: { status: 'verified' },
+      });
+    },
+  );
 
   it("reads a colleague's chat, and asking saves a copy as yours", async () => {
     seedProject();

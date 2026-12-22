@@ -803,6 +803,8 @@ summarise them.
     a negation out where a later one wouldn't, and the quote is rejected: never wrongly verified.
   - Not covered: a quote cut at its ends ("happy with them" from "not happy with them"). Live check A1 measures how
     many good quotes the rule rejects.
+  - *(2026-12-22: an ellipsis that leaves nothing out isn't an omission. Transcripts have their own, as in "Well... I
+    don't", and quoting them word for word was rejected.)*
 
 ### D45 — Summaries have a budget per question (2026-11-07; design review)
 - **Decision:** `get_summaries` returns at most 75,000 estimated tokens of summaries per question

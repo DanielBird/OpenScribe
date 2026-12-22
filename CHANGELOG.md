@@ -107,6 +107,14 @@ The HTML file keeps keys as before.
 - **Desktop app:** two open DeScribe windows could ruin each other's download of the speech models or Gemma, or remove models the
   other was using. The second window now says that another one is using them.
 - **Desktop app:** cancelling a download of the speech models or Gemma could, very rarely, crash DeScribe.
+- **Quotes in chats:**
+  - A quote was checked against the transcript as it was when the chat was started or opened. It is now checked against the
+    current one, and quotes already on screen are checked again when a transcript changes. The chat also says when
+    transcripts were changed or removed since it started.
+  - If a session was missing when you went on with a saved chat, a quote from it could later be shown as another
+    session's.
+- **Quotes in chats and summaries** were marked "Left-out words may change the meaning", or left out of a summary, when the
+  transcript itself has an ellipsis, as in "Well... I don't use them". They are now accepted.
 - **HTML file:** ticking **Remember keys** when the browser's storage was full lost the key at the next reload.
 
 ## [2.0.0] - 2026-12-15

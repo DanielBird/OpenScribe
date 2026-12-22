@@ -74,6 +74,12 @@ function quoteBlock(ref: string, modelText: string, corpus: CorpusReader): Answe
   };
 }
 
+/** The blocks with their quotes checked again, against `corpus`: the transcripts may have changed since. */
+export function recheckQuotes(blocks: AnswerBlock[], corpus: CorpusReader): AnswerBlock[] {
+  if (!blocks.some((b) => b.kind === 'quote')) return blocks;
+  return blocks.map((b) => (b.kind === 'quote' ? quoteBlock(b.ref, b.modelText, corpus) : b));
+}
+
 /**
  * The answer as blocks. A quote tag is a block of its own, even in the middle of a paragraph. With
  * `streaming`, an unfinished quote tag at the end is held back until it closes.

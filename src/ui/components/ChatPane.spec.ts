@@ -308,7 +308,7 @@ describe('ChatPane', () => {
     project.sessions = [...project.sessions, makeProjectSession(three), makeProjectSession(four)];
     await flushPromises();
     expect(wrapper!.get('.notice').text()).toContain(
-      '2 sessions added or changed since this chat started.',
+      '2 sessions added, changed or removed since this chat started.',
     );
 
     useSettingsStore().projectModel = 'claude-opus-5-5';
@@ -378,7 +378,9 @@ describe('ChatPane', () => {
     const project = useProjectStore();
     project.sessions = [...project.sessions, makeProjectSession(makeSessionText(3))];
     await flushPromises();
-    expect(wrapper!.text()).toContain('1 session added or changed since this chat started.');
+    expect(wrapper!.text()).toContain(
+      '1 session added, changed or removed since this chat started.',
+    );
   });
 
   describe('/compact', () => {
