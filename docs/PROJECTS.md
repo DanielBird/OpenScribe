@@ -359,7 +359,7 @@ interface AgentProvider {
 
 | Tool | Input | Returns |
 |---|---|---|
-| `search_transcripts` | A query (syntax above); optionally session keys; `english`, `original` or `both`; a page number | Hits grouped by session, at most 5 per session and 60 per call, each with turn ref, time, speaker and snippet; the total count |
+| `search_transcripts` | A query (syntax above); optionally session keys; `english`, `original` or `both`; a page number | Hits grouped by session, at most 60 per call and 5 per session, or the 60 shared among up to 12 named sessions (D81), each with turn ref, time, speaker and snippet; the total count; what an English search skipped for lack of English |
 | `get_summaries` | Up to 10 session keys | The full summaries, as compact text |
 | `read_transcript` | A session key, and either `around` a turn (± N turns) or `from`–`to`. Neither means the whole session. | Turns written as `t412 [00:41:12] Anna: …` |
 | `list_themes` | – | Every theme name with its session keys and counts, taken from the summaries. This serves goal 3. |

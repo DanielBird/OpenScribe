@@ -3,7 +3,12 @@
 // here, per question (A18, D45).
 import { parseQuery } from '../../domain/corpus/query';
 import type { SearchField, SessionHits } from '../../domain/corpus/search';
-import { englishText, type SessionTurn } from '../../domain/corpus/sessionText';
+import {
+  englishText,
+  isTranslatedSession,
+  turnsWithoutEnglish,
+  type SessionTurn,
+} from '../../domain/corpus/sessionText';
 import type { SummaryQuote } from '../../domain/summary';
 import { oneLine, plural } from '../../domain/text';
 import { formatTimestamp, languageOrUnknown } from '../../domain/transcript';
@@ -81,7 +86,7 @@ const SearchInput = z.object({
     .enum(['english', 'original', 'both'])
     .optional()
     .describe('Which text to search. Default: english.'),
-  page: z.number().int().positive().optional().describe('Page of sessions, from 1. Default: 1.'),
+  page: z.number().int().positive().optional().describe('Page of results, from 1. Default: 1.'),
 });
 
 const SEARCH_DESCRIPTION = `Find turns in all session transcripts. Syntax:
@@ -90,19 +95,54 @@ const SEARCH_DESCRIPTION = `Find turns in all session transcripts. Syntax:
 - charg* matches charge, charging, charger (only at the end of a word without quotes);
 - night OR evening for alternatives;
 - -word excludes.
-Case, accents and punctuation are ignored, but there's no stemming and no matching inside words (Akku doesn't find Hörgeräteakku), and ö matches o, not oe, so add variants yourself. in: english (default; the translation for translated sessions), original (the language spoken) or both. Results are grouped by session, most hits first, with refs like s12/t412. Use page for more sessions.`;
+Case, accents and punctuation are ignored, but there's no stemming and no matching inside words (Akku doesn't find Hörgeräteakku), and ö matches o, not oe, so add variants yourself. in: english (default; the translation for translated sessions), original (the language spoken) or both. Results are grouped by session, most hits first, with refs like s12/t412. At most ${AGENT_LIMITS.hitsPerSession} hits per session are shown; use page for more sessions. To see more of a session's hits, name it in sessions: up to ${SESSIONS_PER_PAGE} named sessions share ${AGENT_LIMITS.hitsPerCall} hits per page, and page goes on through their hits.`;
 
-function hitLines(session: CorpusSession, hits: SessionHits): string[] {
+/** One session's hits, of which the first `skipped` were on earlier pages. */
+function hitLines(session: CorpusSession, hits: SessionHits, skipped: number): string[] {
   const shown = hits.hits.length;
-  const count = plural(hits.hitCount, 'hit');
-  const lines = [
-    `${session.key} · ${oneLine(session.title)} · ${shown < hits.hitCount ? `${count}, first ${shown} shown` : count}`,
-  ];
+  let count = plural(hits.hitCount, 'hit');
+  if (skipped > 0) count += `, ${skipped + 1}–${skipped + shown} shown`;
+  else if (shown < hits.hitCount) count += `, first ${shown} shown`;
+  const lines = [`${session.key} · ${oneLine(session.title)} · ${count}`];
   for (const hit of hits.hits) {
     const original = hit.field === 'original' ? ' (original)' : '';
     lines.push(
       `${session.key}/${hit.turnId} [${formatTimestamp(hit.start)}] ` +
         `${speakerLabel(session.text, hit.speakerId)}${original}: ${oneLine(hit.snippet)}`,
+    );
+  }
+  return lines;
+}
+
+/** `s3, s7`, and how many more there are past the first `notSearchedListed`. */
+function listed(items: readonly string[]): string {
+  const more = items.length - AGENT_LIMITS.notSearchedListed;
+  if (more <= 0) return items.join(', ');
+  return `${items.slice(0, AGENT_LIMITS.notSearchedListed).join(', ')} and ${more} more`;
+}
+
+/**
+ * What an English search of `sessions` left out because it has no English: a line for whole sessions and one for
+ * single turns. Without it, "No hits" reads as "nobody said it" (D81).
+ */
+function notSearchedLines(sessions: readonly CorpusSession[]): string[] {
+  const whole: string[] = [];
+  const inPart: string[] = [];
+  for (const { key, text } of sessions) {
+    const turns = turnsWithoutEnglish(text);
+    if (turns === 0) continue;
+    if (isTranslatedSession(text)) inPart.push(`${key} (${plural(turns, 'turn')})`);
+    else whole.push(key);
+  }
+  const lines: string[] = [];
+  if (whole.length) {
+    lines.push(
+      `Not searched, not translated yet: ${listed(whole)}. Use in: original, with words in the session's language.`,
+    );
+  }
+  if (inPart.length) {
+    lines.push(
+      `Searched only in part, some turns have no current English: ${listed(inPart)}. Use in: original for those.`,
     );
   }
   return lines;
@@ -116,30 +156,46 @@ function searchTool(corpus: CorpusReader): AgentTool {
     async run(input): Promise<ToolResult> {
       const query = parseQuery(input.query);
       if (query.kind === 'error') throw new Error(`Query error: ${query.message}`);
-      const sessionIds = input.sessions?.map((key) => sessionFor(corpus, key).text.sessionId);
+      // An empty list is a model filling in an optional field, not a search of nothing.
+      const named = [...new Set(input.sessions?.map((key) => sessionFor(corpus, key)))];
       const field: SearchField = input.in ?? 'english';
       const page = input.page ?? 1;
+      // A few named sessions all fit on a page and share its hits, so `page` goes through their hits (D81).
+      // Otherwise it goes through the sessions.
+      const byHits = named.length > 0 && named.length <= SESSIONS_PER_PAGE;
+      const perSession = byHits
+        ? Math.floor(AGENT_LIMITS.hitsPerCall / named.length)
+        : AGENT_LIMITS.hitsPerSession;
+      const skipped = byHits ? (page - 1) * perSession : 0;
       const result = corpus.search(query, {
         field,
-        sessionIds,
-        maxHitsPerSession: AGENT_LIMITS.hitsPerSession,
-        offset: (page - 1) * SESSIONS_PER_PAGE,
+        sessionIds: named.length ? named.map((s) => s.text.sessionId) : undefined,
+        maxHitsPerSession: perSession,
+        hitOffset: skipped,
+        offset: byHits ? 0 : (page - 1) * SESSIONS_PER_PAGE,
         limit: SESSIONS_PER_PAGE,
       });
+      const notSearched =
+        field === 'english' ? notSearchedLines(named.length ? named : corpus.sessions) : [];
+      const note = notSearched.length ? ['', ...notSearched] : [];
 
       const quoted = `"${oneLine(input.query)}"${field === 'english' ? '' : ` (${field})`}`;
       const found = `${plural(result.totalHits, 'hit')} in ${plural(result.totalSessions, 'session')}`;
       const activity = `Searched ${quoted} · ${result.totalHits ? found : 'no hits'}`;
-      if (result.totalHits === 0) return { content: `No hits for ${quoted}.`, activity };
+      if (result.totalHits === 0) {
+        return { content: [`No hits for ${quoted}.`, ...note].join('\n'), activity };
+      }
 
-      const pages = Math.ceil(result.totalSessions / SESSIONS_PER_PAGE);
+      const pages = byHits
+        ? Math.ceil(Math.max(...result.sessions.map((s) => s.hitCount)) / perSession)
+        : Math.ceil(result.totalSessions / SESSIONS_PER_PAGE);
       const lines = [`${found} · page ${page} of ${pages}`];
-      if (result.sessions.length === 0) lines.push(`No more sessions after page ${pages}.`);
+      if (page > pages) lines.push(`No more ${byHits ? 'hits' : 'sessions'} after page ${pages}.`);
       for (const hits of result.sessions) {
         const session = corpus.byId(hits.sessionId);
-        if (session) lines.push('', ...hitLines(session, hits));
+        if (session && hits.hits.length) lines.push('', ...hitLines(session, hits, skipped));
       }
-      return { content: lines.join('\n'), activity };
+      return { content: [...lines, ...note].join('\n'), activity };
     },
   });
 }

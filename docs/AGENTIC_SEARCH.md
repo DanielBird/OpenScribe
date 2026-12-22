@@ -2,7 +2,7 @@
 
 How the Project chat finds evidence in a project's transcripts and answers a researcher's question, as built
 through Phase 29. The plan it came from is [PROJECTS.md](PROJECTS.md) §5.4–5.5, and the decisions behind it are in
-[DECISIONS.md](DECISIONS.md) (T5, T12, T13, T19, D26, D29, D33, D39, D43, D44, D45, D46, D47). Where this page and the code disagree,
+[DECISIONS.md](DECISIONS.md) (T5, T12, T13, T19, D26, D29, D33, D39, D43, D44, D45, D46, D47, D81). Where this page and the code disagree,
 the code is right: fix this page.
 
 ## The idea
@@ -183,9 +183,9 @@ Finds turns in all session transcripts.
 | Input | Meaning |
 |---|---|
 | `query` (required) | The keyword query (syntax below) |
-| `sessions` | Only these session keys, e.g. `["s3", "s12"]` |
+| `sessions` | Only these session keys, e.g. `["s3", "s12"]`. Left out or empty: all sessions |
 | `in` | `english` (default), `original` or `both` |
-| `page` | Page of sessions, from 1 (default 1) |
+| `page` | Page of results, from 1 (default 1): of sessions, or of the hits of up to 12 named sessions |
 
 **Syntax** (`parseQuery`, shared with the researchers' search box):
 
@@ -220,10 +220,25 @@ to leave out."
 turns that have none. `original` searches the language spoken. `both` reports a turn once, as an English hit when
 its English matches, and otherwise as an original hit marked `(original)`.
 
+An `english` search says what it skipped (D81), whether or not it found anything, so the model doesn't take "No hits" for
+"nobody said it". The note covers the sessions named, or all of them, and lists at most 20 sessions per line, then
+"and 3 more":
+
+```text
+No hits for "nuit".
+
+Not searched, not translated yet: s3. Use in: original, with words in the session's language.
+Searched only in part, some turns have no current English: s4 (3 turns). Use in: original for those.
+```
+
 **Results.**
 - Grouped by session, sessions with the most hits first (then the newer recording), hits in turn order.
-- At most **5 hits per session** and **12 sessions per page** (60 hits per call). The header gives the totals and
-  the page count; the model asks for `page: 2` and on for more sessions.
+- At most **60 hits per call**. The header gives the totals and the page count; the model asks for `page: 2` and on.
+  How the hits are shared depends on `sessions` (D81):
+  - **Without it, or with more than 12 named:** 5 hits per session and 12 sessions per page. `page` goes through the
+    sessions.
+  - **With 1 to 12 named:** they share the 60 hits equally (60 for one, 20 each for three), and `page` goes through
+    their hits. A session whose hits have all been shown is left out of later pages.
 - Each hit is a ref, the turn's start time, the speaker label and a snippet of about 12 words either side of the
   first match, with `…` where the turn goes on.
 
@@ -239,9 +254,10 @@ s1/t1 [00:00:03] Interviewer: How do you charge them?
 s1/t2 [00:01:01] Mary: I put them on the charger by the bed, like my phone.
 ```
 
-A session with more hits than shown says so (`8 hits, first 5 shown`); the model can narrow the query, pass
-`sessions`, or read around a hit. No hits returns `No hits for "…".` A page past the last one keeps the header and
-says `No more sessions after page 2.`
+A session with more hits than shown says so (`8 hits, first 5 shown`, or `80 hits, 61–80 shown` on a later page of named
+sessions); the model can name it in `sessions` to see the rest, narrow the query, or read around a hit. No hits returns
+`No hits for "…".` A page past the last one keeps the header and says `No more sessions after page 2.`, or `No more hits
+after page 2.`
 
 ### `get_summaries`
 
@@ -326,7 +342,7 @@ are Medium, the default.
 | Transcript text per question | 250,000 estimated tokens (about 20 hours) | `read_transcript` stops part-way and says "Reading budget reached. Answer from what you have." |
 | Summary text per question | 75,000 estimated tokens (about 30 summaries) | `get_summaries` gives whole summaries until the next would pass it, then says "Summary budget reached…" and names the rest (D45) |
 | Replies per question | 35 | The backstop: the run ends with `stopped: 'limit'`, and the chat says "Stopped at a limit. The answer may be incomplete." Re-sends of a reply whose tool call couldn't be read come on top |
-| Hits per search call / per session | 60 / 5 | 12 sessions per page; more with `page` |
+| Hits per search call / per session | 60 / 5 | 12 sessions per page; more with `page`. Up to 12 named sessions share the 60 instead (D81) |
 | Sessions per `get_summaries` call | 10 | More is an error |
 | Turns either side of `around` | 8 | Change with `before` / `after` |
 | Output tokens per request | 64,000 | Room for thinking and a long answer (`AGENT_MAX_OUTPUT_TOKENS`) |

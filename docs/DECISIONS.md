@@ -1696,3 +1696,18 @@ summarise them.
   - A recording is converted for Foundry by `describe.exe --convert-worker`, no longer by a mode of the speech worker.
   - A worker that Windows gives no way to end isn't started: the run fails with `engine`.
   - What one feature must do for another goes through `lib.rs`, as Gemma making way for a transcription does (`BeforeCard`).
+
+### D81 — A search says what it left out, and every hit can be reached (2026-12-22; search audit BUG-4, DES-1, DES-2)
+- **Decision:** in the agent's `search_transcripts`:
+  - An English search ends with the sessions and turns it skipped because they have no current English.
+  - Up to 12 sessions named in `sessions` share the call's 60 hits, and `page` goes through their hits. Otherwise the limit
+    stays 5 hits per session, and `page` goes through the sessions.
+  - An empty `sessions` list means all sessions.
+- **Why:** the model took "No hits" as a finding when the text hadn't been searched, and saw only a session's earliest five hits.
+  Sharing alone would still hide the 61st hit, and paging five at a time would use up the tool calls.
+- **Consequences:**
+  - The note is in the result, not in the instructions, so it doesn't touch the cached prefix. It names at most 20 sessions per
+    line, because search results don't count towards the reading budget.
+  - The tool's description changed, so every cached prefix was invalidated once.
+  - The researchers' search box is unchanged: it searches both languages and has **Show all**.
+  - Whether the models page well isn't measured yet. It belongs with live checks A1 and A2.

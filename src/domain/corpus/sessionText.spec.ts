@@ -17,6 +17,7 @@ import {
   SESSION_TEXT_VERSION,
   toSessionText,
   transcriptHash,
+  turnsWithoutEnglish,
 } from './sessionText';
 
 /** `makeDoc()` with its language set to English. */
@@ -152,6 +153,33 @@ describe('toSessionText', () => {
         isEnglishSession(toSessionText({ ...doc, result: { ...doc.result, languageCode } })),
       ).toBe(true);
     });
+  });
+});
+
+describe('turnsWithoutEnglish', () => {
+  it('counts the turns an English search skips', () => {
+    const german = toSessionText(makeDoc());
+    expect(turnsWithoutEnglish(german)).toBe(german.turns.length);
+    expect(turnsWithoutEnglish(toSessionText(withTranslation(makeDoc())))).toBe(0);
+    const changed = withEditedTurn(
+      withSourceHashes(withTranslation(makeDoc())),
+      't3',
+      'Wie lange?',
+    );
+    expect(turnsWithoutEnglish(toSessionText(changed))).toBe(1);
+  });
+
+  it('leaves out turns with no text', () => {
+    const german = toSessionText(makeDoc());
+    const [first, ...rest] = german.turns;
+    const session = { ...german, turns: [{ ...first!, text: ' ' }, ...rest] };
+    expect(turnsWithoutEnglish(session)).toBe(rest.length);
+  });
+
+  it('is 0 for an English session, whose own text is searched, translated or not (D68)', () => {
+    expect(turnsWithoutEnglish(toSessionText(englishDoc()))).toBe(0);
+    const doc = withSourceHashes(withTranslation(englishDoc()));
+    expect(turnsWithoutEnglish(toSessionText(withEditedTurn(doc, 't3', 'Wie lange?')))).toBe(0);
   });
 });
 

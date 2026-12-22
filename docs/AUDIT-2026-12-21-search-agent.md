@@ -10,8 +10,8 @@ details in BUG-1, BUG-3, BUG-5, BUG-7, DES-1, DES-3 and DES-5. The uncommitted c
 the findings. Of the files cited here they touch only `stores/project.ts`, where line 280 is now 284 and line 1134 is
 now 1173.
 
-**Fixed on 22 December 2026:** BUG-1, BUG-2 and BUG-3, with regression tests. Their entries describe the code before the
-fix. The other findings are open.
+**Fixed on 22 December 2026:** BUG-1 to BUG-4, DES-1 and DES-2, with regression tests. Their entries describe the code
+before the fix. The other findings are open.
 
 The desktop runtime was audited separately the same day: [AUDIT-2026-12-21.md](AUDIT-2026-12-21.md). Both files number
 their findings from BUG-1, so name the file when referring to one.
@@ -50,12 +50,12 @@ in git at `86ddbe4`):
 | BUG-1 | Medium · **Fixed** | Saved chats | A session key can be given to another session, so an old quote can be verified against the wrong interview |
 | BUG-2 | Medium · **Fixed** | Quote check | An exact quote is rejected when the transcript itself has an ellipsis |
 | BUG-3 | Medium · **Fixed** | Chat | An open chat verifies quotes against the transcript as it was, and doesn't say that it changed |
-| BUG-4 | Medium | Search tool | `sessions: []` searches nothing and reports "No hits" |
+| BUG-4 | Medium · **Fixed** | Search tool | `sessions: []` searches nothing and reports "No hits" |
 | BUG-5 | Medium | Answers | A quote in an unfinished or unusual tag is shown unchecked and unmarked |
 | BUG-6 | Low | Search | `-word` doesn't leave out a turn whose other language version lacks the word |
 | BUG-7 | Low | Read tool | `before` and `after` are ignored without `around`, so a short read can become a whole session |
-| DES-1 | Medium | Search tool | "No hits" doesn't say that text without English wasn't searched |
-| DES-2 | Medium | Search tool | The agent can't page past a session's first five hits |
+| DES-1 | Medium · **Fixed** | Search tool | "No hits" doesn't say that text without English wasn't searched |
+| DES-2 | Medium · **Fixed** | Search tool | The agent can't page past a session's first five hits |
 | DES-3 | Medium | Summaries | The agent isn't told that a summary is out of date |
 | DES-4 | Low | Architecture | The chat store has too many responsibilities |
 | DES-5 | Low | Architecture | Finding and checking a quote is written three times |
@@ -132,6 +132,7 @@ genuine (T13).
 
 #### BUG-4 — An empty session list searches nothing (Medium)
 
+- **Fixed (22 December 2026; DECISIONS.md D81):** the tool takes an empty list as no filter.
 - **Where:** [tools.ts:111](../src/features/agent/tools.ts#L111) (`searchTool`) and
   [search.ts:232](../src/domain/corpus/search.ts#L232).
 - **What:** `sessions` is optional, and leaving it out searches everything. An empty list becomes an empty set, which
@@ -182,6 +183,8 @@ genuine (T13).
 
 #### DES-1 — "No hits" doesn't say what wasn't searched (Medium)
 
+- **Fixed (22 December 2026; DECISIONS.md D81):** an English search ends with the sessions, and the number of turns in
+  translated ones, that have no current English.
 - **Where:** [tools.ts:111](../src/features/agent/tools.ts#L111) (`searchTool`).
 - **What:** the default search is of English text and skips turns that have none. That is documented, the cards mark
   untranslated sessions, and the instructions say to search the original too. But the result doesn't mention it, even when
@@ -195,6 +198,8 @@ genuine (T13).
 
 #### DES-2 — The agent can't page past a session's first five hits (Medium)
 
+- **Fixed (22 December 2026; DECISIONS.md D81):** up to 12 named sessions share the call's 60 hits, and `page` goes through
+  their hits.
 - **Where:** [tools.ts:125](../src/features/agent/tools.ts#L125) and `hitsPerSession` in
   [limits.ts:75](../src/features/agent/limits.ts#L75).
 - **What:** five hits per session is a documented cap. But `page` pages through sessions, not hits, and naming one session

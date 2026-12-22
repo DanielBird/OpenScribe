@@ -11,6 +11,7 @@ export interface SearchOptions {
   field: SearchField;
   sessionIds?: readonly string[]; // default: all
   maxHitsPerSession: number;
+  hitOffset?: number; // hits to skip in each session; default 0
   offset?: number; // in sessions; default 0
   limit?: number; // sessions per page; default all
 }
@@ -199,7 +200,7 @@ function compareIds(a: string, b: string): number {
 interface SessionMatch {
   prepared: PreparedSession;
   hitCount: number;
-  hits: { index: number; field: SearchHit['field'] }[]; // the first maxHitsPerSession
+  hits: { index: number; field: SearchHit['field'] }[]; // up to maxHitsPerSession, from hitOffset
 }
 
 function toHit(
@@ -231,6 +232,7 @@ export function search(
 ): SearchResult {
   const only = options.sessionIds ? new Set(options.sessionIds) : null;
   const maxHits = Math.max(0, options.maxHitsPerSession);
+  const hitOffset = Math.max(0, options.hitOffset ?? 0);
   const found: SessionMatch[] = [];
   let totalHits = 0;
 
@@ -242,7 +244,7 @@ export function search(
       const field = matchTurn(prepared, index, query, options.field);
       if (field === null) continue;
       hitCount++;
-      if (hits.length < maxHits) hits.push({ index, field });
+      if (hitCount > hitOffset && hits.length < maxHits) hits.push({ index, field });
     }
     if (hitCount > 0) {
       found.push({ prepared, hitCount, hits });

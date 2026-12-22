@@ -197,6 +197,19 @@ describe('search: sessions, order and paging', () => {
     expect(run('charg*', { maxHitsPerSession: 0 }).sessions[0]?.hits).toEqual([]);
   });
 
+  it('skips the first hits of each session, but still counts them', () => {
+    const rest = run('charg*', { hitOffset: 1 });
+    expect(rest).toMatchObject({ totalHits: 4, totalSessions: 2 });
+    expect(
+      rest.sessions.map((s) => [s.sessionId, s.hitCount, s.hits.map((h) => h.turnId)]),
+    ).toEqual([
+      ['en1', 3, ['t2', 't4']],
+      ['de1', 1, []],
+    ]);
+    const one = run('charg*', { hitOffset: 1, maxHitsPerSession: 1 });
+    expect(one.sessions[0]?.hits.map((h) => h.turnId)).toEqual(['t2']);
+  });
+
   it('pages by sessions', () => {
     const first = run('charg*', { limit: 1 });
     expect(first).toMatchObject({ totalHits: 4, totalSessions: 2, nextOffset: 1 });

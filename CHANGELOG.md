@@ -115,6 +115,11 @@ The HTML file keeps keys as before.
     session's.
 - **Quotes in chats and summaries** were marked "Left-out words may change the meaning", or left out of a summary, when the
   transcript itself has an ellipsis, as in "Well... I don't use them". They are now accepted.
+- **Searches in chats:**
+  - An answer could say that nobody mentioned something when some sessions hadn't been searched, because they weren't
+    translated yet. The model is now told which ones, and how to search them.
+  - The model could see only the first five matches in a session. It can now go through all of them.
+  - A search could cover no sessions at all and report no matches.
 - **HTML file:** ticking **Remember keys** when the browser's storage was full lost the key at the next reload.
 
 ## [2.0.0] - 2026-12-15

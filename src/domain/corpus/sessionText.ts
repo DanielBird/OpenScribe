@@ -100,6 +100,12 @@ export function lacksEnglish(session: SessionText): boolean {
   return turns.some((turn) => turn.en === null);
 }
 
+/** How many turns an English search skips: those with words but no `englishText`. */
+export function turnsWithoutEnglish(session: SessionText): number {
+  if (isEnglishSession(session)) return 0;
+  return session.turns.filter((turn) => turn.en === null && turn.text.trim() !== '').length;
+}
+
 /** True when the session isn't in English and has an English translation: its English is "translated from" it. */
 export function isTranslatedSession(session: SessionText): boolean {
   return !isEnglishSession(session) && session.turns.some((turn) => turn.en !== null);

@@ -37,6 +37,10 @@ function tools(corpus = makeAgentCorpus(), budget: AgentBudget = createBudget())
   return { list, run, call, budget };
 }
 
+/** The end of an English search that covers `s3` of `makeAgentCorpus()`, which isn't translated. */
+const S3_NOT_SEARCHED =
+  "Not searched, not translated yet: s3. Use in: original, with words in the session's language.";
+
 const lastLine = (content: string) => content.split('\n').at(-1);
 
 /** A session of `count` English turns, each `words` words long. */
@@ -78,6 +82,8 @@ describe('createAgentTools', () => {
           's1 · P01 – kitchen interview, Leeds · 2 hits',
           's1/t1 [00:00:03] Interviewer: How do you charge them?',
           's1/t2 [00:01:01] Mary: I put them on the charger by the bed, like my phone.',
+          '',
+          S3_NOT_SEARCHED,
         ].join('\n'),
       );
     });
@@ -110,7 +116,7 @@ describe('createAgentTools', () => {
     it('says when nothing is found', async () => {
       const result = await tools().call('search_transcripts', { query: 'umbrella' });
       expect(result).toEqual({
-        content: 'No hits for "umbrella".',
+        content: `No hits for "umbrella".\n\n${S3_NOT_SEARCHED}`,
         activity: 'Searched "umbrella" · no hits',
       });
     });
@@ -126,6 +132,110 @@ describe('createAgentTools', () => {
       expect(second.content.match(/^s\d+ · /gm)).toHaveLength(2);
       const third = await call('search_transcripts', { query: 'charging', page: 3 });
       expect(third.content).toContain('No more sessions after page 2.');
+    });
+
+    it('takes an empty list of sessions as all of them', async () => {
+      const { call } = tools();
+      const all = await call('search_transcripts', { query: 'charger' });
+      expect(all.content).toContain('2 hits in 2 sessions');
+      expect(await call('search_transcripts', { query: 'charger', sessions: [] })).toEqual(all);
+    });
+
+    describe('text without English', () => {
+      it('names the untranslated sessions that an English search skipped', async () => {
+        const { call } = tools();
+        const result = await call('search_transcripts', { query: 'nuit', sessions: ['s3'] });
+        expect(result).toEqual({
+          content: `No hits for "nuit".\n\n${S3_NOT_SEARCHED}`,
+          activity: 'Searched "nuit" · no hits',
+        });
+      });
+
+      it('says nothing when all the text was searched', async () => {
+        const { call } = tools();
+        for (const input of [
+          { query: 'umbrella', in: 'original' },
+          { query: 'umbrella', in: 'both' },
+          { query: 'umbrella', sessions: ['s1', 's2'] },
+        ]) {
+          const result = await call('search_transcripts', input);
+          expect(result.content).toMatch(/^No hits for .+\.$/);
+        }
+      });
+
+      it('counts the turns changed since the translation (D39)', async () => {
+        const session = makeSessionText(1, {
+          languageCode: 'deu',
+          turns: [
+            { id: 't1', speakerId: 'speaker_0', start: 5, text: 'Wann?', en: 'When?' },
+            { id: 't2', speakerId: 'speaker_1', start: 40, text: 'Abends, korrigiert.', en: null },
+          ],
+        });
+        const { call } = tools(createCorpusReader([session], new Map()));
+        const result = await call('search_transcripts', { query: 'evening' });
+        expect(result.content).toBe(
+          'No hits for "evening".\n\nSearched only in part, some turns have no current English: s1 (1 turn). Use in: original for those.',
+        );
+      });
+
+      it('names at most 20 sessions', async () => {
+        const sessions = Array.from({ length: 23 }, (_, i) =>
+          makeSessionText(i + 1, { languageCode: 'fra' }),
+        );
+        const { call } = tools(createCorpusReader(sessions, new Map()));
+        const { content } = await call('search_transcripts', { query: 'nuit' });
+        expect(content).toContain('s19, s20 and 3 more. Use in: original');
+        expect(content).not.toContain('s21');
+      });
+    });
+
+    describe('named sessions', () => {
+      const refs = (content: string) => content.match(/^s\d+\/t\d+(?= )/gm) ?? [];
+
+      it('shows up to 60 hits of one session, and pages through the rest', async () => {
+        const { call } = tools(createCorpusReader([longSession(1, 80)], new Map()));
+        const search = (page: number) =>
+          call('search_transcripts', { query: 'charging', sessions: ['s1'], page });
+
+        const first = await search(1);
+        expect(first.content.split('\n')[0]).toBe('80 hits in 1 session · page 1 of 2');
+        expect(first.content).toContain('· 80 hits, first 60 shown');
+        const second = await search(2);
+        expect(second.content.split('\n')[0]).toBe('80 hits in 1 session · page 2 of 2');
+        expect(second.content).toContain('· 80 hits, 61–80 shown');
+        expect([...refs(first.content), ...refs(second.content)]).toEqual(
+          Array.from({ length: 80 }, (_, i) => `s1/t${i + 1}`),
+        );
+
+        const third = await search(3);
+        expect(third.content).toBe(
+          '80 hits in 1 session · page 3 of 2\nNo more hits after page 2.',
+        );
+      });
+
+      it('shares the 60 hits among them, and leaves out one whose hits are all shown', async () => {
+        const sessions = [longSession(1, 30), longSession(2, 8), longSession(3, 30)];
+        const { call } = tools(createCorpusReader(sessions, new Map()));
+        // A key given twice counts once.
+        const input = { query: 'charging', sessions: ['s1', 's2', 's3', 'S1'] };
+        const first = await call('search_transcripts', input);
+        expect(first.content.split('\n')[0]).toBe('68 hits in 3 sessions · page 1 of 2');
+        expect(refs(first.content)).toHaveLength(20 + 20 + 8);
+        const second = await call('search_transcripts', { ...input, page: 2 });
+        expect(refs(second.content)).toHaveLength(10 + 10);
+        expect(second.content).not.toMatch(/^s2 · /m);
+      });
+
+      it('pages by session when more than 12 are named', async () => {
+        const sessions = Array.from({ length: 14 }, (_, i) => longSession(i + 1, 8));
+        const { call } = tools(createCorpusReader(sessions, new Map()));
+        const input = { query: 'charging', sessions: sessions.slice(1).map((_, i) => `s${i + 1}`) };
+        const first = await call('search_transcripts', input);
+        expect(first.content.split('\n')[0]).toBe('104 hits in 13 sessions · page 1 of 2');
+        expect(refs(first.content)).toHaveLength(AGENT_LIMITS.hitsPerCall);
+        const second = await call('search_transcripts', { ...input, page: 2 });
+        expect(refs(second.content)).toHaveLength(5);
+      });
     });
 
     it('reports query errors and unknown sessions as errors to fix', async () => {

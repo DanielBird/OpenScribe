@@ -70,9 +70,11 @@ export function readingHours(
 }
 
 export const AGENT_LIMITS = {
-  /** Search hits per call, and per session within a call. */
+  /** Search hits per call, and per session within a call. A few named sessions share the call's hits instead (D81). */
   hitsPerCall: 60,
   hitsPerSession: 5,
+  /** Sessions a search result names as not searched; the rest are only counted. */
+  notSearchedListed: 20,
   /** Sessions per `get_summaries` call. */
   summariesPerCall: 10,
   /** Turns either side of `around` in `read_transcript`. */
