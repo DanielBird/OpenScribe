@@ -192,7 +192,7 @@ impl Event {
   }
 }
 
-impl crate::stt::run::Line for Event {
+impl crate::shared::events::Line for Event {
   fn to_line(&self) -> String {
     Event::to_line(self)
   }

@@ -1,25 +1,18 @@
 //! Starting the worker process and listening to it (DECISIONS.md D51, D53).
 //!
-//! The worker is this exe again, with `--stt-worker`. It runs in a job object that kills it if the app ends, so it can
-//! never outlive the window. Cancel ends the job, which frees all the engine's memory at once (Phase 33: 50 ms).
-//! Where the job object can't be made, Cancel ends the process instead, and the worker ends itself once its pipe to
-//! the app is gone (`run.rs`). Its peak memory is read through its process handle after it exits.
+//! The worker is this exe again, with `--stt-worker` (`shared/worker.rs`). Cancel ends it, which frees all the engine's
+//! memory at once (Phase 33: 50 ms).
 
 use super::error::{SttError, SttErrorKind, without_path};
 use super::protocol::{
   CONVERT_FLAG, ConvertJob, Converted, DEVICES_FLAG, Event, GpuDevice, Job, WORKER_FLAG, WorkerResult,
 };
+use crate::shared::worker::{Running, Worker, hidden_command};
 use std::ffi::OsStr;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::process::Command;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
-
-/// The last lines of the engine's own logging, kept for a crash's detail.
-const STDERR_LINES: usize = 12;
 
 /// How long the Vulkan engine may take to list the graphics cards (Phase 37, decision 2): the probe, and a run on a
 /// card until its worker says whether the card is there (audit GPU-2). Listing took 0.23–0.44 s on the maintainer's
@@ -38,93 +31,6 @@ const CANCEL_CHECK: Duration = Duration::from_millis(250);
 /// Listing the graphics cards took longer than `LISTING_TIMEOUT`: a driver that hangs while listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingHung;
-
-/// One running worker, as cancel sees it.
-#[derive(Default)]
-pub struct Running {
-  cancelled: AtomicBool,
-  /// What ends the worker, while it runs (`None` before and after). Used and dropped only under the lock, so a cancel
-  /// never uses a handle that `run` has closed.
-  stopper: Mutex<Option<Stopper>>,
-}
-
-impl Running {
-  /// Ends the worker, if it is running, and marks the run cancelled.
-  pub fn cancel(&self) {
-    self.cancelled.store(true, Ordering::SeqCst);
-    self.end();
-  }
-
-  /// Ends the worker, if it is running, without marking the run cancelled.
-  fn end(&self) {
-    if let Some(stopper) = &*self.stopper() {
-      stopper.stop();
-    }
-  }
-
-  pub fn is_cancelled(&self) -> bool {
-    self.cancelled.load(Ordering::SeqCst)
-  }
-
-  fn stopper(&self) -> MutexGuard<'_, Option<Stopper>> {
-    self.stopper.lock().unwrap_or_else(|e| e.into_inner())
-  }
-
-  /// Keeps `stopper` for a cancel, and uses it at once if a cancel came first. Returns whether there is one.
-  fn hold(&self, stopper: Option<Stopper>) -> bool {
-    let mut held = self.stopper();
-    *held = stopper;
-    if self.is_cancelled()
-      && let Some(stopper) = &*held
-    {
-      stopper.stop();
-    }
-    held.is_some()
-  }
-
-  /// Lets go of the stopper, closing its handle while no cancel can be using it.
-  fn release(&self) {
-    let mut held = self.stopper();
-    drop(held.take());
-  }
-}
-
-/// How a cancel ends the worker: its job object, or, where that couldn't be made, its process.
-#[cfg(windows)]
-pub(crate) enum Stopper {
-  Job(native::JobObject),
-  Process(std::os::windows::io::OwnedHandle),
-}
-
-#[cfg(windows)]
-impl Stopper {
-  pub(crate) fn for_child(child: &std::process::Child) -> Option<Self> {
-    use std::os::windows::io::AsHandle;
-    native::JobObject::for_child(child)
-      .map(Self::Job)
-      .or_else(|| child.as_handle().try_clone_to_owned().ok().map(Self::Process))
-  }
-
-  pub(crate) fn stop(&self) {
-    match self {
-      Self::Job(job) => job.terminate(),
-      Self::Process(process) => native::terminate_process(process),
-    }
-  }
-}
-
-/// Elsewhere there's nothing to end the worker with (the app is Windows-only).
-#[cfg(not(windows))]
-pub(crate) struct Stopper;
-
-#[cfg(not(windows))]
-impl Stopper {
-  pub(crate) fn for_child(_child: &std::process::Child) -> Option<Self> {
-    None
-  }
-
-  pub(crate) fn stop(&self) {}
-}
 
 /// What a finished worker gave.
 #[derive(Debug)]
@@ -156,7 +62,7 @@ enum Ending {
 
 /// This exe, which is also the worker.
 pub fn this_exe() -> Result<PathBuf, SttError> {
-  std::env::current_exe().map_err(|e| SttError::new(SttErrorKind::Engine, format!("finding the app: {e}")))
+  crate::shared::worker::this_exe().map_err(|e| SttError::new(SttErrorKind::Engine, format!("finding the app: {e}")))
 }
 
 /// `exe` as a worker, with no window: `--stt-worker` and `args`.
@@ -166,56 +72,32 @@ fn worker_command(exe: &Path, args: &[&OsStr]) -> Command {
   command
 }
 
-/// `exe` started with no console window: either worker (Gemma's too, `llm/worker.rs`).
-pub(crate) fn hidden_command(exe: &Path) -> Command {
-  let mut command = Command::new(exe);
-  #[cfg(windows)]
-  {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-  }
-  command
-}
-
 /// The graphics cards the engine in `runtime_dir` finds (Phase 37, decision 2), listed by a worker so that a driver
 /// that crashes or hangs can't take the app with it. Empty if the engine won't load, finds no card, or the worker
 /// fails; `ListingHung` if it hasn't answered within `timeout`, and it is ended.
 pub fn devices(runtime_dir: &Path, timeout: Duration) -> Result<Vec<GpuDevice>, ListingHung> {
   let Ok(exe) = this_exe() else { return Ok(Vec::new()) };
-  let mut command = worker_command(&exe, &[DEVICES_FLAG.as_ref(), runtime_dir.as_os_str()]);
-  command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-  let Ok(mut child) = command.spawn() else { return Ok(Vec::new()) };
-  let stopper = Stopper::for_child(&child);
-  let (found, listed) = std::sync::mpsc::sync_channel(1);
-  if let Some(stdout) = child.stdout.take() {
-    std::thread::spawn(move || {
-      let _ = found.send(devices_in(stdout));
-    });
-  }
-  let devices = match listed.recv_timeout(timeout) {
-    Ok(devices) => Ok(devices),
-    Err(RecvTimeoutError::Timeout) => Err(ListingHung),
-    Err(RecvTimeoutError::Disconnected) => Ok(Vec::new()),
-  };
-  // Done, or not answering: end it either way. Not waited for, since a driver that hangs might not let it end.
-  match &stopper {
-    Some(stopper) => stopper.stop(),
-    None => _ = child.kill(),
-  }
-  devices
+  let command = worker_command(&exe, &[DEVICES_FLAG.as_ref(), runtime_dir.as_os_str()]);
+  let (tx, lines) = channel();
+  let Ok(_worker) = Worker::spawn(command, move |line| tx.send(line).is_ok(), |_| {}) else { return Ok(Vec::new()) };
+  // Done, or not answering: dropping the worker ends it either way, and it isn't waited for.
+  devices_in(&lines, timeout)
 }
 
-/// The `Devices` line among the probe's output.
-fn devices_in(stdout: impl std::io::Read) -> Vec<GpuDevice> {
-  BufReader::new(stdout)
-    .lines()
-    .map_while(Result::ok)
-    .find_map(|line| match Event::from_line(&line) {
-      Some(Event::Devices { devices }) => Some(devices),
-      _ => None,
-    })
-    .unwrap_or_default()
+/// The `Devices` line among the probe's output, if it comes within `timeout`.
+fn devices_in(lines: &Receiver<String>, timeout: Duration) -> Result<Vec<GpuDevice>, ListingHung> {
+  let until = Instant::now() + timeout;
+  loop {
+    match lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
+      Ok(line) => {
+        if let Some(Event::Devices { devices }) = Event::from_line(&line) {
+          return Ok(devices);
+        }
+      }
+      Err(RecvTimeoutError::Timeout) => return Err(ListingHung),
+      Err(RecvTimeoutError::Disconnected) => return Ok(Vec::new()),
+    }
+  }
 }
 
 /// Runs `job` in a worker, which is `exe`: the app, or in a test the app it built. Calls `on_event` for each `Started` and
@@ -283,85 +165,39 @@ fn ask(
   running: &Running,
   mut on_event: impl FnMut(&Event),
 ) -> Result<(Ending, Option<u64>), SttError> {
-  let mut command = worker_command(request.exe, request.args);
-  command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
   if running.is_cancelled() {
     return Err(SttError::new(SttErrorKind::Cancelled, "cancelled before the engine started"));
   }
-  let mut child =
-    command.spawn().map_err(|e| SttError::new(SttErrorKind::Engine, format!("starting the engine: {e}")))?;
-  if !running.hold(Stopper::for_child(&child)) && running.is_cancelled() {
-    let _ = child.kill();
-  }
-
-  if let Some(mut stdin) = child.stdin.take() {
-    let _ = writeln!(stdin, "{}", request.line);
-  }
-  let stderr_tail = Arc::new(Mutex::new(Vec::<String>::new()));
-  let stderr_thread = child.stderr.take().map(|stderr| {
-    let tail = Arc::clone(&stderr_tail);
-    std::thread::spawn(move || {
-      for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-        let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
-        tail.push(line);
-        let excess = tail.len().saturating_sub(STDERR_LINES);
-        tail.drain(..excess);
-      }
-    })
-  });
+  let (tx, lines) = channel();
+  let mut worker = Worker::spawn(worker_command(request.exe, request.args), move |line| tx.send(line).is_ok(), |_| {})
+    .map_err(|e| SttError::new(SttErrorKind::Engine, format!("starting the engine: {e}")))?;
+  running.hold(worker.stopper());
+  worker.send(&request.line);
+  worker.close_stdin();
 
   // Only a run on a card lists the cards, and only that has a deadline, until the worker says the card is there.
   let deadline = request.on_a_card.then(|| Instant::now() + LISTING_TIMEOUT);
-  let outcome = child.stdout.take().and_then(|stdout| read_events(&lines_of(stdout), running, deadline, &mut on_event));
-  if let Some(Ok(Ending::ListingHung)) = outcome {
-    // Ended, but a driver that hangs might not let it end: neither it nor its stderr is waited for. Its job object is
-    // closed with the stopper, which ends it again if it can.
-    running.release();
-    drop(stderr_thread);
-    drop(child);
-    if running.is_cancelled() {
-      return Err(SttError::new(SttErrorKind::Cancelled, "cancelled"));
-    }
-    return Ok((Ending::ListingHung, None));
-  }
-  let status = exit_within(&mut child, EXIT_WAIT);
-  #[cfg(windows)]
-  let peak = native::peak_working_set(&child);
-  #[cfg(not(windows))]
-  let peak = None;
-  if status.is_none() {
-    // It has nothing more to say, but won't exit: ended if it can be, and neither it nor its stderr is waited for.
-    running.end();
-    let _ = child.kill();
-  }
+  let outcome = read_events(&lines, running, deadline, &mut on_event);
+  // Nobody listens any more: a worker that goes on finds its stdout closed.
+  drop(lines);
+  // After a hang while listing, it has been ended, but a driver that hangs might not let it end: it isn't waited for.
+  let hung = matches!(outcome, Some(Ok(Ending::ListingHung)));
+  let exit = if hung { None } else { worker.wait(EXIT_WAIT) };
+  let peak_memory_bytes = worker.peak_memory_bytes();
   running.release();
-  if let Some(thread) = stderr_thread.filter(|_| status.is_some()) {
-    let _ = thread.join();
-  }
+  // One that has nothing more to say but won't exit is ended here, if it can be.
+  drop(worker);
 
   if running.is_cancelled() {
     return Err(SttError::new(SttErrorKind::Cancelled, "cancelled"));
   }
   match outcome {
-    Some(Ok(ending)) => Ok((ending, peak)),
+    Some(Ok(ending)) => Ok((ending, peak_memory_bytes)),
     Some(Err(error)) => Err(error),
     None => {
-      let code = status.and_then(|s| s.code());
-      let tail = stderr_tail.lock().map(|t| t.join("\n")).unwrap_or_default();
-      let error = crashed(code, &tail, request.recording);
+      let (code, stderr) = exit.map(|e| (e.code, e.stderr)).unwrap_or_default();
+      let error = crashed(code, &stderr, request.recording);
       Err(if request.on_a_card { on_a_card(error) } else { error })
-    }
-  }
-}
-
-/// How `child` exited, if it does within `wait`.
-fn exit_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
-  let until = Instant::now() + wait;
-  loop {
-    match child.try_wait() {
-      Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
-      Ok(status) => return status,
-      Err(_) => return None,
     }
   }
 }
@@ -375,19 +211,6 @@ pub fn on_a_card(error: SttError) -> SttError {
     SttErrorKind::Engine | SttErrorKind::OutOfMemory => SttError { kind: SttErrorKind::Gpu, ..error },
     _ => error,
   }
-}
-
-/// The worker's stdout, line by line, read on a thread of its own so that `read_events` can stop waiting for it.
-fn lines_of(stdout: impl std::io::Read + Send + 'static) -> Receiver<String> {
-  let (tx, lines) = std::sync::mpsc::channel();
-  std::thread::spawn(move || {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-      if tx.send(line).is_err() {
-        break;
-      }
-    }
-  });
-  lines
 }
 
 /// Reads the worker's events, calling `on_event` for each `Started` and `Progress` event, until the worker says how the
@@ -447,83 +270,10 @@ pub fn crashed(code: Option<i32>, stderr_tail: &str, recording: &std::path::Path
   SttError::new(kind, without_path(detail.trim(), recording, "<recording>"))
 }
 
-#[cfg(windows)]
-mod native {
-  use std::os::windows::io::AsRawHandle;
-  use windows::Win32::Foundation::{CloseHandle, HANDLE};
-  use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectExtendedLimitInformation, SetInformationJobObject,
-  };
-  use windows::Win32::System::JobObjects::TerminateJobObject;
-  use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-  use windows::Win32::System::Threading::TerminateProcess;
-
-  /// A job object that kills its processes when it is closed: when the run ends, or the app does.
-  pub struct JobObject(HANDLE);
-
-  // SAFETY: a kernel handle, owned by this value and closed once in Drop; terminating it is safe from any thread.
-  unsafe impl Send for JobObject {}
-
-  impl JobObject {
-    pub fn for_child(child: &std::process::Child) -> Option<Self> {
-      // SAFETY: plain Win32 calls; the handle is closed in Drop.
-      unsafe {
-        let job = CreateJobObjectW(None, None).ok()?;
-        let object = Self(job);
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(
-          job,
-          JobObjectExtendedLimitInformation,
-          &limits as *const _ as *const core::ffi::c_void,
-          size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        )
-        .ok()?;
-        AssignProcessToJobObject(job, HANDLE(child.as_raw_handle())).ok()?;
-        Some(object)
-      }
-    }
-
-    /// Ends every process in the job.
-    pub fn terminate(&self) {
-      // SAFETY: the handle is open for as long as `self` lives.
-      unsafe {
-        let _ = TerminateJobObject(self.0, 1);
-      }
-    }
-  }
-
-  /// Ends the process `process` is a handle to. One that has already exited is left as it is.
-  pub fn terminate_process(process: &std::os::windows::io::OwnedHandle) {
-    // SAFETY: the handle is open for as long as `process` lives, and a process's handle stays valid after it exits.
-    unsafe {
-      let _ = TerminateProcess(HANDLE(process.as_raw_handle()), 1);
-    }
-  }
-
-  impl Drop for JobObject {
-    fn drop(&mut self) {
-      // SAFETY: opened in for_child, closed once.
-      unsafe {
-        let _ = CloseHandle(self.0);
-      }
-    }
-  }
-
-  /// The most memory the process ever had in RAM, readable after it exits while its handle is open.
-  pub fn peak_working_set(child: &std::process::Child) -> Option<u64> {
-    let mut counters = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
-    // SAFETY: the child's handle is open until the Child is dropped.
-    unsafe { GetProcessMemoryInfo(HANDLE(child.as_raw_handle()), &mut counters, counters.cb) }
-      .ok()
-      .map(|_| counters.PeakWorkingSetSize as u64)
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::sync::Arc;
 
   #[test]
   fn a_crash_says_how_the_engine_ended() {
@@ -550,9 +300,16 @@ mod tests {
     }
   }
 
-  /// The worker's stdout carrying `events`, one per line, through the same reader as a run's.
+  /// The worker's stdout carrying `lines`, then closed.
+  fn lines_of(lines: impl IntoIterator<Item = String>) -> Receiver<String> {
+    let (tx, stdout) = channel();
+    lines.into_iter().for_each(|line| tx.send(line).unwrap());
+    stdout
+  }
+
+  /// The worker's stdout carrying `events`, one per line, then closed.
   fn stdout_of(events: &[Event]) -> Receiver<String> {
-    lines_of(std::io::Cursor::new(events.iter().map(|e| e.to_line() + "\n").collect::<String>().into_bytes()))
+    lines_of(events.iter().map(Event::to_line))
   }
 
   fn result() -> WorkerResult {
@@ -564,7 +321,7 @@ mod tests {
 
   /// A worker that says `events` after `pause`, then exits.
   fn says_after(pause: Duration, events: Vec<Event>) -> Receiver<String> {
-    let (tx, lines) = std::sync::mpsc::channel();
+    let (tx, lines) = channel();
     std::thread::spawn(move || {
       std::thread::sleep(pause);
       for event in events {
@@ -578,7 +335,7 @@ mod tests {
   /// for the worker's stdout to close.
   #[test]
   fn a_card_that_takes_too_long_to_list_ends_the_run() {
-    let (_still_open, lines) = std::sync::mpsc::channel::<String>();
+    let (_still_open, lines) = channel::<String>();
     let running = Running::default();
     let started = Instant::now();
     let mut seen = 0;
@@ -593,7 +350,7 @@ mod tests {
   fn once_the_card_is_found_the_run_has_no_deadline() {
     let running = Running::default();
     let events = vec![Event::DeviceFound, Event::Started { duration_sec: None }];
-    let (tx, lines) = std::sync::mpsc::channel();
+    let (tx, lines) = channel();
     for event in events {
       tx.send(event.to_line()).unwrap();
     }
@@ -611,7 +368,7 @@ mod tests {
   /// Audit BUG-2 of 21 December 2026: a worker that a driver won't let end keeps its stdout open.
   #[test]
   fn a_worker_that_wont_exit_holds_up_neither_its_result_nor_a_cancel() {
-    let (still_open, lines) = std::sync::mpsc::channel::<String>();
+    let (still_open, lines) = channel::<String>();
     still_open.send(Event::Done(result()).to_line()).unwrap();
     assert!(matches!(read_events(&lines, &Running::default(), None, |_| {}), Some(Ok(Ending::Done(_)))));
 
@@ -649,65 +406,21 @@ mod tests {
   fn the_probe_reads_its_one_line_among_the_engines_logging() {
     use super::super::protocol::GpuKind;
     let card = GpuDevice { name: "AMD Radeon 740M Graphics".into(), kind: GpuKind::IntegratedGpu, memory_bytes: 1 };
-    let out = format!("ggml_vulkan: Found 1 Vulkan devices\n{}\n", Event::Devices { devices: vec![card.clone()] }.to_line());
-    assert_eq!(devices_in(out.as_bytes()), vec![card]);
-    assert_eq!(devices_in("ggml_vulkan: no devices\n".as_bytes()), vec![]);
-    assert_eq!(devices_in(&b""[..]), vec![]);
+    let logging = |line: &str| line.to_owned();
+    let soon = Duration::from_secs(5);
+    let out = [logging("ggml_vulkan: Found 1 Vulkan devices"), Event::Devices { devices: vec![card.clone()] }.to_line()];
+    assert_eq!(devices_in(&lines_of(out), soon), Ok(vec![card]));
+    assert_eq!(devices_in(&lines_of([logging("ggml_vulkan: no devices")]), soon), Ok(vec![]));
+    assert_eq!(devices_in(&lines_of([]), soon), Ok(vec![]));
+    let (_still_open, lines) = channel::<String>();
+    assert_eq!(devices_in(&lines, Duration::from_millis(50)), Err(ListingHung));
   }
 
   #[cfg(windows)]
   mod stopping {
     use super::super::*;
     use super::stdout_of;
-    use std::os::windows::io::AsHandle;
-
-    /// A process that would run for half a minute.
-    fn long_child() -> Child {
-      Command::new("ping")
-        .args(["-n", "30", "127.0.0.1"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap()
-    }
-
-    fn its_process(child: &Child) -> Option<Stopper> {
-      Some(Stopper::Process(child.as_handle().try_clone_to_owned().unwrap()))
-    }
-
-    #[test]
-    fn cancel_ends_a_worker_through_its_job() {
-      let mut child = long_child();
-      let running = Running::default();
-      let stopper = Stopper::for_child(&child);
-      assert!(matches!(stopper, Some(Stopper::Job(_))));
-      running.hold(stopper);
-      running.cancel();
-      assert_eq!(exit_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
-      running.release();
-    }
-
-    #[test]
-    fn without_a_job_cancel_ends_the_process() {
-      let mut child = long_child();
-      let running = Running::default();
-      assert!(running.hold(its_process(&child)));
-      assert!(child.try_wait().unwrap().is_none());
-      running.cancel();
-      assert_eq!(exit_within(&mut child, Duration::from_secs(5)).expect("still running").code(), Some(1));
-      running.release();
-    }
-
-    #[test]
-    fn a_cancel_before_the_worker_is_held_ends_it_when_it_is() {
-      let mut child = long_child();
-      let running = Running::default();
-      running.cancel();
-      running.hold(its_process(&child));
-      assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
-      running.release();
-    }
+    use crate::shared::worker::testing::{exit_within, its_process, long_child};
 
     /// Audit DES-4: the worker's other threads would keep it running after a failure, so reading one ends it.
     #[test]
@@ -753,7 +466,7 @@ mod tests {
       let mut child = long_child();
       let running = Running::default();
       running.hold(its_process(&child));
-      let (_still_open, lines) = std::sync::mpsc::channel::<String>();
+      let (_still_open, lines) = channel::<String>();
       let outcome = read_events(&lines, &running, Some(Instant::now() + Duration::from_millis(50)), |_| {});
       assert!(matches!(outcome, Some(Ok(Ending::ListingHung))), "{outcome:?}");
       assert!(exit_within(&mut child, Duration::from_secs(5)).is_some());
@@ -770,19 +483,6 @@ mod tests {
       assert!(read_events(&stdout, &running, None, |_| {}).is_none());
       assert!(exit_within(&mut child, Duration::from_millis(300)).is_none());
       running.release();
-      let _ = child.kill();
-      let _ = child.wait();
-    }
-
-    #[test]
-    fn once_let_go_a_cancel_only_marks_the_run() {
-      let mut child = long_child();
-      let running = Running::default();
-      running.hold(its_process(&child));
-      running.release();
-      running.cancel();
-      assert!(running.is_cancelled());
-      assert!(exit_within(&mut child, Duration::from_millis(300)).is_none());
       let _ = child.kill();
       let _ = child.wait();
     }

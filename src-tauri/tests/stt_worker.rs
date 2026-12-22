@@ -4,7 +4,8 @@
 
 use describe_lib::stt::error::{SttError, SttErrorKind};
 use describe_lib::stt::protocol::{Event, Job};
-use describe_lib::stt::worker::{Finished, Running, run};
+use describe_lib::shared::worker::Running;
+use describe_lib::stt::worker::{Finished, run};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

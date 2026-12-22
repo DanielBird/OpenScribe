@@ -3,7 +3,7 @@
 //! said. It wakes for the host's deadlines (a cancel's grace, the idle time).
 //!
 //! A worker is this exe again with `--llm-worker`, with no window, in a job object that ends it with the app, as the
-//! speech worker is (`stt/worker.rs`). Ending one terminates its job and waits for it to exit, so the memory and the
+//! speech worker is (`shared/worker.rs`). Ending one terminates its job and waits for it to exit, so the memory and the
 //! model file's mapping are free when `make_way_for` and `end_for_removal` answer.
 
 use super::error::{LlmError, LlmErrorKind};
@@ -11,18 +11,14 @@ use super::host::{Action, WorkerId, Host, Input, LoadSpec, Outcome, PageEvent};
 use super::protocol::{Device, Event, GenerateRequest, Request, WORKER_FLAG};
 use crate::packs::lock::PackLock;
 use crate::stt::power::KeepAwake;
-use crate::stt::worker::{Stopper, hidden_command};
+use crate::shared::worker::{Worker, hidden_command};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The last lines of the worker's stderr (llama.cpp's error lines only), kept for a crash's detail.
-const STDERR_LINES: usize = 12;
 /// How long ending a worker waits for it to exit. Terminating a job takes milliseconds; a driver that hangs may not
 /// let it go, and then the app carries on without it.
 const EXIT_WAIT: Duration = Duration::from_secs(5);
@@ -135,30 +131,21 @@ struct Sink {
 
 /// A worker process, as the host's thread holds it.
 struct Proc {
-  stdin: Option<ChildStdin>,
-  stopper: Option<Stopper>,
-  /// Told when the process has exited and its stdout has been read.
-  exited: Receiver<()>,
+  worker: Worker,
   /// The model's file is mapped until the process ends.
   _model: Option<Arc<PackLock>>,
 }
 
 impl Proc {
   fn send(&mut self, request: &Request) {
-    if let Some(stdin) = &mut self.stdin {
-      // A worker that has gone shows as its stdout closing, which the reader reports.
-      let _ = writeln!(stdin, "{}", request.to_line());
-      let _ = stdin.flush();
-    }
+    self.worker.send(&request.to_line());
   }
 
-  /// Ends it and waits, up to `EXIT_WAIT`, for it to exit. Closing stdin ends a worker even without a stopper.
+  /// Ends it and waits, up to `EXIT_WAIT`, for it to exit.
   fn end(mut self) {
-    if let Some(stopper) = &self.stopper {
-      stopper.stop();
-    }
-    drop(self.stdin.take());
-    let _ = self.exited.recv_timeout(EXIT_WAIT);
+    self.worker.stop();
+    self.worker.close_stdin();
+    let _ = self.worker.wait(EXIT_WAIT);
   }
 }
 
@@ -266,51 +253,29 @@ impl Thread {
     let say = move |input: Input| {
       let _ = tx.send(Msg::Input(input));
     };
+    let (heard, ended) = (say.clone(), say.clone());
     let mut command = hidden_command(&self.exe);
-    command.arg(WORKER_FLAG).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-      Ok(child) => child,
+    command.arg(WORKER_FLAG);
+    let started = Worker::spawn(
+      command,
+      move |line| {
+        if let Some(event) = Event::from_line(&line) {
+          heard(Input::Worker(wid, event));
+        }
+        true
+      },
+      move |exit| ended(Input::Exited { wid, code: exit.code, stderr: exit.stderr }),
+    );
+    let worker = match started {
+      Ok(worker) => worker,
       Err(e) => {
         say(Input::Worker(wid, Event::error(None, LlmErrorKind::Engine, format!("starting Gemma's engine: {e}"))));
         return;
       }
     };
-    let stopper = Stopper::for_child(&child);
-    let stderr_tail = Arc::new(Mutex::new(Vec::<String>::new()));
-    let stderr_thread = child.stderr.take().map(|stderr| {
-      let tail = Arc::clone(&stderr_tail);
-      std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-          let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
-          tail.push(line);
-          let excess = tail.len().saturating_sub(STDERR_LINES);
-          tail.drain(..excess);
-        }
-      })
-    });
-    let (exited_tx, exited) = sync_channel(1);
-    let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    // The reader owns the child: it waits for it once its stdout closes. Ending it goes through the stopper.
-    std::thread::spawn(move || {
-      if let Some(stdout) = stdout {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-          if let Some(event) = Event::from_line(&line) {
-            say(Input::Worker(wid, event));
-          }
-        }
-      }
-      let code = child.wait().ok().and_then(|s| s.code());
-      if let Some(thread) = stderr_thread {
-        let _ = thread.join();
-      }
-      let stderr = stderr_tail.lock().map(|t| t.join("\n")).unwrap_or_default();
-      say(Input::Exited { wid, code, stderr });
-      let _ = exited_tx.send(());
-    });
     // A worker is started for a request that waits, so there is one to share its lock.
     let model = self.sinks.values().find_map(|sink| sink.model.clone());
-    let mut proc = Proc { stdin, stopper, exited, _model: model };
+    let mut proc = Proc { worker, _model: model };
     proc.send(load);
     self.workers.insert(wid, proc);
   }

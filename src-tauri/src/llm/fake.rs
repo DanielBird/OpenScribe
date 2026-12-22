@@ -7,7 +7,7 @@
 use super::error::LlmErrorKind;
 use super::protocol::{Budget, Device, Event, Placement, Request, Stop, Timings, Usage};
 use super::run::{Incoming, Requests, begin, end};
-use crate::stt::run::Emitter;
+use crate::shared::events::Emitter;
 use serde::Deserialize;
 use std::io::Write;
 use std::path::Path;
@@ -202,7 +202,7 @@ fn play<W: Write>(reply: &Reply, id: &str, max_tokens: u32, cancel: &AtomicBool,
 mod tests {
   use super::*;
   use crate::llm::protocol::{GenerateRequest, Sampling, Segment};
-  use crate::stt::run::ToApp;
+  use crate::shared::events::ToApp;
   use std::sync::mpsc::channel;
 
   fn script(name: &str) -> std::path::PathBuf {

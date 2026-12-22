@@ -8,7 +8,7 @@
 
 use super::error::SttErrorKind;
 use super::protocol::{Device, Event, GpuDevice, Segment, Timings, Word, WorkerResult};
-use super::run::Emitter;
+use crate::shared::events::Emitter;
 use serde::Deserialize;
 use std::io::Write;
 use std::path::Path;

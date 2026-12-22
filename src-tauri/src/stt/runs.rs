@@ -2,13 +2,14 @@
 //! transcription has one (`Stt`), and so does Microsoft Foundry's conversion (`crate::foundry`).
 
 use super::error::{SttError, SttErrorKind};
-use super::{Slot, is_usable_id, worker};
+use super::{Slot, is_usable_id};
+use crate::shared::worker::Running;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 #[derive(Default)]
 pub struct Runs {
-  slot: Mutex<Slot<worker::Running>>,
+  slot: Mutex<Slot<Running>>,
   /// Told, with `slot`, when the run's place is free again.
   ended: Condvar,
 }
@@ -16,7 +17,7 @@ pub struct Runs {
 /// A run's place, held until this is dropped, however the run ends (a panic included).
 pub struct RunHeld<'a> {
   runs: &'a Runs,
-  pub running: Arc<worker::Running>,
+  pub running: Arc<Running>,
 }
 
 impl Drop for RunHeld<'_> {
@@ -27,13 +28,13 @@ impl Drop for RunHeld<'_> {
 }
 
 impl Runs {
-  pub(super) fn slot(&self) -> MutexGuard<'_, Slot<worker::Running>> {
+  pub(super) fn slot(&self) -> MutexGuard<'_, Slot<Running>> {
     self.slot.lock().unwrap_or_else(|e| e.into_inner())
   }
 
   /// The run's place, once a run that was cancelled has left it, or `wait` has passed.
-  pub(super) fn after_cancelled(&self, wait: Duration) -> MutexGuard<'_, Slot<worker::Running>> {
-    let ending = |slot: &mut Slot<worker::Running>| slot.current().is_some_and(|r| r.is_cancelled());
+  pub(super) fn after_cancelled(&self, wait: Duration) -> MutexGuard<'_, Slot<Running>> {
+    let ending = |slot: &mut Slot<Running>| slot.current().is_some_and(|r| r.is_cancelled());
     match self.ended.wait_timeout_while(self.slot(), wait, ending) {
       Ok((slot, _)) => slot,
       Err(poisoned) => poisoned.into_inner().0,
@@ -63,7 +64,7 @@ impl Runs {
       return Err(SttError::new(SttErrorKind::Busy, "a transcription is already running"));
     }
     allowed()?;
-    let running = slot.hold(Some(id), worker::Running::default());
+    let running = slot.hold(Some(id), Running::default());
     Ok(RunHeld { runs: self, running })
   }
 

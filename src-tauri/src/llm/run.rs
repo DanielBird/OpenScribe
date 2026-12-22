@@ -17,7 +17,7 @@ use super::tokens::{Token, Tokenizer};
 use crate::stt::error::without_path;
 use crate::stt::nemo::gpu_index;
 use crate::stt::protocol::{GpuDevice, GpuKind};
-use crate::stt::run::{Emitter, ToApp};
+use crate::shared::events::{Emitter, ToApp};
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};

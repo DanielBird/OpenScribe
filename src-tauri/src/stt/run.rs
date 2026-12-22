@@ -20,6 +20,7 @@ use super::protocol::{
   CONVERT_FLAG, ConvertJob, DEVICES_FLAG, Device, Event, GpuDevice, Job, Segment, Timings, Word, WorkerResult,
 };
 use crate::foundry::convert::convert;
+use crate::shared::events::{Emitter, Line, ToApp};
 use serde::de::DeserializeOwned;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -48,24 +49,9 @@ enum Msg {
   Failed(SttErrorKind, String),
 }
 
-/// An event as one line of JSON: the speech worker's and Gemma's (`llm/protocol.rs`).
-pub trait Line {
-  fn to_line(&self) -> String;
-}
-
 impl Line for Event {
   fn to_line(&self) -> String {
     Event::to_line(self)
-  }
-}
-
-/// Writes events to stdout, one per line, flushed at once.
-pub struct Emitter<W: Write>(pub W);
-
-impl<W: Write> Emitter<W> {
-  pub fn emit(&mut self, event: &impl Line) {
-    let _ = writeln!(self.0, "{}", event.to_line());
-    let _ = self.0.flush();
   }
 }
 
@@ -76,49 +62,9 @@ const DEVICE_MISSING: i32 = 4;
 /// The engine's `gpu` for the processor.
 const PROCESSOR: i32 = -1;
 
-/// The worker's stdout, a pipe to the app. A write that fails means the app has gone (closed, crashed, or it has let
-/// go of this run), so the worker calls `gone` at once rather than transcribe for no one. Normally the job object has
-/// ended the worker before that (`worker.rs`). Noticed at the next event: about every 500 ms while decoding, later
-/// during a model's load or the speakers model's final flush.
-pub struct ToApp<W: Write> {
-  out: W,
-  gone: fn(),
-}
-
-impl<W: Write> ToApp<W> {
-  /// `out`, calling `gone` when a write fails. Gemma's worker uses it too (`llm/run.rs`).
-  pub fn new(out: W, gone: fn()) -> Self {
-    Self { out, gone }
-  }
-
-  /// What was written (tests read a `Vec<u8>`).
-  pub fn get_ref(&self) -> &W {
-    &self.out
-  }
-
-  fn checked<T>(&self, result: std::io::Result<T>) -> std::io::Result<T> {
-    if result.is_err() {
-      (self.gone)();
-    }
-    result
-  }
-}
-
-impl<W: Write> Write for ToApp<W> {
-  fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-    let result = self.out.write(buf);
-    self.checked(result)
-  }
-
-  fn flush(&mut self) -> std::io::Result<()> {
-    let result = self.out.flush();
-    self.checked(result)
-  }
-}
-
 /// The worker's entry point. Returns the process's exit code.
 pub fn main() -> i32 {
-  let mut emitter = Emitter(ToApp { out: std::io::stdout().lock(), gone: || std::process::exit(APP_GONE) });
+  let mut emitter = Emitter(ToApp::new(std::io::stdout().lock(), || std::process::exit(APP_GONE)));
   let args: Vec<String> = std::env::args().collect();
   if let Some(at) = args.iter().position(|a| a == DEVICES_FLAG) {
     let dir = args.get(at + 1).map(std::path::PathBuf::from).unwrap_or_default();
@@ -546,11 +492,11 @@ mod tests {
 
   #[test]
   fn the_worker_notices_when_the_app_has_gone() {
-    let mut emitter = Emitter(ToApp { out: Vec::new(), gone: || panic!("the app is still there") });
+    let mut emitter = Emitter(ToApp::new(Vec::new(), || panic!("the app is still there")));
     emitter.emit(&Event::Progress { done_sec: 1.0 });
-    assert!(!emitter.0.out.is_empty());
+    assert!(!emitter.0.get_ref().is_empty());
 
-    let mut emitter = Emitter(ToApp { out: Broken, gone: || _ = GONE.fetch_add(1, Ordering::SeqCst) });
+    let mut emitter = Emitter(ToApp::new(Broken, || _ = GONE.fetch_add(1, Ordering::SeqCst)));
     emitter.emit(&Event::Progress { done_sec: 1.0 });
     assert!(GONE.load(Ordering::SeqCst) >= 1);
   }

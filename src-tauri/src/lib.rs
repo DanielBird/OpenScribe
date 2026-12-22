@@ -8,6 +8,7 @@ pub mod foundry;
 pub mod keys;
 pub mod llm;
 pub mod packs;
+pub mod shared;
 pub mod stt;
 
 use splash::Splash;
