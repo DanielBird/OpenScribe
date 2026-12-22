@@ -1,14 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import {
-  CHAT_SCHEMA_VERSION,
-  chatTitle,
-  parseChatCommand,
-  type ChatAuthor,
-  type ChatFile,
-  type ChatFileMessage,
-  type ChatFileQuestion,
-} from '../domain/chat';
+import { parseChatCommand } from '../domain/chat';
 import { parseAnswer, recheckQuotes } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
 import { compactChat } from '../features/agent/compact';
@@ -28,8 +20,6 @@ import {
   type AgentEvent,
   type AgentUsage,
 } from '../providers/llm/types';
-import { FolderError, type FileStat } from '../storage/folder';
-import { sameStat } from '../storage/projectFiles';
 import {
   CHAT_MESSAGES,
   chatError,
@@ -37,12 +27,12 @@ import {
   messagesFromFile,
   now,
   pastExchanges,
-  settledMessages,
   type ChatActivity,
   type ChatAssistantMessage,
   type ChatCompactionMessage,
   type ChatMessage,
 } from './chat/messages';
+import { createChatSaver } from './chat/saving';
 import { createChatSnapshot } from './chat/snapshot';
 import { llmMissingError, llmSetupFor } from './llmRequest';
 import type { GemmaWait } from './localModel';
@@ -57,27 +47,6 @@ export {
   type ChatMessage,
   type ChatUserMessage,
 } from './chat/messages';
-
-/**
- * The open chat's file (D29): its id and what stays the same in it, and the stat it was last saved or read with
- * (`null` before it has a file). Saves for a chat go through its own object, so a save that ends after **New chat**
- * still updates the right file.
- */
-interface ChatTarget {
-  id: string;
-  createdAt: string;
-  title: string;
-  author: ChatAuthor;
-  forkedFrom: string | null;
-  stat: FileStat | null;
-  /** A save failed; the next one, or a reconnect, tries again. */
-  dirty: boolean;
-  /**
-   * The file as it was opened, `null` for a new chat or a copy. Saves start from it, so fields a newer build wrote
-   * are kept (D38).
-   */
-  opened: ChatFile | null;
-}
 
 /**
  * The project chat (Phase 17): one conversation with the project agent. The model (and so its provider), the sessions and the brief are frozen at the first question, so the cached context and the session keys
@@ -102,14 +71,13 @@ export const useChatStore = defineStore('chat', () => {
   const model = ref<string | null>(null);
   const frozen = createChatSnapshot(project);
   const { quoteCorpus, newSessionCount } = frozen;
+  const saver = createChatSaver(project, settings, {
+    messages: () => messages.value,
+    sessionKeys: () => frozen.current.value?.sessionKeys,
+  });
+  const { chatId, owner, saveError, persist, saveAgain } = saver;
   /** The size of the latest question's first request, in tokens, for the long-chat notice. */
   const lastRequestTokens = ref(0);
-  /** The open chat's id, once it has been saved or was opened; `null` for a new chat. */
-  const chatId = ref<string | null>(null);
-  /** Who saved the open chat. */
-  const owner = shallowRef<ChatAuthor | null>(null);
-  /** Why the open chat isn't saved, after a save failed. */
-  const saveError = ref<string | null>(null);
   /** Why the last command did nothing; cleared by the next one, or a question. */
   const commandNote = ref<string | null>(null);
   /** While a Gemma request waits for the model to load or for another request (Phase 40, decision 13). */
@@ -117,10 +85,6 @@ export const useChatStore = defineStore('chat', () => {
 
   /** The latest question's conversation, its tool results included, for `/compact` to summarise. */
   let conversation: AgentConversation | null = null;
-  /** An opened chat's messages by id, as they were read: saves, copies too, write them back unchanged (D38). */
-  let openedMessages = new Map<string, ChatFileMessage>();
-  let target: ChatTarget | null = null;
-  let saving: Promise<void> = Promise.resolve();
   let controller: AbortController | null = null;
   let lastQuestion = '';
   /**
@@ -212,93 +176,6 @@ export const useChatStore = defineStore('chat', () => {
       m.id === id && m.role === 'compaction' ? { ...m, ...patch } : m,
     );
   }
-
-  // --- Saving (D29) -------------------------------------------------------------------------------
-
-  /** Writes one version of a chat; on `changed`, as a copy, so nothing is lost. */
-  async function write(to: ChatTarget, file: ChatFile): Promise<void> {
-    try {
-      let saved: ProjectChat;
-      try {
-        saved = await project.saveChat(file, to.stat);
-      } catch (err) {
-        if (!(err instanceof FolderError && err.kind === 'changed')) throw err;
-        // Someone else's browser wrote this file meanwhile (the same person on another computer).
-        Object.assign(to, { id: crypto.randomUUID(), createdAt: now(), forkedFrom: file.id });
-        if (to === target) chatId.value = to.id;
-        saved = await project.saveChat(
-          { ...file, id: to.id, createdAt: to.createdAt, forkedFrom: to.forkedFrom },
-          null,
-        );
-      }
-      to.stat = saved.stat;
-      to.dirty = false;
-      if (to === target) saveError.value = null;
-    } catch {
-      to.dirty = true;
-      if (to === target) saveError.value = CHAT_MESSAGES.notSaved;
-    }
-  }
-
-  /**
-   * Saves the open chat as it is now, after any save already under way. A colleague's chat becomes a copy of your
-   * own first. Nothing is saved before an answer has ended.
-   */
-  function persist(): void {
-    const kept = settledMessages(messages.value);
-    const current = project.project;
-    const sessionKeys = frozen.current.value?.sessionKeys;
-    const first = kept.find((m): m is ChatFileQuestion => m.role === 'user');
-    if (!first || !current || !sessionKeys) return;
-    const author = settings.chatAuthor;
-    if (!target || target.author.id !== author.id) {
-      target = {
-        id: crypto.randomUUID(),
-        // A copy of a colleague's chat starts now; a new chat, at its first question.
-        createdAt: target ? now() : first.at,
-        title: target?.title ?? chatTitle(first.text),
-        author,
-        forkedFrom: target?.id ?? null,
-        stat: null,
-        dirty: false,
-        opened: null,
-      };
-      chatId.value = target.id;
-      owner.value = author;
-    }
-    const to = target;
-    to.author = author; // Your name may have changed.
-    const file: ChatFile = {
-      ...to.opened,
-      kind: 'describe.chat',
-      schemaVersion: CHAT_SCHEMA_VERSION,
-      id: to.id,
-      projectId: current.id,
-      title: to.title,
-      createdAt: to.createdAt,
-      updatedAt: now(),
-      author: { ...to.opened?.author, id: author.id, name: author.name },
-      forkedFrom: to.forkedFrom,
-      sessionKeys: { ...sessionKeys },
-      // A saved message never changes, so the one that was read is written back as it was.
-      messages: kept.map((m) => openedMessages.get(m.id) ?? m),
-    };
-    saving = saving.then(() => write(to, file));
-  }
-
-  /** **Try again** after a save failed. */
-  function saveAgain(): Promise<void> {
-    persist();
-    return saving;
-  }
-
-  // Access came back after it was lost: save what couldn't be saved.
-  watch(
-    () => project.status,
-    (status) => {
-      if (status === 'ready' && target?.dirty) persist();
-    },
-  );
 
   // --- Asking -------------------------------------------------------------------------------------
 
@@ -578,11 +455,7 @@ export const useChatStore = defineStore('chat', () => {
     model.value = null;
     frozen.clear();
     conversation = null;
-    openedMessages = new Map();
-    target = null;
-    chatId.value = null;
-    owner.value = null;
-    saveError.value = null;
+    saver.clear();
     commandNote.value = null;
     lastQuestion = '';
     lastRequestTokens.value = 0;
@@ -597,25 +470,10 @@ export const useChatStore = defineStore('chat', () => {
    * unless an answer is running or a save failed: then what's on screen stays, since its file doesn't have it all.
    */
   function open(chat: ProjectChat): void {
-    if (chatId.value === chat.file.id) {
-      if (running.value || target === null || target.dirty) return;
-      if (target.stat !== null && sameStat(target.stat, chat.stat)) return;
-    }
+    if (chatId.value === chat.file.id && (running.value || !saver.isNewer(chat))) return;
     newChat();
     const { file } = chat;
-    target = {
-      id: file.id,
-      createdAt: file.createdAt,
-      title: file.title,
-      author: file.author,
-      forkedFrom: file.forkedFrom,
-      stat: chat.stat,
-      dirty: false,
-      opened: file,
-    };
-    openedMessages = new Map(file.messages.map((m) => [m.id, m]));
-    chatId.value = file.id;
-    owner.value = file.author;
+    saver.open(chat);
     messages.value = messagesFromFile(file, frozen.take(file.sessionKeys).corpus);
   }
 
