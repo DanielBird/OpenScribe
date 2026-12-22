@@ -2,6 +2,7 @@
 //! Nothing here knows `stt`, `llm`, `foundry`, `packs` or `keys`, which use it (audit DES-1 of 21 December 2026;
 //! `tests/layering.rs`).
 
+pub mod ask;
 pub mod cpu;
 pub mod decode;
 pub mod detail;

@@ -11,6 +11,7 @@ pub mod packs;
 pub mod shared;
 pub mod stt;
 
+use shared::recording::Recordings;
 use splash::Splash;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,25 +63,35 @@ fn package_data_dir() -> Option<PathBuf> {
 pub fn run() {
   let launch = Arc::new(Launch { splash: Splash::show(), shown: AtomicBool::new(false) });
   let stt = Arc::new(stt::Stt::default());
-  let dropped = Arc::clone(&stt);
+  let transcribing = Arc::clone(&stt);
+  let recordings = Arc::new(Recordings::default());
+  let dropped = Arc::clone(&recordings);
   let llm = Arc::new(llm::commands::Llm::default());
   let gemma = Arc::clone(&llm);
+  // An idle Gemma on the card a transcription will use makes way, so its memory is free for the speech models (Phase 40,
+  // decision 14).
+  let making_way = Arc::clone(&llm);
+  let before_card = Arc::new(stt::commands::BeforeCard(Box::new(move |device| {
+    making_way.make_way_for(device);
+  })));
   let foundry = Arc::new(foundry::Foundry::default());
   let converting = Arc::clone(&foundry);
   let keys = Arc::new(keys::Keys::new(keys::credentials::CredentialManager, keys::credentials::is_packaged()));
   let saving = Arc::clone(&keys);
   tauri::Builder::default()
     .manage(stt)
+    .manage(recordings)
+    .manage(before_card)
     .manage(llm)
     .manage(foundry)
     .manage(keys)
     .invoke_handler(tauri::generate_handler![
-      stt::commands::stt_choose_recording,
+      shared::recording::stt_choose_recording,
       stt::commands::stt_status,
       stt::commands::stt_devices,
       stt::commands::stt_start,
       stt::commands::stt_cancel,
-      stt::commands::set_close_guard,
+      close_guard::set_close_guard,
       stt::commands::stt_download,
       stt::commands::stt_download_cancel,
       stt::commands::stt_remove_models,
@@ -107,13 +118,13 @@ pub fn run() {
       }
       let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
       match event {
-        WindowEvent::DragDrop(drop) => stt::commands::on_drag_drop(&webview, &dropped, drop),
+        WindowEvent::DragDrop(drop) => shared::recording::on_drag_drop(&webview, &dropped, drop),
         // Closing while DeScribe works asks first (close_guard.rs): a run, a download, a Gemma request running or
         // waiting (Phase 40, decision 14), a conversion for Foundry, or work the page reports. The workers die with
         // the app either way (their job objects, or their pipes to the app closing), and a download's .part file is
         // kept for the next attempt.
         WindowEvent::CloseRequested { api, .. } => {
-          let busy = dropped.is_busy() || gemma.is_busy() || converting.is_converting();
+          let busy = transcribing.is_busy() || gemma.is_busy() || converting.is_converting();
           if close_guard::CLOSE_GUARD.should_hold(&webview, busy) {
             api.prevent_close();
           }
@@ -182,4 +193,37 @@ pub fn run() {
     })
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// `build.rs`, the invoke handler and the capability each list every command, and the capability grants nothing else.
+  #[test]
+  fn the_command_lists_match() {
+    let build = include_str!("../build.rs");
+    let lib = include_str!("lib.rs");
+    let modules = [
+      ("shared::recording", shared::recording::COMMANDS),
+      ("close_guard", close_guard::COMMANDS),
+      ("stt::commands", stt::commands::COMMANDS),
+      ("llm::commands", llm::commands::COMMANDS),
+      ("foundry::commands", foundry::commands::COMMANDS),
+      ("keys::commands", keys::commands::COMMANDS),
+    ];
+    let mut all = Vec::new();
+    for (module, commands) in modules {
+      for command in commands {
+        assert!(build.contains(&format!("\"{command}\"")), "build.rs doesn't list {command}");
+        assert!(lib.contains(&format!("{module}::{command},")), "lib.rs doesn't register {command}");
+        all.push(format!("allow-{}", command.replace('_', "-")));
+      }
+    }
+    let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+    let mut granted: Vec<String> = serde_json::from_value(capability["permissions"].clone()).unwrap();
+    all.sort();
+    granted.sort();
+    assert_eq!(granted, all);
+  }
 }

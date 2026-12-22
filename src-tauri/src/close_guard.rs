@@ -6,6 +6,16 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Runtime, WebviewWindow};
 
+/// Its command, which `lib.rs` checks is listed everywhere it must be.
+#[cfg(test)]
+pub const COMMANDS: &[&str] = &["set_close_guard"];
+
+/// Whether the page has work running that closing the window would lose.
+#[tauri::command]
+pub fn set_close_guard(active: bool) {
+  CLOSE_GUARD.set(active);
+}
+
 pub struct CloseGuard {
   /// The page says something is running.
   page: AtomicBool,

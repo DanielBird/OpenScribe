@@ -1,7 +1,7 @@
 fn main() {
   // Each of the app's commands needs a permission, which `capabilities/default.json` grants. Without this list Tauri
-  // would allow every app command. Keep it in step with COMMANDS in `src/stt/commands.rs`, `src/llm/commands.rs`,
-  // `src/foundry/commands.rs` and `src/keys/commands.rs`.
+  // would allow every app command. Keep it in step with COMMANDS in `src/shared/recording.rs`, `src/close_guard.rs` and
+  // each feature's `commands.rs` (`the_command_lists_match` in `src/lib.rs` checks).
   let commands: &'static [&'static str] = &[
     "stt_choose_recording",
     "stt_status",

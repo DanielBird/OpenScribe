@@ -9,22 +9,18 @@
 //! `describe.exe --stt-worker --devices <dir>` instead lists the graphics cards the engine in `dir` finds, in one line,
 //! and exits. It is a process of its own so that a driver that crashes or hangs while listing can't take the app with
 //! it.
-//!
-//! `describe.exe --stt-worker --convert` converts a recording for Microsoft Foundry (`foundry/convert.rs`).
 
 use super::chunks::Chunker;
 use super::error::SttErrorKind;
 use super::nemo::{Api, EngineError, Registry, Speakers, Words};
 use super::protocol::{
-  CONVERT_FLAG, ConvertJob, DEVICES_FLAG, Event, Job, Segment, Timings, Word, WorkerResult,
+  DEVICES_FLAG, Event, Job, Segment, Timings, Word, WorkerResult,
 };
-use crate::foundry::convert::convert;
 use crate::shared::decode::DecodeError;
 use crate::shared::detail::without_path;
+use crate::shared::events::{APP_GONE, Emitter, Line, ToApp, read_job};
 use crate::shared::gpu::{Device, GpuDevice, gpu_index, gpus};
-use crate::shared::events::{Emitter, Line, ToApp};
-use serde::de::DeserializeOwned;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -57,8 +53,6 @@ impl Line for Event {
   }
 }
 
-/// The worker's exit code when the app has gone.
-const APP_GONE: i32 = 3;
 /// The worker's exit code when the job's card isn't there (`Event::DeviceMissing`).
 const DEVICE_MISSING: i32 = 4;
 /// The engine's `gpu` for the processor.
@@ -72,18 +66,6 @@ pub fn main() -> i32 {
     let dir = args.get(at + 1).map(std::path::PathBuf::from).unwrap_or_default();
     emitter.emit(&Event::Devices { devices: cards(&dir).unwrap_or_default() });
     return 0;
-  }
-  if args.iter().any(|a| a == CONVERT_FLAG) {
-    let Some(job) = read_job::<ConvertJob>(&args) else { return no_job(&mut emitter) };
-    let (event, code) = match convert(&job.recording, &job.output, &mut |event| emitter.emit(&event)) {
-      Ok(converted) => (Event::Converted(converted), 0),
-      Err(error) => {
-        let detail = without_path(&error.detail, &job.recording, "<recording>");
-        (Event::Failed { kind: error.kind, detail: without_path(&detail, &job.output, "<converted recording>") }, 1)
-      }
-    };
-    emitter.emit(&event);
-    return code;
   }
   let Some(job) = read_job::<Job>(&args) else { return no_job(&mut emitter) };
   if let Some(script) = job.fake.clone().filter(|_| cfg!(debug_assertions)) {
@@ -110,16 +92,6 @@ pub fn main() -> i32 {
     },
   };
   transcribe(&job, gpu, &mut emitter)
-}
-
-/// The worker's job, from the app, on stdin. For timing runs by hand (pinrun doesn't pass stdin on): `--job <file>`.
-fn read_job<T: DeserializeOwned>(args: &[String]) -> Option<T> {
-  let mut line = String::new();
-  match args.iter().skip_while(|a| *a != "--job").nth(1) {
-    Some(path) => line = std::fs::read_to_string(path).ok()?,
-    None => _ = std::io::stdin().lock().read_line(&mut line).ok()?,
-  }
-  serde_json::from_str(&line).ok()
 }
 
 /// Says there was no job, and returns the exit code.

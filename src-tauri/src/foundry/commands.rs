@@ -1,22 +1,23 @@
 //! The commands the page may call for Microsoft Foundry (Phase 42, task 6). None takes a path, a URL or a host: the
-//! recording is named by its token (`stt/recording.rs`), and a copy by the job id Rust gave it.
+//! recording is named by its token (`shared/recording.rs`), and a copy by the job id Rust gave it.
 //!
 //! The page reads the copy here, a range at a time, rather than as a `File` as it gets the recording itself: on the
 //! first launch with a new profile, WebView2 won't open a file in the app's folder (reference/desktop.md).
 
+use super::error::{FoundryError, FoundryErrorKind};
 use super::Foundry;
+use super::protocol::{ConvertJob, Converted, Event};
 use super::uploads::{self, Upload};
-use crate::stt::error::{SttError, SttErrorKind};
-use crate::stt::protocol::{ConvertJob, Converted, Event};
-use crate::shared::recording::{self, Recordings};
+use super::worker;
 use crate::shared::power;
+use crate::shared::recording::{self, Recordings};
 use crate::shared::runs::CANCELLED_RUN_WAIT;
-use crate::stt::{Stt, worker};
+use crate::shared::worker::this_exe;
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::State;
 use tauri::ipc::{Channel, Response};
+use tauri::State;
 
 /// Every command, for `build.rs` and the invoke handler in `lib.rs`. Keep the three lists in step.
 pub const COMMANDS: &[&str] = &["foundry_prepare", "foundry_read", "foundry_cancel", "foundry_release"];
@@ -47,21 +48,23 @@ pub async fn foundry_prepare(
   token: String,
   run_id: String,
   on_progress: Channel<Progress>,
-  stt: State<'_, Arc<Stt>>,
+  recordings: State<'_, Arc<Recordings>>,
   foundry: State<'_, Arc<Foundry>>,
-) -> Result<Prepared, SttError> {
-  let (stt, foundry) = (Arc::clone(&stt), Arc::clone(&foundry));
+) -> Result<Prepared, FoundryError> {
+  let (recordings, foundry) = (Arc::clone(&recordings), Arc::clone(&foundry));
   tauri::async_runtime::spawn_blocking(move || {
     let folder = uploads::folder()
-      .ok_or_else(|| SttError::new(SttErrorKind::Engine, "the app has no folder to convert the recording in"))?;
-    let place = Place { exe: &worker::this_exe()?, folder: &folder };
+      .ok_or_else(|| FoundryError::new(FoundryErrorKind::Engine, "the app has no folder to convert the recording in"))?;
+    let exe =
+      this_exe().map_err(|e| FoundryError::new(FoundryErrorKind::Engine, format!("finding the app: {e}")))?;
+    let place = Place { exe: &exe, folder: &folder };
     let mut report = |progress: Progress| {
       let _ = on_progress.send(progress);
     };
-    prepare(&foundry, &stt.recordings, &place, (&token, &run_id), &mut report)
+    prepare(&foundry, &recordings, &place, (&token, &run_id), &mut report)
   })
   .await
-  .map_err(|e| SttError::new(SttErrorKind::Engine, e.to_string()))?
+  .map_err(|e| FoundryError::new(FoundryErrorKind::Engine, e.to_string()))?
 }
 
 /// `length` bytes of `job`'s copy from `start`, as an `ArrayBuffer`. At most `uploads::MAX_READ` at once, and never past
@@ -72,11 +75,11 @@ pub async fn foundry_read(
   start: u64,
   length: u64,
   foundry: State<'_, Arc<Foundry>>,
-) -> Result<Response, SttError> {
+) -> Result<Response, FoundryError> {
   let foundry = Arc::clone(&foundry);
   tauri::async_runtime::spawn_blocking(move || foundry.read(&job, start, length))
     .await
-    .map_err(|e| SttError::new(SttErrorKind::Engine, e.to_string()))?
+    .map_err(|e| FoundryError::new(FoundryErrorKind::Engine, e.to_string()))?
     .map(Response::new)
 }
 
@@ -89,11 +92,11 @@ pub fn foundry_cancel(run_id: String, foundry: State<'_, Arc<Foundry>>) {
 
 /// Deletes the copy named `job`, and lets Windows sleep again. One that is already gone is fine.
 #[tauri::command]
-pub async fn foundry_release(job: String, foundry: State<'_, Arc<Foundry>>) -> Result<(), SttError> {
+pub async fn foundry_release(job: String, foundry: State<'_, Arc<Foundry>>) -> Result<(), FoundryError> {
   let foundry = Arc::clone(&foundry);
   tauri::async_runtime::spawn_blocking(move || foundry.release(&job))
     .await
-    .map_err(|e| SttError::new(SttErrorKind::Engine, e.to_string()))
+    .map_err(|e| FoundryError::new(FoundryErrorKind::Engine, e.to_string()))
 }
 
 /// What converts, and where.
@@ -110,12 +113,12 @@ pub fn prepare(
   place: &Place,
   (token, run_id): (&str, &str),
   on_progress: &mut dyn FnMut(Progress),
-) -> Result<Prepared, SttError> {
+) -> Result<Prepared, FoundryError> {
   let held = foundry.begin(run_id, CANCELLED_RUN_WAIT)?;
   let recording = recordings
     .path(token)
     .and_then(|p| recording::usable(&p))
-    .ok_or_else(|| SttError::new(SttErrorKind::Recording, "the recording isn't there any more"))?;
+    .ok_or_else(|| FoundryError::new(FoundryErrorKind::Recording, "the recording isn't there any more"))?;
   let awake = power::KeepAwake::new("DeScribe is converting and uploading a recording");
 
   let job = recording::new_token();
@@ -123,7 +126,7 @@ pub fn prepare(
   let request = ConvertJob { recording, output: upload.path().to_path_buf() };
   let mut total_sec = None;
   let Converted { bytes, sample_rate, data_start } =
-    worker::convert(place.exe, &request, &held.running, |event| match event {
+    worker::run(place.exe, &request, &held.running, |event| match event {
       Event::Started { duration_sec } => {
         total_sec = *duration_sec;
         on_progress(Progress::Converting { done_sec: 0.0, total_sec });
@@ -136,7 +139,7 @@ pub fn prepare(
   foundry.keep(&job, upload, awake);
   if held.running.is_cancelled() {
     foundry.release(&job);
-    return Err(SttError::new(SttErrorKind::Cancelled, "cancelled"));
+    return Err(FoundryError::new(FoundryErrorKind::Cancelled, "cancelled"));
   }
   Ok(Prepared { job, bytes, sample_rate, data_start })
 }
@@ -147,7 +150,7 @@ mod tests {
   use super::*;
   use std::time::Duration;
 
-  fn refused(foundry: &Foundry, recordings: &Recordings, folder: &Path, token: &str, run_id: &str) -> SttErrorKind {
+  fn refused(foundry: &Foundry, recordings: &Recordings, folder: &Path, token: &str, run_id: &str) -> FoundryErrorKind {
     let place = Place { exe: Path::new("no-such-worker.exe"), folder };
     prepare(foundry, recordings, &place, (token, run_id), &mut |_| {}).unwrap_err().kind
   }
@@ -174,7 +177,7 @@ mod tests {
     let scratch = Scratch::new();
     let foundry = Foundry::default();
     let kind = refused(&foundry, &Recordings::default(), &scratch.0, r"C:\Windows\win.ini", "r");
-    assert_eq!(kind, SttErrorKind::Recording);
+    assert_eq!(kind, FoundryErrorKind::Recording);
     assert!(!foundry.is_converting(), "the place is free again");
     assert_eq!(files_in(&scratch.0), 0);
   }
@@ -184,10 +187,10 @@ mod tests {
     let scratch = Scratch::new();
     let (foundry, recordings) = (Foundry::default(), Recordings::default());
     foundry.cancel("a");
-    assert_eq!(refused(&foundry, &recordings, &scratch.0, "t", "a"), SttErrorKind::Cancelled);
+    assert_eq!(refused(&foundry, &recordings, &scratch.0, "t", "a"), FoundryErrorKind::Cancelled);
     let _held = foundry.begin("b", Duration::ZERO).unwrap();
     assert!(foundry.is_converting());
-    assert_eq!(refused(&foundry, &recordings, &scratch.0, "t", "c"), SttErrorKind::Busy);
+    assert_eq!(refused(&foundry, &recordings, &scratch.0, "t", "c"), FoundryErrorKind::Busy);
   }
 
   #[test]
@@ -195,7 +198,7 @@ mod tests {
     let scratch = Scratch::new();
     let recordings = Recordings::default();
     let token = recordings.add(std::env::current_exe().unwrap());
-    assert_eq!(refused(&Foundry::default(), &recordings, &scratch.0, &token, "r"), SttErrorKind::Engine);
+    assert_eq!(refused(&Foundry::default(), &recordings, &scratch.0, &token, "r"), FoundryErrorKind::Engine);
     assert_eq!(files_in(&scratch.0), 0);
   }
 
@@ -226,31 +229,9 @@ mod tests {
     std::fs::write(scratch.0.join("b.wav"), b"not kept").unwrap();
     assert_eq!(foundry.read("a", 2, 3).unwrap(), b"234");
     for unknown in ["b", "../a", r"..\a.wav", ""] {
-      assert_eq!(foundry.read(unknown, 0, 1).unwrap_err().kind, SttErrorKind::Recording, "{unknown}");
+      assert_eq!(foundry.read(unknown, 0, 1).unwrap_err().kind, FoundryErrorKind::Recording, "{unknown}");
     }
     foundry.release("a");
-    assert_eq!(foundry.read("a", 0, 1).unwrap_err().kind, SttErrorKind::Recording);
-  }
-
-  #[test]
-  fn the_command_lists_match_and_the_capability_grants_nothing_else() {
-    let build = include_str!("../../build.rs");
-    let lib = include_str!("../lib.rs");
-    for command in COMMANDS {
-      assert!(build.contains(&format!("\"{command}\"")), "build.rs doesn't list {command}");
-      assert!(lib.contains(&format!("foundry::commands::{command},")), "lib.rs doesn't register {command}");
-    }
-    let capability: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
-    let mut granted: Vec<String> = serde_json::from_value(capability["permissions"].clone()).unwrap();
-    let lists =
-      [COMMANDS, crate::stt::commands::COMMANDS, crate::llm::commands::COMMANDS, crate::keys::commands::COMMANDS];
-    let mut all: Vec<String> = lists
-      .concat()
-      .iter()
-      .map(|command| format!("allow-{}", command.replace('_', "-")))
-      .collect();
-    all.sort();
-    granted.sort();
-    assert_eq!(granted, all);
+    assert_eq!(foundry.read("a", 0, 1).unwrap_err().kind, FoundryErrorKind::Recording);
   }
 }

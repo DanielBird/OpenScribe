@@ -8,16 +8,16 @@
 
 use super::error::LlmErrorKind;
 use super::generate::{Engine, Failure, Session, generate};
+use super::gguf::DOWN_EXPERTS;
 use super::llama::{self, Api, Card, Context, ContextParams, DecodeError, Model, ModelParams};
 use super::placement::{self, CardMemory, Decision, Needs, Ram};
 use super::prefix::MAX_CHECKPOINTS;
-use super::gguf::DOWN_EXPERTS;
 use super::protocol::{Budget, Device, Event, GenerateRequest, PROBE_FLAG, Placement, Request, TEMPLATE_FLAG};
 use super::tokens::{Token, Tokenizer};
 use crate::shared::detail::without_path;
+use crate::shared::events::{APP_GONE, Emitter, ToApp};
 use crate::shared::gpu::gpu_index;
 use crate::shared::gpu::{GpuDevice, GpuKind};
-use crate::shared::events::{Emitter, ToApp};
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,6 @@ use std::time::Instant;
 
 /// Exit codes.
 const LOAD_FAILED: i32 = 1;
-const APP_GONE: i32 = 3;
 /// After a card's failure the device may be lost: the worker exits, and the next request loads again.
 const CARD_FAILED: i32 = 5;
 

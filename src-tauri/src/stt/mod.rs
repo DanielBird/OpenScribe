@@ -11,9 +11,8 @@ pub mod protocol;
 pub mod run;
 pub mod worker;
 
-use crate::shared::recording;
-use crate::shared::runs::{RunHeld, Runs, Slot, is_usable_id};
 use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
+use crate::shared::runs::{RunHeld, Runs, Slot, is_usable_id};
 use error::{SttError, SttErrorKind};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -23,7 +22,6 @@ use std::time::Duration;
 /// A run, a download and a removal exclude each other. The locks are always taken `running` first, then `download`.
 #[derive(Default)]
 pub struct Stt {
-  pub recordings: recording::Recordings,
   /// The run going now, if any: one at a time.
   running: Runs,
   /// The download or removal going now, if any.

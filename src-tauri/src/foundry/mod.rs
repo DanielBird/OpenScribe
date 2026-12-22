@@ -2,16 +2,19 @@
 //! MAI-Transcribe takes, which the page reads a range at a time. Rust makes no request to Foundry: the page uploads the
 //! copy, or its parts.
 //!
-//! The conversion runs in the speech worker's process (`convert.rs`), so a codec that crashes can't take the window
+//! The conversion (`convert.rs`) runs in a worker process (`worker.rs`), so a codec that crashes can't take the window
 //! down. The copy is deleted when the run ends, when the page that had it is gone, and at the next start (`uploads.rs`).
 
 pub mod commands;
 pub mod convert;
+pub mod error;
+pub mod protocol;
 pub mod uploads;
+pub mod worker;
 
-use crate::stt::error::{SttError, SttErrorKind};
 use crate::shared::power::KeepAwake;
 use crate::shared::runs::{RunHeld, Runs};
+use error::{FoundryError, FoundryErrorKind};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -42,7 +45,7 @@ impl Foundry {
   }
 
   /// Takes the conversion's place for the run the page named `id`.
-  pub fn begin(&self, id: &str, wait: Duration) -> Result<RunHeld<'_>, SttError> {
+  pub fn begin(&self, id: &str, wait: Duration) -> Result<RunHeld<'_>, FoundryError> {
     self.conversion.begin(id, wait, || Ok(()))
   }
 
@@ -62,10 +65,10 @@ impl Foundry {
   }
 
   /// A range of `job`'s copy. The id is only looked up, never made into a path.
-  pub fn read(&self, job: &str, start: u64, length: u64) -> Result<Vec<u8>, SttError> {
+  pub fn read(&self, job: &str, start: u64, length: u64) -> Result<Vec<u8>, FoundryError> {
     // The path, and not the lock, is kept while reading, so a release needn't wait.
     let path = self.uploads().get(job).map(|kept| kept.upload.path().to_path_buf());
-    let path = path.ok_or_else(|| SttError::new(SttErrorKind::Recording, "the converted recording isn't there any more"))?;
+    let path = path.ok_or_else(|| FoundryError::new(FoundryErrorKind::Recording, "the converted recording isn't there any more"))?;
     uploads::read_range(&path, start, length)
   }
 

@@ -6,14 +6,14 @@ use super::error::{LlmError, LlmErrorKind};
 use super::host::{IDLE_TIMEOUT, LoadSpec, LocalLlmResult, PageEvent};
 use super::protocol::{Device, GenerateRequest, LazyGrammar, Sampling, Segment};
 use super::worker::LlmHost;
-use crate::packs::Listed;
 use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use crate::packs::files::{PackState, Unusable};
+use crate::packs::Listed;
 use crate::packs::llm::{self as pack, LlmPackDef};
 use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::{DownloadProgress, UnusableReason};
-use crate::shared::{cpu, disk, power};
 use crate::shared::runs::{Slot, is_usable_id};
+use crate::shared::{cpu, disk, power};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -524,17 +524,5 @@ mod tests {
     let held = llm.begin_download(Downloading::new(1), Some("e")).unwrap();
     llm.cancel_download("e");
     assert!(held.state.is_cancelled());
-  }
-
-  #[test]
-  fn the_command_list_matches_build_rs() {
-    let build = include_str!("../../build.rs");
-    let lib = include_str!("../lib.rs");
-    let capability = include_str!("../../capabilities/default.json");
-    for command in COMMANDS {
-      assert!(build.contains(&format!("\"{command}\"")), "build.rs doesn't list {command}");
-      assert!(lib.contains(&format!("llm::commands::{command},")), "lib.rs doesn't register {command}");
-      assert!(capability.contains(&format!("\"allow-{}\"", command.replace('_', "-"))), "not granted: {command}");
-    }
   }
 }

@@ -1,6 +1,10 @@
 //! How a worker process talks to the app: one event per line on its stdout, until the app has gone.
 
-use std::io::Write;
+use serde::de::DeserializeOwned;
+use std::io::{BufRead, Write};
+
+/// A worker's exit code when the app has gone.
+pub const APP_GONE: i32 = 3;
 
 /// An event as one line of JSON: what a worker says to the app.
 pub trait Line {
@@ -55,4 +59,14 @@ impl<W: Write> Write for ToApp<W> {
     let result = self.out.flush();
     self.checked(result)
   }
+}
+
+/// A worker's job, from the app, on stdin. For timing runs by hand (pinrun doesn't pass stdin on): `--job <file>`.
+pub fn read_job<T: DeserializeOwned>(args: &[String]) -> Option<T> {
+  let mut line = String::new();
+  match args.iter().skip_while(|a| *a != "--job").nth(1) {
+    Some(path) => line = std::fs::read_to_string(path).ok()?,
+    None => _ = std::io::stdin().lock().read_line(&mut line).ok()?,
+  }
+  serde_json::from_str(&line).ok()
 }

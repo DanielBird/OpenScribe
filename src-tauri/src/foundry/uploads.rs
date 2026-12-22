@@ -1,8 +1,8 @@
 //! The converted copies, in `foundry-uploads/` in the app's folder. Each is a recording in the clear, so each is
 //! deleted as soon as its run ends (Phase 42, decision 6).
 
+use super::error::{FoundryError, FoundryErrorKind};
 use crate::app_folder;
-use crate::stt::error::{SttError, SttErrorKind};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ pub struct Upload {
 
 impl Upload {
   /// An empty file for `job`, which is an id Rust made.
-  pub fn create(folder: &Path, job: &str) -> Result<Self, SttError> {
+  pub fn create(folder: &Path, job: &str) -> Result<Self, FoundryError> {
     let failed = |e: std::io::Error| io_failure("making the converted file", &e);
     std::fs::create_dir_all(folder).map_err(failed)?;
     let path = folder.join(format!("{job}.wav"));
@@ -73,9 +73,9 @@ fn undeletable() -> OpenOptions {
 
 /// `length` bytes of the copy at `path`, from `start`. All of them or an error: a part with bytes missing would shift
 /// every word after it.
-pub fn read_range(path: &Path, start: u64, length: u64) -> Result<Vec<u8>, SttError> {
+pub fn read_range(path: &Path, start: u64, length: u64) -> Result<Vec<u8>, FoundryError> {
   if length > MAX_READ {
-    return Err(SttError::new(SttErrorKind::Engine, format!("{length} bytes are too many to read at once")));
+    return Err(FoundryError::new(FoundryErrorKind::Engine, format!("{length} bytes are too many to read at once")));
   }
   let mut bytes = vec![0; length as usize];
   File::open(path)
@@ -88,9 +88,9 @@ pub fn read_range(path: &Path, start: u64, length: u64) -> Result<Vec<u8>, SttEr
 }
 
 /// A failure to write or read a copy: `disk` when the drive is full. `std::io::Error` names no path.
-pub fn io_failure(what: &str, e: &std::io::Error) -> SttError {
-  let kind = if e.kind() == ErrorKind::StorageFull { SttErrorKind::Disk } else { SttErrorKind::Engine };
-  SttError::new(kind, format!("{what} failed: {e}"))
+pub fn io_failure(what: &str, e: &std::io::Error) -> FoundryError {
+  let kind = if e.kind() == ErrorKind::StorageFull { FoundryErrorKind::Disk } else { FoundryErrorKind::Engine };
+  FoundryError::new(kind, format!("{what} failed: {e}"))
 }
 
 /// Deletes the copies an earlier run of the app left, such as after a crash. Not those of a DeScribe that is open.
@@ -191,7 +191,7 @@ mod tests {
     assert_eq!(read_range(&path, 10, 0).unwrap(), b"");
     for (start, length) in [(8, 3), (11, 1), (u64::MAX, 1), (0, MAX_READ + 1), (0, u64::MAX)] {
       let error = read_range(&path, start, length).unwrap_err();
-      assert_eq!(error.kind, SttErrorKind::Engine, "{start}, {length}");
+      assert_eq!(error.kind, FoundryErrorKind::Engine, "{start}, {length}");
       assert!(!error.detail.contains("a.wav"), "{}", error.detail);
     }
   }
@@ -199,9 +199,9 @@ mod tests {
   #[test]
   fn a_full_drive_has_its_own_kind() {
     let full = io_failure("writing", &std::io::Error::from_raw_os_error(112)); // ERROR_DISK_FULL
-    assert_eq!(full.kind, SttErrorKind::Disk);
+    assert_eq!(full.kind, FoundryErrorKind::Disk);
     let denied = io_failure("writing", &std::io::Error::from_raw_os_error(5));
-    assert_eq!(denied.kind, SttErrorKind::Engine);
+    assert_eq!(denied.kind, FoundryErrorKind::Engine);
     assert!(denied.detail.starts_with("writing failed: "));
   }
 }

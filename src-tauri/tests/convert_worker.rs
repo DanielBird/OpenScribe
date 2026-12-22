@@ -1,10 +1,10 @@
 //! Converting a recording for Microsoft Foundry with a real worker process (Phase 42, task 6): the built
-//! `describe.exe --stt-worker --convert`, through the same function `foundry_prepare` uses.
+//! `describe.exe --convert-worker`, through the same function `foundry_prepare` uses.
 #![cfg(windows)]
 
-use describe_lib::foundry::Foundry;
 use describe_lib::foundry::commands::{Place, Prepared, Progress, prepare};
-use describe_lib::stt::error::{SttError, SttErrorKind};
+use describe_lib::foundry::error::{FoundryError, FoundryErrorKind};
+use describe_lib::foundry::Foundry;
 use describe_lib::shared::recording::Recordings;
 use std::path::{Path, PathBuf};
 
@@ -39,7 +39,7 @@ fn convert(
   folder: &Path,
   recording: PathBuf,
   on_progress: &mut dyn FnMut(Progress),
-) -> Result<Prepared, SttError> {
+) -> Result<Prepared, FoundryError> {
   let recordings = Recordings::default();
   let token = recordings.add(recording);
   let place = Place { exe: Path::new(env!("CARGO_BIN_EXE_describe")), folder };
@@ -74,7 +74,7 @@ fn a_cancel_while_converting_leaves_no_file() {
   // On the worker's first word, when it has opened the file. It may finish before it is ended: that's cancelled too.
   let mut cancel = |_| foundry.cancel("run");
   let error = convert(&foundry, &scratch.0, tone(), &mut cancel).unwrap_err();
-  assert_eq!(error.kind, SttErrorKind::Cancelled);
+  assert_eq!(error.kind, FoundryErrorKind::Cancelled);
   assert_eq!(scratch.files(), 0);
 }
 
@@ -83,7 +83,7 @@ fn a_file_that_isnt_audio_fails_without_naming_it() {
   let scratch = Scratch::new("unreadable");
   let recording = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
   let error = convert(&Foundry::default(), &scratch.0, recording, &mut |_| {}).unwrap_err();
-  assert_eq!(error.kind, SttErrorKind::Unreadable);
+  assert_eq!(error.kind, FoundryErrorKind::Unreadable);
   assert!(!error.detail.contains("Cargo.toml"), "{}", error.detail);
   assert_eq!(scratch.files(), 0);
 }

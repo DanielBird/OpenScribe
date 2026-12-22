@@ -1,10 +1,10 @@
-//! Converting a recording to one 16-bit mono WAV (Phase 42, decision 6), in the speech worker's process
-//! (`describe.exe --stt-worker --convert`). 16 kHz, unless Windows can't resample the file: then its own rate. It is
+//! Converting a recording to one 16-bit mono WAV (Phase 42, decision 6), in a worker process
+//! (`worker.rs`). 16 kHz, unless Windows can't resample the file: then its own rate. It is
 //! uncompressed, 115 MB an hour, so the page can cut a long recording into parts without reading it.
 
+use super::error::{FoundryError, FoundryErrorKind};
+use super::protocol::{Converted, Event};
 use super::uploads::io_failure;
-use crate::stt::error::{SttError, SttErrorKind};
-use crate::stt::protocol::{Converted, Event};
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -19,17 +19,17 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
 /// Converts `recording` into `output`, a file the app has made. Tells `on_event` the stated length, then the progress.
 #[cfg(windows)]
-pub fn convert(recording: &Path, output: &Path, on_event: &mut dyn FnMut(Event)) -> Result<Converted, SttError> {
+pub fn convert(recording: &Path, output: &Path, on_event: &mut dyn FnMut(Event)) -> Result<Converted, FoundryError> {
   use crate::shared::disk::free_bytes;
   use crate::shared::decode::{DecodeError, Decoder};
 
   let unreadable = |e: DecodeError| {
     let kind = match e.is_windows_fault() {
-      true => SttErrorKind::Engine,
-      false if is_ogg_opus(recording) => SttErrorKind::OggOpus,
-      false => SttErrorKind::Unreadable,
+      true => FoundryErrorKind::Engine,
+      false if is_ogg_opus(recording) => FoundryErrorKind::OggOpus,
+      false => FoundryErrorKind::Unreadable,
     };
-    SttError::new(kind, e.detail())
+    FoundryError::new(kind, e.detail())
   };
   let mut decoder = Decoder::open(recording).map_err(unreadable)?;
   let rate = decoder.rate();
@@ -53,18 +53,18 @@ pub fn convert(recording: &Path, output: &Path, on_event: &mut dyn FnMut(Event))
 }
 
 #[cfg(not(windows))]
-pub fn convert(_recording: &Path, _output: &Path, _on_event: &mut dyn FnMut(Event)) -> Result<Converted, SttError> {
-  Err(SttError::new(SttErrorKind::Engine, "decoding needs Windows"))
+pub fn convert(_recording: &Path, _output: &Path, _on_event: &mut dyn FnMut(Event)) -> Result<Converted, FoundryError> {
+  Err(FoundryError::new(FoundryErrorKind::Engine, "decoding needs Windows"))
 }
 
 /// Refuses a recording whose copy won't fit, if the file states its length. Otherwise a write fails when the drive is
 /// full.
-fn check_space(total_sec: Option<f64>, rate: u32, free: Option<u64>) -> Result<(), SttError> {
+fn check_space(total_sec: Option<f64>, rate: u32, free: Option<u64>) -> Result<(), FoundryError> {
   let (Some(total_sec), Some(free)) = (total_sec, free) else { return Ok(()) };
   let needed = (total_sec * rate as f64) as u64 * BYTES_PER_SAMPLE + DISK_MARGIN;
   if free < needed {
     let detail = format!("the converted recording needs {} MB, and {} MB are free", needed / 1_000_000, free / 1_000_000);
-    return Err(SttError::new(SttErrorKind::Disk, detail));
+    return Err(FoundryError::new(FoundryErrorKind::Disk, detail));
   }
   Ok(())
 }
@@ -85,13 +85,13 @@ struct WavWriter<W: Write + Seek> {
 }
 
 impl<W: Write + Seek> WavWriter<W> {
-  fn new(mut out: W, rate: u32) -> Result<Self, SttError> {
+  fn new(mut out: W, rate: u32) -> Result<Self, FoundryError> {
     out.write_all(&header(rate, 0)).map_err(write_failure)?;
     Ok(Self { out, rate, samples: 0 })
   }
 
   /// `samples` are -1..1, as `Decoder` gives them.
-  fn push(&mut self, samples: &[f32]) -> Result<(), SttError> {
+  fn push(&mut self, samples: &[f32]) -> Result<(), FoundryError> {
     for sample in samples {
       let sample = (sample * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
       self.out.write_all(&sample.to_le_bytes()).map_err(write_failure)?;
@@ -104,9 +104,9 @@ impl<W: Write + Seek> WavWriter<W> {
     self.samples as f64 / self.rate as f64
   }
 
-  fn finish(mut self) -> Result<Converted, SttError> {
+  fn finish(mut self) -> Result<Converted, FoundryError> {
     if self.samples == 0 {
-      return Err(SttError::new(SttErrorKind::Unreadable, "the recording has no audio"));
+      return Err(FoundryError::new(FoundryErrorKind::Unreadable, "the recording has no audio"));
     }
     let data = self.samples * BYTES_PER_SAMPLE;
     self.out.seek(SeekFrom::Start(0)).map_err(write_failure)?;
@@ -116,7 +116,7 @@ impl<W: Write + Seek> WavWriter<W> {
   }
 }
 
-fn write_failure(e: std::io::Error) -> SttError {
+fn write_failure(e: std::io::Error) -> FoundryError {
   io_failure("writing the converted recording", &e)
 }
 
@@ -152,7 +152,7 @@ mod tests {
   }
 
   /// Converts `recording` in `scratch`: what was reported, the file, and the events.
-  fn converted(scratch: &Scratch, recording: &Path) -> Result<(Converted, Vec<u8>, Vec<Event>), SttError> {
+  fn converted(scratch: &Scratch, recording: &Path) -> Result<(Converted, Vec<u8>, Vec<Event>), FoundryError> {
     let output = scratch.0.join("out.wav");
     std::fs::write(&output, b"").unwrap();
     let mut events = Vec::new();
@@ -218,11 +218,11 @@ mod tests {
     page.extend([0u8; 9]);
     std::fs::write(&opus, page).unwrap();
     let error = converted(&scratch, &opus).unwrap_err();
-    assert_eq!(error.kind, SttErrorKind::OggOpus);
+    assert_eq!(error.kind, FoundryErrorKind::OggOpus);
     assert!(error.detail.contains("failed: 0x") && !error.detail.contains("P01"), "{}", error.detail);
 
     let not_audio = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    assert_eq!(converted(&scratch, &not_audio).unwrap_err().kind, SttErrorKind::Unreadable);
+    assert_eq!(converted(&scratch, &not_audio).unwrap_err().kind, FoundryErrorKind::Unreadable);
     let vorbis = scratch.0.join("a.ogg");
     std::fs::write(&vorbis, b"OggS\0\x02 .. \x01vorbis").unwrap();
     assert!(!is_ogg_opus(&vorbis), "MAI-Transcribe doesn't take Vorbis");
@@ -232,7 +232,7 @@ mod tests {
   fn a_copy_that_wont_fit_is_refused_before_it_is_written() {
     let hour = Some(3600.0);
     let error = check_space(hour, 16_000, Some(200_000_000)).unwrap_err();
-    assert_eq!(error.kind, SttErrorKind::Disk);
+    assert_eq!(error.kind, FoundryErrorKind::Disk);
     assert_eq!(error.detail, "the converted recording needs 215 MB, and 200 MB are free");
     assert_eq!(check_space(hour, 16_000, Some(216_000_000)), Ok(()));
     assert_eq!(check_space(None, 16_000, Some(0)), Ok(()), "the file doesn't say how long it is");
@@ -246,7 +246,7 @@ mod tests {
     assert_eq!(wav.seconds(), 5.0 / 16_000.0);
     assert_eq!(samples(wav.out.get_ref()), [0, 32_767, -32_768, 32_767, 16_384]);
     let empty = WavWriter::new(std::io::Cursor::new(Vec::new()), 16_000).unwrap();
-    assert_eq!(empty.finish().unwrap_err().kind, SttErrorKind::Unreadable);
+    assert_eq!(empty.finish().unwrap_err().kind, FoundryErrorKind::Unreadable);
     assert_eq!(u32_at(&header(96_000, 6_912_000_000), 40), u32::MAX, "10 hours at 96 kHz");
   }
 }

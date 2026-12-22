@@ -17,11 +17,32 @@ use std::time::Duration;
 const STDERR_LINES: usize = 12;
 
 /// How a worker ended.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Exit {
   pub code: Option<i32>,
   /// The last lines of its stderr.
   pub stderr: String,
+}
+
+impl Exit {
+  const NO_MEMORY: i32 = 0xC000_0017_u32 as i32;
+  const ILLEGAL_INSTRUCTION: i32 = 0xC000_001D_u32 as i32;
+
+  /// Windows ended it for want of memory.
+  pub fn is_out_of_memory(&self) -> bool {
+    self.code == Some(Self::NO_MEMORY)
+  }
+
+  /// It used an instruction the processor lacks.
+  pub fn is_illegal_instruction(&self) -> bool {
+    self.code == Some(Self::ILLEGAL_INSTRUCTION)
+  }
+
+  /// What a failure's detail says of a worker that ended without saying why.
+  pub fn crash_detail(&self) -> String {
+    let code = self.code.map(|c| format!("0x{:08X}", c as u32)).unwrap_or_else(|| "none".into());
+    format!("the engine stopped unexpectedly (exit code {code})\n{}", self.stderr.trim()).trim().to_owned()
+  }
 }
 
 /// A running worker process. Dropping this ends it, without waiting: a driver that hangs might not let it go.

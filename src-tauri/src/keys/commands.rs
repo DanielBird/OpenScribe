@@ -36,19 +36,3 @@ pub async fn keys_forget(provider: Provider, keys: State<'_, Arc<Keys>>) -> Resu
   let forgotten = keys.ask(move |vault| vault.forget(provider)).recv().await;
   forgotten.unwrap_or(Err(KeyError::new(KeyErrorKind::Forget, WindowsError::GEN_FAILURE)))
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  /// That the capability grants nothing else is checked in `foundry/commands.rs`.
-  #[test]
-  fn the_command_lists_match() {
-    let build = include_str!("../../build.rs");
-    let lib = include_str!("../lib.rs");
-    for command in COMMANDS {
-      assert!(build.contains(&format!("\"{command}\"")), "build.rs doesn't list {command}");
-      assert!(lib.contains(&format!("keys::commands::{command},")), "lib.rs doesn't register {command}");
-    }
-  }
-}

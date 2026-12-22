@@ -23,11 +23,6 @@ pub enum SttErrorKind {
   Cpu,
   /// Media Foundation can't read the recording.
   Unreadable,
-  /// The recording is Ogg Opus, which Media Foundation can't read and Microsoft Foundry takes as it is. Only from a
-  /// conversion (`foundry/convert.rs`).
-  OggOpus,
-  /// The drive has no room for the converted recording. Only from a conversion.
-  Disk,
   /// The engine ran out of memory.
   OutOfMemory,
   /// The engine failed, crashed or answered with something unreadable.
@@ -81,7 +76,5 @@ mod tests {
     assert_eq!(json, r#"{"kind":"pack-outdated","detail":"x"}"#);
     assert_eq!(serde_json::to_string(&SttErrorKind::OutOfMemory).unwrap(), r#""out-of-memory""#);
     assert_eq!(serde_json::to_string(&SttErrorKind::Gpu).unwrap(), r#""gpu""#);
-    assert_eq!(serde_json::to_string(&SttErrorKind::OggOpus).unwrap(), r#""ogg-opus""#);
-    assert_eq!(serde_json::to_string(&SttErrorKind::Disk).unwrap(), r#""disk""#);
   }
 }

@@ -8,6 +8,8 @@ fn main() {
     Some(describe_lib::stt::protocol::WORKER_FLAG) => std::process::exit(describe_lib::stt::run::main()),
     // Gemma's worker (Phase 40): it stays, serving requests until the app ends it.
     Some(describe_lib::llm::protocol::WORKER_FLAG) => std::process::exit(describe_lib::llm::run::main()),
+    // Converting a recording for Microsoft Foundry (Phase 42).
+    Some(describe_lib::foundry::protocol::WORKER_FLAG) => std::process::exit(describe_lib::foundry::worker::main()),
     _ => {}
   }
   describe_lib::run();

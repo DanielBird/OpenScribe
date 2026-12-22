@@ -1,34 +1,32 @@
 //! The commands the page may call, each granted in `capabilities/default.json` (`build.rs` lists them), and the
 //! native drop on the window. Errors are a kind and a detail (`error.rs`), never a path outside the pack.
 
-use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use super::error::{SttError, SttErrorKind};
+use super::protocol::{Event, Job, Segment, Word};
+use super::worker::{self, Finished, ListingHung, Outcome};
+use super::{Stt, fake};
+use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
 use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
-use super::protocol::{Event, Job, Segment, Word};
 use crate::packs::{DownloadProgress, UnusableReason};
 use crate::shared::gpu::{Device, GpuDevice};
+use crate::shared::recording::{self, Recordings};
 use crate::shared::runs::CANCELLED_RUN_WAIT;
-use crate::shared::{cpu, disk, power, recording};
-use super::worker::{self, Finished, ListingHung, Outcome};
 use crate::shared::worker::Running;
-use super::{Stt, fake};
-use crate::close_guard::CLOSE_GUARD;
+use crate::shared::{cpu, disk, power};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, DragDropEvent, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Runtime, State};
 
 /// Every command, for `build.rs` and the invoke handler in `lib.rs`. Keep the three lists in step.
 pub const COMMANDS: &[&str] = &[
-  "stt_choose_recording",
   "stt_status",
   "stt_devices",
   "stt_start",
   "stt_cancel",
-  "set_close_guard",
   "stt_download",
   "stt_download_cancel",
   "stt_remove_models",
@@ -199,25 +197,11 @@ fn status_now(stt: &Stt) -> LocalSttStatus {
   }
 }
 
-// ---- The commands ----
+/// Called with the card a run is about to use, once it has its place and its job, and before the models load there. The
+/// app puts here whatever must make way (`lib.rs`: an idle Gemma), and the run waits for it.
+pub struct BeforeCard(pub Box<dyn Fn(&Device) + Send + Sync>);
 
-/// Shows Windows' Open dialog and hands the chosen file to the page (`recording.rs`). Returns its token once WebView2
-/// has taken the file, `None` if the user cancelled, or a `recording` error if the file couldn't be handed over.
-#[tauri::command]
-pub async fn stt_choose_recording<R: Runtime>(
-  window: WebviewWindow<R>,
-  stt: State<'_, Arc<Stt>>,
-) -> Result<Option<String>, SttError> {
-  let path = match recording::picked_for_tests() {
-    Some(path) => Some(path),
-    None => choose(&window).await?,
-  };
-  let Some(path) = path else { return Ok(None) };
-  let path = recording::usable(&path).ok_or_else(|| SttError::new(SttErrorKind::Recording, "not a file"))?;
-  let token = stt.recordings.add(path.clone());
-  handed_over(hand_over(&window, &token, &path, None)?).await?;
-  Ok(Some(token))
-}
+// ---- The commands ----
 
 /// Whether the speech models are there and usable. Hashes them the first time (about a second a gigabyte).
 #[tauri::command]
@@ -262,15 +246,14 @@ pub async fn stt_start(
   device: Option<Device>,
   on_progress: Channel<Progress>,
   stt: State<'_, Arc<Stt>>,
-  llm: State<'_, Arc<crate::llm::commands::Llm>>,
+  recordings: State<'_, Arc<Recordings>>,
+  before_card: State<'_, Arc<BeforeCard>>,
 ) -> Result<LocalSttResult, SttError> {
   let stt = Arc::clone(&stt);
-  let llm = Arc::clone(&llm);
+  let recordings = Arc::clone(&recordings);
+  let before_card = Arc::clone(&before_card);
   tauri::async_runtime::spawn_blocking(move || {
-    let make_way = |device: &Device| {
-      llm.make_way_for(device);
-    };
-    start(&stt, &token, &run_id, device, &on_progress, &make_way)
+    start((&stt, &recordings), &token, &run_id, device, &on_progress, &*before_card.0)
   })
     .await
     .map_err(|e| SttError::new(SttErrorKind::Engine, e.to_string()))?
@@ -281,12 +264,6 @@ pub async fn stt_start(
 #[tauri::command]
 pub fn stt_cancel(run_id: String, stt: State<'_, Arc<Stt>>) {
   stt.cancel_run(&run_id);
-}
-
-/// Whether the page has work running that closing the window would lose (`close_guard.rs`).
-#[tauri::command]
-pub fn set_close_guard(active: bool) {
-  CLOSE_GUARD.set(active);
 }
 
 /// Downloads the speech models this build lists (`download.rs`), sending progress on `on_progress`. It takes nothing
@@ -350,7 +327,7 @@ pub async fn stt_remove_models(stt: State<'_, Arc<Stt>>) -> Result<(), DownloadE
 
 /// `make_way` is told the card the run will use, once it has its place and its job: an idle Gemma there ends.
 fn start(
-  stt: &Stt,
+  (stt, recordings): (&Stt, &Recordings),
   token: &str,
   run_id: &str,
   device: Option<Device>,
@@ -358,7 +335,7 @@ fn start(
   make_way: &dyn Fn(&Device),
 ) -> Result<LocalSttResult, SttError> {
   let held = stt.begin_run(run_id, CANCELLED_RUN_WAIT)?;
-  run(token, device, &held.running, progress, &stt.recordings, &stt.listing_hung, make_way)
+  run(token, device, &held.running, progress, recordings, &stt.listing_hung, make_way)
 }
 
 fn run(
@@ -366,7 +343,7 @@ fn run(
   device: Option<Device>,
   running: &Running,
   progress: &Channel<Progress>,
-  recordings: &recording::Recordings,
+  recordings: &Recordings,
   listing_hung: &AtomicBool,
   make_way: &dyn Fn(&Device),
 ) -> Result<LocalSttResult, SttError> {
@@ -513,95 +490,6 @@ fn run_job(
   let runtime_dir = processor.ok_or_else(|| SttError::new(SttErrorKind::Engine, "the engine's files aren't installed"))?;
   let (outcome, _) = run_job(Job { device: None, runtime_dir, ..job }, None, hung, work)?;
   Ok((outcome, Some(reason)))
-}
-
-// ---- Choosing and dropping the recording ----
-
-#[cfg(windows)]
-async fn choose<R: Runtime>(window: &WebviewWindow<R>) -> Result<Option<PathBuf>, SttError> {
-  let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-  tauri::async_runtime::spawn_blocking(move || recording::native::choose(owner))
-    .await
-    .map_err(|e| SttError::new(SttErrorKind::Recording, e.to_string()))?
-    .map_err(|e| SttError::new(SttErrorKind::Recording, format!("the Open dialog failed: {e}")))
-}
-
-#[cfg(not(windows))]
-async fn choose<R: Runtime>(_window: &WebviewWindow<R>) -> Result<Option<PathBuf>, SttError> {
-  Ok(None)
-}
-
-/// What `handed_over` reports, before the reason.
-const NOT_HANDED_OVER: &str = "couldn't hand the file to the page";
-
-/// Posts the file to the page. `Err` only if the message couldn't be sent to the main thread at all; whether WebView2
-/// took the file comes back on the receiver (`handed_over`).
-#[cfg(windows)]
-fn hand_over<R: Runtime>(
-  window: &WebviewWindow<R>,
-  token: &str,
-  path: &std::path::Path,
-  at: Option<(f64, f64)>,
-) -> Result<recording::Posted, SttError> {
-  recording::native::post_file(window, recording::recording_message(token, at), path)
-    .map_err(|e| SttError::new(SttErrorKind::Recording, format!("{NOT_HANDED_OVER}: {e}")))
-}
-
-#[cfg(not(windows))]
-fn hand_over<R: Runtime>(
-  _window: &WebviewWindow<R>,
-  _token: &str,
-  _path: &std::path::Path,
-  _at: Option<(f64, f64)>,
-) -> Result<recording::Posted, SttError> {
-  let (done, posted) = std::sync::mpsc::sync_channel(1);
-  let _ = done.send(Ok(()));
-  Ok(posted)
-}
-
-/// Waits, on a blocking thread, for WebView2 to take the file `hand_over` posted.
-async fn handed_over(posted: recording::Posted) -> Result<(), SttError> {
-  let fail = |detail: String| SttError::new(SttErrorKind::Recording, format!("{NOT_HANDED_OVER}: {detail}"));
-  tauri::async_runtime::spawn_blocking(move || posted.recv())
-    .await
-    .map_err(|e| fail(e.to_string()))?
-    .unwrap_or_else(|_| Err("the window was gone".to_owned()))
-    .map_err(fail)
-}
-
-/// A file dragged onto the window (`dragDropEnabled: true`, so the page's own drop events don't fire). The page hears
-/// when a drag is over the window, and gets the first dropped file with where it landed, to check it against its zone,
-/// or, if WebView2 wouldn't take the file, a `describe.drop-failed` message saying why.
-pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, stt: &Stt, event: &DragDropEvent) {
-  #[cfg(windows)]
-  {
-    let post = |over: bool| {
-      let _ = recording::native::post(window, recording::drag_message(over));
-    };
-    match event {
-      DragDropEvent::Enter { .. } => post(true),
-      DragDropEvent::Leave => post(false),
-      DragDropEvent::Drop { paths, position } => {
-        post(false);
-        let Some(path) = paths.iter().find_map(|p| recording::usable(p)) else { return };
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let at = (position.x / scale, position.y / scale);
-        let token = stt.recordings.add(path.clone());
-        let Ok(posted) = hand_over(window, &token, &path, Some(at)) else { return };
-        // This is the main thread, which runs the handover; wait for its result elsewhere.
-        let window = window.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-          if let Ok(Err(detail)) = posted.recv() {
-            let detail = format!("{NOT_HANDED_OVER}: {detail}");
-            let _ = recording::native::post(&window, recording::drop_failed_message(at, &detail));
-          }
-        });
-      }
-      _ => {}
-    }
-  }
-  #[cfg(not(windows))]
-  let _ = (window, stt, event);
 }
 
 #[cfg(test)]
@@ -896,41 +784,6 @@ mod tests {
     let error = run_job(card_job(), Some("cpu".into()), &hung, |_| answers.next().unwrap()).unwrap_err();
     assert_eq!(error.kind, SttErrorKind::Engine);
   }
-
-  #[test]
-  fn the_command_list_matches_build_rs() {
-    let build = include_str!("../../build.rs");
-    for command in COMMANDS {
-      assert!(build.contains(&format!("\"{command}\"")), "build.rs doesn't list {command}");
-    }
-    let lib = include_str!("../lib.rs");
-    for command in COMMANDS {
-      assert!(lib.contains(&format!("stt::commands::{command},")), "lib.rs doesn't register {command}");
-    }
-    let capability = include_str!("../../capabilities/default.json");
-    for command in COMMANDS {
-      assert!(capability.contains(&format!("\"allow-{}\"", command.replace('_', "-"))), "not granted: {command}");
-    }
-  }
-
-  #[test]
-  fn choosing_waits_for_webview2_to_take_the_file() {
-    let posted = |result: Option<Result<(), String>>| {
-      let (done, posted) = std::sync::mpsc::sync_channel(1);
-      if let Some(result) = result {
-        done.send(result).unwrap();
-      }
-      posted // `done` is dropped here, as when the closure never ran
-    };
-    let wait = |p| tauri::async_runtime::block_on(handed_over(p));
-    assert_eq!(wait(posted(Some(Ok(())))), Ok(()));
-    let refused = wait(posted(Some(Err("No such interface supported (0x80004002)".into())))).unwrap_err();
-    assert_eq!(refused.kind, SttErrorKind::Recording);
-    assert_eq!(refused.detail, "couldn't hand the file to the page: No such interface supported (0x80004002)");
-    let gone = wait(posted(None)).unwrap_err();
-    assert_eq!(gone.kind, SttErrorKind::Recording);
-    assert_eq!(gone.detail, "couldn't hand the file to the page: the window was gone");
-  }
 }
 
 #[cfg(test)]
@@ -951,7 +804,7 @@ mod exclusion_tests {
     let held = stt.begin_download(Downloading::new(10), Some("d"), NO_WAIT).unwrap();
     assert!(stt.is_busy());
     assert_eq!(stt.begin_download(Downloading::removal(), None, NO_WAIT).unwrap_err().kind, DownloadErrorKind::InUse);
-    assert_eq!(start(&stt, "no-such-token", "r", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Downloading);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "r", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Downloading);
     assert!(matches!(status_now(&stt), LocalSttStatus::Downloading { total_bytes: 10, .. }));
     stt.cancel_any_download();
     assert!(held.state.is_cancelled());
@@ -974,17 +827,17 @@ mod exclusion_tests {
   fn a_cancel_that_arrives_before_its_run_is_kept() {
     let stt = Stt::default();
     stt.cancel_run("a");
-    assert_eq!(start(&stt, "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
     assert!(!stt.is_running());
     // It counts once.
-    assert_eq!(start(&stt, "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "a", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
   }
 
   #[test]
   fn a_cancel_stops_only_the_run_it_names() {
     let stt = Stt::default();
     stt.cancel_run("old");
-    assert_eq!(start(&stt, "no-such-token", "b", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "b", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
 
     let held = stt.begin_run("c", NO_WAIT).unwrap();
     stt.cancel_run("other");
@@ -1001,18 +854,18 @@ mod exclusion_tests {
     for i in 0..=EARLY_CANCELS {
       stt.cancel_run(&format!("r{i}"));
     }
-    assert_eq!(start(&stt, "no-such-token", "r0", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "r0", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Recording);
     let last = format!("r{EARLY_CANCELS}");
-    assert_eq!(start(&stt, "no-such-token", &last, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", &last, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Cancelled);
   }
 
   #[test]
   fn a_run_needs_a_usable_id() {
     let stt = Stt::default();
-    assert_eq!(start(&stt, "no-such-token", "", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
     let long = "x".repeat(65);
     stt.cancel_run(&long);
-    assert_eq!(start(&stt, "no-such-token", &long, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
+    assert_eq!(start((&stt, &Recordings::default()), "no-such-token", &long, None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Engine);
     let refused = stt.begin_download(Downloading::new(10), Some(""), NO_WAIT).unwrap_err();
     assert_eq!(refused.kind, DownloadErrorKind::Offline);
   }

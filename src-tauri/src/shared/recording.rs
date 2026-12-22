@@ -13,13 +13,15 @@
 //! (The other way round, the page posting its File to Rust, doesn't work here: wry's message handler runs first and
 //! fails on every message that isn't a string, which stops WebView2 calling any later handler. Phase 34, step 2.)
 
+use serde::Serialize;
 use serde_json::json;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use tauri::{DragDropEvent, Runtime, State, WebviewWindow};
 
 /// What the page's messages are tagged with.
 pub const RECORDING_KIND: &str = "describe.recording";
@@ -34,6 +36,26 @@ const MAX_KEPT: usize = 8;
 /// Media Foundation reads). Keep the two in step.
 pub const MEDIA_EXTENSIONS: &[&str] =
   &["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "webm", "mp4", "mov", "mkv", "wma", "aiff", "amr"];
+
+/// Its command, for `build.rs` and the invoke handler in `lib.rs`. The page has called it this since Phase 34, though every
+/// provider's recording comes from it.
+pub const COMMANDS: &[&str] = &["stt_choose_recording"];
+
+/// The one kind of failure here, as the page is told it.
+const RECORDING_ERROR: &str = "recording";
+
+/// The recording couldn't be chosen or handed to the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecordingError {
+  pub kind: &'static str,
+  pub detail: String,
+}
+
+impl RecordingError {
+  fn new(detail: impl Into<String>) -> Self {
+    Self { kind: RECORDING_ERROR, detail: detail.into() }
+  }
+}
 
 struct Entry {
   token: String,
@@ -118,8 +140,115 @@ pub fn picked_for_tests() -> Option<PathBuf> {
   std::env::var_os("DESCRIBE_STT_PICK").map(PathBuf::from)
 }
 
+/// Shows Windows' Open dialog and hands the chosen file to the page (`recording.rs`). Returns its token once WebView2
+/// has taken the file, `None` if the user cancelled, or a `recording` error if the file couldn't be handed over.
+#[tauri::command]
+pub async fn stt_choose_recording<R: Runtime>(
+  window: WebviewWindow<R>,
+  recordings: State<'_, Arc<Recordings>>,
+) -> Result<Option<String>, RecordingError> {
+  let path = match picked_for_tests() {
+    Some(path) => Some(path),
+    None => choose(&window).await?,
+  };
+  let Some(path) = path else { return Ok(None) };
+  let path = usable(&path).ok_or_else(|| RecordingError::new("not a file"))?;
+  let token = recordings.add(path.clone());
+  handed_over(hand_over(&window, &token, &path, None)?).await?;
+  Ok(Some(token))
+}
+
+// ---- Choosing and dropping the recording ----
+
 #[cfg(windows)]
-pub mod native {
+async fn choose<R: Runtime>(window: &WebviewWindow<R>) -> Result<Option<PathBuf>, RecordingError> {
+  let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+  tauri::async_runtime::spawn_blocking(move || native::choose(owner))
+    .await
+    .map_err(|e| RecordingError::new(e.to_string()))?
+    .map_err(|e| RecordingError::new(format!("the Open dialog failed: {e}")))
+}
+
+#[cfg(not(windows))]
+async fn choose<R: Runtime>(_window: &WebviewWindow<R>) -> Result<Option<PathBuf>, RecordingError> {
+  Ok(None)
+}
+
+/// What `handed_over` reports, before the reason.
+const NOT_HANDED_OVER: &str = "couldn't hand the file to the page";
+
+/// Posts the file to the page. `Err` only if the message couldn't be sent to the main thread at all; whether WebView2
+/// took the file comes back on the receiver (`handed_over`).
+#[cfg(windows)]
+fn hand_over<R: Runtime>(
+  window: &WebviewWindow<R>,
+  token: &str,
+  path: &Path,
+  at: Option<(f64, f64)>,
+) -> Result<Posted, RecordingError> {
+  native::post_file(window, recording_message(token, at), path)
+    .map_err(|e| RecordingError::new(format!("{NOT_HANDED_OVER}: {e}")))
+}
+
+#[cfg(not(windows))]
+fn hand_over<R: Runtime>(
+  _window: &WebviewWindow<R>,
+  _token: &str,
+  _path: &Path,
+  _at: Option<(f64, f64)>,
+) -> Result<Posted, RecordingError> {
+  let (done, posted) = std::sync::mpsc::sync_channel(1);
+  let _ = done.send(Ok(()));
+  Ok(posted)
+}
+
+/// Waits, on a blocking thread, for WebView2 to take the file `hand_over` posted.
+async fn handed_over(posted: Posted) -> Result<(), RecordingError> {
+  let fail = |detail: String| RecordingError::new(format!("{NOT_HANDED_OVER}: {detail}"));
+  tauri::async_runtime::spawn_blocking(move || posted.recv())
+    .await
+    .map_err(|e| fail(e.to_string()))?
+    .unwrap_or_else(|_| Err("the window was gone".to_owned()))
+    .map_err(fail)
+}
+
+/// A file dragged onto the window (`dragDropEnabled: true`, so the page's own drop events don't fire). The page hears
+/// when a drag is over the window, and gets the first dropped file with where it landed, to check it against its zone,
+/// or, if WebView2 wouldn't take the file, a `describe.drop-failed` message saying why.
+pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, recordings: &Recordings, event: &DragDropEvent) {
+  #[cfg(windows)]
+  {
+    let post = |over: bool| {
+      let _ = native::post(window, drag_message(over));
+    };
+    match event {
+      DragDropEvent::Enter { .. } => post(true),
+      DragDropEvent::Leave => post(false),
+      DragDropEvent::Drop { paths, position } => {
+        post(false);
+        let Some(path) = paths.iter().find_map(|p| usable(p)) else { return };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let at = (position.x / scale, position.y / scale);
+        let token = recordings.add(path.clone());
+        let Ok(posted) = hand_over(window, &token, &path, Some(at)) else { return };
+        // This is the main thread, which runs the handover; wait for its result elsewhere.
+        let window = window.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+          if let Ok(Err(detail)) = posted.recv() {
+            let detail = format!("{NOT_HANDED_OVER}: {detail}");
+            let _ = native::post(&window, drop_failed_message(at, &detail));
+          }
+        });
+      }
+      _ => {}
+    }
+  }
+  #[cfg(not(windows))]
+  let _ = (window, recordings, event);
+}
+
+#[cfg(windows)]
+mod native {
   //! Windows' Open dialog, and WebView2's file handles.
   use super::{MEDIA_EXTENSIONS, Posted};
   use crate::shared::detail::without_path;
@@ -275,5 +404,24 @@ mod tests {
     assert_eq!(serde_json::from_str::<serde_json::Value>(&drag_message(true)).unwrap()["over"], true);
     let failed: serde_json::Value = serde_json::from_str(&drop_failed_message((10.5, 20.0), "why")).unwrap();
     assert_eq!(failed, json!({ "kind": "describe.drop-failed", "x": 10.5, "y": 20.0, "detail": "why" }));
+  }
+
+  #[test]
+  fn choosing_waits_for_webview2_to_take_the_file() {
+    let posted = |result: Option<Result<(), String>>| {
+      let (done, posted) = std::sync::mpsc::sync_channel(1);
+      if let Some(result) = result {
+        done.send(result).unwrap();
+      }
+      posted // `done` is dropped here, as when the closure never ran
+    };
+    let wait = |p| tauri::async_runtime::block_on(handed_over(p));
+    assert_eq!(wait(posted(Some(Ok(())))), Ok(()));
+    let refused = wait(posted(Some(Err("No such interface supported (0x80004002)".into())))).unwrap_err();
+    assert_eq!(refused.kind, RECORDING_ERROR);
+    assert_eq!(refused.detail, "couldn't hand the file to the page: No such interface supported (0x80004002)");
+    let gone = wait(posted(None)).unwrap_err();
+    assert_eq!(gone.kind, RECORDING_ERROR);
+    assert_eq!(gone.detail, "couldn't hand the file to the page: the window was gone");
   }
 }
