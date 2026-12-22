@@ -9,81 +9,14 @@ pub mod fake;
 pub mod nemo;
 pub mod protocol;
 pub mod run;
-pub mod runs;
 pub mod worker;
 
 use crate::shared::recording;
+use crate::shared::runs::{RunHeld, Runs, Slot, is_usable_id};
 use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
 use error::{SttError, SttErrorKind};
-use runs::{RunHeld, Runs};
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-
-/// How many cancels that came before their run or download are remembered. Each names one, and only that one can use
-/// it, so a cancel that comes after its run has ended can't stop the next one.
-pub const EARLY_CANCELS: usize = 8;
-
-/// How long a new run or download waits for a cancelled run to finish ending. Killing the worker and closing its pipes
-/// takes tens of milliseconds, and Start again sits where Cancel was, so a double-click lands in that time.
-pub const CANCELLED_RUN_WAIT: Duration = Duration::from_secs(3);
-
-/// The page names each run and download with a `crypto.randomUUID()`. Anything else isn't one of its ids.
-pub fn is_usable_id(id: &str) -> bool {
-  !id.is_empty() && id.len() <= 64
-}
-
-/// What is going now, if anything, and the cancels that came before what they named. Gemma's download uses one too
-/// (`llm/commands.rs`).
-pub struct Slot<T> {
-  /// The id the page gave it (none for a removal, which can't be cancelled), and the work itself.
-  current: Option<(Option<String>, Arc<T>)>,
-  early_cancels: VecDeque<String>,
-}
-
-impl<T> Default for Slot<T> {
-  fn default() -> Self {
-    Self { current: None, early_cancels: VecDeque::new() }
-  }
-}
-
-impl<T> Slot<T> {
-  pub(crate) fn current(&self) -> Option<&Arc<T>> {
-    self.current.as_ref().map(|(_, work)| work)
-  }
-
-  /// The work going now, if the page gave it this id. Otherwise remembers the id for when its work begins.
-  pub(crate) fn named_or_remember(&mut self, id: &str) -> Option<&Arc<T>> {
-    if !is_usable_id(id) {
-      return None;
-    }
-    if self.current.as_ref().is_some_and(|(named, _)| named.as_deref() == Some(id)) {
-      return self.current();
-    }
-    if self.early_cancels.len() == EARLY_CANCELS {
-      self.early_cancels.pop_front();
-    }
-    self.early_cancels.push_back(id.to_owned());
-    None
-  }
-
-  /// Whether a cancel came for `id` before it began. It counts once.
-  pub(crate) fn take_early_cancel(&mut self, id: &str) -> bool {
-    let at = self.early_cancels.iter().position(|cancelled| cancelled == id);
-    at.and_then(|at| self.early_cancels.remove(at)).is_some()
-  }
-
-  pub(crate) fn hold(&mut self, id: Option<&str>, work: T) -> Arc<T> {
-    let work = Arc::new(work);
-    self.current = Some((id.map(str::to_owned), Arc::clone(&work)));
-    work
-  }
-
-  /// Frees the place, however the work ended.
-  pub(crate) fn release(&mut self) {
-    self.current = None;
-  }
-}
 
 /// What the commands share. One per app, managed by Tauri.
 ///
@@ -114,7 +47,7 @@ impl std::fmt::Debug for DownloadHeld<'_> {
 
 impl Drop for DownloadHeld<'_> {
   fn drop(&mut self) {
-    self.stt.downloads().current = None;
+    self.stt.downloads().release();
   }
 }
 
@@ -191,7 +124,7 @@ impl Stt {
     if runs.current().is_some() {
       return Err(DownloadError::new(DownloadErrorKind::InUse, "a transcription is running"));
     }
-    if downloads.current.is_some() {
+    if downloads.current().is_some() {
       return Err(DownloadError::new(DownloadErrorKind::InUse, "a download or removal is already going"));
     }
     let state = downloads.hold(id, next);

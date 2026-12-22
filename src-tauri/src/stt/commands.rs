@@ -8,10 +8,11 @@ use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
 use super::protocol::{Event, Job, Segment, Word};
 use crate::packs::{DownloadProgress, UnusableReason};
 use crate::shared::gpu::{Device, GpuDevice};
+use crate::shared::runs::CANCELLED_RUN_WAIT;
 use crate::shared::{cpu, disk, power, recording};
 use super::worker::{self, Finished, ListingHung, Outcome};
 use crate::shared::worker::Running;
-use super::{CANCELLED_RUN_WAIT, Stt, fake};
+use super::{Stt, fake};
 use crate::close_guard::CLOSE_GUARD;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -934,7 +935,7 @@ mod tests {
 
 #[cfg(test)]
 mod exclusion_tests {
-  use super::super::EARLY_CANCELS;
+  use crate::shared::runs::EARLY_CANCELS;
   use super::*;
   use std::time::{Duration, Instant};
 

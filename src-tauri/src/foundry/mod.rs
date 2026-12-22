@@ -11,7 +11,7 @@ pub mod uploads;
 
 use crate::stt::error::{SttError, SttErrorKind};
 use crate::shared::power::KeepAwake;
-use crate::stt::runs::{RunHeld, Runs};
+use crate::shared::runs::{RunHeld, Runs};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;

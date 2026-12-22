@@ -384,7 +384,7 @@ mod tests {
     assert!(read_events(&lines, &running, None, |_| {}).is_none());
     assert!(started.elapsed() < Duration::from_secs(5));
     // So Start again finds the place free.
-    assert!(EXIT_WAIT + CANCEL_CHECK < super::super::CANCELLED_RUN_WAIT);
+    assert!(EXIT_WAIT + CANCEL_CHECK < crate::shared::runs::CANCELLED_RUN_WAIT);
   }
 
   #[test]

@@ -1,6 +1,7 @@
 //! What the page is told when something goes wrong: a kind it maps to a message, and a detail for D41's Technical
 //! details. A detail never names a path outside the pack: the recording's path and the user's folders are replaced.
 
+use crate::shared::runs::Refused;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,17 @@ pub struct SttError {
 impl SttError {
   pub fn new(kind: SttErrorKind, detail: impl Into<String>) -> Self {
     Self { kind, detail: detail.into() }
+  }
+}
+
+impl From<Refused> for SttError {
+  fn from(refused: Refused) -> Self {
+    let kind = match refused {
+      Refused::UnusableId => SttErrorKind::Engine,
+      Refused::Cancelled => SttErrorKind::Cancelled,
+      Refused::Busy => SttErrorKind::Busy,
+    };
+    Self::new(kind, refused.to_string())
   }
 }
 

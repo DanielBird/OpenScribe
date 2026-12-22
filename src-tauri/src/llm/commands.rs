@@ -13,7 +13,7 @@ use crate::packs::llm::{self as pack, LlmPackDef};
 use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::{DownloadProgress, UnusableReason};
 use crate::shared::{cpu, disk, power};
-use crate::stt::{Slot, is_usable_id};
+use crate::shared::runs::{Slot, is_usable_id};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};

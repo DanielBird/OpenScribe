@@ -11,4 +11,5 @@ pub mod gpu;
 pub mod mp4;
 pub mod power;
 pub mod recording;
+pub mod runs;
 pub mod worker;
