@@ -198,6 +198,9 @@ test('an invented or unsafely cut quote is marked, with Open and no Copy', async
         '<quote ref="s1/t4">I never charge them at all</quote>',
         // Its words are in the turn, but a part of two words is too short to keep (D44).
         '<quote ref="s1/t2">I put … every evening</quote>',
+        // An invented quote is marked, however its tag is written.
+        '<quote ref="s1/t4" speaker="Anna">I gave up on them</quote>',
+        '<quote>They never fit me</quote>',
         'Text that looks like <b>HTML</b> stays text.',
       ].join('\n'),
     ),
@@ -207,7 +210,7 @@ test('an invented or unsafely cut quote is marked, with Open and no Copy', async
   await ask(page, 'Quotes about charging?');
   const answer = answers(page).first();
   const cards = answer.locator('.quote-card');
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(6);
   // No Copy; Open, to check them against their turns.
   const buttons = (card: Locator) =>
     card.getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
@@ -216,6 +219,11 @@ test('an invented or unsafely cut quote is marked, with Open and no Copy', async
   await expect(cards.nth(3)).toContainText('Left-out words may change the meaning');
   await expect(cards.nth(3).locator('blockquote')).toHaveText('“I put … every evening”');
   expect(await buttons(cards.nth(3))).toEqual(['Open in transcript: I put … every evening']);
+  await expect(cards.nth(4)).toContainText('Not found in the transcript');
+  expect(await buttons(cards.nth(4))).toEqual(['Open in transcript: I gave up on them']);
+  await expect(cards.nth(5)).toContainText('Not found in the transcript');
+  expect(await buttons(cards.nth(5))).toEqual([]);
+  await expect(answer).not.toContainText('<quote');
   await expect(answer).toContainText('Text that looks like <b>HTML</b> stays text.');
   await expect(answer.locator('b')).toHaveCount(0);
   await expect(answer.getByRole('button', { name: 'Copy all quotes' })).toHaveCount(0);

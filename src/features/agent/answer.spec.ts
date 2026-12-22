@@ -3,8 +3,12 @@ import { makeAgentCorpus } from '../../testing/agentCorpus';
 import { parseAnswer, type AnswerBlock } from './answer';
 
 const corpus = makeAgentCorpus();
-const parse = (text: string, streaming = false) => parseAnswer(text, corpus, { streaming });
+const parse = (text: string, unfinished = false) => parseAnswer(text, corpus, { unfinished });
 const text = (t: string) => ({ kind: 'text', text: t });
+const paragraph = (t: string) => ({ kind: 'paragraph', inlines: [text(t)] });
+/** A quote block with these words, verified or not. */
+const quoted = (modelText: string, status = 'verified') =>
+  expect.objectContaining({ kind: 'quote', modelText, check: expect.objectContaining({ status }) });
 const item = (t: string) => ({ inlines: [text(t)], lists: [] });
 
 describe('parseAnswer', () => {
@@ -52,14 +56,14 @@ describe('parseAnswer', () => {
 
   it('keeps HTML-like text as text', () => {
     const blocks = parse(
-      '<script>alert(1)</script> <b>bold</b> <img src=x onerror=alert(1)>\n<quote>no ref</quote>',
+      '<script>alert(1)</script> <b>bold</b> <img src=x onerror=alert(1)>\n<quoted>a</quoted> <blockquote>b</blockquote>',
     );
     expect(blocks).toEqual([
       {
         kind: 'paragraph',
         inlines: [
           text(
-            '<script>alert(1)</script> <b>bold</b> <img src=x onerror=alert(1)> <quote>no ref</quote>',
+            '<script>alert(1)</script> <b>bold</b> <img src=x onerror=alert(1)> <quoted>a</quoted> <blockquote>b</blockquote>',
           ),
         ],
       },
@@ -146,9 +150,90 @@ describe('parseAnswer', () => {
       'quote',
       'paragraph',
     ]);
-    // Without streaming, the unfinished tag is text.
-    expect(parse('A.\n<quote ref="s1/t4">Every')).toEqual([
-      { kind: 'paragraph', inlines: [text('A. <quote ref="s1/t4">Every')] },
-    ]);
+  });
+
+  // Audit of 21 December 2026, BUG-5: words in a quote tag are checked, or held back, but never plain text.
+  describe('unusual quote tags', () => {
+    it.each([
+      ['another attribute', '<quote ref="s1/t4" speaker="Mary">Every night.</quote>'],
+      ['another attribute first', '<quote speaker="Mary" ref="s1/t4">Every night.</quote>'],
+      ['no quotation marks', '<quote ref=s1/t4>Every night.</quote>'],
+      ['curly quotation marks', '<quote ref=“s1/t4”>Every night.</quote>'],
+      ['single quotation marks', "<QUOTE\nref = 's1/t4' >Every night.</QUOTE >"],
+    ])('checks a quote whose tag has %s', (_, tag) => {
+      const expected = [paragraph('A.'), quoted('Every night.'), paragraph('B.')];
+      expect(parse(`A.\n${tag}\nB.`)).toEqual(expected);
+      expect(parse(`A.\n${tag}\nB.`, true)).toEqual(expected);
+      expect(parse(tag.replace('Every night.', 'Never at all.'))).toEqual([
+        quoted('Never at all.', 'not_found'),
+      ]);
+    });
+
+    it.each(['<quote>Every night.</quote>', '<quote data-ref="s1/t4">Every night.</quote>'])(
+      'marks a quote without a ref: %s',
+      (tag) => {
+        expect(parse(tag)).toEqual([quoted('Every night.', 'not_found')]);
+      },
+    );
+
+    it('ends a quote that is never closed at the end of its line', () => {
+      const answer = 'A.\n<quote ref="s1/t4">Every night.\nB.\n\nC.';
+      const expected = [paragraph('A.'), quoted('Every night.'), paragraph('B.'), paragraph('C.')];
+      expect(parse(answer)).toEqual(expected);
+      // The blank line says that it isn't still being written.
+      expect(parse(answer, true)).toEqual(expected);
+      expect(parse('<quote ref="s1/t4">\nEvery night.\nB.')).toEqual([
+        quoted('Every night.'),
+        paragraph('B.'),
+      ]);
+    });
+
+    it('ends a quote that is never closed at the next quote', () => {
+      const answer = '<quote ref="s1/t4">Every night.\n<quote ref="s1/t3">Every night?</quote>\nB.';
+      const expected = [quoted('Every night.'), quoted('Every night?'), paragraph('B.')];
+      expect(parse(answer)).toEqual(expected);
+      expect(parse(answer, true)).toEqual(expected);
+    });
+
+    it('marks the rest of the line when the opening tag has no end', () => {
+      expect(parse('A.\n<quote ref="s1/t4" Every night.\n\nB.')).toEqual([
+        paragraph('A.'),
+        quoted('ref="s1/t4" Every night.', 'not_found'),
+        paragraph('B.'),
+      ]);
+    });
+
+    it('checks a quote that a finished answer ends in', () => {
+      expect(parse('A.\n<quote ref="s1/t4">Every night')).toEqual([
+        paragraph('A.'),
+        quoted('Every night'),
+      ]);
+    });
+
+    it('shows no card for a tag without words', () => {
+      expect(parse('A.\n<quote ref="s1/t4"></quote>\nB.\n<quote')).toEqual([
+        paragraph('A.'),
+        paragraph('B.'),
+      ]);
+    });
+
+    it('never shows a tag as text, wherever the answer is cut off', () => {
+      const answer = [
+        'A.',
+        '<quote ref="s1/t4" speaker="Mary">Every night.</quote>',
+        'B <quote>no ref</quote> C.',
+        '<quote ref="s1/t4">Never closed.',
+        '',
+        'D.',
+        '<quote ref="s1/t4">Nor this.',
+        '<quote ref="s1/t3">Every night?</quote>',
+        'E.',
+      ].join('\n');
+      for (let length = 0; length <= answer.length; length++) {
+        const shown = parse(answer.slice(0, length), true).filter((b) => b.kind !== 'quote');
+        expect(JSON.stringify(shown)).not.toMatch(/<|>|ref=|Never closed|Nor this/);
+      }
+      expect(parse(answer).filter((b) => b.kind === 'quote')).toHaveLength(5);
+    });
   });
 });

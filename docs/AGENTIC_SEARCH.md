@@ -133,7 +133,9 @@ Every request has the same order, with what changes least first, so the provider
    s3 · 2026-09-03 · ? · French, not translated yet · P03 interview.m4a (no summary yet)
    ```
 
-   A session without a summary still gets a card, and it can still be searched and read.
+   A session without a summary still gets a card, and it can still be searched and read. When the transcript has changed
+   since the summary was made, the card's first line ends with `(summary out of date: the transcript has changed since)`
+   (D82).
 4. **The conversation:** the earlier questions and their finished answers as text (D47), then this question with
    the model's replies, their tool calls (and thinking, kept exactly as received) and the tool results. Every request
    of the loop sends it again, and caching keeps that cheap. The next question starts again from the text, so the
@@ -269,8 +271,12 @@ The full summaries of up to **10** sessions per call.
 
 For each session: its title and language, then the synopsis, the overview, the respondents with their attributes,
 the finding for each of the brief's research questions, and the themes. Findings and themes carry their turn refs,
-and the quotes under them were already checked against the transcript when the summary was made. A session without
+and the quotes under them were checked against the transcript when the summary was made. A session without
 a summary says "No summary yet. Search or read its transcript instead."
+
+If the transcript has changed since then (its text, its speakers' names or its English), the line under the title says so:
+"Out of date: the transcript has changed since this summary was made. Its findings and quotes may no longer hold, so check
+them in the transcript." (D82). A change to the brief alone isn't mentioned.
 
 Summaries are cheap to read and good for an overview, but they are not evidence on their own: the instructions tell
 the model to go to the transcripts for that.
@@ -409,7 +415,12 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
 - **Markdown subset:** paragraphs, headings, one-level bulleted or numbered lists, `**bold**`, `*italic*` and
   `_italic_`. Anything else is plain text.
 - **Quotes:** each `<quote ref="…">…</quote>` becomes a quote block of its own, even in the middle of a paragraph.
-  While the answer streams, an unfinished quote tag is held back until it closes.
+  Words in a quote tag are never shown as plain text, however the tag is written (`quoteTags`):
+  - Attributes other than `ref` are ignored. Without a readable `ref`, the quote is marked "Not found in the transcript".
+  - A tag that is never closed ends at the next `<quote`, or else at the end of its line. Its words are checked as usual.
+  - While the answer streams, a quote tag still open at the end is held back until it closes, or until a blank line shows
+    that it won't. The same goes for an answer that was stopped or cut off at a limit, also when its chat is opened again:
+    the last word may be half a word.
 - **The quote check** (`checkQuote` in [quoteCheck.ts](../src/domain/corpus/quoteCheck.ts)): quotation marks and
   ellipses at either end are dropped, the rest is split at ellipses (`…`, `...`, `[…]`, `(…)`), and each part,
   normalised as for search, must be a run of consecutive words in the ref's turn, in order. It is checked against

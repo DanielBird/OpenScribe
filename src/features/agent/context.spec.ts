@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_BRIEF } from '../../domain/project';
-import { agentSessions, agentSummaries, makeAgentCorpus } from '../../testing/agentCorpus';
+import {
+  agentSessions,
+  agentSummaries,
+  makeAgentCorpus,
+  makeOutdatedAgentCorpus,
+} from '../../testing/agentCorpus';
 import { renderContext } from './context';
 import { createCorpusReader } from './corpus';
 
@@ -31,6 +36,14 @@ describe('renderContext', () => {
         '  Synopsis: A short session about charging hearing aids at home.',
         's3 · 2026-09-03 · ? · French, not translated yet · P03 interview.m4a (no summary yet)',
       ].join('\n'),
+    );
+  });
+
+  it('marks only the card whose transcript changed after its summary was made', () => {
+    const current = renderContext('P', BRIEF, makeAgentCorpus());
+    const title = 'P01 – kitchen interview, Leeds';
+    expect(renderContext('P', BRIEF, makeOutdatedAgentCorpus())).toBe(
+      current.replace(title, `${title} (summary out of date: the transcript has changed since)`),
     );
   });
 

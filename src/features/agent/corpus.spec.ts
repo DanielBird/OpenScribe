@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseQuery, type Query } from '../../domain/corpus/query';
-import { agentSessions, agentSummaries } from '../../testing/agentCorpus';
-import { makeAgentCorpus } from '../../testing/agentCorpus';
+import {
+  agentSessions,
+  agentSummaries,
+  makeAgentCorpus,
+  makeOutdatedAgentCorpus,
+} from '../../testing/agentCorpus';
 import { createCorpusReader } from './corpus';
 
 describe('createCorpusReader', () => {
@@ -31,6 +35,13 @@ describe('createCorpusReader', () => {
       ['s5', sessions[1]!.sessionId],
     ]);
     expect(corpus.byKey('s4')?.text.sessionId).toBe(english!.sessionId);
+  });
+
+  it('says which summaries are older than their transcript', () => {
+    const outdated = (corpus: ReturnType<typeof makeAgentCorpus>) =>
+      corpus.sessions.map((s) => s.summaryOutdated);
+    expect(outdated(makeAgentCorpus())).toEqual([false, false, false]);
+    expect(outdated(makeOutdatedAgentCorpus())).toEqual([true, false, false]);
   });
 
   it('searches the prepared sessions', () => {

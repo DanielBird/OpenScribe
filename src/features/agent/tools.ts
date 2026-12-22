@@ -213,6 +213,10 @@ const turnRefs = (key: string, turnIds: readonly string[]) =>
 const quoteLines = (key: string, quotes: readonly SummaryQuote[], indent: string) =>
   quotes.map((q) => `${indent}- ${key}/${q.turnId} "${oneLine(q.text)}"`);
 
+/** Under the title of a summary whose transcript has changed since, before anything the model could rely on (D82). */
+const SUMMARY_OUTDATED =
+  'Out of date: the transcript has changed since this summary was made. Its findings and quotes may no longer hold, so check them in the transcript.';
+
 function summaryText(session: CorpusSession): string {
   const { key, summary } = session;
   const head = `${key} · ${oneLine(session.title)} · ${sessionLanguage(session.text)}`;
@@ -220,6 +224,7 @@ function summaryText(session: CorpusSession): string {
 
   const lines = [
     head,
+    ...(session.summaryOutdated ? [SUMMARY_OUTDATED] : []),
     `Synopsis: ${oneLine(summary.synopsis)}`,
     `Overview: ${oneLine(summary.overview)}`,
   ];
@@ -254,7 +259,7 @@ function summaryText(session: CorpusSession): string {
 function summariesTool(corpus: CorpusReader, budget: AgentBudget): AgentTool {
   return defineTool({
     name: 'get_summaries',
-    description: `The full summaries of up to ${AGENT_LIMITS.summariesPerCall} sessions: overview, respondents, findings per research question, and themes, each with quotes already checked against the transcript. This counts against your summary budget.`,
+    description: `The full summaries of up to ${AGENT_LIMITS.summariesPerCall} sessions: overview, respondents, findings per research question, and themes, each with quotes checked against the transcript when the summary was made. This counts against your summary budget.`,
     input: SummariesInput,
     async run(input): Promise<ToolResult> {
       const keys = [...new Set(input.sessions.map((k) => k.trim().toLowerCase()))];

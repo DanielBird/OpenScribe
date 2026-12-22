@@ -12,7 +12,7 @@ import {
   type ChatFileQuestion,
 } from '../domain/chat';
 import { EMPTY_BRIEF } from '../domain/project';
-import type { SessionSummary, SessionSummaryFile } from '../domain/summary';
+import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer, recheckQuotes, type AnswerBlock } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
 import { compactChat, compactedHistory } from '../features/agent/compact';
@@ -326,10 +326,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** The sessions' summaries as they are now, by session id. */
-  function currentSummaries(): Map<string, SessionSummary> {
-    return new Map(
-      project.sessions.flatMap((s) => (s.summary ? [[s.sessionId, s.summary.summary]] : [])),
-    );
+  function currentSummaries(): Map<string, SessionSummaryFile> {
+    return new Map(project.sessions.flatMap((s) => (s.summary ? [[s.sessionId, s.summary]] : [])));
   }
 
   /** `fixedKeys`: an opened chat's session keys, which its answers' quote refs use. */
@@ -533,7 +531,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!isCurrent() || last.value?.id !== answerId) return;
       replaceLast({
         text: draft,
-        blocks: parseAnswer(draft, quotes(), { streaming: true }),
+        blocks: parseAnswer(draft, quotes(), { unfinished: true }),
         activity,
         usage,
       });
@@ -546,7 +544,7 @@ export const useChatStore = defineStore('chat', () => {
       frame = null;
       replaceLast({
         text: draft,
-        blocks: parseAnswer(draft, quotes(), { streaming: true }),
+        blocks: parseAnswer(draft, quotes(), { unfinished: true }),
         activity,
         usage,
         costUsd: estimateCostUsd(frozenModel, usage),
@@ -813,7 +811,7 @@ export const useChatStore = defineStore('chat', () => {
             role: 'assistant',
             id: m.id,
             text: m.text,
-            blocks: parseAnswer(m.text, opened.corpus),
+            blocks: parseAnswer(m.text, opened.corpus, { unfinished: m.status !== 'done' }),
             activity: m.activity,
             usage: NO_USAGE,
             costUsd: m.costUsd,

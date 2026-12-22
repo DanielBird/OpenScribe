@@ -10,7 +10,7 @@ details in BUG-1, BUG-3, BUG-5, BUG-7, DES-1, DES-3 and DES-5. The uncommitted c
 the findings. Of the files cited here they touch only `stores/project.ts`, where line 280 is now 284 and line 1134 is
 now 1173.
 
-**Fixed on 22 December 2026:** BUG-1 to BUG-4, DES-1 and DES-2, with regression tests. Their entries describe the code
+**Fixed on 22 December 2026:** BUG-1 to BUG-5 and DES-1 to DES-3, with regression tests. Their entries describe the code
 before the fix. The other findings are open.
 
 The desktop runtime was audited separately the same day: [AUDIT-2026-12-21.md](AUDIT-2026-12-21.md). Both files number
@@ -51,12 +51,12 @@ in git at `86ddbe4`):
 | BUG-2 | Medium · **Fixed** | Quote check | An exact quote is rejected when the transcript itself has an ellipsis |
 | BUG-3 | Medium · **Fixed** | Chat | An open chat verifies quotes against the transcript as it was, and doesn't say that it changed |
 | BUG-4 | Medium · **Fixed** | Search tool | `sessions: []` searches nothing and reports "No hits" |
-| BUG-5 | Medium | Answers | A quote in an unfinished or unusual tag is shown unchecked and unmarked |
+| BUG-5 | Medium · **Fixed** | Answers | A quote in an unfinished or unusual tag is shown unchecked and unmarked |
 | BUG-6 | Low | Search | `-word` doesn't leave out a turn whose other language version lacks the word |
 | BUG-7 | Low | Read tool | `before` and `after` are ignored without `around`, so a short read can become a whole session |
 | DES-1 | Medium · **Fixed** | Search tool | "No hits" doesn't say that text without English wasn't searched |
 | DES-2 | Medium · **Fixed** | Search tool | The agent can't page past a session's first five hits |
-| DES-3 | Medium | Summaries | The agent isn't told that a summary is out of date |
+| DES-3 | Medium · **Fixed** | Summaries | The agent isn't told that a summary is out of date |
 | DES-4 | Low | Architecture | The chat store has too many responsibilities |
 | DES-5 | Low | Architecture | Finding and checking a quote is written three times |
 
@@ -144,6 +144,8 @@ genuine (T13).
 
 #### BUG-5 — Some quotes are shown without a check or a mark (Medium)
 
+- **Fixed (22 December 2026):** every `<quote` tag becomes a checked quote, whatever its attributes and whether or not it is
+  closed. In a stopped or cut-off answer, a tag still open at the end is held back, also when the chat is opened again.
 - **Where:** [answer.ts:26](../src/features/agent/answer.ts#L26) (`QUOTE`), [ask.ts:55](../src/features/agent/ask.ts#L55)
   and [chat.ts:772](../src/stores/chat.ts#L772) (`open`).
 - **What:** only a closed tag whose one attribute is `ref` becomes a quote. Anything else stays ordinary text:
@@ -212,6 +214,8 @@ genuine (T13).
 
 #### DES-3 — The agent isn't told that a summary is out of date (Medium)
 
+- **Fixed (22 December 2026; DECISIONS.md D82):** the card and `get_summaries` say when the transcript has changed since the
+  summary was made, and the tool's description says when its quotes were checked.
 - **Where:** [corpus.ts:14](../src/features/agent/corpus.ts#L14) (`CorpusSession`) and
   [tools.ts:201](../src/features/agent/tools.ts#L201).
 - **What:** the project store works out that a summary is `stale`

@@ -17,7 +17,11 @@ function card(session: CorpusSession): string[] {
   ].join(' · ');
   if (!summary) return [`${head} (no summary yet)`];
 
-  const lines = [head];
+  const lines = [
+    session.summaryOutdated
+      ? `${head} (summary out of date: the transcript has changed since)`
+      : head,
+  ];
   const respondents = summary.respondents.map((r) => {
     const attributes = r.attributes.map((a) => `${oneLine(a.field)}: ${oneLine(a.value)}`);
     return attributes.length ? `${oneLine(r.label)} (${attributes.join('; ')})` : oneLine(r.label);

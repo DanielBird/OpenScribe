@@ -1711,3 +1711,16 @@ summarise them.
   - The tool's description changed, so every cached prefix was invalidated once.
   - The researchers' search box is unchanged: it searches both languages and has **Show all**.
   - Whether the models page well isn't measured yet. It belongs with live checks A1 and A2.
+
+### D82 — The agent is told when a summary is older than its transcript (2026-12-22; search audit DES-3)
+- **Decision:** the session's card, and its summary in `get_summaries`, say when the transcript has changed since the summary
+  was made. The corpus reader compares the summary's `transcriptHash` with that of the text the agent reads.
+- **Why:** the agent could repeat a finding that the transcript no longer supports. Its quotes are checked again, but its own
+  sentences aren't.
+- **Consequences:**
+  - The project's `stale` status isn't used: it also covers a changed brief, which doesn't put the findings in doubt.
+  - A renamed speaker or a new translation marks the summary too, as in the app.
+  - Dismissing the notice in Analyse (D73) doesn't change what the agent is told.
+  - `get_summaries` no longer says that its quotes are "already checked", but that they were checked when the summary was
+    made. Its description changed, so every cached prefix was invalidated once.
+  - Whether the models act on the mark isn't measured yet. It belongs with live checks A1 and A2.

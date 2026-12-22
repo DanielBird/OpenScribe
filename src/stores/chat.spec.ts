@@ -291,7 +291,7 @@ describe('chat store', () => {
     expect(answer(chat).blocks).toEqual([
       { kind: 'paragraph', inlines: [{ kind: 'text', text: 'One two three.' }] },
     ]);
-    const streamed = vi.mocked(parseAnswer).mock.calls.filter((c) => c[2]?.streaming);
+    const streamed = vi.mocked(parseAnswer).mock.calls.filter((c) => c[2]?.unfinished);
     expect(streamed).toHaveLength(1);
     expect(chat.running).toBe(true);
 
@@ -417,6 +417,27 @@ describe('chat store', () => {
     expect(requests[1]!.conversation).toBeNull();
     expect(requests[1]!.context).toContain('Sessions (3)');
     expect(chat.model).toBe('claude-opus-5-5');
+  });
+
+  it('tells the agent that a summary is older than its transcript, but not that the brief changed', async () => {
+    const { project, one, two } = seedProject();
+    const made = '2026-10-02T00:00:00.000Z';
+    project.sessions = [
+      makeProjectSession(one, [], {
+        file: { ...summaryFile(one, made), transcriptHash: 'older text' },
+        status: 'stale',
+      }),
+      makeProjectSession(two, [], {
+        file: { ...summaryFile(two, made), briefHash: 'older brief' },
+        status: 'stale',
+      }),
+    ];
+    const { requests } = fakeAgent([answers('First.')]);
+    await useChatStore().ask('One');
+    const marked = requests[0]!.context
+      .split('\n')
+      .filter((line) => line.includes('summary out of date'));
+    expect(marked).toEqual([expect.stringMatching(/^s1 · /)]);
   });
 
   it('counts sessions added or summarised since the chat started', async () => {
@@ -1052,6 +1073,38 @@ describe('saved chats (D29)', () => {
       ['user', 'Three'],
       ['assistant', 'Half'],
     ]);
+  });
+
+  it('shows an answer that was cut off in a quote as it was when its chat is opened again', async () => {
+    seedProject();
+    const saves = folderSaves();
+    // An unusual tag before it doesn't hide what follows.
+    const cutOff = [
+      'By the bed.',
+      '<quote ref="s1/t2" speaker="Anna">I put them on the charger by the bed.</quote>',
+      'Every night.',
+      '<quote ref="s1/t2">I put them on the char',
+    ].join('\n');
+    fakeAgent([answers(cutOff, { stopped: 'limit' }), hangs(cutOff)]);
+    const chat = useChatStore();
+    await chat.ask('One');
+    const asking = chat.ask('Two');
+    await Promise.resolve();
+    chat.stop();
+    await asking;
+    await vi.waitFor(() => expect(saves).toHaveLength(2));
+
+    const blocks = () => chat.messages.flatMap((m) => (m.role === 'assistant' ? [m.blocks] : []));
+    const live = blocks();
+    for (const shown of live) {
+      expect(shown.map((b) => b.kind)).toEqual(['paragraph', 'quote', 'paragraph']);
+      expect(shown[1]).toMatchObject({ check: { status: 'verified' } });
+    }
+
+    const { file } = saves[1]!;
+    chat.newChat();
+    chat.open({ file, name: 'saved.chat.json', stat: { size: 9, lastModified: 9 } });
+    expect(blocks()).toEqual(live);
   });
 
   it('shows and saves the text of a request sent again once, when Stop ends it', async () => {

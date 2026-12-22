@@ -52,7 +52,7 @@ export async function askProject(opts: AskOptions): Promise<AskResult> {
   });
   return {
     text: result.text,
-    blocks: parseAnswer(result.text, opts.corpus),
+    blocks: parseAnswer(result.text, opts.corpus, { unfinished: result.stopped === 'limit' }),
     conversation: result.conversation,
     usage: result.usage,
     activity,

@@ -9,13 +9,18 @@ import {
   type SearchResult,
 } from '../../domain/corpus/search';
 import type { SessionText } from '../../domain/corpus/sessionText';
-import type { SessionSummary } from '../../domain/summary';
+import type { SessionSummary, SessionSummaryFile } from '../../domain/summary';
+
+/** A session's summary, and the hash of the transcript it was made from. */
+export type SummarySource = Pick<SessionSummaryFile, 'summary' | 'transcriptHash'>;
 
 export interface CorpusSession {
   key: string; // 's1'…'sN'
   title: string; // the summary's title, or the recording's file name
   text: SessionText;
   summary: SessionSummary | null;
+  /** The transcript has changed since the summary was made, so its findings may no longer hold (D82). */
+  summaryOutdated: boolean;
 }
 
 export interface CorpusReader {
@@ -32,18 +37,20 @@ export interface CorpusReader {
  */
 export function createCorpusReader(
   texts: readonly SessionText[],
-  summaries: ReadonlyMap<string, SessionSummary>,
+  summaries: ReadonlyMap<string, SummarySource>,
   fixedKeys: Readonly<Record<string, string>> = {},
 ): CorpusReader {
   const keys = assignSessionKeys(texts, fixedKeys);
   const sessions = texts
     .map((text): CorpusSession => {
-      const summary = summaries.get(text.sessionId) ?? null;
+      const source = summaries.get(text.sessionId);
+      const summary = source?.summary ?? null;
       return {
         key: keys.get(text.sessionId) ?? '',
         title: summary?.title.trim() || text.recordingName,
         text,
         summary,
+        summaryOutdated: source !== undefined && source.transcriptHash !== text.transcriptHash,
       };
     })
     .sort((a, b) => Number(a.key.slice(1)) - Number(b.key.slice(1)));

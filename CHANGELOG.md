@@ -113,8 +113,12 @@ The HTML file keeps keys as before.
     transcripts were changed or removed since it started.
   - If a session was missing when you went on with a saved chat, a quote from it could later be shown as another
     session's.
+  - A quote that the model marked up in an unusual way, or that was cut off, could be shown as ordinary text, without being
+    checked. It could also hide the rest of the answer while it was being written.
 - **Quotes in chats and summaries** were marked "Left-out words may change the meaning", or left out of a summary, when the
   transcript itself has an ellipsis, as in "Well... I don't use them". They are now accepted.
+- **Out-of-date summaries in chats:** the model wasn't told when a transcript had changed since its summary was made, so it
+  could repeat old findings. It is now told to check them in the transcript.
 - **Searches in chats:**
   - An answer could say that nobody mentioned something when some sessions hadn't been searched, because they weren't
     translated yet. The model is now told which ones, and how to search them.

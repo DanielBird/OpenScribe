@@ -4,7 +4,7 @@
 //   s3  French, not translated, no summary: "P03 interview.m4a"
 import type { SessionText } from '../domain/corpus/sessionText';
 import type { SessionSummary } from '../domain/summary';
-import { createCorpusReader } from '../features/agent/corpus';
+import { createCorpusReader, type SummarySource } from '../features/agent/corpus';
 import { makeSessionText } from './projectSessions';
 import { makeSummaryReply } from './summary';
 
@@ -65,40 +65,51 @@ export function agentSessions(): SessionText[] {
   return [french, german, english];
 }
 
-export function agentSummaries(sessions: readonly SessionText[]): Map<string, SessionSummary> {
+/** The summaries by session id, each made from its session's text as it is. */
+export function agentSummaries(sessions: readonly SessionText[]): Map<string, SummarySource> {
   const [, german, english] = sessions;
+  const madeFrom = (text: SessionText, summary: SessionSummary): SummarySource => ({
+    summary,
+    transcriptHash: text.transcriptHash,
+  });
   return new Map([
     [
       english!.sessionId,
-      makeSummaryReply(english!, {
-        title: 'P01 – kitchen interview, Leeds',
-        synopsis: 'Mary charges her hearing aids\nevery night by the bed.',
-        respondents: [
-          {
-            speakerId: 'speaker_1',
-            label: 'Mary',
-            attributes: [
-              { field: 'Age', value: '71', turnIds: ['t2'] },
-              { field: 'Hearing aids used', value: '2 years', turnIds: [] },
-            ],
-          },
-        ],
-      }),
+      madeFrom(
+        english!,
+        makeSummaryReply(english!, {
+          title: 'P01 – kitchen interview, Leeds',
+          synopsis: 'Mary charges her hearing aids\nevery night by the bed.',
+          respondents: [
+            {
+              speakerId: 'speaker_1',
+              label: 'Mary',
+              attributes: [
+                { field: 'Age', value: '71', turnIds: ['t2'] },
+                { field: 'Hearing aids used', value: '2 years', turnIds: [] },
+              ],
+            },
+          ],
+        }),
+      ),
     ],
     [
       german!.sessionId,
-      makeSummaryReply(german!, {
-        title: 'P02 – home visit, Hamburg',
-        themes: [
-          {
-            name: 'Charging  routines',
-            description: 'Evening charging.',
-            turnIds: ['t2'],
-            isNew: false,
-            quotes: [],
-          },
-        ],
-      }),
+      madeFrom(
+        german!,
+        makeSummaryReply(german!, {
+          title: 'P02 – home visit, Hamburg',
+          themes: [
+            {
+              name: 'Charging  routines',
+              description: 'Evening charging.',
+              turnIds: ['t2'],
+              isNew: false,
+              quotes: [],
+            },
+          ],
+        }),
+      ),
     ],
   ]);
 }
@@ -106,4 +117,14 @@ export function agentSummaries(sessions: readonly SessionText[]): Map<string, Se
 export function makeAgentCorpus() {
   const sessions = agentSessions();
   return createCorpusReader(sessions, agentSummaries(sessions));
+}
+
+/** `makeAgentCorpus()`, with the transcript of `s1` changed since its summary was made. */
+export function makeOutdatedAgentCorpus() {
+  const [french, german, english] = agentSessions();
+  const summaries = agentSummaries([french!, german!, english!]);
+  return createCorpusReader(
+    [french!, german!, { ...english!, transcriptHash: 'edited' }],
+    summaries,
+  );
 }

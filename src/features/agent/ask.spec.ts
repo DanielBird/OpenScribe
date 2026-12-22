@@ -102,6 +102,24 @@ describe('askProject', () => {
     });
   });
 
+  it('holds back a quote that the limit cut off, and checks one that a finished answer ends in', async () => {
+    const run = (stopped: AgentRunResult['stopped']) =>
+      ask({
+        ...fakeProvider(1).provider,
+        run: async () => ({
+          text: 'By the bed.\n<quote ref="s1/t2">I put them on the charger',
+          conversation: {} as AgentRunResult['conversation'],
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          stopped,
+        }),
+      });
+    expect((await run('limit')).blocks.map((b) => b.kind)).toEqual(['paragraph']);
+    expect((await run('done')).blocks).toMatchObject([
+      { kind: 'paragraph' },
+      { kind: 'quote', check: { status: 'verified' } },
+    ]);
+  });
+
   it('runs with the effort and the budgets it is given (D48)', async () => {
     const { provider, requests, results } = fakeProvider(1);
     await askProject({
@@ -211,6 +229,6 @@ describe('askProject', () => {
     const { tools, system } = requests[0]!.body;
     // Every cached request starts with these bytes, so any change invalidates every cached prefix. Change the hash
     // only when the tools or the instructions are meant to change (AGENTIC_SEARCH.md, "Changing it").
-    expect(hashText(JSON.stringify([tools, (system as unknown[])[0]]))).toBe('14e04330d55057');
+    expect(hashText(JSON.stringify([tools, (system as unknown[])[0]]))).toBe('0c01051d700668');
   });
 });

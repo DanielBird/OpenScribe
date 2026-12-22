@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionText } from '../../domain/corpus/sessionText';
 import type { AgentTool } from '../../providers/llm/types';
-import { makeAgentCorpus } from '../../testing/agentCorpus';
+import { makeAgentCorpus, makeOutdatedAgentCorpus } from '../../testing/agentCorpus';
 import { makeSessionText } from '../../testing/projectSessions';
 import { createCorpusReader } from './corpus';
 import { AGENT_LIMITS, agentBudgetLimits, DEFAULT_AGENT_LIMITS, estimateTokens } from './limits';
@@ -269,6 +269,19 @@ describe('createAgentTools', () => {
       );
       expect(second).toBe(
         's3 · P03 interview.m4a · French, not translated yet\nNo summary yet. Search or read its transcript instead.',
+      );
+    });
+
+    it('says first that a summary is older than its transcript', async () => {
+      const input = { sessions: ['s1', 's2'] };
+      const current = (await tools().call('get_summaries', input)).content;
+      expect(current).not.toContain('Out of date');
+      const head = 's1 · P01 – kitchen interview, Leeds · English\n';
+      expect((await tools(makeOutdatedAgentCorpus()).call('get_summaries', input)).content).toBe(
+        current.replace(
+          head,
+          `${head}Out of date: the transcript has changed since this summary was made. Its findings and quotes may no longer hold, so check them in the transcript.\n`,
+        ),
       );
     });
 

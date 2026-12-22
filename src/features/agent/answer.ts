@@ -23,22 +23,61 @@ export type AnswerBlock =
       citation: CitationParts | null;
     };
 
-const QUOTE = /<quote\s+ref\s*=\s*(?:"([^"]*)"|'([^']*)')\s*>([\s\S]*?)<\/quote\s*>/gi;
+// --- quote tags ---------------------------------------------------------------------------------------------
+
 const OPENING = '<quote';
+/** An opening tag: its attributes, or none if it has no `>`. They hold no `<` or blank line, so it ends near its start. */
+const OPEN_TAG = /<quote(?![\w-])(?:((?:[^<>\n]|\n(?!\s*\n))*)>)?/gi;
+const CLOSE_TAG = /<\/quote\s*>/i;
+const REF = /(?:^|\s)ref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/i;
+const BLANK_LINE = /\n\s*\n/;
+/** What a quote that is never closed takes in: its line, or the next one if its own has no words. */
+const REST_OF_LINE = /^(?:[^\S\n]*\n)?[^\n]*/;
+
+interface QuoteTag {
+  start: number;
+  end: number;
+  ref: string; // '' without one: the quote is then marked as not found
+  words: string;
+  /** Not closed, and nothing after it says that it never will be: it may still be being written. */
+  open: boolean;
+}
+
+/** The `ref` of an opening tag, with any quotation marks or none; other attributes are ignored. */
+function refOf(attributes: string): string {
+  const match = REF.exec(attributes.replace(/[“”„]/g, '"'));
+  return match?.[1] ?? match?.[2] ?? match?.[3] ?? '';
+}
 
 /**
- * While streaming, the text up to an unfinished quote tag: a `<quote …` that hasn't closed yet, or the start of
- * one at the very end (`<quo`). It shows once it closes.
+ * Every quote tag in the text, however it is written, so that a quote is always checked and never shown as plain text.
+ * One that isn't closed before the next one ends with its line.
  */
-function settledText(text: string): string {
-  const lower = text.toLowerCase();
-  let searchFrom = 0;
-  for (const match of text.matchAll(QUOTE)) searchFrom = match.index + match[0].length;
-  const open = lower.indexOf(OPENING, searchFrom);
-  if (open >= 0) return text.slice(0, open);
-  const lastLt = lower.lastIndexOf('<');
-  if (lastLt >= searchFrom && OPENING.startsWith(lower.slice(lastLt))) return text.slice(0, lastLt);
-  return text;
+function quoteTags(text: string): QuoteTag[] {
+  const openings = [...text.matchAll(OPEN_TAG)];
+  return openings.map((opening, i) => {
+    const from = opening.index + opening[0].length;
+    const next = openings[i + 1];
+    const body = text.slice(from, next?.index);
+    const close = CLOSE_TAG.exec(body);
+    const words = close ? body.slice(0, close.index) : (REST_OF_LINE.exec(body)?.[0] ?? '');
+    return {
+      start: opening.index,
+      end: from + words.length + (close?.[0].length ?? 0),
+      ref: refOf(opening[1] ?? ''),
+      words: words.trim(),
+      open: !close && !next && !BLANK_LINE.test(body),
+    };
+  });
+}
+
+/** Where the settled text ends: at a quote tag that is still open, or at the start of one at the very end (`<quo`). */
+function settledEnd(text: string, last: QuoteTag | undefined): number {
+  if (last?.open) return last.start;
+  const lastLt = text.lastIndexOf('<');
+  const startsTag =
+    lastLt >= (last?.end ?? 0) && OPENING.startsWith(text.slice(lastLt).toLowerCase());
+  return startsTag ? lastLt : text.length;
 }
 
 // --- quotes -------------------------------------------------------------------------------------------------
@@ -81,22 +120,25 @@ export function recheckQuotes(blocks: AnswerBlock[], corpus: CorpusReader): Answ
 }
 
 /**
- * The answer as blocks. A quote tag is a block of its own, even in the middle of a paragraph. With
- * `streaming`, an unfinished quote tag at the end is held back until it closes.
+ * The answer as blocks. A quote tag is a block of its own, even in the middle of a paragraph. With `unfinished`, the
+ * text may stop part-way (it is streaming, or was stopped or cut off), so a quote tag still open at the end is held
+ * back: its last word may be half a word.
  */
 export function parseAnswer(
   text: string,
   corpus: CorpusReader,
-  opts: { streaming?: boolean } = {},
+  opts: { unfinished?: boolean } = {},
 ): AnswerBlock[] {
-  const source = opts.streaming ? settledText(text) : text;
+  const tags = quoteTags(text);
+  const end = opts.unfinished ? settledEnd(text, tags.at(-1)) : text.length;
   const blocks: AnswerBlock[] = [];
   let at = 0;
-  for (const match of source.matchAll(QUOTE)) {
-    blocks.push(...parseText(source.slice(at, match.index)));
-    blocks.push(quoteBlock(match[1] ?? match[2] ?? '', (match[3] ?? '').trim(), corpus));
-    at = match.index + match[0].length;
+  for (const tag of tags) {
+    if (tag.start >= end) break;
+    blocks.push(...parseText(text.slice(at, tag.start)));
+    if (tag.words) blocks.push(quoteBlock(tag.ref, tag.words, corpus));
+    at = tag.end;
   }
-  blocks.push(...parseText(source.slice(at)));
+  blocks.push(...parseText(text.slice(at, end)));
   return blocks;
 }
