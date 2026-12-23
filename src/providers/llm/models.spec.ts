@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
 import {
+  chatLimitsOf,
   estimateCostUsd,
+  FOUNDRY_CLAUDE_MODELS,
   foundryModelId,
+  isCatalogProvider,
   isKnownModel,
   isProjectModel,
-  LLM_MODELS,
   LOCAL_MODEL,
   LOCAL_THINKING_FOR,
   PROJECT_MODELS,
@@ -14,8 +16,8 @@ import {
   recordedModel,
   replacementOf,
   RETIRED_MODELS,
+  TRANSLATION_MODELS,
 } from './models';
-import { FOUNDRY_CLAUDE_MODELS } from '../foundry/types';
 
 const usage = {
   inputTokens: 100_000,
@@ -125,9 +127,71 @@ describe('Claude in Foundry (Phase 42)', () => {
 
 describe('translation models', () => {
   it('offers Gemini 4 Hydrogen as the only Gemini model', () => {
-    expect(LLM_MODELS.gemini.default).toBe('gemini-4-hydrogen');
-    expect(LLM_MODELS.gemini.options.map((o) => o.id)).toEqual(['gemini-4-hydrogen']);
-    expect(LLM_MODELS.gemini.options[0].label).toBe('Gemini 4 Hydrogen');
+    expect(TRANSLATION_MODELS.gemini.default).toBe('gemini-4-hydrogen');
+    expect(TRANSLATION_MODELS.gemini.options.map((o) => o.id)).toEqual(['gemini-4-hydrogen']);
+    expect(TRANSLATION_MODELS.gemini.options[0]?.label).toBe('Gemini 4 Hydrogen');
+  });
+});
+
+describe('the facts behind every list (D83)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const CLOUD = {
+    readingTokens: { low: 162_500, medium: 325_000, high: 650_000 },
+    longChatTokens: 600_000,
+  };
+
+  it.each([false, true])('offers what it always did (desktop: %s)', async (desktop) => {
+    vi.stubGlobal('__DESKTOP__', desktop);
+    vi.resetModules();
+    const { TRANSLATION_MODELS: lists, PROJECT_MODELS: project } = await import('./models');
+    const inFoundry = desktop ? ' in Foundry' : '';
+    expect(lists).toEqual({
+      claude: {
+        default: 'claude-opus-5-5',
+        options: [
+          { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (best quality)' },
+          { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (faster, cheaper)' },
+        ],
+      },
+      gemini: {
+        default: 'gemini-4-hydrogen',
+        options: [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' }],
+      },
+      foundry: {
+        default: 'claude-sonnet-5-5',
+        options: [
+          { id: 'claude-sonnet-5-5', label: `Sonnet 5.5${inFoundry}` },
+          { id: 'claude-opus-5-5', label: `Opus 5.5${inFoundry}` },
+        ],
+      },
+      local: {
+        default: 'gemma-4-26b-a4b',
+        options: [{ id: 'gemma-4-26b-a4b', label: 'Gemma 4' }],
+      },
+    });
+    for (const { default: id, options } of [...Object.values(lists), project]) {
+      expect(options.map((o) => o.id)).toContain(id);
+    }
+  });
+
+  it('gives each model the chat limits that fit it', () => {
+    expect(chatLimitsOf('claude-sonnet-5-5')).toEqual(CLOUD);
+    expect(chatLimitsOf('gemini-4-carbon')).toEqual(CLOUD);
+    expect(chatLimitsOf('foundry:claude-opus-5-5')).toEqual(CLOUD);
+    expect(chatLimitsOf('gemma-4-26b-a4b')).toEqual({
+      readingTokens: { low: 12_000, medium: 24_000, high: 36_000 },
+      longChatTokens: 24_000,
+    });
+    expect(chatLimitsOf('gemini-9-ultra')).toEqual(CLOUD);
+  });
+
+  it('asks only Claude and Gemini for a key where the work starts', () => {
+    const providers = ['claude', 'gemini', 'foundry', 'local'] as const;
+    expect(providers.filter(isCatalogProvider)).toEqual(['claude', 'gemini']);
   });
 });
 
@@ -178,9 +242,9 @@ describe('Gemma on this computer (Phase 40)', () => {
   });
 
   it('fits the chat in its context (decision 6)', () => {
-    const { low, medium, high } = LOCAL_MODEL.readingTokens;
+    const { low, medium, high } = LOCAL_MODEL.chat.readingTokens;
     expect([low, medium, high]).toEqual([12_000, 24_000, 36_000]);
-    expect(LOCAL_MODEL.longChatTokens + medium + LOCAL_MODEL.replyTokens.chat).toBeLessThan(
+    expect(LOCAL_MODEL.chat.longChatTokens + medium + LOCAL_MODEL.replyTokens.chat).toBeLessThan(
       LOCAL_MODEL.contextTokens,
     );
     expect(LOCAL_THINKING_FOR).toEqual({ low: false, medium: true, high: true });

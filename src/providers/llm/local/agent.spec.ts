@@ -262,11 +262,19 @@ describe('createLocalAgent', () => {
     });
   });
 
-  it('words too-long for the chat', async () => {
-    const { agent } = setup([{ error: new LocalLlmError('too-long', 'x') }]);
-    const err = (await agent.run(request([]).req).catch((e: unknown) => e)) as ProviderError;
-    expect(err.opts.local).toBe('too-long');
-    expect(err.userMessage).toMatch(/This chat is too long for Gemma.*\/compact/);
+  it('words too-long for the chat, with /compact only when there is something to compact', async () => {
+    const tooLong = { error: new LocalLlmError('too-long', 'x') };
+    const { agent } = setup([tooLong, tooLong]);
+    const conversation = agent.resume([{ question: 'What came up?', answer: 'The budget.' }]);
+    const errorFor = async (overrides: Partial<AgentRunRequest>) =>
+      (await agent.run(request([], overrides).req).catch((e: unknown) => e)) as ProviderError;
+
+    const later = await errorFor({ conversation });
+    expect(later.opts.local).toBe('too-long');
+    expect(later.userMessage).toMatch(/This chat is too long for Gemma.*\/compact/);
+    const first = await errorFor({});
+    expect(first.opts.local).toBe('too-long');
+    expect(first.userMessage).not.toContain('/compact');
   });
 
   it('is aborted when stopped', async () => {

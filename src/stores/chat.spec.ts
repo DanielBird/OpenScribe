@@ -10,7 +10,7 @@ import { COMPACTED_LEAD, compactedHistory, compactPrompt } from '../features/age
 import { AGENT_LIMITS, agentBudgetLimits } from '../features/agent/limits';
 import type { FoundryClaudeSetup } from '../providers/foundry/types';
 import type { LocalLlmSetup } from '../providers/llm/local/provider';
-import { foundryModelId, LOCAL_MODEL } from '../providers/llm/models';
+import { CLOUD_CHAT, foundryModelId, LOCAL_MODEL } from '../providers/llm/models';
 import { ProviderError } from '../providers/errors';
 import { setAgentProviderFactoryForTests } from '../providers/index';
 import type {
@@ -668,13 +668,16 @@ describe('chat store', () => {
           req.onEvent({ type: 'usage', usage: usage(inputTokens) });
           return { text: 'Ok.', conversation: conversationOf(1), usage: USAGE, stopped: 'done' };
         };
-      fakeAgent([sized(LOCAL_MODEL.longChatTokens), sized(LOCAL_MODEL.longChatTokens + 1)]);
+      fakeAgent([
+        sized(LOCAL_MODEL.chat.longChatTokens),
+        sized(LOCAL_MODEL.chat.longChatTokens + 1),
+      ]);
       const limitsFor = vi.spyOn(settings, 'agentLimitsFor');
       const chat = useChatStore();
       await chat.ask('One');
       expect(chat.isLong).toBe(false);
       expect(limitsFor).toHaveBeenCalledWith(LOCAL_MODEL.id);
-      const local = agentBudgetLimits('medium', 'medium', LOCAL_MODEL.readingTokens);
+      const local = agentBudgetLimits('medium', 'medium', LOCAL_MODEL.chat.readingTokens);
       await chat.ask('Two');
       expect(chat.isLong).toBe(true);
       expect(settings.agentLimitsFor(LOCAL_MODEL.id).transcriptTokens).toBe(local.transcriptTokens);
@@ -835,7 +838,7 @@ describe('chat store', () => {
     fakeAgent([
       async (req) => {
         req.onEvent({ type: 'usage', usage: usage(1_000) });
-        req.onEvent({ type: 'usage', usage: usage(AGENT_LIMITS.longChatTokens + 1) });
+        req.onEvent({ type: 'usage', usage: usage(CLOUD_CHAT.longChatTokens + 1) });
         return { text: 'Ok.', conversation: conversationOf(1), usage: USAGE, stopped: 'done' };
       },
     ]);
@@ -860,7 +863,7 @@ describe('chat store', () => {
         });
         return { text: 'Ok.', conversation: conversationOf(1), usage: USAGE, stopped: 'done' };
       };
-    fakeAgent([big(1_000), big(AGENT_LIMITS.longChatTokens)]);
+    fakeAgent([big(1_000), big(CLOUD_CHAT.longChatTokens)]);
     const chat = useChatStore();
     await chat.ask('One');
     expect(chat.isLong).toBe(false);
@@ -1454,7 +1457,7 @@ describe('/compact (D33)', () => {
     seedProject();
     const saves = folderSaves();
     const { requests, resumed } = fakeAgent([
-      sized('First.', AGENT_LIMITS.longChatTokens + 1),
+      sized('First.', CLOUD_CHAT.longChatTokens + 1),
       summarises(SUMMARY),
       answers('After.'),
     ]);

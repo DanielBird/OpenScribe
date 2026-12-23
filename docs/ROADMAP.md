@@ -113,6 +113,7 @@ src/
     glossary.ts                 term list, persisted on every change
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
     llmRequest.ts               the same for each language model provider
+    modelReady.ts               whether a model can be chosen now, for every list of models (D83)
     foundryCheck.ts             Verify for Microsoft Foundry (desktop): the last check's results
     job.ts                      transcription job state machine; the last local run's timings
     transcript.ts               current TranscriptDoc (shallowRef), view version, speaker renames, text edits,
@@ -171,10 +172,10 @@ src/
                                 (words + speaker segments → tokens, the clean-up), limits.ts (from pack.json),
                                 errors.ts, provider.ts
     llm/types.ts                LlmProvider.generateStructured; the agent contract (AgentProvider, AgentTool, …)
-    llm/models.ts               selectable models + defaults (one place to update), PROJECT_MODELS (Claude and
-                                Gemini, and Gemma in the desktop build; projectProviderOf, projectModelLabel),
-                                GEMINI_THINKING, MODEL_PRICES, LOCAL_MODEL and LOCAL_THINKING_FOR (Gemma's caps,
-                                reading levels and thinking)
+    llm/models.ts               one record of facts per model: provider, label, prices, chat limits (D83). The lists made
+                                from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Foundry's and Gemma
+                                in the desktop build only), FOUNDRY_CLAUDE_MODELS. LOCAL_MODEL is Gemma's record, with
+                                its caps. Also projectProviderOf, projectModelLabel, and how much each model thinks
     llm/claude.ts, llm/gemini.ts  both stream generateStructured
     llm/claudeService.ts        what differs between Claude on Anthropic's API and in Foundry: the client, the model's
                                 name, the fallback, the errors

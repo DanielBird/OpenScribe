@@ -317,7 +317,7 @@ times faster. The checklist measures it (LM3–LM6, LM13).
     | not ready | `validation`, `fixIn: 'settings'` (the existing **Settings** button) | "Gemma isn't downloaded on this computer. Download it in Settings, or choose another model." |
     | `no-card` | `validation` | "Gemma needs a graphics card, and DeScribe didn't find one. Choose Claude or Gemini for this." |
     | `memory` | `server`, `retryable: false` | "Gemma doesn't fit in this computer's memory now. Close other programs, or wait for a transcription to finish, then try again." |
-    | `too-long` | `validation` | "This is too long for Gemma on this computer. Choose Claude or Gemini for it." In the chat: "This chat is too long for Gemma on this computer. Use /compact, start a new chat, or choose Claude or Gemini." |
+    | `too-long` | `validation` | "This is too long for Gemma on this computer. Choose Claude or Gemini for it." In the chat: "This chat is too long for Gemma on this computer. Use /compact, start a new chat, or choose Claude or Gemini." *(Reworded on 2026-12-23: a chat keeps its model, and a first question has nothing to compact; audit BUG-4.)* |
     | `gpu` | `server`, `retryable: false` | "The graphics card (NAME) stopped while Gemma was working." with **Try again**. No processor offer. |
     | unreadable | `bad_output` | "Gemma sent a reply that DeScribe couldn't read. Try again." |
     | cancelled | `aborted` | "Cancelled." |

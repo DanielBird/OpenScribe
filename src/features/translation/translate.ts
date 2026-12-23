@@ -21,7 +21,8 @@ export interface TranslateOptions {
   onProgress?: (p: { batch: number; totalBatches: number }) => void;
   /**
    * English from an earlier run that stopped, or from the translation being updated. A batch whose turns all still
-   * have the text it was made from is skipped; the others are sent again.
+   * have the text it was made from is skipped. The others are sent whole, and only the turns without current English
+   * take theirs from the reply.
    */
   resumeFrom?: TranslationTexts;
 }
@@ -49,7 +50,7 @@ export async function translateTranscript(
   opts: TranslateOptions = {},
 ): Promise<TranslateResult> {
   const { signal, onProgress } = opts;
-  const completed = opts.resumeFrom ? currentTexts(opts.resumeFrom, doc.turns) : {};
+  let completed = opts.resumeFrom ? currentTexts(opts.resumeFrom, doc.turns) : {};
   const sourceHashes = turnSourceHashes(doc.turns);
   const batches = makeBatches(doc.turns);
   // Translating an "English" transcript is for the other language in it, which isn't known (DECISIONS.md D68).
@@ -66,7 +67,9 @@ export async function translateTranscript(
       if (signal?.aborted) throw cancelled();
       onProgress?.({ batch: batch.index + 1, totalBatches: batches.length });
       const input = buildInput(batch, glossary, labels);
-      Object.assign(completed, await translateBatch(batch, provider, system, input, signal));
+      const english = await translateBatch(batch, provider, system, input, signal);
+      // English that is still current stays: it may have been corrected (D39, D59).
+      completed = { ...english, ...completed };
     } catch (err) {
       const done = { texts: { ...completed }, sourceHashes };
       throw new TranslationError(asProviderError(err, signal), done, batch.index);

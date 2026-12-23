@@ -1,13 +1,6 @@
 // The user's Foundry resource as Settings saves it and the providers take it (Phase 42, decisions 4, 8 and 12).
+import type { FoundryClaudeModel } from '../llm/models';
 import type { FoundryAuth } from './auth';
-
-/** The Claude models a deployment can run: DeScribe's own Claude models. */
-export const FOUNDRY_CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'] as const;
-export type FoundryClaudeModel = (typeof FOUNDRY_CLAUDE_MODELS)[number];
-
-export function isFoundryClaudeModel(id: string): id is FoundryClaudeModel {
-  return (FOUNDRY_CLAUDE_MODELS as readonly string[]).includes(id);
-}
 
 /** One resource and how to sign in to it: all that transcription needs. */
 export interface FoundryConnection {

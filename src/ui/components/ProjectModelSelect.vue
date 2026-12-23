@@ -4,13 +4,13 @@ import type { LlmProviderId } from '../../domain/transcript';
 import { BUDGET_LEVELS, readingHours, TOOL_CALL_LEVELS } from '../../features/agent/limits';
 import {
   AGENT_EFFORTS,
+  chatLimitsOf,
   PROJECT_MODELS,
   projectProviderOf,
-  type ProjectModel,
 } from '../../providers/llm/models';
 import type { AgentEffort } from '../../providers/llm/types';
-import { useLocalModelStore } from '../../stores/localModel';
-import { readingLevelsFor, useSettingsStore } from '../../stores/settings';
+import { useModelReady } from '../../stores/modelReady';
+import { useSettingsStore } from '../../stores/settings';
 
 // The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, in the order of PROJECT_MODELS.
 // Used by the Analyse header and the Add to project dialog; the parent supplies the label (via `id`) and the styling
@@ -28,17 +28,12 @@ defineOptions({ inheritAttrs: false });
 defineProps<{ chatSettings?: boolean }>();
 
 const settings = useSettingsStore();
-const localModel = useLocalModelStore();
+const isReady = useModelReady();
 const id = useId();
 
-/** Claude and Gemini ask for a missing key where the work starts, so they can always be chosen. */
-function isReady({ id: model, provider }: ProjectModel): boolean {
-  if (provider === 'foundry') return settings.foundryRuns(model);
-  return provider !== 'local' || localModel.ready;
-}
 const options = computed(() =>
   PROJECT_MODELS.options.map((m) => {
-    const ready = isReady(m);
+    const ready = isReady(m.provider, m.id);
     const label = ready ? m.label : (NOT_READY_LABELS[m.provider] ?? m.label);
     return { id: m.id, label, disabled: !ready };
   }),
@@ -73,7 +68,7 @@ const groups = computed(
         tip: 'How many hours of transcript the model can read.',
         options: BUDGET_LEVELS.map((value) => ({
           value,
-          label: `${readingHours(value, readingLevelsFor(settings.projectModel))} h`,
+          label: `${readingHours(value, chatLimitsOf(settings.projectModel).readingTokens)} h`,
           hidden: ' of transcript',
         })),
       },

@@ -4,12 +4,11 @@ import { parseChatCommand } from '../domain/chat';
 import { parseAnswer, recheckQuotes } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
 import { compactChat } from '../features/agent/compact';
-import { AGENT_LIMITS } from '../features/agent/limits';
 import { getAgentProvider } from '../providers/index';
 import {
   estimateCostUsd,
+  chatLimitsOf,
   isCatalogProvider,
-  LOCAL_MODEL,
   projectProviderOf,
 } from '../providers/llm/models';
 import {
@@ -104,8 +103,7 @@ export const useChatStore = defineStore('chat', () => {
   /** The chat is long for its model: Gemma's context is far smaller (Phase 40, decision 6). */
   const isLong = computed(
     () =>
-      lastRequestTokens.value >
-      (provider.value === 'local' ? LOCAL_MODEL.longChatTokens : AGENT_LIMITS.longChatTokens),
+      lastRequestTokens.value > chatLimitsOf(model.value ?? settings.projectModel).longChatTokens,
   );
   /** The colleague whose chat is open, or `null` for your own or a new one. Asking saves a copy as yours. */
   const ownerName = computed(() => {
@@ -316,13 +314,13 @@ export const useChatStore = defineStore('chat', () => {
     await run.start({
       async request({ signal, onGemma }) {
         const agent = agentFor(frozenModel, onGemma);
-        // An opened chat goes on from its questions and answers (D29); `hasNewAnswers` means there are some.
-        conversation ??= agent.resume(past);
         return compactChat({
           provider: agent,
           corpus,
           context,
           conversation,
+          // An opened chat has only these (D29); `hasNewAnswers` means there are some.
+          history: past,
           focus,
           effort: settings.agentEffort,
           signal,

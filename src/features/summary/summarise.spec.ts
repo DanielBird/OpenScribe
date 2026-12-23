@@ -177,6 +177,40 @@ describe('summariseSession', () => {
     expect((await summariseSession(session, unreadable.provider, OPTIONS)).droppedQuotes).toBe(5);
   });
 
+  it.each(['rate_limit', 'network', 'server', 'quota', 'refused', 'auth', 'unknown'] as const)(
+    'keeps the first reply when the retry fails with %s (audit BUG-2)',
+    async (kind) => {
+      const session = englishSession(40);
+      const { provider, requests } = scripted(
+        withBadQuotes(session, 4),
+        new ProviderError(kind, 'It failed.'),
+      );
+      const { summary, droppedQuotes } = await summariseSession(session, provider, OPTIONS);
+      expect(requests).toHaveLength(2);
+      expect(droppedQuotes).toBe(4);
+      expect(allQuotes(summary)).toHaveLength(6);
+    },
+  );
+
+  it("fails with the retry's error when the first reply could not be read", async () => {
+    const { provider } = scripted(badOutput(), new ProviderError('rate_limit', 'Too many.'));
+    expect((await errorOf(summariseSession(GERMAN, provider, OPTIONS))).kind).toBe('rate_limit');
+  });
+
+  it('stops when cancelled during the retry, though the first reply was usable', async () => {
+    const session = englishSession(40);
+    const controller = new AbortController();
+    const { provider, requests } = scripted(withBadQuotes(session, 4), async () => {
+      controller.abort();
+      throw new ProviderError('network', 'Connection lost.');
+    });
+    const err = await errorOf(
+      summariseSession(session, provider, { ...OPTIONS, signal: controller.signal }),
+    );
+    expect(err.kind).toBe('aborted');
+    expect(requests).toHaveLength(2);
+  });
+
   it('keeps the reply with the smaller share of quotes not found, not the one with fewer', async () => {
     const session = englishSession(40);
     // 4 of 9 not found, then 1 of 2.

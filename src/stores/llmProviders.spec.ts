@@ -16,7 +16,8 @@ import { agentMessage, textBlock } from '../testing/agent';
 import { claudeSse } from '../testing/claudeSse';
 import { rememberFolder, resetFolderMocks } from '../testing/folderMocks';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
-import { geminiSse } from '../testing/geminiSse';
+import { geminiSse, geminiSseEvents } from '../testing/geminiSse';
+import { LocalLlmError } from '../providers/llm/local/bridge';
 import { fakeLlmBridge, textTokens, type FakeLlmBridge } from '../testing/localLlmBridge';
 import { memoryFolder } from '../testing/memoryFolder';
 import { makeProjectFile, projectFiles, summaryPath } from '../testing/projectSeed';
@@ -274,6 +275,64 @@ describe('a request from Settings to the provider', () => {
     if (c.sent) expect(sent[1]).toMatchObject(c.sent);
     else expect(bridge.requests.map((r) => r.device)).toEqual([CARD, CARD]);
   });
+});
+
+describe('a failure in the middle of the queue', () => {
+  /** A reply that ends with a rate limit part-way, which the SDKs don't retry. Each event is a network read of its own. */
+  function rateLimited(gemini: boolean): ReadableStream<Uint8Array> {
+    const message = 'Slow down.';
+    const events = gemini
+      ? geminiSseEvents(
+          { candidates: [{ content: { role: 'model', parts: [{ text: '{' }] } }] },
+          { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message } },
+        )
+      : [
+          claudeSse(agentMessage([textBlock('{')]), {
+            error: { type: 'rate_limit_error', message },
+          }),
+        ];
+    const encoder = new TextEncoder();
+    return new ReadableStream({
+      pull(controller) {
+        const next = events.shift();
+        if (next === undefined) controller.close();
+        else controller.enqueue(encoder.encode(next));
+      },
+    });
+  }
+
+  // Only the provider knows whether the next session would fail too (audit DES-1).
+  it.each([
+    ['claude', false],
+    ['gemini', true],
+    ['foundry', true],
+    ['local', true],
+  ] as const)(
+    '%s: a rate limit, or Gemma without memory, stops the queue: %s',
+    async (id, stops) => {
+      const c = CASES.find((one) => one.id === id)!;
+      setUpAll().projectModel = c.projectModel;
+      const docs = ['s1', 's2'].map((name) => ({ ...withTranslation(makeDoc()), id: name }));
+      rememberFolder(memoryFolder('P', projectFiles(docs)));
+      await useProjectStore().init();
+      let asked = 0;
+      vi.stubGlobal('fetch', async () => {
+        asked += 1;
+        return new Response(rateLimited(id === 'gemini'), {
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      });
+      const full = () => new LocalLlmError('memory', 'out of memory');
+      bridge.replies.push({ error: full() }, { error: full() });
+      const pipeline = usePipelineStore();
+      await pipeline.summarise(['s1', 's2']);
+
+      expect(id === 'local' ? bridge.requests.length : asked).toBe(stops ? 1 : 2);
+      expect(pipeline.failureFor('s1')?.error.kind).toBe(id === 'local' ? 'server' : 'rate_limit');
+      expect(pipeline.statusOf('s2')).toBe(stops ? 'none' : 'failed');
+      expect(pipeline.stopped !== null).toBe(stops);
+    },
+  );
 });
 
 describe('a provider that can’t be asked', () => {

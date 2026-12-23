@@ -241,6 +241,7 @@ describe('createGeminiProvider', () => {
     const err = await errorOf(provider.generateStructured(request()));
     expect(err.kind).toBe(kind);
     expect(err.opts.status).toBe(status);
+    expect(err.lasting).toBe(['auth', 'quota', 'rate_limit'].includes(kind));
   });
 
   it.each([
@@ -280,6 +281,7 @@ describe('createGeminiProvider', () => {
     const err = await errorOf(provider.generateStructured(request()));
     expect(err.kind).toBe(kind);
     expect(err.opts.status).toBe(429);
+    expect(err.lasting).toBe(true);
     expect(JSON.stringify(err)).not.toContain(KEY);
     expect(err.opts.detail ?? '').not.toContain(KEY);
   });

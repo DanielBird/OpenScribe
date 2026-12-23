@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { ProviderError } from '../../providers/errors';
 import { createClaudeAgent } from '../../providers/llm/claudeAgent';
 import { createGeminiAgent } from '../../providers/llm/geminiAgent';
-import type { AgentConversation, AgentEffort, AgentProvider } from '../../providers/llm/types';
+import { createLocalAgent } from '../../providers/llm/local/agent';
+import { LocalLlmError } from '../../providers/llm/local/bridge';
+import { LOCAL_MODEL } from '../../providers/llm/models';
+import type {
+  AgentConversation,
+  AgentEffort,
+  AgentExchange,
+  AgentProvider,
+} from '../../providers/llm/types';
 import {
   agentMessage,
   scriptedFetch,
@@ -13,6 +21,7 @@ import {
 } from '../../testing/agent';
 import { makeAgentCorpus } from '../../testing/agentCorpus';
 import { geminiTurn, scriptedGeminiFetch, textPart } from '../../testing/geminiAgent';
+import { fakeLlmBridge, textTokens } from '../../testing/localLlmBridge';
 import { askProject } from './ask';
 import {
   COMPACT_MESSAGES,
@@ -66,6 +75,7 @@ const compact = (
     corpus,
     context: CONTEXT,
     conversation,
+    history: [],
     focus,
     effort,
     signal: new AbortController().signal,
@@ -198,5 +208,118 @@ describe('compactChat', () => {
       { role: 'model', parts: [{ text: SUMMARY }] },
       { role: 'user', parts: [{ text: 'Who helps?' }] },
     ]);
+  });
+});
+
+describe('compactChat, when the chat is too long for its model (audit BUG-4)', () => {
+  /** Gemma, whose worker refuses a prompt that leaves no room for the reply, at 4 characters a token. */
+  function gemma() {
+    const bridge = fakeLlmBridge();
+    const generate = bridge.generate.bind(bridge);
+    /** The prompts that were read, and how many were refused. */
+    const seen = { read: [] as string[], refused: 0 };
+    bridge.generate = (request, opts) => {
+      if (opts.signal.aborted) return generate(request, opts);
+      const prompt = request.segments.map((s) => s.text).join('');
+      if (prompt.length / 4 + request.maxTokens > LOCAL_MODEL.contextTokens) {
+        seen.refused++;
+        return Promise.reject(new LocalLlmError('too-long', 'no room'));
+      }
+      seen.read.push(prompt);
+      bridge.replies.push({ tokens: textTokens(`Summary ${seen.read.length}.`) });
+      return generate(request, opts);
+    };
+    return { provider: createLocalAgent({ bridge, model: LOCAL_MODEL.id }), seen };
+  }
+
+  /** `count` questions, each about `tokens` long with its answer. */
+  const exchanges = (count: number, tokens: number): AgentExchange[] =>
+    Array.from({ length: count }, (_, i) => ({
+      question: `Question ${i + 1}?`,
+      answer: `Answer ${i + 1}. ${'word '.repeat((tokens * 4) / 5)}`,
+    }));
+
+  const run = (
+    provider: AgentProvider,
+    history: AgentExchange[],
+    conversation: AgentConversation | null = null,
+    signal = new AbortController().signal,
+    onUsage: () => void = () => {},
+  ) =>
+    compactChat({
+      provider,
+      corpus,
+      context: CONTEXT,
+      conversation,
+      history,
+      focus: 'the charging quotes',
+      effort: 'medium',
+      signal,
+      onEvent: (e) => {
+        if (e.type === 'usage') onUsage();
+      },
+    });
+
+  const questionsIn = (prompt: string) =>
+    [...prompt.matchAll(/Question (\d+)\?/g)].map((m) => +m[1]!);
+
+  it('summarises it in parts, each from the summary before it, and loses no question', async () => {
+    const { provider, seen } = gemma();
+    const history = exchanges(29, 2000);
+    let usages = 0;
+    const result = await run(provider, history, null, undefined, () => usages++);
+
+    expect(seen.read.length).toBeGreaterThan(1);
+    expect(seen.read.flatMap(questionsIn)).toEqual(history.map((_, i) => i + 1));
+    seen.read.forEach((prompt, i) => {
+      expect(prompt).toContain(compactPrompt('the charging quotes'));
+      if (i > 0) expect(prompt).toContain(`Summary ${i}.`);
+    });
+    expect(result.summary).toBe(`Summary ${seen.read.length}.`);
+    expect(usages).toBe(seen.read.length);
+
+    // A question fits again, and starts from the last summary alone.
+    await ask(provider, result.conversation, 'Who helps?');
+    expect(questionsIn(seen.read.at(-1)!)).toEqual([]);
+    expect(seen.read.at(-1)).toContain(result.summary);
+  });
+
+  it('leaves the tool results behind first, and keeps the chat whole if that is enough', async () => {
+    const { provider, seen } = gemma();
+    const history = exchanges(3, 2000);
+    const withResults = provider.resume([
+      ...history,
+      { question: 'What the tools found', answer: 'hit '.repeat(60_000) },
+    ]);
+    const result = await run(provider, history, withResults);
+    expect(result.summary).toBe('Summary 1.');
+    expect(seen).toMatchObject({ refused: 1 });
+    expect(questionsIn(seen.read[0]!)).toEqual([1, 2, 3]);
+  });
+
+  it("says so, without suggesting /compact, when one question alone doesn't fit", async () => {
+    const { provider } = gemma();
+    const error = await run(provider, exchanges(2, 70_000)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ kind: 'validation', userMessage: COMPACT_MESSAGES.tooLong });
+    expect(COMPACT_MESSAGES.tooLong).not.toContain('/compact');
+  });
+
+  it('stops between parts when cancelled', async () => {
+    const { provider, seen } = gemma();
+    const controller = new AbortController();
+    const error = await run(provider, exchanges(29, 2000), null, controller.signal, () =>
+      controller.abort(),
+    ).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'aborted' });
+    expect(seen.read).toHaveLength(1);
+  });
+
+  it('does not try again after another error', async () => {
+    const bridge = fakeLlmBridge([{ error: new LocalLlmError('gpu', 'x') }]);
+    const provider = createLocalAgent({ bridge, model: LOCAL_MODEL.id });
+    const error = await run(provider, exchanges(4, 10)).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(bridge.requests).toHaveLength(1);
   });
 });

@@ -30,6 +30,7 @@ export const GEMINI_MESSAGES = {
   aborted: 'Cancelled.',
   refused: 'Gemini declined to process this text.',
   badOutput: "Gemini sent a reply that DeScribe couldn't read. Try again.",
+  incomplete: 'Gemini stopped before its answer was finished. Try again.',
   validation: "Gemini couldn't process the request.",
   unexpected: 'Something went wrong while talking to Gemini. Try again.',
   keyOk: 'The key works with Gemini.',
@@ -324,7 +325,11 @@ export function toProviderError(err: unknown, model: string): ProviderError {
     if (status === 402 || (status === 429 && dailyQuota)) {
       return new ProviderError('quota', GEMINI_MESSAGES.quota, opts);
     }
-    if (status === 429) return new ProviderError('rate_limit', GEMINI_MESSAGES.rateLimit, opts);
+    // The SDK has retried already, and Google doesn't document how to tell every spent quota from a rate limit
+    // (DECISIONS.md T15), so it counts as lasting.
+    if (status === 429) {
+      return new ProviderError('rate_limit', GEMINI_MESSAGES.rateLimit, { ...opts, lasting: true });
+    }
     if (status === 404) {
       return new ProviderError(
         'validation',

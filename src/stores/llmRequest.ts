@@ -4,9 +4,9 @@
 // made (Phase 42, task 4).
 import type { CloudLlmProviderId, LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
-import { deploymentOf, isFoundryClaudeModel, type FoundrySetup } from '../providers/foundry/types';
+import { deploymentOf, type FoundrySetup } from '../providers/foundry/types';
 import type { LlmSetup } from '../providers/index';
-import { recordedModel } from '../providers/llm/models';
+import { isFoundryClaudeModel, recordedModel } from '../providers/llm/models';
 import type { GpuChoice } from '../providers/transcription/types';
 import { gemmaWaitOf, type GemmaWait } from './localModel';
 import type { MissingSetup } from './transcriptionRequest';

@@ -183,6 +183,7 @@ describe('Claude in Foundry: failures', () => {
     expect(err.userMessage).toBe(message);
     expect(err.opts).toMatchObject({ status, detail: 'api_error: No.' });
     expect(err.opts.fixIn).toBe(fixIn);
+    expect(err.lasting).toBe([401, 403, 404, 429].includes(status));
   });
 
   it.each([400, 413, 422])('gives the reason for a %i', async (status) => {
@@ -221,6 +222,7 @@ describe('Claude in Foundry: failures', () => {
     expect([err.kind, err.userMessage]).toEqual([kind, message]);
     expect(err.opts).toMatchObject({ detail: `${type}: Stopped.` });
     expect(err.opts.status).toBeUndefined();
+    expect(err.lasting).toBe(kind === 'rate_limit');
   });
 
   it.each([400, 413, 422, 502])('says nothing of a missing body for a %i', async (status) => {

@@ -5,16 +5,9 @@ import {
   type CloudLlmProviderId,
   type LlmProviderId,
 } from '../../domain/transcript';
-import { FOUNDRY_CLAUDE_MODELS } from '../../providers/foundry/types';
-import {
-  foundryModelId,
-  isCatalogProvider,
-  isKnownModel,
-  LLM_MODELS,
-  LOCAL_MODEL,
-  projectModelLabel,
-} from '../../providers/llm/models';
+import { isCatalogProvider, isKnownModel, TRANSLATION_MODELS } from '../../providers/llm/models';
 import { useLocalModelStore } from '../../stores/localModel';
+import { useModelReady } from '../../stores/modelReady';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranslationStore } from '../../stores/translation';
@@ -51,6 +44,7 @@ const emit = defineEmits<{
 const settings = useSettingsStore();
 const translation = useTranslationStore();
 const localModel = useLocalModelStore();
+const isReady = useModelReady();
 const nav = useNavStore();
 const id = useId();
 const ids = { model: `${id}-model` };
@@ -61,24 +55,20 @@ const model = ref<string>(settings.translationModel);
 const cloud = computed<CloudLlmProviderId | null>(() =>
   isCloudLlmProvider(provider.value) ? provider.value : null,
 );
+const isProviderReady = (p: LlmProviderId) =>
+  TRANSLATION_MODELS[p].options.some((m) => isReady(p, m.id));
 const desktopProviders = computed(() =>
   DESKTOP_PROVIDERS.map((p) => ({
     ...p,
-    ready: p.id === 'foundry' ? settings.foundry !== null : localModel.ready,
+    ready: isProviderReady(p.id),
     noteId: `${id}-${p.id}-note`,
   })),
 );
-/** Gemma has one model. Foundry's are greyed out without a deployment, and not listed until Foundry is set up. */
-const modelOptions = computed<readonly { id: string; label: string; disabled?: boolean }[]>(() => {
+/** The models that aren't ready are greyed out, as Foundry's without a deployment. None until Foundry is set up. */
+const modelOptions = computed<readonly { id: string; label: string; disabled: boolean }[]>(() => {
   const p = provider.value;
-  if (isCatalogProvider(p)) return LLM_MODELS[p].options;
-  if (p === 'local') return [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }];
-  if (!settings.foundry) return [];
-  return FOUNDRY_CLAUDE_MODELS.map((m) => ({
-    id: m,
-    label: projectModelLabel(foundryModelId(m)),
-    disabled: !settings.foundryRuns(m),
-  }));
+  if (p === 'foundry' && !isProviderReady(p)) return [];
+  return TRANSLATION_MODELS[p].options.map((m) => ({ ...m, disabled: !isReady(p, m.id) }));
 });
 /** Decided when the dialog opens or the provider changes, so the field stays while the key is typed. */
 const keyNeeded = ref(false);
@@ -104,15 +94,12 @@ function needsKey(p: LlmProviderId): boolean {
   return settings.llmMissing(p, modelFor(p)) === 'key' || authFailed;
 }
 
-/** The last model used with `p`, or its default. In Foundry, one with a deployment ('' while Foundry isn't set up). */
+/** The last model used with `p`, else its default, else one that is ready ('' while none is). */
 function modelFor(p: LlmProviderId): string {
-  if (p === 'local') return LOCAL_MODEL.id;
-  const last = settings.translationProvider === p ? settings.translationModel : '';
-  if (p === 'foundry') {
-    if (settings.foundryRuns(last)) return last;
-    return FOUNDRY_CLAUDE_MODELS.find((m) => settings.foundryRuns(m)) ?? '';
-  }
-  return isKnownModel(p, last) ? last : LLM_MODELS[p].default;
+  const { default: first, options } = TRANSLATION_MODELS[p];
+  const last = settings.translationProvider === p ? [settings.translationModel] : [];
+  const candidates = [...last, first, ...options.map((m) => m.id)];
+  return candidates.find((m) => isKnownModel(p, m) && isReady(p, m)) ?? '';
 }
 
 /**

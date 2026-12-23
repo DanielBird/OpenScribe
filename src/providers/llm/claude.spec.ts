@@ -225,6 +225,8 @@ describe('createClaudeProvider', () => {
     expect(err.kind).toBe(kind);
     expect(err.userMessage).toBe(userMessage);
     expect(err.opts.status).toBe(status);
+    // Not a rate limit: the next request may well get through.
+    expect(err.lasting).toBe(kind === 'auth' || kind === 'quota');
   });
 
   it("shows Anthropic's reason for a 400 and names the model for a 404", async () => {

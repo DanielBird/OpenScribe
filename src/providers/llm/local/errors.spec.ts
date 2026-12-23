@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { ProviderError, technicalDetails } from '../../errors';
 import { LocalLlmError, type LocalLlmErrorKind } from './bridge';
-import { badOutput, toLocalProviderError } from './errors';
+import { badOutput, toLocalProviderError, type LocalErrorContext } from './errors';
 
 const task = { where: 'task', card: null } as const;
 
 describe('toLocalProviderError (decision 13)', () => {
   it.each([
-    ['not-ready', 'validation', false, 'settings'],
-    ['no-card', 'validation', false, undefined],
-    ['memory', 'server', false, undefined],
-    ['too-long', 'validation', false, undefined],
-    ['gpu', 'server', false, undefined],
-    ['engine', 'unknown', false, undefined],
-  ] as const)('maps %s to %s', (kind, providerKind, retryable, fixIn) => {
+    ['not-ready', 'validation', false, 'settings', true],
+    ['no-card', 'validation', false, undefined, true],
+    ['memory', 'server', false, undefined, true],
+    ['too-long', 'validation', false, undefined, false],
+    ['gpu', 'server', false, undefined, true],
+    ['engine', 'unknown', false, undefined, false],
+  ] as const)('maps %s to %s', (kind, providerKind, retryable, fixIn, lasting) => {
     const err = toLocalProviderError(new LocalLlmError(kind, 'what happened'), task);
     expect(err.kind).toBe(providerKind);
     expect(err.retryable).toBe(retryable);
     expect(err.opts.fixIn).toBe(fixIn);
+    expect(err.lasting).toBe(lasting);
     expect(err.opts.local).toBe(kind);
     expect(err.opts.detail).toBe(`${kind}: what happened`);
     expect(technicalDetails(err)).toBe(`${providerKind}\n${kind}: what happened`);
@@ -26,7 +27,7 @@ describe('toLocalProviderError (decision 13)', () => {
   it('words each reason as drafted', () => {
     const message = (
       kind: LocalLlmErrorKind,
-      where: 'task' | 'chat' = 'task',
+      where: LocalErrorContext['where'] = 'task',
       card: string | null = null,
     ) => toLocalProviderError(new LocalLlmError(kind, 'x'), { where, card }).userMessage;
     expect(message('not-ready')).toBe(
@@ -43,7 +44,11 @@ describe('toLocalProviderError (decision 13)', () => {
       'This is too long for Gemma on this computer. Choose Claude or Gemini for it.',
     );
     expect(message('too-long', 'chat')).toBe(
-      'This chat is too long for Gemma on this computer. Use /compact, start a new chat, or choose Claude or Gemini.',
+      'This chat is too long for Gemma on this computer. Use /compact, or start a new chat, which can use Claude or Gemini.',
+    );
+    // A new chat's first question: there is nothing to compact.
+    expect(message('too-long', 'first-question')).toBe(
+      'This is too long for Gemma on this computer. Ask a shorter question, or start a new chat with Claude or Gemini.',
     );
     expect(message('gpu', 'task', 'Radeon 740M')).toBe(
       'The graphics card (Radeon 740M) stopped while Gemma was working.',

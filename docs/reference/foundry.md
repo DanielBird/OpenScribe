@@ -235,7 +235,7 @@ then converted at $0.01 a unit. Dollars per million tokens, from Anthropic's pri
 | Sonnet 5.5 | 2 | 10 | **0.10** | 2.50 |
 | Opus 5.5 | 4 | 20 | 0.20 | 5 |
 
-- `MODEL_PRICES` agrees. Until the audit of task 3 it had Sonnet 5.5's cache reads at 0.20, which overstated the chat's
+- The prices in `models.ts` agree. Until the audit of task 3 they had Sonnet 5.5's cache reads at 0.20, which overstated the chat's
   cost in both builds.
 - **US Data Zone: 1.1 times every price.** DeScribe doesn't know the deployment type, so its estimate is 9% low there.
   An organisation's negotiated discount isn't in it either.

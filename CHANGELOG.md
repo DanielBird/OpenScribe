@@ -92,6 +92,10 @@ The HTML file keeps keys as before.
   deleted.
 - An update could keep using a session's text as an older version had read it. DeScribe now reads each session again once
   after such an update.
+- **Update English…** could undo corrections made to the English of turns that hadn't changed, and so bring back a name you
+  had replaced. So could **Summarise**, **Regenerate** and **Add to project**. Only the changed turns are now translated again.
+- DeScribe asks for a summary a second time when many of its quotes can't be found. If that second request failed, for
+  example because of a rate limit, the first summary was lost although it was usable. It is now kept.
 - **Reload** on a transcript whose newer version was in a conflict copy kept showing the old text. It now shows the newer
   version, and saves to that file.
 - A summary file that DeScribe couldn't read, for example because it was offline, counted as missing, so **Summarise
@@ -122,6 +126,11 @@ The HTML file keeps keys as before.
   transcript itself has an ellipsis, as in "Well... I don't use them". They are now accepted.
 - **Out-of-date summaries in chats:** the model wasn't told when a transcript had changed since its summary was made, so it
   could repeat old findings. It is now told to check them in the transcript.
+- **Chats with Gemini:** an answer that broke off part-way could be shown and saved as if it were finished. DeScribe now says
+  that Gemini stopped before it was finished, and you can try again.
+- **Desktop app:** when a chat was too long for Gemma, DeScribe suggested `/compact`, which then failed for the same reason.
+  `/compact` now summarises such a chat in parts. The message also no longer suggests choosing another model for the same
+  chat, which can't change its model: start a new one for that.
 - **Searches in chats:**
   - An answer could say that nobody mentioned something when some sessions hadn't been searched, because they weren't
     translated yet. The model is now told which ones, and how to search them.

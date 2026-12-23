@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
 import { verifyFoundry, type FoundryCheckResults } from '../providers';
-import { FOUNDRY_CLAUDE_MODELS } from '../providers/foundry/types';
+import { FOUNDRY_CLAUDE_MODELS } from '../providers/llm/models';
 import { useSettingsStore } from './settings';
 
 const FAILED = { ok: false, message: "Microsoft Foundry couldn't be checked. Try again." };

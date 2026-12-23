@@ -401,7 +401,7 @@ on the same loop, so the tools, budgets, instructions and answer handling are th
   one of the 35 replies.
 - **How a run ends:** a reply without tool calls ends it (`done`). A text answer cut off at the output limit (for
   Claude, also at the context window) ends it with the text so far (`limit`). A refusal, a blocked prompt (Gemini),
-  a tool call cut off at the output limit, Gemini's `TOO_MANY_TOOL_CALLS`, or an API error throws a
+  a tool call cut off at the output limit, a Gemini reply that isn't finished, or an API error throws a
   `ProviderError`, and the chat drops the partial answer. **Stop** aborts the run, also between tool calls. The chat
   keeps the text so far, marked as stopped, and saves it, but the conversation goes on from before that question.
 - **Events:** `text` deltas (a blank line between the text of two replies), a `tool` event as each call finishes,
@@ -475,7 +475,8 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
   request uses the same instructions, context and tools, so its prefix is read from the cache, but the tools run on
   a **spent budget**: any call gets "Tool budget reached. Answer now." An empty summary, or one stopped at a limit,
   fails, and the chat goes on as before. Otherwise it goes on from the summary alone; the earlier messages stay on
-  screen and in the file.
+  screen and in the file. A chat too long for Gemma is summarised from its questions and answers as text instead, in
+  parts if need be, each from the summary so far.
 
 ## Safety
 

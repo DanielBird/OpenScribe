@@ -231,6 +231,35 @@ describe('translateTranscript', () => {
     expect(result.sourceHashes).toEqual(turnSourceHashes(doc.turns));
   });
 
+  it('keeps corrected English in the batch it sends again (audit BUG-1)', async () => {
+    const before = bigDoc();
+    const texts = { ...allEnglish(130), t7: 'Corrected by hand.' };
+    const resumeFrom = { texts, sourceHashes: turnSourceHashes(before.turns) };
+    const doc = withEditedTurn(before, 't5', 'Turn number five.');
+    const { provider, requests } = fakeProvider((input) => ({
+      translations: input.segments.map((s) => ({ id: s.id, text: `New ${s.id}` })),
+    }));
+    const result = await translateTranscript(doc, provider, { resumeFrom });
+
+    expect(requests).toHaveLength(1);
+    expect(result.texts).toEqual({ ...texts, t5: 'New t5' });
+  });
+
+  it('keeps corrected English when a later batch fails (audit BUG-1)', async () => {
+    const before = bigDoc();
+    const texts = { ...allEnglish(130), t7: 'Corrected by hand.' };
+    const resumeFrom = { texts, sourceHashes: turnSourceHashes(before.turns) };
+    const doc = withEditedTurn(withEditedTurn(before, 't5', 'Five.'), 't70', 'Seventy.');
+    const { provider } = fakeProvider((_, call) =>
+      call === 1 ? new ProviderError('rate_limit', 'Busy.') : undefined,
+    );
+    const err = await translationError(translateTranscript(doc, provider, { resumeFrom }));
+
+    expect(err.completed.texts.t5).toBe('EN t5');
+    expect(err.completed.texts.t7).toBe('Corrected by hand.');
+    expect(err.completed.texts).not.toHaveProperty('t70');
+  });
+
   it('stops with the hashes of what it translated, so Resume can tell what changed since', async () => {
     const doc = bigDoc();
     const limited = new ProviderError('rate_limit', 'Busy.');

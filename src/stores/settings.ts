@@ -7,7 +7,6 @@ import { languageName, type LanguageHint, type LlmProviderId } from '../domain/t
 import {
   agentBudgetLimits,
   BUDGET_LEVELS,
-  READING_LEVELS,
   type AgentBudgetLimits,
   type BudgetLevel,
 } from '../features/agent/limits';
@@ -18,13 +17,7 @@ import {
   parseFoundryDeployment,
   parseFoundryResource,
 } from '../providers/foundry/resource';
-import {
-  FOUNDRY_CLAUDE_MODELS,
-  isFoundryClaudeModel,
-  type FoundryClaudeModel,
-  type FoundryDeployments,
-  type FoundrySetup,
-} from '../providers/foundry/types';
+import { type FoundryDeployments, type FoundrySetup } from '../providers/foundry/types';
 import { getLocalSttBridge, getTranscriptionProvider, verifyLlmKey } from '../providers/index';
 import type { GpuDevice } from '../providers/transcription/local/bridge';
 import type {
@@ -34,15 +27,17 @@ import type {
 } from '../providers/transcription/types';
 import {
   AGENT_EFFORTS,
+  chatLimitsOf,
   DEFAULT_AGENT_EFFORT,
+  FOUNDRY_CLAUDE_MODELS,
   isCatalogProvider,
   isKnownModel,
   isProjectModel,
-  LLM_MODELS,
-  LOCAL_MODEL,
   PROJECT_MODELS,
   projectProviderOf,
   replacementOf,
+  TRANSLATION_MODELS,
+  type FoundryClaudeModel,
 } from '../providers/llm/models';
 import type { AgentEffort } from '../providers/llm/types';
 import type { KeyCheckResult } from '../providers/transcription/types';
@@ -203,22 +198,13 @@ function cardOptionsFor(devices: readonly GpuDevice[]): CardOption[] {
 
 const sameCard = (a: GpuChoice, b: GpuChoice) => a.name === b.name && a.nth === b.nth;
 
-/** The reading levels of a project model (D48): Gemma's fit its context (Phase 40, decision 6). */
-export function readingLevelsFor(model: string): Readonly<Record<BudgetLevel, number>> {
-  return projectProviderOf(model) === 'local' ? LOCAL_MODEL.readingTokens : READING_LEVELS;
-}
-
 /**
  * The translation model offered for `provider`: the saved one if it's still offered, else the default. A retired one
  * moves to its replacement first (D65). Foundry's may have no deployment now: the Translate dialog looks at that.
  */
 function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
-  if (provider === 'local') return LOCAL_MODEL.id;
-  if (provider === 'foundry') {
-    return saved && isFoundryClaudeModel(saved) ? saved : FOUNDRY_CLAUDE_MODELS[0];
-  }
   const model = saved === undefined ? undefined : replacementOf(saved);
-  return model && isKnownModel(provider, model) ? model : LLM_MODELS[provider].default;
+  return model && isKnownModel(provider, model) ? model : TRANSLATION_MODELS[provider].default;
 }
 
 /** Whether `saved` is a retired model that `replacementOf` moves (D65). */
@@ -708,7 +694,7 @@ export const useSettingsStore = defineStore('settings', () => {
     return agentBudgetLimits(
       agentToolBudget.value,
       agentReadingBudget.value,
-      readingLevelsFor(model),
+      chatLimitsOf(model).readingTokens,
     );
   }
   /** What a question to the project model may use. */

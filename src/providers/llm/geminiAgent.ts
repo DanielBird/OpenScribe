@@ -144,8 +144,8 @@ export function createGeminiAgent(opts: GeminiAgentOptions): AgentProvider {
       userTurn: (text) => ({ role: 'user', parts: [{ text }] }),
 
       /**
-       * One request, streamed, then the checks that end the run: a blocked prompt or a refusal (the partial reply
-       * isn't kept). A malformed function call sends it again.
+       * One request, streamed, then the checks that end the run: a blocked prompt, a refusal or a reply that isn't
+       * finished (the partial reply isn't kept). A malformed function call sends it again.
        */
       async send(contents, output) {
         const stream = await ai.models.generateContentStream({
@@ -185,9 +185,11 @@ export function createGeminiAgent(opts: GeminiAgentOptions): AgentProvider {
             detail: 'function call cut off (MAX_TOKENS)',
           });
         }
-        if (finish === FinishReason.TOO_MANY_TOOL_CALLS) {
-          throw new ProviderError('bad_output', GEMINI_MESSAGES.badOutput, {
-            detail: `finish reason: ${finish}`,
+        // Only STOP is a finished reply. Any other reason, one this SDK doesn't know, or none (the stream ended early)
+        // leaves part of an answer: it isn't kept, and its calls never run.
+        if (finish !== FinishReason.STOP && finish !== FinishReason.MAX_TOKENS) {
+          throw new ProviderError('bad_output', GEMINI_MESSAGES.incomplete, {
+            detail: `finish reason: ${finish ?? 'none'}`,
           });
         }
         const next =

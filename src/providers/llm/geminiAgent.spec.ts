@@ -570,6 +570,45 @@ describe('createGeminiAgent', () => {
     expect((await errorOf(agent.run(request()))).kind).toBe('bad_output');
   });
 
+  describe.each([
+    ['OTHER', 'OTHER'],
+    ['LANGUAGE', 'LANGUAGE'],
+    ['FINISH_REASON_UNSPECIFIED', 'FINISH_REASON_UNSPECIFIED'],
+    ['a reason this SDK does not know', 'SOMETHING_NEW'],
+    ['no finish reason', null],
+  ])('a reply that ends with %s (audit BUG-3)', (_, finishReason) => {
+    const endingSo = (part: Record<string, unknown>) => ({
+      response: {
+        candidates: [
+          { content: { role: 'model', parts: [part] }, ...(finishReason ? { finishReason } : {}) },
+        ],
+        usageMetadata: geminiUsage(100, 50),
+      },
+    });
+
+    it('is an error, not a finished answer, and its usage counts', async () => {
+      const { agent, requests } = setup([endingSo(textPart('The three main findings are'))]);
+      const req = request();
+      const err = await errorOf(agent.run(req));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(GEMINI_MESSAGES.incomplete);
+      expect(err.opts.detail).toBe(`finish reason: ${finishReason ?? 'none'}`);
+      expect(requests).toHaveLength(1);
+      expect(req.events.filter((e) => e.type === 'usage')).toHaveLength(1);
+    });
+
+    it('never runs its function calls', async () => {
+      const calls: string[] = [];
+      const { agent, requests } = setup([
+        endingSo(functionCallPart('search_transcripts', { query: 'charger' })),
+      ]);
+      const err = await errorOf(agent.run(request({ tools: [searchTool(calls) as AgentTool] })));
+      expect(err.kind).toBe('bad_output');
+      expect(calls).toEqual([]);
+      expect(requests).toHaveLength(1);
+    });
+  });
+
   it.each(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'])(
     'maps the finish reason %s, even after function calls, to `refused`',
     async (finishReason) => {

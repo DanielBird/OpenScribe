@@ -266,16 +266,24 @@ describe('trying again after a failure (BUG-4)', () => {
       return undefined;
     };
     await pipeline.summarise([doc.id]);
-    expect(pipeline.failureFor(doc.id)?.partial?.texts.t1).toBe('EN t1');
+    // t1's English was current all along, so the reply's isn't taken; only t2 needed the new one.
+    const kept = doc.translations.en!.texts.t1;
+    expect(pipeline.failureFor(doc.id)?.partial?.texts).toMatchObject({ t1: kept, t2: 'EN t2' });
     folder.failOn(transcriptPath(doc), null);
+    // Then t1's English is corrected.
+    const en = {
+      ...doc.translations.en!,
+      texts: { ...doc.translations.en!.texts, t1: 'By hand.' },
+    };
+    const corrected = { ...doc, translations: { ...doc.translations, en } };
+    folder.put(transcriptPath(doc), projectFiles([corrected])[transcriptPath(doc)]!);
     claude.state.respond = null;
     await transcript.openFromProject(doc.id);
     const before = claude.requests.length;
     await pipeline.resume();
     expect(claude.requests.slice(before).map((r) => r.schemaName)).toEqual(['session_summary']);
-    // t1's English was current all along; only t2 needed the new one.
     expect(docOf(folder, doc).translations.en?.texts).toMatchObject({
-      t1: doc.translations.en!.texts.t1,
+      t1: 'By hand.',
       t2: 'EN t2',
     });
   });
@@ -1097,25 +1105,6 @@ describe('Summarise in Project mode', () => {
       expect(pipeline.statusOf(doc.id)).toBe('ok');
     });
 
-    it.each(['not-ready', 'no-card', 'memory', 'gpu'] as const)(
-      'stops the queue on %s, which every session would meet',
-      async (reason) => {
-        const docs = [1, 2, 3].map((n) => withTranslation(german(`s${n}`, n)));
-        const folder = memoryFolder('P', projectFiles(docs));
-        const llm = fakeClaude(folder);
-        await readyProject(folder);
-        useGemma();
-        llm.state.respond = () => {
-          throw new ProviderError('validation', 'Gemma failed.', { local: reason });
-        };
-        const pipeline = usePipelineStore();
-        await pipeline.summarise(docs.map((d) => d.id));
-        expect(llm.requests).toHaveLength(1);
-        expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['failed', 'none', 'none']);
-        expect(pipeline.stopped).toMatchObject({ opts: { local: reason } });
-      },
-    );
-
     it('moves on past a session too long for Gemma', async () => {
       const docs = [1, 2].map((n) => withTranslation(german(`s${n}`, n)));
       const folder = memoryFolder('P', projectFiles(docs));
@@ -1216,7 +1205,7 @@ describe('Summarise in Project mode', () => {
     it.each([
       ['a deployment that isn’t there', 'validation', { fixIn: 'settings' }],
       ['a resource that refuses the request', 'auth', { status: 403 }],
-      ['a rate limit', 'rate_limit', { status: 429 }],
+      ['a rate limit', 'rate_limit', { status: 429, lasting: true }],
     ] as const)('stops the queue on %s, and asks for no key', async (_case, kind, opts) => {
       const docs = [1, 2, 3].map((n) => withTranslation(german(`s${n}`, n)));
       const folder = memoryFolder('P', projectFiles(docs));
@@ -1255,7 +1244,7 @@ describe('Summarise in Project mode', () => {
     });
   });
 
-  it('stops the queue on a Gemini rate limit, but not on a Claude one', async () => {
+  it('stops the queue on a rate limit that lasts, as Gemini’s does, but not on another', async () => {
     const docs = [1, 2, 3].map((n) => withTranslation(german(`s${n}`, n)));
     const folder = memoryFolder('P', projectFiles(docs));
     const llm = fakeClaude(folder);
@@ -1263,7 +1252,7 @@ describe('Summarise in Project mode', () => {
     const settings = useSettingsStore();
     settings.geminiKey = 'test-key-gemini';
     llm.state.respond = (_req, n) => {
-      if (n === 1) throw new ProviderError('rate_limit', 'Busy.');
+      if (n === 1) throw new ProviderError('rate_limit', 'Busy.', { lasting: true });
       return undefined;
     };
     const pipeline = usePipelineStore();

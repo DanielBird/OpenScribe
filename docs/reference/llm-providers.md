@@ -153,7 +153,7 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
 - **Fallback (T6):** if the SDK cannot be bundled into the single file, use REST:
   `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with header
   `x-goog-api-key`.
-- **Models:** for translation (`LLM_MODELS`), `gemini-4-hydrogen` only. For project work (`PROJECT_MODELS`, D26), `gemini-4-hydrogen` and `gemini-4-carbon`, both
+- **Models:** for translation (`TRANSLATION_MODELS`), `gemini-4-hydrogen` only. For project work (`PROJECT_MODELS`, D26), `gemini-4-hydrogen` and `gemini-4-carbon`, both
   generally available (since 2026-11-12 and 2026-11-10) with no preview or dated id. They replaced `gemini-3.8-flash`,
   `gemini-3.6-flash`, `gemini-3.5-flash-lite` and `gemini-4-argon` in Phase 41 (D65): a saved choice of either moves to its replacement, and `RETIRED_MODELS`
   keeps their names for old summaries. The Gemini 2.5 family is restricted for new projects, so do not use it.
@@ -164,7 +164,7 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
 - **Prices** (Google's pricing page, standard paid tier, 2026-12-02, $ per million tokens): 4 Hydrogen $1.50 in,
   $7.50 out, $0.075 cache read, no change announced; 4 Carbon $4 in, $20 out, $0.20 cache read since 2026-12-01
   (introductory $2 and $10 before), paid tier only. Output includes thinking. Implicit caching only (Hydrogen's from
-  4,096 prompt tokens), and no higher price above a prompt size for either. `MODEL_PRICES` holds these prices (see
+  4,096 prompt tokens), and no higher price above a prompt size for either. `models.ts` holds these prices (see
   "Project agent with Gemini"). Google says Argon spent fewer tokens per turn than Carbon does, at the same prices, so
   a Carbon answer may cost more than an Argon one did (G2, A1).
 - **Errors:** 400 with `API_KEY_INVALID` → `auth`; 402 → `quota`; 429 `RESOURCE_EXHAUSTED` → `rate_limit`, or
@@ -245,6 +245,7 @@ the entry point.
 - **Retry:** one more request if the reply can't be read (`bad_output`) or more than a third of its quotes aren't
   found. The checked result with the smaller share of quotes not found is kept; on a tie, the one with more verified
   quotes (`verifiedQuotes`, counted before the cap). A reply without quotes has none not found, as in the retry check.
+  If the retry itself fails, with a rate limit for example, the first readable reply is kept; only a cancel discards it.
 - **Theme vocabulary** (`themes.ts`): every theme name across the project's summaries, with the number of
   summaries using it. Names that differ only in case or spacing are merged. The pipeline (Phase 15) leaves out the
   session's own summary, so a **Regenerate** isn't steered by its old themes.
@@ -325,7 +326,7 @@ its reply (`AgentAdapter`).
 - **Errors:** `toProviderError` from `claude.ts`, then `withoutSecret`. An abort is `aborted`, also between tool
   calls. A connection that drops part-way through a reply is `network`, and the request isn't sent again: the SDK's
   stream throws it as a plain `AnthropicError` whose `cause` is the browser's `TypeError` (`connectionDropped`).
-- **Cost:** `estimateCostUsd(model, usage)` in `models.ts`, from `MODEL_PRICES` (per million tokens): Sonnet 5.5
+- **Cost:** `estimateCostUsd(model, usage)` in `models.ts`, from the model's `prices` (per million tokens; D83): Sonnet 5.5
   $2 in, $10 out, $0.10 cache read, $2.50 cache write; Opus 5.5 $4, $20, $0.20, $5. Unknown models give `null`.
 
 ## Project agent with Gemini (Phase 20)
@@ -388,9 +389,10 @@ tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
   | `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII` | `refused` (the partial reply isn't kept) |
   | `MALFORMED_FUNCTION_CALL`, `UNEXPECTED_TOOL_CALL` | the same request again, once in a row; then `bad_output` |
   | `MAX_TOKENS` with a function call | `bad_output` (the call never runs) |
-  | `TOO_MANY_TOOL_CALLS` | `bad_output` |
   | `MAX_TOKENS` on a text answer | `stopped: 'limit'`, with the text so far |
-  | no function call | `stopped: 'done'` |
+  | anything else but `STOP` (`OTHER`, `LANGUAGE`, `TOO_MANY_TOOL_CALLS`, an unknown reason), or no reason | `bad_output` (the partial reply isn't kept, and its calls never run) |
+  | `STOP` with function calls | the calls run, and the loop goes on |
+  | `STOP` without one | `stopped: 'done'` |
 
   Google documents no retry policy for a malformed call. Forum reports describe it as intermittent (sometimes
   deterministic on long contexts), so one re-send, as Claude's unreadable tool JSON gets, and then an error. As with
@@ -401,7 +403,7 @@ tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
 - **Conversation:** an opaque `AgentConversation` with the model id; the contents live in a `WeakMap` that belongs
   to the provider module, as Claude's do. A conversation from another model, another provider (a Claude conversation is unknown here) or one the
   provider didn't make throws an `Error`.
-- **Cost:** `MODEL_PRICES` (per million tokens) has 4 Hydrogen $1.50 in, $7.50 out, $0.075 cache read and 4 Carbon
+- **Cost:** `models.ts` (per million tokens) has 4 Hydrogen $1.50 in, $7.50 out, $0.075 cache read and 4 Carbon
   $4, $20, $0.20, no cache writes: the prices of 2026-12-02 (D65). Until Phase 41 it had 3.8 Flash and 4 Argon at the
   prices they were to rise to; 3.8 Flash and Argon now have none, since nothing sends them requests, and a saved chat
   keeps the cost it was given.
@@ -446,6 +448,9 @@ SDK shapes (AGENTS.md rule 5), and Claude's thinking blocks are only valid in th
   effort and `tool_choice` as a question. The skill's "Invalidation hierarchy" (prompt-caching) says that changing
   `tool_choice`, thinking or effort drops the messages cache. With none of them changed, the whole chat is read from
   the cache. Its tools run on a spent budget, so a call gets "Tool budget reached" rather than more reading.
+- **Too long for Gemma** (`opts.local === 'too-long'`): the summary request is made again from the questions and
+  answers as text, by halves until a part fits, then the rest from that summary (D33). Claude and Gemini don't report
+  this reason, so nothing changes for them.
 - **The new conversation** is `resume([{ question: COMPACTED_LEAD, answer: summary }])`: the summary goes back as the
   assistant's own answer, so Claude sees no edited history and Gemini's turns still alternate. The tools and system
   cache survive; the messages cache starts again with the next question.
@@ -459,12 +464,12 @@ SDK shapes (AGENTS.md rule 5), and Claude's thinking blocks are only valid in th
 ## Gemma on this computer (Phase 40)
 
 The desktop app's third provider, `local`: Google's Gemma 4 26B A4B, run by llama.cpp in a worker process on the
-graphics card. It is not an API: no key, no host, no cost (`MODEL_PRICES` has no entry). Its reference, from the file
+graphics card. It is not an API: no key, no host, no cost (its `prices` are `null`). Its reference, from the file
 and the engine to the page's provider, is [local-llm.md](local-llm.md).
 
 - **The contract:** the same `LlmProvider` and `AgentProvider` as Claude and Gemini (`src/providers/llm/local/`). The
   features' prompts and checks are unchanged. The provider adds only the room guard's sentence (decision 6).
-- **Ids:** `LlmProviderId` is `CloudLlmProviderId | 'local'`. Keys, provider names, `LLM_MODELS` and `verifyLlmKey`
+- **Ids:** `LlmProviderId` is `CloudLlmProviderId | 'local'`. Keys, provider names and `verifyLlmKey`
   stay cloud-only. The model id `gemma-4-26b-a4b` (`LOCAL_MODEL`) is stable across new files of the model.
 - **The factories** take a fourth argument for `local` only, `{ device, onActivity }`: the saved card, and a callback
   that hears `waiting`, `loading`, `reading` and `writing` ("Loading Gemma…", "Waiting for Gemma…"). `AgentEvent` and
@@ -483,7 +488,8 @@ and the engine to the page's provider, is [local-llm.md](local-llm.md).
 - **Usage:** `cacheReadTokens` is the prefix the worker reused (decision 9). There is no cost: `estimateCostUsd` gives
   `null`.
 - **Failures:** decision 13's kinds, as `ProviderError`s with `opts.local` (`not-ready`, `no-card`, `memory`,
-  `too-long`, `gpu`, `engine`). `engine` is new: "Gemma had a problem on this computer. Try again." The messages
+  `too-long`, `gpu`, `engine`). `no-card`, `memory` and `gpu` are `lasting`, and `not-ready` lasts because it is fixed in
+  Settings: they stop **Summarise all** (D83). `engine` is new: "Gemma had a problem on this computer. Try again." The messages
   are in [local-llm.md](local-llm.md#the-pages-provider-task-6) and the User Guide's troubleshooting.
 
 ## Claude in Foundry (Phase 42)
@@ -503,7 +509,7 @@ in its live checks FY1 and FY4.
 - **Ids:** work records the provider `foundry` and the Claude model (`claude-sonnet-5-5` or `claude-opus-5-5`), never the
   deployment's name. The project model's id is `foundry:<model>` (`foundryModelId`), which a chat keeps from its start.
   `recordedModel` gives the Claude model that work records.
-- **Prices** are `MODEL_PRICES` of that model. A US Data Zone deployment costs 1.1 times as much.
+- **Prices** are those of that model in `models.ts`. A US Data Zone deployment costs 1.1 times as much.
 - **The factories** take `{ foundry: settings.foundry }` in their fourth argument, and throw in the web build.
 
 ## Data-flow statement (shown to users)
@@ -565,7 +571,7 @@ browser. Phase 21 (D29) changed "Chats aren't kept" to say where chats are saved
 | G1 | Gemini accepts `responseJsonSchema` for the summary schema (with the nullable `speakerId` as a type array), and the streamed reply parses: the same request as the unit tests. Also closes L3 for Gemini translation. | *Pending* (no real API calls until the maintainer asks). Assumption: the request as built in Phase 19. | – |
 | G2 | Gemini summary quality on the S1–S3 sessions (a real German one and a real English one), with 4 Hydrogen and 4 Carbon (Phase 41; Phase 19 named 3.8 Flash and 4 Argon): the dropped-quote rate, tokens, time and cost per hour, against Sonnet 5.5 | *Pending*. Prices are above. | – |
 | A1–A4 (Gemini) | Phase 18's A1–A4 with Gemini 4 Hydrogen and Gemini 4 Carbon (Phase 41; Phase 20 named 3.8 Flash and 4 Argon), and whether Carbon spends more tokens per question than Argon did: quote recall against Sonnet 5.5; cost per question and the cached share (implicit caching); thinking `MEDIUM` against `HIGH`; CORS for `:streamGenerateContent?alt=sse` with function calling, and that Gemini accepts the tools' `parametersJsonSchema` | *Pending* (no real API calls until the maintainer asks). Assumption: the request as built in Phase 20, with D46's budget note at the end of each function response. | – |
-| G3 | CORS from `file://` for `:streamGenerateContent?alt=sse`, and a real 429 from a spent quota and from a rate limit: what their bodies and details say | *Pending*. Until then, the 429 mapping above and the queue rule (a Gemini `rate_limit` stops **Summarise all**). | – |
+| G3 | CORS from `file://` for `:streamGenerateContent?alt=sse`, and a real 429 from a spent quota and from a rate limit: what their bodies and details say | *Pending*. Until then, the 429 mapping above and the queue rule (a Gemini `rate_limit` is `lasting`, so it stops **Summarise all**). | – |
 | H1 | A resumed chat, and a live follow-up (D47), with Sonnet 5.5 and Opus 5.5, on an account created after 2026-08-31 (preserved thinking enforced): earlier turns as text only, then a question that uses tools | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since no thinking block is sent back (see "Resuming a saved chat"). | – |
 | H2 | A resumed chat, and a live follow-up (D47), with Gemini 4 Hydrogen and 4 Carbon (Phase 41): earlier model turns without thought signatures, then a question that calls functions | *Pending*. Assumption: accepted, since only the current turn's function calls need signatures. | – |
 | C1 | `/compact` on a long chat with Sonnet 5.5, Opus 5.5, Gemini 4 Hydrogen and Gemini 4 Carbon (Phase 41): the summary request reads its prefix from the cache (`cache_read_input_tokens`), the summary keeps what follow-up questions need, and a question after it is accepted | *Pending* (no real API calls until the maintainer asks). Assumption: accepted, since the new conversation is text only, as in H1 and H2. | – |

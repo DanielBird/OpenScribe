@@ -1,7 +1,8 @@
 // Summarises one session in one structured-output request (PROJECTS.md §5.3, DECISIONS.md D21). The reply is
 // checked; an unreadable reply, or one with more than a third of its quotes not found, is sent once more, and
-// the better of the two is kept: the smaller share of quotes not found, then more verified quotes. Nothing is
-// hashed or written here: the pipeline builds the file (Phase 15).
+// the better of the two is kept: the smaller share of quotes not found, then more verified quotes. A readable
+// reply is kept whatever the second request fails with, except a cancel. Nothing is hashed or written here: the
+// pipeline builds the file (Phase 15).
 import { englishText, type SessionText } from '../../domain/corpus/sessionText';
 import type { SessionSummary } from '../../domain/summary';
 import { ProviderError } from '../../providers/errors';
@@ -62,6 +63,9 @@ export async function summariseSession(
       if (checked.quoteFailureRate <= MAX_QUOTE_FAILURE_RATE) break;
     } catch (err) {
       const error = asProviderError(err, signal);
+      if (error.kind === 'aborted') throw error;
+      // The retry was only for better quotes: whatever it fails with, the first reply is still good.
+      if (best) break;
       if (error.kind !== 'bad_output') throw error;
       lastError = error;
     }

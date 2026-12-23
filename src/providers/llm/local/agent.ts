@@ -154,7 +154,11 @@ export function createLocalAgent(opts: LocalProviderOptions): AgentProvider {
         callOf: (call) => ({ name: call.name, input: call.args }),
         result: (call, { content, isError }) => ({ name: call.name, content, isError }),
         resultsTurn: (results) => ({ role: 'tool', results }),
-        toError: (err) => localError(err, req.signal, { where: 'chat', card: cardName(opts) }),
+        toError: (err) =>
+          localError(err, req.signal, {
+            where: req.conversation ? 'chat' : 'first-question',
+            card: cardName(opts),
+          }),
       },
     );
   }

@@ -258,7 +258,8 @@ The app checks every reply before saving it (`features/summary/check.ts`):
 - It drops unknown turn ids.
 - It checks each quote against its turn (§5.5). Quotes that aren't found are removed and counted in
   `droppedQuotes`.
-- If more than a third of the quotes fail, it sends the request once more.
+- If more than a third of the quotes fail, it sends the request once more, and keeps the better reply. If that second
+  request fails, it keeps the first.
 
 Summaries first had separate key moments and a list of 8–15 quotes. Before release 2 shipped, these were replaced by
 the quotes under each finding and theme (D21).

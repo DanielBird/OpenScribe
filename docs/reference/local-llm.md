@@ -612,12 +612,11 @@ file has none of it (`verify:single-file`'s markers, Task 8).
 
 - **`settings.ts`:** `translationProvider` accepts `'local'` (read as Claude in the web build); `llmDevice`
   (optional), `llmDeviceOptions` (cards only), `checkedLlmDevice` (the saved card if listed, else the first dedicated
-  card, else the first). `agentLimitsFor(model)` and `readingLevelsFor(model)` give Gemma `LOCAL_MODEL`'s reading
-  levels: 12,000, 24,000 and 36,000 tokens. The chat settings show them as 0.7, 1.5 and 2.2 hours (`readingHours`
+  card, else the first). `agentLimitsFor(model)` gives Gemma `LOCAL_MODEL`'s reading levels (`chatLimitsOf`, D83): 12,000, 24,000 and 36,000 tokens. The chat settings show them as 0.7, 1.5 and 2.2 hours (`readingHours`
   shows tenths below 5 hours).
 - **The stores:** translation, the pipeline and the chat pass `{ device: llmDevice, onActivity }` for `local`, and
   expose `gemma` (`'waiting' | 'loading' | null`). That shows as "Loading Gemma…" or "Waiting for Gemma…" in the
-  Translate button's line, the pipeline's line and the chat. `stopsQueue` stops **Summarise all** on `opts.local` of
+  Translate button's line, the pipeline's line and the chat. **Summarise all** stops on an error that is `lasting` (D83):
   `not-ready`, `no-card`, `memory` and `gpu`. The chat's `isLong` follows its frozen model (`longChatTokens` 24,000
   for Gemma). Nothing falls back to a cloud model.
 - **Not run against the real model:** the UI rows ran with the fake worker over CDP

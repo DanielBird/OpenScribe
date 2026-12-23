@@ -6,13 +6,12 @@ import { createElevenLabsProvider } from '../providers/transcription/elevenlabs/
 import type { LocalSttBridge, LocalSttStatus } from '../providers/transcription/local/bridge';
 import { createLocalProvider } from '../providers/transcription/local/provider';
 import type { KeyCheckResult } from '../providers/transcription/types';
-import { READING_LEVELS } from '../features/agent/limits';
 import { LOCAL_MODEL } from '../providers/llm/models';
 import { openKeys, resetKeysForTests } from '../storage/secrets';
 import { fakeKeyBridge } from '../testing/keyBridge';
 import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
-import { readingLevelsFor, useSettingsStore } from './settings';
+import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
 
 const mocks = vi.hoisted(() => ({
@@ -1552,10 +1551,9 @@ describe('settings store', () => {
     });
 
     it('gives the cloud models their reading levels', () => {
-      expect(readingLevelsFor('claude-sonnet-5-5')).toBe(READING_LEVELS);
-      expect(useSettingsStore().agentLimitsFor('claude-sonnet-5-5')).toEqual(
-        useSettingsStore().agentLimits,
-      );
+      const limits = useSettingsStore().agentLimitsFor('claude-sonnet-5-5');
+      expect(limits).toEqual(useSettingsStore().agentLimits);
+      expect(limits.transcriptTokens + limits.summaryTokens).toBe(325_000);
     });
   });
 

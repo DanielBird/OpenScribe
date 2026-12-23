@@ -105,8 +105,8 @@ cannot be bundled into the single file, or adds more than 1 MB, the fallback is 
 
 ### T7 — Model lists live in one file
 `src/providers/llm/models.ts` lists the selectable models and the defaults: Claude `claude-opus-5-5`
-(alternative `claude-sonnet-5-5`), Gemini `gemini-4-hydrogen` (the only one since D65). Changing a model is a
-one-line edit.
+(alternative `claude-sonnet-5-5`), Gemini `gemini-4-hydrogen` (the only one since D65). Changing a model is an
+edit in that file alone (D83).
 
 ### T8 — zod runs in jitless mode, imported only via `src/lib/zod.ts`
 zod 4 speeds up object parsing by compiling code with `new Function`. It checks whether eval is allowed when an
@@ -535,6 +535,11 @@ summarise them.
   - The summary request costs about as much as reading the chat from the cache once. The next question writes a
     new, small cache.
   - Not in this decision: compacting automatically, keeping the latest turns as they were, a **Compact** button.
+- **A chat too long for Gemma** (2026-12-23, audit BUG-4): the summary request had to fit in the same context as the
+  question that was refused, so `/compact` failed too. When it is refused as too long, the chat is now summarised from
+  its questions and answers as text (D47), without the last question's tool results. If that doesn't fit either, it is
+  summarised in parts, oldest first, each from the summary so far. The part's size is found by halving: the worker
+  refuses before any work, so a refusal costs little. Parts lose more detail than one summary would.
 
 ### D35 — A Windows desktop app from the Microsoft Store, beside the HTML file (2026-10-31; from Phase 24)
 - **Decision** (maintainer): Describe also ships as a Windows desktop app, free in the Microsoft Store, built with
@@ -685,7 +690,9 @@ summarise them.
   when it was translated (`domain/translation.ts`). A turn whose text has changed since has **out-of-date** English.
   - Project features treat it as untranslated: search's English, summaries, the agent and the quote checks never use
     it (`SessionTurn.en` is `null`). A session with such turns needs translating, so **Summarise**, **Regenerate** and
-    **Add to project** translate first, sending only the batches that hold a changed turn.
+    **Add to project** translate first, sending only the batches that hold a changed turn. Such a batch is sent whole,
+    but only the changed turns take their English from the reply: the rest may have been corrected by hand (D59;
+    2026-12-22, audit of the language model layer, BUG-1).
   - On Output, the English view marks each changed turn, **Translate** becomes **Update English…**, which translates
     only those turns, and the export dialog says how many turns of the English are out of date. The export itself
     still writes the stored English.
@@ -896,7 +903,7 @@ summarise them.
   - The long-chat notice now measures the first request of the latest question: the context and the text history
     (D47). A High reading level would otherwise pass 600k within a single question and set it off every time.
   - High with High can come near the 1M context window. Claude then ends with "Stopped at a limit"; Gemini may return
-    an error. Live check A3 covers it; lowering High reading to 30 h is one line in `READING_LEVELS`.
+    an error. Live check A3 covers it; lowering High reading to 30 h is one line in `CLOUD_CHAT` (`models.ts`).
 
 ### D49 — Recent projects: Add to project chooses where, and Change lists them (2026-11-08; Phase 31)
 - **Decision** (maintainer): DeScribe remembers the last 10 project folders on each computer, most recent first. Once
@@ -1724,3 +1731,21 @@ summarise them.
   - `get_summaries` no longer says that its quotes are "already checked", but that they were checked when the summary was
     made. Its description changed, so every cached prefix was invalidated once.
   - Whether the models act on the mark isn't measured yet. It belongs with live checks A1 and A2.
+
+### D83 — A model's facts are one record, and an error says whether it lasts (2026-12-23; language model audit DES-1)
+- **Decision:**
+  - `models.ts` has one record per model: its id, provider, label, prices, reading levels and the size at which a chat is long.
+    Every field is required. The lists the user chooses from are made from the records.
+  - `ProviderError.lasting` says that every later request would fail too, until something is put right. The provider that knows
+    sets it. A bad key, a spent quota and whatever is fixed in Settings always last. **Summarise all** stops on a lasting error.
+  - `stores/modelReady.ts` has the one rule for whether a model can be chosen now.
+- **Why:** the stores and the dialogs asked which provider it was. A new one would have fallen back, without a word, to the cloud
+  models' limits, to no price, or to a queue that carries on through an error every session meets.
+- **Consequences:**
+  - **A new model** needs its record, added to `MODELS`, and an entry in each list that should offer it.
+  - **A new provider** doesn't compile until it has its setup and factories, its translation models, its rule in `modelReady.ts`
+    and its place in `NEEDS_ONLY_A_KEY`. The compiler can't ask which of its errors last: `llmProviders.spec.ts` has a case for
+    each provider.
+  - A rate limit lasts for Gemini (T15) and for Claude in Foundry, not for Claude at Anthropic, as before.
+  - A Claude model in Foundry has no record of its own: it is the same model, at the same list prices (D66).
+  - Nothing changes for the user.

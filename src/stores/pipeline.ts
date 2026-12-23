@@ -85,30 +85,9 @@ export function usesModel(
   return steps.slice(Math.max(first, 0)).some((step) => step !== 'save');
 }
 
-/** Gemma's failures that every later session would meet too, each perhaps after a minute's load (decision 13). */
-const GEMMA_STOPS = ['not-ready', 'no-card', 'memory', 'gpu'] as const;
-
-/**
- * Providers whose rate limit stops the queue; the SDK has already retried. Google doesn't document how to tell a spent
- * daily quota from a rate limit (DECISIONS.md T15). A pay-as-you-go Foundry allows so few tokens a minute that the next
- * sessions would meet the limit too (reference/foundry.md).
- */
-const RATE_LIMIT_STOPS: readonly LlmProviderId[] = ['gemini', 'foundry'];
-
-/**
- * Errors that would fail every session after this one too: stop the queue. One of them is whatever is fixed in Settings,
- * such as the name of a Foundry deployment. Gemma's `too-long` fails only its session.
- */
-function stopsQueue(error: PipelineError, provider: LlmProviderId): boolean {
-  if (!(error instanceof ProviderError)) return error.kind === 'permission';
-  const local = error.opts.local;
-  return (
-    error.kind === 'auth' ||
-    error.kind === 'quota' ||
-    error.opts.fixIn === 'settings' ||
-    (error.kind === 'rate_limit' && RATE_LIMIT_STOPS.includes(provider)) ||
-    (local !== undefined && (GEMMA_STOPS as readonly string[]).includes(local))
-  );
+/** Errors that would fail every session after this one too: stop the queue. */
+function stopsQueue(error: PipelineError): boolean {
+  return error instanceof ProviderError ? error.lasting : error.kind === 'permission';
 }
 
 function asPipelineError(err: unknown): PipelineError {
@@ -124,7 +103,7 @@ const unloadGuard = createUnloadGuard();
 
 // Add to project and session summaries (PROJECTS.md §5.3, Phase 15): one job at a time, from a queue.
 //   queued ──▶ running ──done──▶ (removed; the summary file is in the folder)
-//                 │ error: a failure is kept (statusOf → 'failed'); `auth`, `quota` or a lost folder stops the queue
+//                 │ error: a failure is kept (statusOf → 'failed'); a lasting one or a lost folder stops the queue
 //                 │ cancel: the queue is cleared; what was saved stays saved
 // Resume (or Summarise again) plans the steps from the session as it is then, so what is done isn't done again. Only the
 // turns already translated are kept from the attempt that failed.
@@ -355,7 +334,7 @@ export const usePipelineStore = defineStore('pipeline', () => {
       });
       lastFailed.value = job.sessionId;
       remove(latest);
-      if (stopsQueue(error, providerId)) {
+      if (stopsQueue(error)) {
         stopped.value = error;
         jobs.value = [];
       } else {

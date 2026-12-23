@@ -28,6 +28,27 @@ describe('ProviderError', () => {
     expect(new ProviderError('server', 'x', { retryable: false }).retryable).toBe(false);
     expect(new ProviderError('bad_output', 'x', { retryable: true }).retryable).toBe(true);
   });
+
+  it.each([
+    ['auth', true],
+    ['quota', true],
+    ['validation', false],
+    ['rate_limit', false],
+    ['server', false],
+    ['network', false],
+    ['aborted', false],
+    ['refused', false],
+    ['bad_output', false],
+    ['unknown', false],
+  ] as const)('%s lasts: %s', (kind, lasting) => {
+    expect(new ProviderError(kind, 'x').lasting).toBe(lasting);
+  });
+
+  it('lasts when it is fixed in Settings, or when its provider says so', () => {
+    expect(new ProviderError('validation', 'x', { fixIn: 'settings' }).lasting).toBe(true);
+    expect(new ProviderError('rate_limit', 'x', { lasting: true }).lasting).toBe(true);
+    expect(new ProviderError('auth', 'x', { lasting: false }).lasting).toBe(false);
+  });
 });
 
 describe('secret redaction', () => {
@@ -49,6 +70,11 @@ describe('secret redaction', () => {
     expect(clean.message).toBe('Bad: [redacted]');
     expect(clean.opts).toEqual({ status: 422, detail: '[redacted]' });
     expect(clean.kind).toBe('validation');
+  });
+
+  it('keeps whether the error lasts', () => {
+    const err = new ProviderError('rate_limit', `Busy: ${key}`, { lasting: true });
+    expect(withoutSecret(err, key).lasting).toBe(true);
   });
 
   it('returns the same error when there is nothing to redact', () => {

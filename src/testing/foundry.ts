@@ -1,6 +1,6 @@
 // A Microsoft Foundry set up in Settings (Phase 42). `settings.foundry` is set only in the desktop build, so a spec also
 // needs `vi.stubGlobal('__DESKTOP__', true)`.
-import type { FoundryClaudeModel } from '../providers/foundry/types';
+import type { FoundryClaudeModel } from '../providers/llm/models';
 import type { useSettingsStore } from '../stores/settings';
 
 /** A name that says nothing about the model, so a spec can check that no file has it. */

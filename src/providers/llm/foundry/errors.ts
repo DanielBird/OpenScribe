@@ -40,10 +40,22 @@ function bodyOf(err: APIError): FoundryErrorBody {
   return { code: err.type ?? code, message };
 }
 
-export function toFoundryClaudeError(
-  err: unknown,
-  { deployment, secret }: { deployment: string; secret: string },
-): ProviderError {
+interface FoundryClaudeContext {
+  deployment: string;
+  secret: string;
+}
+
+/**
+ * A rate limit lasts: a pay-as-you-go Foundry allows Claude so few tokens a minute that the next requests would meet it
+ * too, and the SDK has retried already (reference/foundry.md).
+ */
+export function toFoundryClaudeError(err: unknown, context: FoundryClaudeContext): ProviderError {
+  const error = mapped(err, context);
+  if (error.kind !== 'rate_limit') return error;
+  return new ProviderError(error.kind, error.userMessage, { ...error.opts, lasting: true });
+}
+
+function mapped(err: unknown, { deployment, secret }: FoundryClaudeContext): ProviderError {
   if (err instanceof ProviderError) return withoutSecret(err, secret);
   if (err instanceof APIUserAbortError) {
     return new ProviderError('aborted', CLAUDE_MESSAGES.aborted);

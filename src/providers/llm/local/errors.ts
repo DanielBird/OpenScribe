@@ -1,5 +1,5 @@
 // Gemma's failures as ProviderErrors (Phase 40, decision 13). The worker's and Rust's kinds aren't ProviderErrorKinds,
-// so each maps to one, with the reason in `opts.local` for the stores and the worker's detail for Technical details
+// so each maps to one, with the reason in `opts.local` for `/compact` and the worker's detail for Technical details
 // (D41). The messages are drafts (D13).
 import { ProviderError, type LocalLlmReason } from '../../errors';
 import { LocalLlmError, toLocalLlmError, type LocalLlmErrorKind } from './bridge';
@@ -14,7 +14,9 @@ export const LOCAL_LLM_MESSAGES = {
     'then try again.',
   tooLong: 'This is too long for Gemma on this computer. Choose Claude or Gemini for it.',
   tooLongChat:
-    'This chat is too long for Gemma on this computer. Use /compact, start a new chat, or choose Claude or Gemini.',
+    'This chat is too long for Gemma on this computer. Use /compact, or start a new chat, which can use Claude or Gemini.',
+  tooLongFirstQuestion:
+    'This is too long for Gemma on this computer. Ask a shorter question, or start a new chat with Claude or Gemini.',
   gpu: (card: string | null) =>
     card
       ? `The graphics card (${card}) stopped while Gemma was working.`
@@ -25,32 +27,58 @@ export const LOCAL_LLM_MESSAGES = {
 } as const;
 
 export interface LocalErrorContext {
-  /** A chat question words `too-long` with /compact; translation and summaries don't. */
-  where: 'task' | 'chat';
+  /**
+   * What `too-long` suggests: /compact in a chat, unless it's the first question, which leaves nothing to compact. A
+   * chat keeps its model, so another one needs a new chat (audit BUG-4). Translation and summaries can just choose one.
+   */
+  where: 'task' | 'chat' | 'first-question';
   /** The card Gemma was asked to run on, if known, for the `gpu` message when the failure doesn't name one. */
   card: string | null;
 }
 
-/** Each kind's `ProviderError` kind, message and options, but `cancelled`, which is `aborted`. */
+/**
+ * Each kind's `ProviderError` kind, message and options, but `cancelled`, which is `aborted`. The next request would meet
+ * the lasting ones too, perhaps after another minute's load. `too-long` is about its own request only.
+ */
 function mapped(
   kind: Exclude<LocalLlmErrorKind, 'cancelled'>,
   ctx: LocalErrorContext,
-): { kind: ProviderError['kind']; message: string; retryable?: boolean; fixIn?: 'settings' } {
+): {
+  kind: ProviderError['kind'];
+  message: string;
+  retryable?: boolean;
+  lasting?: boolean;
+  fixIn?: 'settings';
+} {
   switch (kind) {
     case 'not-ready':
       return { kind: 'validation', message: LOCAL_LLM_MESSAGES.notReady, fixIn: 'settings' };
     case 'no-card':
-      return { kind: 'validation', message: LOCAL_LLM_MESSAGES.noCard };
+      return { kind: 'validation', message: LOCAL_LLM_MESSAGES.noCard, lasting: true };
     // Not retried: an automatic retry would load 14 GB again into a computer that just ran out of memory.
     case 'memory':
-      return { kind: 'server', message: LOCAL_LLM_MESSAGES.memory, retryable: false };
+      return {
+        kind: 'server',
+        message: LOCAL_LLM_MESSAGES.memory,
+        retryable: false,
+        lasting: true,
+      };
     case 'too-long':
       return {
         kind: 'validation',
-        message: ctx.where === 'chat' ? LOCAL_LLM_MESSAGES.tooLongChat : LOCAL_LLM_MESSAGES.tooLong,
+        message: {
+          task: LOCAL_LLM_MESSAGES.tooLong,
+          chat: LOCAL_LLM_MESSAGES.tooLongChat,
+          'first-question': LOCAL_LLM_MESSAGES.tooLongFirstQuestion,
+        }[ctx.where],
       };
     case 'gpu':
-      return { kind: 'server', message: LOCAL_LLM_MESSAGES.gpu(ctx.card), retryable: false };
+      return {
+        kind: 'server',
+        message: LOCAL_LLM_MESSAGES.gpu(ctx.card),
+        retryable: false,
+        lasting: true,
+      };
     case 'engine':
       return { kind: 'unknown', message: LOCAL_LLM_MESSAGES.engine };
   }
@@ -63,7 +91,7 @@ export function toLocalProviderError(err: unknown, ctx: LocalErrorContext): Prov
   const detail = `${local.kind}: ${local.detail}`;
   if (local.kind === 'cancelled') return new ProviderError('aborted', LOCAL_LLM_MESSAGES.aborted);
   // The card Gemma ran on, as Rust reports it, names the card better than the saved one (which may be gone).
-  const { kind, message, retryable, fixIn } = mapped(local.kind, {
+  const { kind, message, retryable, lasting, fixIn } = mapped(local.kind, {
     ...ctx,
     card: local.card?.name ?? ctx.card,
   });
@@ -72,6 +100,7 @@ export function toLocalProviderError(err: unknown, ctx: LocalErrorContext): Prov
     detail,
     local: reason,
     ...(retryable !== undefined ? { retryable } : {}),
+    ...(lasting ? { lasting } : {}),
     ...(fixIn ? { fixIn } : {}),
   });
 }

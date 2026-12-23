@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, useTemplateRef, watch } from 'vue';
-import { FOUNDRY_CLAUDE_MODELS, type FoundryClaudeModel } from '../../providers/foundry/types';
-import { projectModelLabel } from '../../providers/llm/models';
+import {
+  FOUNDRY_CLAUDE_MODELS,
+  projectModelLabel,
+  type FoundryClaudeModel,
+} from '../../providers/llm/models';
 import { useFoundryCheckStore } from '../../stores/foundryCheck';
 import { useSettingsStore } from '../../stores/settings';
 import AccordionBand from './AccordionBand.vue';

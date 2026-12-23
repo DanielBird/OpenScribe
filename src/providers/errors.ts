@@ -22,6 +22,11 @@ export class ProviderError extends Error {
       status?: number;
       retryable?: boolean;
       detail?: string;
+      /**
+       * Every later request would fail too, until something is put right: work that is queued stops. Set by the
+       * provider that knows; `ProviderError.lasting` has the default.
+       */
+      lasting?: boolean;
       /** Where the user can fix it, when that's a place in the app: Settings (Phase 36). */
       fixIn?: 'settings';
       /** A run on a graphics card that failed can run again on the processor (Phase 37, decision 6). */
@@ -31,7 +36,7 @@ export class ProviderError extends Error {
        * network, so Try again is offered for a kind that otherwise hides it (Microsoft Foundry, Phase 42).
        */
       retryOnceFixed?: boolean;
-      /** Why Gemma on this computer failed (Phase 40, decision 13), so the stores can tell the reasons apart. */
+      /** Why Gemma on this computer failed (Phase 40, decision 13), so `/compact` can tell `too-long` apart. */
       local?: LocalLlmReason;
     } = {},
   ) {
@@ -41,6 +46,14 @@ export class ProviderError extends Error {
 
   get retryable(): boolean {
     return this.opts.retryable ?? ['rate_limit', 'server', 'network'].includes(this.kind);
+  }
+
+  /** Every later request would fail too. A bad key, a spent quota and whatever is fixed in Settings always last. */
+  get lasting(): boolean {
+    return (
+      this.opts.lasting ??
+      (this.kind === 'auth' || this.kind === 'quota' || this.opts.fixIn === 'settings')
+    );
   }
 }
 

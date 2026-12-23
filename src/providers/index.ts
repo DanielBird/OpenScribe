@@ -3,8 +3,6 @@ import type { LlmProviderId, TranscriptionProviderId } from '../domain/transcrip
 import { FOUNDRY_MESSAGES } from './foundry/errors';
 import {
   deploymentOf,
-  FOUNDRY_CLAUDE_MODELS,
-  type FoundryClaudeModel,
   type FoundryClaudeSetup,
   type FoundryConnection,
   type FoundrySetup,
@@ -17,7 +15,12 @@ import { createGeminiAgent } from './llm/geminiAgent';
 import { createLocalAgent } from './llm/local/agent';
 import { createTauriLlmBridge, type LocalLlmBridge } from './llm/local/bridge';
 import { createLocalLlmProvider, type LocalLlmSetup } from './llm/local/provider';
-import { foundryModelId, type CatalogProviderId } from './llm/models';
+import {
+  FOUNDRY_CLAUDE_MODELS,
+  foundryModelId,
+  type CatalogProviderId,
+  type FoundryClaudeModel,
+} from './llm/models';
 import type { AgentProvider, LlmProvider } from './llm/types';
 import {
   createElevenLabsProvider,

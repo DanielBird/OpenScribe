@@ -548,7 +548,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "Gemma isn't downloaded on this computer" | Click **Open Settings** and **Download Gemma**, or choose Claude or Gemini. |
 | "Gemma needs a graphics card, and DeScribe didn't find one" | Choose Claude or Gemini for this. If the computer has a card, update its driver. |
 | "Gemma doesn't fit in this computer's memory now" | Close other programs, or wait for a transcription to finish, then try again. |
-| "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, start a **New chat**, or choose Claude or Gemini. |
+| "This is too long for Gemma on this computer" | Choose Claude or Gemini for this session. In the chat: type `/compact`, or start a **New chat**. A chat keeps its model, so to use Claude or Gemini, choose it and then start a new chat. |
 | "The graphics card (…) stopped while Gemma was working" | Try again (**Try again** in the chat, **Resume** or **Regenerate** for a summary). If it keeps happening, update the card's driver, or choose another card under **Run on**. |
 | "Gemma sent a reply that DeScribe couldn't read" or "Gemma had a problem on this computer" | Try again, as above. |
 | "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude deployment is missing. With **Remember keys on this computer** unticked, the key is gone each time you start DeScribe: tick it, and enter the key again. |

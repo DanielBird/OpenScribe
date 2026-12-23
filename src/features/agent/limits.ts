@@ -1,4 +1,6 @@
 // The project agent's caps, in one place (PROJECTS.md §5.5, A18). Tuned after the live checks A1–A3.
+// What depends on the model is in its facts (`ChatLimits` in providers/llm/models.ts).
+import { CLOUD_CHAT } from '../../providers/llm/models';
 
 /** How much a question may use, as the user sets it in the chat settings (DECISIONS.md D48). */
 export type BudgetLevel = 'low' | 'medium' | 'high';
@@ -11,12 +13,8 @@ export const TOOL_CALL_LEVELS: Readonly<Record<BudgetLevel, number>> = {
   high: 60,
 };
 
-/** Reading per question: transcript and summary text together, in estimated tokens. */
-export const READING_LEVELS: Readonly<Record<BudgetLevel, number>> = {
-  low: 162_500,
-  medium: 325_000,
-  high: 650_000,
-};
+/** The cloud models' reading per question: transcript and summary text together, in estimated tokens. */
+export const READING_LEVELS: Readonly<Record<BudgetLevel, number>> = CLOUD_CHAT.readingTokens;
 
 /** The part of the reading that is summaries: always 3 in 13, so 75k beside 250k of transcript (D45, D48). */
 const SUMMARY_SHARE = 3 / 13;
@@ -79,8 +77,6 @@ export const AGENT_LIMITS = {
   summariesPerCall: 10,
   /** Turns either side of `around` in `read_transcript`. */
   windowTurns: 8,
-  /** Past this many tokens in a request, the chat suggests `/compact` or a new chat (Phases 17, 22). */
-  longChatTokens: 600_000,
   /** Requests for a `/compact` summary: the tools only say to answer, so one is usually enough. */
   compactIterations: 3,
 } as const;
