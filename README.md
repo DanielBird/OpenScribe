@@ -123,7 +123,7 @@ npx playwright install chromium
 **HTML file:** run `npm run build`, then double-click `dist/describe.html`. It opens from `file://` with no server.
 
 **Desktop app:** `npm run desktop:dev` opens it straight away. To try the installed app, run
-`npm run desktop:pack -- --sign`, trust the certificate once (as administrator: `winapp cert install devcert.pfx`),
+`npm run desktop:pack -- --sign`, trust the certificate once (as administrator: `winapp cert install devcert.cer`),
 then double-click the MSIX. The installed app keeps its saved data in its package folder, separate from the HTML file
 and from `desktop:dev`. Details, the Store steps and the W1–W15 checklist are in
 [docs/reference/desktop.md](docs/reference/desktop.md).

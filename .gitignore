@@ -22,6 +22,8 @@ src-tauri/gen/
 
 # Added by `winapp cert generate` (desktop:pack --sign), though *.pfx covers it.
 devcert.pfx
+# Its public half, to trust on this PC (scripts/dev-cert.ps1).
+devcert.cer
 
 docs/screenshots/
 *.m4a

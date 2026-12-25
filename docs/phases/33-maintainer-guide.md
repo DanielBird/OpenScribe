@@ -86,7 +86,7 @@ writes 1 GB test files into its own package folders.
    uses):
 
    ```powershell
-   winapp cert install devcert.pfx
+   winapp cert install devcert.cer
    ```
 2. Install version 1:
 

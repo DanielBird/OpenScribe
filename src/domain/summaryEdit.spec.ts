@@ -177,6 +177,16 @@ describe('the overview', () => {
 });
 
 describe('cleanBlockText', () => {
+  it('makes each line break a space, with the spaces around it', () => {
+    expect(cleanBlockText('One  \r\n\n  two\nthree  four ')).toBe('One two three  four ');
+  });
+
+  it('is quick on a long run of spaces (security audit SEC-2)', () => {
+    const start = performance.now();
+    cleanBlockText(`a${' '.repeat(80_000)}x`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('makes line breaks spaces', () => {
     expect(cleanBlockText('a\n\nb')).toBe('a b');
   });

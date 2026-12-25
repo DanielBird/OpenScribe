@@ -45,6 +45,16 @@ describe('parseAnswer', () => {
     ]);
   });
 
+  it.each([
+    ['a heading', `# a${' '.repeat(40_000)}x`],
+    ['a list on one line', `a: 1. B${' '.repeat(40_000)}x`],
+    ['bold that never closes', '**a '.repeat(10_000)],
+  ])('is quick on a hostile text: %s (security audit SEC-2)', (_, hostile) => {
+    const start = performance.now();
+    parse(`${hostile}\n<quote ref="s1/t4">Every night.</quote>\n${hostile}`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('goes on with a numbered list after a quote between its items', () => {
     const blocks = parse('1. Mary\n<quote ref="s1/t4">Every night.</quote>\n2. Anna');
     expect(blocks).toMatchObject([

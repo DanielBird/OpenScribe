@@ -63,6 +63,9 @@ The HTML file keeps keys as before.
 - **Lists in summaries and chat answers** could run together on one line, as in "We need: - more time - more help". Each item
   now has its own line, and numbered lists keep their numbers. Editing a summary, or replacing a word in it, keeps its
   lists. Summaries you already have are shown this way too.
+- A summary or chat answer with a very long run of spaces, or very many unclosed asterisks, could freeze DeScribe. Anyone
+  who can write to a shared project folder could have made such a summary. Summarising a transcript with such a run of
+  spaces could make it stop for a while too.
 - **Translate to English** was missing when a recording in two languages, such as an interview through an interpreter, was
   reported as English. The language you choose on Setup now counts, whatever the transcription service reports, and
   **Translate to English** is always offered, also for transcripts you already have. If you translate one that is listed as

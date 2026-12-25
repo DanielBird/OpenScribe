@@ -34,7 +34,7 @@ export const keepsLines = (block: { kind: string }) => LINED.has(block.kind);
 
 /** Text as a one-line block keeps it. Line breaks (from a paste or a drop) become spaces. */
 export function cleanBlockText(text: string): string {
-  return text.replace(/\s*[\r\n]+\s*/g, ' ');
+  return text.replace(/(?<!\s)\s*[\r\n]+\s*/g, ' ');
 }
 
 /** The overview's paragraphs, as they are edited: a list is part of the paragraph it follows. */

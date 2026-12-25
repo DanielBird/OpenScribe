@@ -195,4 +195,10 @@ describe('joinLines', () => {
     expect(joinLines(' and\nmore\n')).toBe(' and more ');
     expect(joinLines('no breaks  here ')).toBe('no breaks  here ');
   });
+
+  it('is quick on a long run of spaces (security audit SEC-2)', () => {
+    const start = performance.now();
+    joinLines(`a${' '.repeat(80_000)}x`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });

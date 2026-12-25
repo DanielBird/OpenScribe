@@ -211,8 +211,11 @@ export function defaultSpeakerLabel(index: number): string {
   return `Speaker ${index + 1}`;
 }
 
-/** A run of whitespace with at least one line break in it (`\s` includes U+2028 and U+2029). */
-const LINE_BREAK_RUN = /\s*[\r\n\u2028\u2029]\s*/g;
+/**
+ * A run of whitespace with at least one line break in it (`\s` includes U+2028 and U+2029). It is tried once, not again
+ * from each space in it: a transcript from a shared folder can hold any text (security audit SEC-2).
+ */
+const LINE_BREAK_RUN = /(?<!\s)\s*[\r\n\u2028\u2029]\s*/g;
 
 /** Each run of whitespace that contains a line break becomes one space. Nothing is trimmed. */
 export function joinLines(text: string): string {

@@ -19,6 +19,9 @@ What changed:
 - **SEC-7:** the suggested fix works in Edge and Chrome.
 - **Section 4** now says when the desktop app's keys aren't in Credential Manager.
 
+**Fixed on 25 December 2026:** SEC-2, with regression tests, and SEC-3. Their entries describe the code before the
+fix. The other findings are open.
+
 ## 1. Scope and method
 
 - **Threats considered:** a hostile file in a shared project folder; hostile text in a transcript, a model's reply or the
@@ -54,15 +57,15 @@ Severity here is about security, so it isn't the scale of the other audits:
 | ID | Severity | Area | Finding |
 |---|---|---|---|
 | SEC-1 | Medium | HTML file | Another local HTML file can read DeScribe's stored data, replace its keys, and expose unticked ones |
-| SEC-2 | Medium | Summaries, chat | A crafted heading can freeze DeScribe |
-| SEC-3 | Low | Development | The development signing certificate has a publicly known password |
+| SEC-2 | Medium · **Fixed** | Summaries, chat | A crafted heading can freeze DeScribe |
+| SEC-3 | Low · **Fixed** | Development | The development signing certificate has a publicly known password |
 | SEC-4 | Low | Desktop app | The window's navigation isn't restricted, and any page in it gets file-system access |
 | SEC-5 | Low | Desktop app | Two Rust crates have known crash advisories |
 | SEC-6 | Low | Development | Six moderate npm advisories, in development tools only |
 | SEC-7 | Low | HTML file | The content security policy allows any inline script |
 | SEC-8 | Low | Prompts | Text in a transcript can influence a translation or a summary |
 
-SEC-2 is the one to fix first: the change is small, and one file in a shared folder can affect a whole team.
+SEC-2 was the one to fix first: the change is small, and one file in a shared folder can affect a whole team.
 
 ## 3. Findings
 
@@ -101,6 +104,17 @@ SEC-2 is the one to fix first: the change is small, and one file in a shared fol
 
 ### SEC-2 — A crafted heading can freeze DeScribe (Medium)
 
+- **Fixed (25 December 2026):** as suggested below, and in the other patterns that hostile text could slow down, which the
+  audit hadn't listed:
+  - lists written on one line, with many spaces in them (about 19 s for 100,000 spaces, with the heading fixed);
+  - list items with a Unicode line separator (U+2028 or U+2029) after many spaces;
+  - bold and italic that are opened and never closed;
+  - writing a summary's text back while it is edited (`formatInlines` and `cleanBlockText`);
+  - joining a turn's lines when a session is summarised or a turn is edited (`joinLines`).
+
+  Each now takes well under a second for 40,000 characters. Random texts gave the same result as before the fix. The one
+  difference is meant: a heading or list item with a Unicode line separator in it is now always read as one. Chat answers go
+  through the same parser, and have a test too.
 - **Where:** `HEADING` in [richText.ts:64](../src/domain/richText.ts#L64), used by `parseText` and `tidyLines`.
 - **What:** three parts of the pattern can match the same spaces, so the time grows with about the cube of their number.
   A heading such as `# a`, many spaces, then `x` is enough.
@@ -128,6 +142,19 @@ SEC-2 is the one to fix first: the change is small, and one file in a shared fol
 
 ### SEC-3 — The development certificate has a publicly known password (Low)
 
+- **Fixed (25 December 2026):** `scripts/dev-cert.ps1` now makes the certificate and signs with it, for
+  `desktop:pack -- --sign` and the Phase 33 spike:
+  - the password is random, kept in `~\.describe-dev\`, and encrypted by Windows for this user on this PC;
+  - the copy that `winapp cert generate` leaves in **Personal**, with an exportable key, is removed. The audit hadn't
+    said where those copies came from;
+  - only the public half, `devcert.cer`, is trusted, so no key goes into the computer's store;
+  - a `devcert.pfx` with no saved password, such as the old one, is refused before the build.
+
+  Tested with a small package and a throwaway certificate. Not tested: a full `desktop:pack -- --sign` with a new
+  certificate, and trusting the `.cer`, which needs an administrator.
+- **On the maintainer's PC:** the old `devcert.pfx` was deleted on 25 December 2026, and the three certificates were removed
+  from **Personal** and **Trusted People**. None is left in any certificate store. The third, `CN=DanielBird`, matches this project's first development certificate:
+  the log in [reference/desktop.md](reference/desktop.md#verification-log) names it on 31 October 2026.
 - **Where:** [pack-desktop.mjs:229](../scripts/pack-desktop.mjs#L229), for `npm run desktop:pack -- --sign`.
 - **What:** the script makes `devcert.pfx` without giving a password, so `winapp` uses its default, `password`, which its
   own help calls publicly known. [reference/desktop.md](reference/desktop.md) says so too, and calls the file "for

@@ -64,12 +64,16 @@ engine beside it, the speech Vulkan engine in `vulkan\`, Gemma's llama.cpp in `l
 The manifest, with the version written in, goes beside the stage in
 `src-tauri/target/msix-manifest/`. The committed manifest never changes, and its `Version` is a placeholder.
 
-**Signing for this PC:** `winapp cert generate` makes `devcert.pfx` with the manifest's Publisher and the public
-default password `password`, so it is for development only. Trust it once, as administrator:
-`winapp cert install devcert.pfx`. Then double-click the MSIX, or `Add-AppxPackage`. When the manifest's Publisher
-changes, `devcert.pfx` no longer matches: `--sign` stops before the build and says to delete it (checked with
-`winapp cert info --json`). The next `--sign` makes a matching one, to trust once more. Never sideload a development
-build on the work laptop.
+**Signing for this PC:** `scripts/dev-cert.ps1` makes `devcert.pfx` with the manifest's Publisher, and `devcert.cer`, its
+public half. Trust that one once, as administrator: `winapp cert install devcert.cer`. Then double-click the MSIX, or
+`Add-AppxPackage`. Never sideload a development build on the work laptop.
+- **The password** is random, not `winapp`'s publicly known default. It is in `~\.describe-dev\`, encrypted by Windows
+  for this user on this PC, so a copy of the repository folder can't sign anything.
+- **The key is only in the file.** `winapp cert generate` also leaves the certificate, with an exportable key, in the
+  user's **Personal** store. The script removes it. Trusting the `.cer` puts no key in the computer's store either.
+- **`--sign` stops before the build** if `devcert.pfx` has no saved password (made before 25 December 2026, or on another
+  PC) or is for another Publisher, and says to delete it. The next `--sign` makes a new one, to trust once more. Remove
+  the old one from **Trusted People** (`certlm.msc`) and **Personal** (`certmgr.msc`).
 
 **Facts about `winapp` 0.7.1:**
 - `winapp manifest generate` makes the manifest and the default assets, with no SDKs and no certificate. It refuses

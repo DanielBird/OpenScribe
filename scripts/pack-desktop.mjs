@@ -5,8 +5,9 @@
 // manifest, with package.json's version written in, and its assets), then packs the stage with Microsoft's winapp CLI.
 // Unsigned by default: the Store signs MSIX itself.
 // Usage: npm run desktop:pack [-- --sign]
-//   --sign  signs with a development certificate, devcert.pfx (made on first use, never committed), so the MSIX
-//           installs on this PC. Trust it once, as administrator: winapp cert install devcert.pfx
+//   --sign  signs with a development certificate, devcert.pfx (made on first use by scripts/dev-cert.ps1, never
+//           committed), so the MSIX installs on this PC. Trust it once, as administrator:
+//           winapp cert install devcert.cer
 //           After the manifest's Publisher changes, delete devcert.pfx so a matching one is made.
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,7 +36,6 @@ const stage = path('src-tauri/target/msix');
 const stagedManifest = path('src-tauri/target/msix-manifest/Package.appxmanifest');
 const name = `DeScribe-v${version}-x64.msix`;
 const output = path(`release/${name}`);
-const cert = path('devcert.pfx');
 // winapp sends anonymous usage data unless this is set (Phase 24, Task 1).
 const winappEnv = { ...process.env, WINAPP_CLI_TELEMETRY_OPTOUT: '1' };
 
@@ -63,26 +63,17 @@ if (!valid) {
 }
 const msixVersion = `${version}.0`;
 
-// 2. A development certificate made for another Publisher can't sign the package: say so before the build.
+// 2. A development certificate that can't sign the package (made for another Publisher, or with winapp's publicly known
+// password): say so before the build.
 const manifest = readFileSync(path('src-tauri/msix/Package.appxmanifest'), 'utf8');
-if (sign && existsSync(cert)) {
-  const publisher = manifest.match(/<Identity\b[^>]*?\bPublisher="([^"]*)"/)?.[1];
-  let subject;
+const publisher = manifest.match(/<Identity\b[^>]*?\bPublisher="([^"]*)"/)?.[1];
+const devCert = `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-cert.ps1 -Publisher "${publisher}"`;
+if (sign) {
+  if (!publisher) stop('src-tauri/msix/Package.appxmanifest has no <Identity Publisher>.');
   try {
-    const info = execSync(`winapp cert info "${cert}" --json`, {
-      cwd: root,
-      env: winappEnv,
-      encoding: 'utf8',
-    });
-    subject = JSON.parse(info).subject;
+    run(devCert);
   } catch {
-    stop("winapp couldn't read devcert.pfx. Delete it, then run again.");
-  }
-  if (subject !== publisher) {
-    stop(
-      `devcert.pfx is for ${subject}, but the manifest's Publisher is ${publisher}. Delete devcert.pfx and run ` +
-        'again, then trust the new certificate once, as administrator: winapp cert install devcert.pfx',
-    );
+    stop("the development certificate can't be used (see above). Nothing was packed.");
   }
 }
 
@@ -224,19 +215,15 @@ writeFileSync(stagedManifest, manifest.replace(identityVersion, `$1${msixVersion
 mkdirSync(path('release'), { recursive: true });
 rmSync(output, { force: true });
 try {
-  if (sign) {
-    run(
-      `winapp cert generate --manifest "${stagedManifest}" --output "${cert}" --if-exists skip`,
-      winappEnv,
-    );
-  }
-  const signing = sign ? `--cert "${cert}"` : '--no-sign';
   run(
-    `winapp pack "${stage}" --manifest "${stagedManifest}" --output "${output}" ${signing}`,
+    `winapp pack "${stage}" --manifest "${stagedManifest}" --output "${output}" --no-sign`,
     winappEnv,
   );
+  if (sign) run(`${devCert} -Sign "${output}"`);
 } catch {
-  stop('winapp failed (see above). Nothing was packed.');
+  // Never leave an unsigned package where a signed one was asked for.
+  rmSync(output, { force: true });
+  stop('packing or signing failed (see above). Nothing was packed.');
 }
 
 /** The bytes of every file under `dir`. */
@@ -254,6 +241,6 @@ pack-desktop: done.
   Signed:   ${sign ? 'with devcert.pfx, for this PC only' : 'no: for the Store, which signs it'}`);
 if (sign) {
   console.log(`
-  To install it here: trust the certificate once (as administrator: winapp cert install devcert.pfx),
+  To install it here: trust the certificate once (as administrator: winapp cert install devcert.cer),
   then double-click the MSIX, or: Add-AppxPackage release\\${name}`);
 }

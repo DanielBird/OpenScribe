@@ -192,6 +192,30 @@ describe('parseText', () => {
       { kind: 'heading', level: 3, inlines: [text('Three')] },
     ]);
   });
+
+  it.each([
+    ['# a ##', 'h: a'],
+    ['# a #  ', 'h: a'],
+    ['# a#', 'h: a'],
+    ['# a # b', 'h: a # b'],
+    ['# a ## #', 'h: a ##'],
+    ['#a', 'p: #a'],
+    ['####### a', 'p: ####### a'],
+  ])('takes the closing marks off a heading: %j', (line, expected) => {
+    expect(parse(line)).toEqual([expected]);
+  });
+
+  it('leaves out a heading with no words', () => {
+    expect(parse('# ##', 'a')).toEqual(['p: a']);
+  });
+
+  it('reads a line with a Unicode line separator in it as the heading or item it is', () => {
+    expect(parse('# a\u2028b', '- c\u2028d', '1. e\u2029f')).toEqual([
+      'h: a\u2028b',
+      '- c\u2028d',
+      '1. e\u2029f',
+    ]);
+  });
 });
 
 describe('parseInlines', () => {
@@ -223,6 +247,11 @@ describe('parseInlines', () => {
       text(' b* and '),
       boldItalic('c'),
     ]);
+  });
+
+  it('leaves a marker that never closes as text, beside one that does', () => {
+    expect(parseInlines('_a **b** *c')).toEqual([text('_a '), bold('b'), text(' *c')]);
+    expect(parseInlines('***a _b_ **c')).toEqual([text('***a '), italic('b'), text(' **c')]);
   });
 });
 
@@ -276,6 +305,45 @@ describe('finishLines', () => {
     expect(finishLines('One  \ntwo  \n')).toBe('One  \ntwo');
     // An item's indentation says what list it is in.
     expect(finishLines('\n   - a ')).toBe('   - a');
+  });
+});
+
+// A summary's file in a shared folder can hold any text, of any length (security audit SEC-2).
+describe('a hostile text', () => {
+  const LENGTH = 40_000;
+  const filled = (before: string, fill: string, after: string) =>
+    before + fill.repeat(Math.ceil(LENGTH / fill.length)) + after;
+
+  it.each([
+    ['spaces in a heading', filled('# a', ' ', 'x')],
+    ['marks in a heading', filled('# a', '#', 'x')],
+    ['spaces and marks in a heading', filled('# a', ' #', 'x')],
+    ['spaces in a paragraph', filled('a', ' ', 'x')],
+    ['spaces before an item with a line separator', filled('-', ' ', 'a\u2028x')],
+    ['spaces before a numbered item with a line separator', filled('1.', ' ', 'a\u2028x')],
+    ['spaces in a list on one line', filled('a: - B', ' ', 'x')],
+    ['spaces in a numbered list on one line', filled('a: 1. B', ' ', 'x')],
+    ['bold italic that never closes', filled('', '***a ', '')],
+    ['bold that never closes', filled('', '**a ', '')],
+    ['italic that never closes', filled('', '*a ', '')],
+    ['italic with _ that never closes', filled('', '_a ', '')],
+    ['every marker, never closed', filled('', '***a **b *c _d ', '')],
+    ['only asterisks', filled('', '*', '')],
+  ])('is read and tidied quickly: %s', (_, hostile) => {
+    const start = performance.now();
+    parseText(hostile);
+    finishLines(hostile);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it.each([
+    ['spaces', filled('a', ' ', 'x')],
+    ['spaces around a line break', filled('a', ' ', `\n${filled('', ' ', 'x')}`)],
+    ['line breaks', filled('a', '\n', 'x')],
+  ])('is written quickly: %s', (_, hostile) => {
+    const start = performance.now();
+    formatText([paragraph(bold(hostile)), bullets(item([text(hostile)]))]);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 

@@ -657,6 +657,32 @@ test('a line break and bold italic are read as they are, and kept by an edit (Ph
   );
 });
 
+test('a hostile summary from a shared folder opens and can be edited (security audit SEC-2)', async ({
+  page,
+}) => {
+  const spaces = ' '.repeat(40_000);
+  await openSummary(page, {
+    ...seeded.summary,
+    synopsis: `# Heading${spaces}end`,
+    overview: `We need: 1. Batteries${spaces}end`,
+    themes: [
+      {
+        name: 'Charging',
+        description: '**open '.repeat(6_000),
+        turnIds: ['t2'],
+        isNew: false,
+        quotes: [],
+      },
+    ],
+  });
+  await expect(page.locator('.synopsis')).toContainText('Heading');
+  await edit(page);
+  await caretAfter(page, 'Charging is part of the bedtime routine.');
+  await page.keyboard.type(' Always.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText('Charging is part of the bedtime routine. Always.')).toBeVisible();
+});
+
 test('a list in the text is shown as one, and edited and replaced with its lines (D75)', async ({
   page,
 }) => {
