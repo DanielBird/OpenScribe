@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalSttBridgeForTests } from '../../providers';
-import { SpeechPackError, type LocalSttStatus } from '../../providers/transcription/local/bridge';
+import { PackError } from '../../providers/packs/bridge';
+import type { LocalSttStatus } from '../../providers/transcription/local/bridge';
 import { useSavedDataStore } from '../../stores/savedData';
 import { useSettingsStore } from '../../stores/settings';
 import { fakeLocalBridge, TEST_PACK, type FakeBridge } from '../../testing/localBridge';
@@ -309,7 +310,7 @@ describe('SpeechPackSection', () => {
     wrapper!.unmount();
     await mountWith({ state: 'missing', pack: TEST_PACK });
     expect(toggle().attributes('aria-expanded')).toBe('false');
-    bridge.finish(new SpeechPackError('write', 'access denied'));
+    bridge.finish(new PackError('write', 'access denied'));
     await flushPromises();
     expect(toggle().attributes('aria-expanded')).toBe('true');
     expect(wrapper!.find('[role="alert"]').exists()).toBe(true);
@@ -340,7 +341,7 @@ describe('SpeechPackSection', () => {
       await mountWith({ state: 'missing', pack: TEST_PACK });
       await button('Download speech models')!.trigger('click');
       await flushPromises();
-      bridge.finish(new SpeechPackError(kind as keyof typeof messages, `detail of ${kind}`));
+      bridge.finish(new PackError(kind as keyof typeof messages, `detail of ${kind}`));
       await flushPromises();
       expect(wrapper!.get('[role="alert"]').text()).toContain(text);
       expect(wrapper!.get('details summary').text()).toBe('Technical details');

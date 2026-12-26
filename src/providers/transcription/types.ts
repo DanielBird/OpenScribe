@@ -1,4 +1,5 @@
 import type { KeytermLimits } from '../../domain/glossary';
+import type { GpuChoice } from '../../domain/gpuCard';
 import type { NormalizedToken, NormalizedTranscription } from '../../domain/tokens';
 import type { LanguageHint, TranscriptionProviderId } from '../../domain/transcript';
 
@@ -11,12 +12,6 @@ export interface TranscriptionInput {
   numSpeakers: number | null;
   zeroRetention: boolean;
   keyterms: string[];
-}
-
-/** A graphics card as saved and sent to Rust: its name, and which of the cards with that name it is (from 0). */
-export interface GpuChoice {
-  name: string;
-  nth: number;
 }
 
 /** Which part of a long recording, from 1 (Phase 42, decision 15). `of` can grow during a run. */

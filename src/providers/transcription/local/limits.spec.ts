@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import pack from '../../../../src-tauri/speech-pack/pack.json';
-import { MODEL_LICENCES, speechModelCredits } from './limits';
+import { MODEL_LICENCES } from '../../packs/credits';
+import { speechModelCredits } from './limits';
 
 describe('speechModelCredits', () => {
   it('names every model in pack.json, with its card and a link for its licence', () => {

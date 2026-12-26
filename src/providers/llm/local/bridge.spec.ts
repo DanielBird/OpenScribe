@@ -13,7 +13,7 @@ vi.mock('../../../desktop/ipc', () => ({
 }));
 
 const { createTauriLlmBridge, LocalLlmError, toLocalLlmError } = await import('./bridge');
-const { SpeechPackError } = await import('../../transcription/local/bridge');
+const { PackError } = await import('../../packs/bridge');
 
 const PACK = {
   id: 'google-gemma-4-26b-a4b-it-q4_0-1',
@@ -177,7 +177,7 @@ describe('the Gemma bridge', () => {
     const err = await createTauriLlmBridge()
       .download({ signal: ctrl.signal, onProgress: (r, t, c) => progress.push([r, t, c]) })
       .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(SpeechPackError);
+    expect(err).toBeInstanceOf(PackError);
     expect(progress).toEqual([
       [4, 10, undefined],
       [10, 10, 3],
@@ -187,7 +187,7 @@ describe('the Gemma bridge', () => {
 
     invoke.mockReset();
     invoke.mockRejectedValueOnce({ kind: 'in-use', detail: 'a request is running' });
-    await expect(createTauriLlmBridge().removeModel()).rejects.toMatchObject({ kind: 'in-use' });
+    await expect(createTauriLlmBridge().remove()).rejects.toMatchObject({ kind: 'in-use' });
     expect(invoke).toHaveBeenCalledWith('llm_remove_model', undefined);
   });
 });

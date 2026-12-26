@@ -3,10 +3,14 @@
 // desktop:stt-runtime; DECISIONS.md D53, D58: the processor's beside the exe, the Vulkan one in vulkan\), the language
 // model engine's (src-tauri/llm-runtime/, from npm run desktop:llm-runtime; D63: in llm\) and src-tauri/msix/ (the
 // manifest, with package.json's version written in, and its assets), then packs the stage with Microsoft's winapp CLI.
-// Unsigned by default: the Store signs MSIX itself.
 // Usage: npm run desktop:pack [-- --sign]
-//   --sign  signs with a development certificate, devcert.pfx (made on first use by scripts/dev-cert.ps1, never
-//           committed), so the MSIX installs on this PC. Trust it once, as administrator:
+//   (none)  the package for the Store: release/DeScribe-v<version>-x64.msix plus its SHA-256, unsigned, since the Store
+//           signs MSIX itself. As release.mjs, it refuses uncommitted changes, a version without a dated CHANGELOG
+//           entry and one already packed, and runs every check first (releaseChecks.mjs, DECISIONS.md D84).
+//   --sign  a trial for this PC, never for the Store: release/DeScribe-v<version>-x64-trial.msix, from the files as
+//           they are, without those checks, replacing the last trial. Signed with a development certificate,
+//           devcert.pfx (made on first use by scripts/dev-cert.ps1, never committed), so the MSIX installs on this
+//           PC. Trust it once, as administrator:
 //           winapp cert install devcert.cer
 //           After the manifest's Publisher changes, delete devcert.pfx so a matching one is made.
 import { execSync } from 'node:child_process';
@@ -23,18 +27,29 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  checkCommands,
+  checksumText,
+  requireCleanTree,
+  requireDatedEntry,
+  requireSameCommit,
+  requireUnreleased,
+} from './releaseChecks.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const path = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const { version } = JSON.parse(readFileSync(path('package.json'), 'utf8'));
-const sign = process.argv.includes('--sign');
+const args = process.argv.slice(2);
+/** A trial for this PC, signed and unchecked. Otherwise the package is for the Store. */
+const trial = args.includes('--sign');
 
 const exe = path('src-tauri/target/release/describe.exe');
 // No trailing separator: in a quoted Windows argument, "…\" would escape the closing quote.
 const stage = path('src-tauri/target/msix');
 // Beside the stage, not in it: winapp packs every file in the stage and writes the manifest in as AppxManifest.xml.
 const stagedManifest = path('src-tauri/target/msix-manifest/Package.appxmanifest');
-const name = `DeScribe-v${version}-x64.msix`;
+const baseName = `DeScribe-v${version}-x64${trial ? '-trial' : ''}`;
+const name = `${baseName}.msix`;
 const output = path(`release/${name}`);
 // winapp sends anonymous usage data unless this is set (Phase 24, Task 1).
 const winappEnv = { ...process.env, WINAPP_CLI_TELEMETRY_OPTOUT: '1' };
@@ -48,6 +63,19 @@ function run(command, env = process.env) {
   console.log(`\npack-desktop: ${command}`);
   execSync(command, { cwd: root, env, stdio: 'inherit' });
 }
+
+/** Runs `check`, and stops with what it says if it throws. */
+function need(check) {
+  try {
+    return check();
+  } catch (error) {
+    stop(`${error.message}\nNothing was packed.`);
+  }
+}
+
+// A mistyped --sign must not start a package for the Store.
+const unknown = args.filter((arg) => arg !== '--sign');
+if (unknown.length > 0) stop(`unknown argument: ${unknown.join(' ')}. The only one is --sign.`);
 
 // 1. The Store reserves an MSIX version's fourth number, which must be 0. The other three are 0–65535, and the
 //    first can't be 0 (Microsoft Learn, "App package requirements for MSIX app").
@@ -63,12 +91,20 @@ if (!valid) {
 }
 const msixVersion = `${version}.0`;
 
+// 1b. For the Store: a clean tree, the version's CHANGELOG entry, and a version not packed yet.
+let commit = null;
+if (!trial) {
+  commit = need(() => requireCleanTree(root));
+  need(() => requireDatedEntry(readFileSync(path('CHANGELOG.md'), 'utf8'), version));
+  need(() => requireUnreleased(output));
+}
+
 // 2. A development certificate that can't sign the package (made for another Publisher, or with winapp's publicly known
 // password): say so before the build.
 const manifest = readFileSync(path('src-tauri/msix/Package.appxmanifest'), 'utf8');
 const publisher = manifest.match(/<Identity\b[^>]*?\bPublisher="([^"]*)"/)?.[1];
 const devCert = `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-cert.ps1 -Publisher "${publisher}"`;
-if (sign) {
+if (trial) {
   if (!publisher) stop('src-tauri/msix/Package.appxmanifest has no <Identity Publisher>.');
   try {
     run(devCert);
@@ -181,11 +217,14 @@ const engines = [
   },
 ];
 
-// 3. The licences Settings shows must list what this build includes.
+// 3. For the Store, every check. Always, the licences Settings shows must list what this build includes.
 try {
-  run('node scripts/make-notices.mjs --check');
+  const checks = trial
+    ? ['node scripts/make-notices.mjs --check']
+    : checkCommands({ desktop: true });
+  for (const command of checks) run(command);
 } catch {
-  stop('the third-party notices are out of date (see above). Nothing was packed.');
+  stop('a check failed (see above). Nothing was packed.');
 }
 
 // 4. The release exe, built from this tree (`tauri build --no-bundle` runs build:desktop first).
@@ -194,6 +233,8 @@ try {
 } catch {
   stop('the desktop build failed (see above). Nothing was packed.');
 }
+
+if (!trial) need(() => requireSameCommit(root, commit));
 
 // 5. The stage holds exactly what goes in the package. The committed manifest keeps its version.
 const identityVersion = /(<Identity\b[^>]*?\bVersion=")[^"]*(")/;
@@ -211,20 +252,24 @@ for (const engine of engines) {
 cpSync(path('src-tauri/msix/Assets'), `${stage}/Assets`, { recursive: true });
 writeFileSync(stagedManifest, manifest.replace(identityVersion, `$1${msixVersion}$2`));
 
-// 6. Pack, signed only for this PC.
+// 6. Pack, signed only for this PC. Only a trial replaces the one before it.
 mkdirSync(path('release'), { recursive: true });
-rmSync(output, { force: true });
+if (trial) rmSync(output, { force: true });
+else need(() => requireUnreleased(output));
 try {
   run(
     `winapp pack "${stage}" --manifest "${stagedManifest}" --output "${output}" --no-sign`,
     winappEnv,
   );
-  if (sign) run(`${devCert} -Sign "${output}"`);
+  if (trial) run(`${devCert} -Sign "${output}"`);
 } catch {
   // Never leave an unsigned package where a signed one was asked for.
   rmSync(output, { force: true });
   stop('packing or signing failed (see above). Nothing was packed.');
 }
+
+const sha256 = createHash('sha256').update(readFileSync(output)).digest('hex');
+if (!trial) writeFileSync(path(`release/${baseName}.sha256`), checksumText(sha256, name, commit));
 
 /** The bytes of every file under `dir`. */
 function treeBytes(dir) {
@@ -238,9 +283,20 @@ console.log(`
 pack-desktop: done.
   File:     release/${name} (${mb(statSync(output).size)} MB; installed ${mb(treeBytes(stage))} MB)
   Version:  ${msixVersion}
-  Signed:   ${sign ? 'with devcert.pfx, for this PC only' : 'no: for the Store, which signs it'}`);
-if (sign) {
+  Signed:   ${trial ? 'with devcert.pfx, for this PC only' : 'no: for the Store, which signs it'}`);
+if (trial) {
   console.log(`
+  A trial, not for the Store: the checks were not run.
   To install it here: trust the certificate once (as administrator: winapp cert install devcert.cer),
   then double-click the MSIX, or: Add-AppxPackage release\\${name}`);
+} else {
+  console.log(`  Commit:   ${commit}
+  SHA-256:  ${sha256}  (also in release/${baseName}.sha256)
+
+Before you submit it (docs/RELEASING.md):
+  [ ] Run the desktop checklist in docs/reference/desktop.md on a trial made from the same commit
+  [ ] Run the Windows App Certification Kit on release/${name}
+  [ ] Tag the commit, unless the HTML file's release did: git tag -a v${version} -m "DeScribe ${version}" && git push origin v${version}
+  [ ] Upload it to Partner Center, and record the submission in docs/reference/desktop.md
+`);
 }

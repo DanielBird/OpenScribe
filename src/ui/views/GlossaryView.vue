@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
+import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useConfirm } from '../composables/useConfirm';
@@ -10,6 +11,7 @@ import GlossaryEditor from '../components/GlossaryEditor.vue';
 import StepFooter from '../components/StepFooter.vue';
 
 const settings = useSettingsStore();
+const recording = useRecordingStore();
 const nav = useNavStore();
 const job = useJobStore();
 const transcript = useTranscriptStore();
@@ -18,8 +20,8 @@ const local = computed(() => settings.transcriptionEngine === 'local');
 
 const missing = computed(() =>
   job.isActive
-    ? [...settings.missingRequirements, 'A transcription is already running.']
-    : settings.missingRequirements,
+    ? [...recording.missingRequirements, 'A transcription is already running.']
+    : recording.missingRequirements,
 );
 const canRun = computed(() => missing.value.length === 0);
 

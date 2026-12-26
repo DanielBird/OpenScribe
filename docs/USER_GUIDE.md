@@ -89,7 +89,9 @@ keys** on Settings.
 replace them.
 - **If a key appears that you didn't save,** or the checkbox is ticked and you didn't tick it, choose **Forget all keys** and
   enter your own again.
-- **A tab with unticked keys uses only those.** Your remembered keys are back when you open DeScribe in a new tab.
+- **A tab with unticked keys uses only those.** To use your remembered keys too, tick the checkbox, or open DeScribe in a new
+  tab. If you enter a key with the checkbox unticked, the remembered key for that provider is deleted.
+- **Unticked keys survive a reload,** but not opening DeScribe again from a link, a bookmark or the Back button.
 
 **In the Windows app,** the keys are saved in Windows Credential Manager, which encrypts them under your Windows sign-in.
 - **Before you uninstall DeScribe,** choose **Forget all keys**. Uninstalling doesn't delete them.
@@ -517,8 +519,8 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   on this computer, such as an attachment. Such a page can read your last transcript, the copy of your projects' text, your
   glossary and your settings. While you have a project open, it can also read the project's folder, and may be able to change
   it.
-  - Don't open HTML files that you don't trust, and never in DeScribe's own tab: there they can also read keys you didn't
-    remember.
+  - Don't open HTML files that you don't trust, and never in DeScribe's own tab: there they can also read or replace keys you
+    didn't remember.
   - Close DeScribe when you have finished with a project. **Clear saved data** removes the transcript, the copy of the
     projects' text and the links to their folders.
 - See [Remember keys on this computer](#remember-keys-on-this-computer) before you save a key on a shared computer.

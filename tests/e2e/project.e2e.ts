@@ -555,6 +555,28 @@ test("a hit opens to its whole turn without moving the snippet's words, and clos
   await expect(toggle2).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('an open hit that a new search finds again is as tall as its snippet', async ({ page }) => {
+  await useProjectFolder(page, { [ROOT]: projectFiles(docs) });
+  await openSeeded(page);
+  const box = await openSearch(page);
+  const turn = docs.flatMap((d) => d.turns).find((t) => t.text.split(' ').length > 120)!;
+  const words = turn.text.split(' ').slice(60, 64).join(' ');
+  const phrase = `"${words.replace(/[^\p{L}\p{N} ]/gu, '')}"`;
+  await box.fill(phrase);
+  const hit = page.locator('li.hit').first();
+  const height = () =>
+    hit.locator('.snippet').evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  await expect(hit).toBeVisible();
+  const closed = await height();
+  await hit.locator('.snippet').click();
+  await expect.poll(height).toBeGreaterThan(closed);
+
+  // Another search with the same answer: its element is kept.
+  await box.fill(`${phrase} OR zzzz`);
+  await expect(hit.locator('button.hit-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(height).toBe(closed);
+});
+
 test('a session lists its first 4 hits; Show all lists the rest below them, and Show fewer stays where it is', async ({
   page,
 }) => {

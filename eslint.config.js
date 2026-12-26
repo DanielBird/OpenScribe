@@ -4,30 +4,94 @@ import { globalIgnores } from 'eslint/config';
 import pluginVue from 'eslint-plugin-vue';
 
 const LAYERING = 'See AGENTS.md hard rule 4 (layering).';
-const NO_VUE_OR_PINIA = [
-  { name: 'vue', message: LAYERING },
-  { name: 'pinia', message: LAYERING },
-];
+const DESKTOP_IPC = 'Use src/desktop/ipc.ts (AGENTS.md rule 4).';
 
-// zod must run in jitless mode under our CSP, so it is only imported via src/lib/zod.ts (DECISIONS.md T8).
-// ESLint replaces (does not merge) rule options per file, so every no-restricted-imports block repeats this.
-const ZOD_MESSAGE = "Import { z } from 'src/lib/zod' instead (DECISIONS.md T8).";
-const NO_DIRECT_ZOD = { name: 'zod', message: ZOD_MESSAGE };
-const NO_ZOD_SUBPATHS = { group: ['zod/*'], message: ZOD_MESSAGE };
-
-// Only the Foundry client imports the Foundry SDK (Phase 42, decision 11), so the web build can leave it out. Every
-// no-restricted-imports block repeats this too.
-const NO_FOUNDRY_SDK = {
-  group: ['@anthropic-ai/foundry-sdk', '@anthropic-ai/foundry-sdk/*'],
-  message: 'Use src/providers/llm/foundry/client.ts (DECISIONS.md D66).',
+// Packages that only one place in src/ may import. restrictImports() forbids them everywhere else.
+const PACKAGES = {
+  // zod must run in jitless mode under our CSP (DECISIONS.md T8).
+  zod: {
+    regex: '^zod(?:/|$)',
+    message: "Import { z } from 'src/lib/zod' instead (DECISIONS.md T8).",
+  },
+  // Only src/desktop/ipc.ts talks to the desktop app's Rust side (DECISIONS.md D53).
+  tauri: { regex: '^@tauri-apps/', message: DESKTOP_IPC },
+  // Only the Foundry client, so the web build can leave the SDK out (Phase 42, decision 11).
+  foundrySdk: {
+    regex: '^@anthropic-ai/foundry-sdk(?:/|$)',
+    message: 'Use src/providers/llm/foundry/client.ts (DECISIONS.md D66).',
+  },
+  // Only the summary editor, which takes ProseMirror through @tiptap/pm (DECISIONS.md D76).
+  tiptap: {
+    regex: '^@tiptap/',
+    message: 'Use src/ui/editor/ (AGENTS.md rule 4, DECISIONS.md D76).',
+  },
+  prosemirror: { regex: '^prosemirror-', message: 'Use @tiptap/pm (DECISIONS.md D76).' },
 };
 
-// Only the summary editor imports Tiptap, and ProseMirror only through @tiptap/pm (DECISIONS.md D76). Every
-// no-restricted-imports block repeats these too.
-const NO_PROSEMIRROR = { group: ['prosemirror-*'], message: 'Use @tiptap/pm (DECISIONS.md D76).' };
-const NO_TIPTAP = {
-  group: ['@tiptap/*'],
-  message: 'Use src/ui/editor/ (AGENTS.md rule 4, DECISIONS.md D76).',
+const VUE = { regex: '^(?:vue|pinia)(?:/|$)|^@vue/|\\.vue$', message: LAYERING };
+const VUE_FILES = { regex: '\\.vue$', message: LAYERING };
+
+// The folders below match however the path to them is written, so an alias such as @/ wouldn't get round them.
+
+// The parts of src/providers/ that the features and the UI may use: the interfaces, the errors and the models' facts.
+const PROVIDER_IMPLEMENTATIONS = {
+  regex: '(?:^|/)providers(?:/(?!(?:errors|[^/]+/types|llm/models)$)|$)',
+  message: `Features and the UI use only providers/errors, providers/*/types and providers/llm/models. ${LAYERING}`,
+};
+
+// Gemma shares providers/packs/ with the speech models, and takes nothing from them (DECISIONS.md D88).
+const TRANSCRIPTION = {
+  regex: '(?:^|/)transcription(?:/(?!types$)|$)',
+  message: `Language models use only transcription/types. What both use goes in providers/packs/. ${LAYERING}`,
+};
+
+/** Imports from these folders of src/, whether of the folder itself or of a file in it. */
+const layers = (...names) => ({
+  regex: `(?:^|/)(?:${names.join('|')})(?:/|$)`,
+  message: LAYERING,
+});
+
+/**
+ * The no-restricted-imports rule for one block: `patterns`, and every package above but the one in `may`. ESLint replaces
+ * a rule's options per file instead of merging them, so the last block that matches a file must restrict everything.
+ * scripts/layering.spec.ts checks the result.
+ */
+const restrictImports = (patterns, { may } = {}) => {
+  const packages = Object.keys(PACKAGES).filter((name) => name !== may);
+  return {
+    'no-restricted-imports': [
+      'error',
+      { patterns: [...patterns, ...packages.map((name) => PACKAGES[name])] },
+    ],
+  };
+};
+
+// What providers, features, media and desktop have in common.
+const BELOW_STORES = [VUE, layers('stores', 'storage', 'ui')];
+const UI = [layers('storage'), PROVIDER_IMPLEMENTATIONS];
+// src/lib/ is below every layer.
+const LIB = [
+  VUE,
+  layers('domain', 'providers', 'features', 'media', 'desktop', 'storage', 'stores', 'ui'),
+];
+
+const SPECS = 'src/**/*.spec.ts';
+
+// no-restricted-imports sees only import and export statements, so app code has no other way to import. \u002F is a
+// slash, which a selector's regex can't contain.
+const NO_OTHER_IMPORTS = [
+  'ImportExpression',
+  'TSImportType',
+  'MemberExpression[object.type="MetaProperty"][property.name="glob"]',
+  'MemberExpression[object.type="MetaProperty"][property.value="glob"]',
+].map((selector) => ({
+  selector,
+  message: `Use an import statement, so the layering rules apply. ${LAYERING}`,
+}));
+const NO_TESTING = {
+  selector:
+    ':matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\u002F)testing(\\u002F|$)/]',
+  message: `Only specs, benchmarks and src/testing/ itself use src/testing/. ${LAYERING}`,
 };
 
 // Only src/storage/folder.ts calls the File System Access API (AGENTS.md rule 4).
@@ -35,10 +99,7 @@ const FOLDER_ACCESS = 'Use src/storage/folder.ts (AGENTS.md rule 4).';
 const NO_FOLDER_PICKER = { name: 'showDirectoryPicker', message: FOLDER_ACCESS };
 const NO_SAVE_PICKER = { name: 'showSaveFilePicker', message: FOLDER_ACCESS };
 
-// Only src/desktop/ipc.ts talks to the desktop app's Rust side (AGENTS.md rule 4, DECISIONS.md D53): it alone imports
-// @tauri-apps/api and touches WebView2's chrome.webview. Every no-restricted-imports block repeats the pattern.
-const DESKTOP_IPC = 'Use src/desktop/ipc.ts (AGENTS.md rule 4).';
-const NO_TAURI = { group: ['@tauri-apps/*'], message: DESKTOP_IPC };
+// Only src/desktop/ipc.ts touches Tauri's globals and WebView2's chrome.webview (AGENTS.md rule 4, DECISIONS.md D53).
 const NO_TAURI_GLOBALS = ['__TAURI__', '__TAURI_INTERNALS__', 'chrome'].map((name) => ({
   name,
   message: DESKTOP_IPC,
@@ -88,63 +149,31 @@ export default withVueTs(
     },
   },
   {
-    name: 'describe/zod-via-lib',
+    name: 'describe/packages',
     files: ['src/**/*.ts', 'src/**/*.vue'],
-    ignores: ['src/lib/zod.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [NO_DIRECT_ZOD],
-          patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK, NO_TIPTAP, NO_PROSEMIRROR],
-        },
-      ],
-    },
+    rules: restrictImports([]),
   },
   {
-    // The one folder that may import Tiptap. Everything else the block above restricts still is.
-    name: 'describe/summary-editor',
-    files: ['src/ui/editor/**/*.ts', 'src/ui/editor/**/*.vue'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [NO_DIRECT_ZOD],
-          patterns: [NO_ZOD_SUBPATHS, NO_TAURI, NO_FOUNDRY_SDK, NO_PROSEMIRROR],
-        },
-      ],
-    },
+    name: 'describe/layering-lib',
+    files: ['src/lib/**/*.ts'],
+    rules: restrictImports(LIB),
+  },
+  {
+    // The one module that may import zod.
+    name: 'describe/zod',
+    files: ['src/lib/zod.ts'],
+    rules: restrictImports(LIB, { may: 'zod' }),
   },
   {
     // Specs may wire layers together (e.g. a domain test feeding provider output into buildTranscriptDoc).
     name: 'describe/layering-domain',
     files: ['src/domain/**/*.ts'],
-    ignores: ['src/domain/**/*.spec.ts'],
+    ignores: [SPECS],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [...NO_VUE_OR_PINIA, NO_DIRECT_ZOD],
-          patterns: [
-            {
-              group: [
-                '@vue/*',
-                '**/providers/**',
-                '**/storage/**',
-                '**/stores/**',
-                '**/features/**',
-                '**/ui/**',
-              ],
-              message: `src/domain is pure TypeScript. ${LAYERING}`,
-            },
-            NO_ZOD_SUBPATHS,
-            NO_TIPTAP,
-            NO_PROSEMIRROR,
-            NO_FOUNDRY_SDK,
-            NO_TAURI,
-          ],
-        },
-      ],
+      ...restrictImports([
+        VUE,
+        layers('providers', 'features', 'media', 'desktop', 'storage', 'stores', 'ui'),
+      ]),
       'no-restricted-globals': [
         'error',
         'window',
@@ -162,51 +191,63 @@ export default withVueTs(
     },
   },
   {
-    name: 'describe/layering-providers-features-media',
+    name: 'describe/layering-providers-features-media-desktop',
     files: [
       'src/providers/**/*.ts',
       'src/features/**/*.ts',
       'src/media/**/*.ts',
       'src/desktop/**/*.ts',
     ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [...NO_VUE_OR_PINIA, NO_DIRECT_ZOD],
-          patterns: [
-            {
-              group: ['@vue/*', '**/stores/**', '**/storage/**', '**/ui/**', '*.vue'],
-              message: LAYERING,
-            },
-            NO_ZOD_SUBPATHS,
-            NO_TIPTAP,
-            NO_PROSEMIRROR,
-            NO_FOUNDRY_SDK,
-            NO_TAURI,
-          ],
-        },
-      ],
-    },
+    rules: restrictImports(BELOW_STORES),
+  },
+  {
+    name: 'describe/layering-llm',
+    files: ['src/providers/llm/**/*.ts'],
+    rules: restrictImports([...BELOW_STORES, TRANSCRIPTION]),
+  },
+  {
+    name: 'describe/layering-features',
+    files: ['src/features/**/*.ts'],
+    ignores: [SPECS],
+    rules: restrictImports([...BELOW_STORES, layers('media', 'desktop'), PROVIDER_IMPLEMENTATIONS]),
+  },
+  {
+    // The one module that may import the Foundry SDK.
+    name: 'describe/foundry-client',
+    files: ['src/providers/llm/foundry/client.ts'],
+    rules: restrictImports([...BELOW_STORES, TRANSCRIPTION], { may: 'foundrySdk' }),
+  },
+  {
+    name: 'describe/layering-storage',
+    files: ['src/storage/**/*.ts'],
+    rules: restrictImports([VUE, layers('stores', 'ui')]),
   },
   {
     name: 'describe/layering-stores',
     files: ['src/stores/**/*.ts'],
+    rules: restrictImports([VUE_FILES, layers('ui')]),
+  },
+  {
+    // Specs may set up storage and providers.
+    name: 'describe/layering-ui',
+    files: ['src/ui/**/*.ts', 'src/ui/**/*.vue', 'src/App.vue', 'src/main.ts'],
+    ignores: [SPECS],
+    rules: restrictImports(UI),
+  },
+  {
+    // The one folder that may import Tiptap.
+    name: 'describe/summary-editor',
+    files: ['src/ui/editor/**/*.ts', 'src/ui/editor/**/*.vue'],
+    rules: restrictImports(UI, { may: 'tiptap' }),
+  },
+  {
+    // Specs need import() for their mocks. The core rule sees only a component's script, and Vue's only its template.
+    name: 'describe/app-code',
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    ignores: [SPECS, 'src/**/*.bench.ts', 'src/testing/**'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [NO_DIRECT_ZOD],
-          patterns: [
-            { group: ['**/ui/**', '*.vue'], message: `Stores don't import the UI. ${LAYERING}` },
-            NO_ZOD_SUBPATHS,
-            NO_TIPTAP,
-            NO_PROSEMIRROR,
-            NO_FOUNDRY_SDK,
-            NO_TAURI,
-          ],
-        },
-      ],
+      'no-restricted-syntax': ['error', ...NO_OTHER_IMPORTS, NO_TESTING],
+      'vue/no-restricted-syntax': ['error', ...NO_OTHER_IMPORTS],
     },
   },
   {
@@ -226,50 +267,12 @@ export default withVueTs(
     },
   },
   {
-    // The one module that may: the blocks above restrict @tauri-apps/* for every other file.
+    // The one module that may use Tauri.
     name: 'describe/desktop-ipc',
     files: ['src/desktop/ipc.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [...NO_VUE_OR_PINIA, NO_DIRECT_ZOD],
-          patterns: [
-            {
-              group: ['@vue/*', '**/stores/**', '**/storage/**', '**/ui/**', '*.vue'],
-              message: LAYERING,
-            },
-            NO_ZOD_SUBPATHS,
-            NO_TIPTAP,
-            NO_PROSEMIRROR,
-            NO_FOUNDRY_SDK,
-          ],
-        },
-      ],
+      ...restrictImports(BELOW_STORES, { may: 'tauri' }),
       'no-restricted-globals': ['error', NO_FOLDER_PICKER, NO_SAVE_PICKER],
-    },
-  },
-  {
-    // The one module that may import the Foundry SDK. Everything else the providers block restricts still is.
-    name: 'describe/foundry-client',
-    files: ['src/providers/llm/foundry/client.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [...NO_VUE_OR_PINIA, NO_DIRECT_ZOD],
-          patterns: [
-            {
-              group: ['@vue/*', '**/stores/**', '**/storage/**', '**/ui/**', '*.vue'],
-              message: LAYERING,
-            },
-            NO_ZOD_SUBPATHS,
-            NO_TIPTAP,
-            NO_PROSEMIRROR,
-            NO_TAURI,
-          ],
-        },
-      ],
     },
   },
   {

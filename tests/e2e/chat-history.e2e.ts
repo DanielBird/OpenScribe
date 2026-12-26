@@ -50,10 +50,10 @@ async function ask(page: Page, text: string) {
   await question(page).press('Enter');
 }
 
-/** Opens the seeded project in Analyse mode, with the Claude key stored for this tab. */
+/** Opens the seeded project in Analyse mode, with the Claude key remembered. */
 async function openProject(page: Page) {
   await page.addInitScript(() =>
-    sessionStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
+    localStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
   );
   await openHome(page);
   await enterProject(page);

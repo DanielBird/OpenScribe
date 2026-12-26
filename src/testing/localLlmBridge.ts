@@ -1,5 +1,6 @@
 // Test only: a scriptable LocalLlmBridge (the desktop app's Gemma commands) for provider, store and component specs.
 // Each `generate` plays the next scripted reply: its events, then its result or its error.
+import type { GpuChoice } from '../domain/gpuCard';
 import {
   LocalLlmError,
   type LocalLlmBridge,
@@ -10,8 +11,7 @@ import {
   type LocalLlmStatus,
   type LocalLlmTimings,
 } from '../providers/llm/local/bridge';
-import { SpeechPackError } from '../providers/transcription/local/bridge';
-import type { GpuChoice } from '../providers/transcription/types';
+import { PackError } from '../providers/packs/bridge';
 
 export const TEST_LLM_PACK = {
   id: 'google-gemma-test-1',
@@ -56,14 +56,14 @@ export interface FakeLlmBridge extends LocalLlmBridge {
   next: LocalLlmStatus;
   /** Set by the test: called between the tokens and the end, as a cancel would come. */
   midway?: () => void;
-  /** Each call to `status`, `download` and `removeModel`, in order. */
+  /** Each call to `status`, `download` and `remove`, in order. */
   calls: string[];
   /** Sends progress to the running download: `checkedBytes` while the file that has arrived is checked. */
   progress(receivedBytes: number, totalBytes?: number, checkedBytes?: number): void;
   /** Ends the running download: with an error, or successfully. */
-  finish(error?: SpeechPackError): void;
-  /** Makes `removeModel()` fail with this. */
-  removeFails: SpeechPackError | null;
+  finish(error?: PackError): void;
+  /** Makes `remove()` fail with this. */
+  removeFails: PackError | null;
   /** Sets what `lastRun()` answers, as a finished request would. */
   setLastRun(run: LocalLlmRun | null): void;
 }
@@ -71,7 +71,7 @@ export interface FakeLlmBridge extends LocalLlmBridge {
 export function fakeLlmBridge(replies: ScriptedReply[] = []): FakeLlmBridge {
   let last: LocalLlmRun | null = null;
   let onProgress: ((r: number, t: number, c?: number) => void) | null = null;
-  let settle: ((error?: SpeechPackError) => void) | null = null;
+  let settle: ((error?: PackError) => void) | null = null;
   const bridge: FakeLlmBridge = {
     replies,
     requests: [],
@@ -92,14 +92,12 @@ export function fakeLlmBridge(replies: ScriptedReply[] = []): FakeLlmBridge {
           if (error) reject(error);
           else resolve();
         };
-        signal.addEventListener(
-          'abort',
-          () => settle?.(new SpeechPackError('cancelled', 'cancelled')),
-          { once: true },
-        );
+        signal.addEventListener('abort', () => settle?.(new PackError('cancelled', 'cancelled')), {
+          once: true,
+        });
       });
     },
-    removeModel() {
+    remove() {
       bridge.calls.push('remove');
       return bridge.removeFails ? Promise.reject(bridge.removeFails) : Promise.resolve();
     },

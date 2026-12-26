@@ -2,9 +2,9 @@
 // Settings, and its requests for the provider. Nothing Rust sends is trusted as typed: every reply is parsed here
 // (AGENTS.md rule 6). Only the desktop build reaches this module.
 import { invokeCommand, openChannel } from '../../../desktop/ipc';
+import type { GpuChoice } from '../../../domain/gpuCard';
 import { z } from '../../../lib/zod';
-import { SpeechPackError, toSpeechPackError } from '../../transcription/local/bridge';
-import type { GpuChoice } from '../../transcription/types';
+import { packCommands, packStatusSchema, type PackBridge } from '../../packs/bridge';
 
 /** What a Gemma request fails with (src-tauri/src/llm/error.rs): the worker's kinds, and the app's `not-ready`. */
 export const LOCAL_LLM_ERROR_KINDS = [
@@ -59,26 +59,7 @@ function makeSchemas() {
   });
   const card = z.object({ name: z.string().min(1), nth: count });
   return {
-    status: z.discriminatedUnion('state', [
-      z.object({ state: z.literal('ready'), pack }),
-      z.object({ state: z.literal('missing'), pack }),
-      z.object({
-        state: z.literal('unusable'),
-        pack,
-        reason: z.enum(['cpu', 'damaged', 'outdated']),
-      }),
-      z.object({
-        state: z.literal('downloading'),
-        pack,
-        receivedBytes: count,
-        totalBytes: count,
-      }),
-    ]),
-    downloadProgress: z.object({
-      receivedBytes: count,
-      totalBytes: count,
-      checkedBytes: count.optional(),
-    }),
+    status: packStatusSchema(pack),
     event: z.discriminatedUnion('event', [
       z.object({ event: z.literal('waiting') }),
       z.object({ event: z.literal('loading') }),
@@ -139,19 +120,8 @@ export function toLocalLlmError(raw: unknown): LocalLlmError {
   return new LocalLlmError('engine', detail.slice(0, 300));
 }
 
-export interface LocalLlmBridge {
-  status(): Promise<LocalLlmStatus>;
-  /**
-   * Downloads Gemma's file, reporting bytes of the whole download, and `checkedBytes` while the file that has arrived
-   * is hashed. Rejects with a SpeechPackError, since both packs share Rust's download (`cancelled` when `signal`
-   * aborts). Rust takes no URL, host or folder from the page.
-   */
-  download(opts: {
-    signal: AbortSignal;
-    onProgress: (receivedBytes: number, totalBytes: number, checkedBytes?: number) => void;
-  }): Promise<void>;
-  /** Deletes Gemma's file. Rejects with a SpeechPackError: `in-use` while a request runs or waits. */
-  removeModel(): Promise<void>;
+/** Gemma's commands. The download and removal reject with a PackError, the rest with a LocalLlmError. */
+export interface LocalLlmBridge extends PackBridge<LocalLlmStatus> {
   /**
    * Runs one request once the requests before it are done, on `device` (the saved card; null is the default card).
    * Rejects with a LocalLlmError: `cancelled` when `signal` aborts.
@@ -174,42 +144,16 @@ export interface LocalLlmBridge {
 export function createTauriLlmBridge(): LocalLlmBridge {
   let last: LocalLlmRun | null = null;
   return {
+    ...packCommands(
+      { download: 'llm_download', cancel: 'llm_download_cancel', remove: 'llm_remove_model' },
+      { reportsCheck: true },
+    ),
+
     async status() {
       try {
         return llmBridgeSchemas().status.parse(await invokeCommand('llm_status'));
       } catch (error) {
         throw toLocalLlmError(error);
-      }
-    },
-
-    async download({ signal, onProgress }) {
-      if (signal.aborted) throw new SpeechPackError('cancelled', 'cancelled before starting');
-      const channel = openChannel((message) => {
-        const progress = llmBridgeSchemas().downloadProgress.safeParse(message);
-        if (progress.success) {
-          const { receivedBytes, totalBytes, checkedBytes } = progress.data;
-          onProgress(receivedBytes, totalBytes, checkedBytes);
-        }
-      });
-      const downloadId = crypto.randomUUID();
-      const cancel = () => {
-        invokeCommand('llm_download_cancel', { downloadId }).catch(() => {});
-      };
-      signal.addEventListener('abort', cancel, { once: true });
-      try {
-        await invokeCommand('llm_download', { downloadId, onProgress: channel });
-      } catch (error) {
-        throw toSpeechPackError(error);
-      } finally {
-        signal.removeEventListener('abort', cancel);
-      }
-    },
-
-    async removeModel() {
-      try {
-        await invokeCommand('llm_remove_model');
-      } catch (error) {
-        throw toSpeechPackError(error);
       }
     },
 

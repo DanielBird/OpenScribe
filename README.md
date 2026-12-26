@@ -115,8 +115,8 @@ npx playwright install chromium
 | `npm run desktop:dev` | Opens the app window on the Vite dev server in desktop mode, with hot reload |
 | `npm run build:desktop` | Typecheck, then `vite build --mode desktop` → `dist-desktop/` (a normal multi-file build) |
 | `npm run desktop:build` | Builds `dist-desktop/` and the release exe, `src-tauri/target/release/describe.exe` |
-| `npm run desktop:pack` | Builds the release exe and packs it as an unsigned x64 MSIX, `release/DeScribe-v<version>-x64.msix`, for the Store |
-| `npm run desktop:pack -- --sign` | The same, signed with a development certificate (`devcert.pfx`, never committed) so it installs on this PC |
+| `npm run desktop:pack` | On a clean tree: runs every check, then packs the release exe as an unsigned x64 MSIX for the Store, `release/DeScribe-v<version>-x64.msix`, with its `.sha256` (see [docs/RELEASING.md](docs/RELEASING.md)) |
+| `npm run desktop:pack -- --sign` | A trial for this PC, `release/DeScribe-v<version>-x64-trial.msix`: signed with a development certificate (`devcert.pfx`, never committed), without the checks, never for the Store |
 
 ## Trying the build
 

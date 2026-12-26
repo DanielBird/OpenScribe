@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
+import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore } from '../../stores/speechPack';
 import { useTranscriptStore } from '../../stores/transcript';
@@ -21,7 +22,7 @@ vi.mock('../../storage/idb', () => ({
 function makeReady() {
   const settings = useSettingsStore();
   settings.elevenLabsKey = 'test-key';
-  settings.file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+  useRecordingStore().file = new File(['x'], 'a.wav', { type: 'audio/wav' });
   return settings;
 }
 

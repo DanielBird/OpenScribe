@@ -1,11 +1,11 @@
 // What each transcription engine takes from Settings, for Setup and the job store: the counterpart of llmRequest.ts. The
 // one place that tells the engines apart by what they need. Each engine's own type says what that is, so a setup that
 // lacks something can't be made, and the rest of a run doesn't know which engine it has.
+import type { GpuChoice } from '../domain/gpuCard';
 import type { TranscriptionProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
 import type { FoundryConnection } from '../providers/foundry/types';
 import type { EngineSetup } from '../providers/index';
-import type { GpuChoice } from '../providers/transcription/types';
 
 /** What the setups are made from. The settings store is one. */
 export interface EngineSettings {

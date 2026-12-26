@@ -61,7 +61,8 @@ The HTML file still keeps remembered keys in the browser.
 ### Security
 
 - **HTML file:** another web page opened from a file on your computer could make DeScribe use a different API key, or save keys
-  that you had chosen not to remember. A tab in which you have entered keys without remembering them now uses only those.
+  that you had chosen not to remember. A tab in which you have entered keys without remembering them now uses only those, and
+  keeps them only when you reload it. Keys that another page passes on when it opens DeScribe are deleted.
 - **HTML file: use the desktop app for sensitive interviews.** Other web pages opened from files on your computer can still read
   what DeScribe keeps in the browser, and the project folder while it is open. Settings, the user guide and the
   [privacy statement](docs/PRIVACY.md) now say so.
@@ -71,7 +72,7 @@ The HTML file still keeps remembered keys in the browser.
 - **Lists in summaries and chat answers** could run together on one line, as in "We need: - more time - more help". Each item
   now has its own line, and numbered lists keep their numbers. Editing a summary, or replacing a word in it, keeps its
   lists. Summaries you already have are shown this way too.
-- A summary or chat answer with a very long run of spaces, or very many unclosed asterisks, could freeze DeScribe. Anyone
+- A summary or chat answer with a very long run of spaces, or very many unclosed asterisks, could freeze or crash DeScribe. Anyone
   who can write to a shared project folder could have made such a summary. Summarising a transcript with such a run of
   spaces could make it stop for a while too.
 - **Translate to English** was missing when a recording in two languages, such as an interview through an interpreter, was
@@ -147,6 +148,8 @@ The HTML file still keeps remembered keys in the browser.
     translated yet. The model is now told which ones, and how to search them.
   - The model could see only the first five matches in a session. It can now go through all of them.
   - A search could cover no sessions at all and report no matches.
+- A search result left open kept its height when a new search found it again, with empty lines under its text. A message
+  that it couldn't be copied or opened stayed too.
 - **HTML file:** ticking **Remember keys** when the browser's storage was full lost the key at the next reload.
 
 ## [2.0.0] - 2026-12-15

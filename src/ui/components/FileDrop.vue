@@ -14,7 +14,7 @@ import type { ProviderError } from '../../providers/errors';
 import { useDesktopRecordingStore } from '../../stores/desktopRecording';
 import ErrorDetails from './ErrorDetails.vue';
 
-// The parent owns the file and its check (Setup uses the settings store).
+// The parent owns the file and its check (Setup uses the recording store).
 // `compact` is a one-line picker (`prompt`, if any, and a `chooseLabel` button) with no file details:
 // AudioBar's Attach.
 // In the desktop app the file comes from Rust (DECISIONS.md D53): the button opens Windows' Open dialog, and a file

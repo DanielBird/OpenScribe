@@ -407,9 +407,14 @@ describe('SessionSearch', () => {
       await type('charger');
       await toggle().trigger('click');
       await flushPromises();
+      const element = quote().element as HTMLElement;
+      expect(element.style.height).not.toBe('');
       await type('bed');
       expect(toggle().attributes('aria-expanded')).toBe('false');
       expect(quote().text()).not.toBe(LONG);
+      // The same turn is found again, so its element stays: without the height it was opened to.
+      expect(quote().element).toBe(element);
+      expect(element.style.height).toBe('');
     });
   });
 
@@ -504,6 +509,26 @@ describe('SessionSearch', () => {
       expect(toggle().attributes('aria-expanded')).toBe('false');
       expect(hits()[5]!.get('.snippet').classes()).not.toContain('open');
     });
+  });
+
+  it("drops a hit's text to copy and its error on a new search that finds it again", async () => {
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn().mockRejectedValue(new DOMException('denied')) },
+    });
+    opener.openTranscript.mockResolvedValue('This file is only in OneDrive.');
+    mountWith([makeSessionText(1)]);
+    await type('charger');
+    await wrapper!.get('li.hit button.copy').trigger('click');
+    await flushPromises();
+    await wrapper!.get('li.hit button.open').trigger('click');
+    await flushPromises();
+    expect(wrapper!.find('.copy-fallback').exists()).toBe(true);
+    expect(wrapper!.find('.open-error').exists()).toBe(true);
+
+    await type('bed');
+    expect(wrapper!.findAll('li.hit')).toHaveLength(1);
+    expect(wrapper!.find('.copy-fallback').exists()).toBe(false);
+    expect(wrapper!.find('.open-error').exists()).toBe(false);
   });
 
   it('shows the text selected for Ctrl+C when the clipboard refuses', async () => {

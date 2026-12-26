@@ -80,14 +80,19 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 
   Tested with the built file in Edge 159 and Chrome 159: with an unticked Claude key, a planted ElevenLabs key and a reload,
   the planted key wasn't used and the Claude key didn't reach `localStorage`. An end-to-end test covers it.
+- **Corrected the same day.** A review of that fix found three bugs in it, now fixed, with tests:
+  - another local file could put a key in its own `sessionStorage` and open DeScribe, which got a copy and used it over a
+    remembered one, with the box unticked. DeScribe now deletes the keys in `sessionStorage` unless the page was reloaded;
+  - ticking the box deleted remembered keys that the tab didn't show. It now keeps and shows them;
+  - **Forget all keys** wasn't offered when only such keys were left.
 - **Wider than first written: the project folder.** Another local file can load the folder's handle from `describe-v1`.
   Tested in Edge 159 and Chrome 159 with two test pages and a dummy folder, not with DeScribe itself:
   - while the page with access was open, a file in another folder listed the folder and read a file in it, without a prompt;
   - once that page was closed, and after a browser restart, `queryPermission` said `prompt` and reading failed;
   - not tested: writing. The test page had read access only, and DeScribe asks for write access too.
 - **What remains:** the stored data and an open project folder can be read. A planted key is still used in a tab with no key of
-  its own, and a key typed there is then saved to `localStorage`. A file opened in DeScribe's own tab can read its unticked
-  keys.
+  its own, and a key typed there is then saved to `localStorage`. A file opened in DeScribe's own tab can read or replace its
+  unticked keys.
 - **Where:** [secrets.ts:73](../src/storage/secrets.ts#L73) (`loadKey`), and everything the HTML file keeps in
   `localStorage` and IndexedDB. The desktop app isn't affected.
 - **What:** Chromium gives every page opened from `file://` in a browser profile the same storage. D3 accepts this for
@@ -130,7 +135,12 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
   - writing a summary's text back while it is edited (`formatInlines` and `cleanBlockText`);
   - joining a turn's lines when a session is summarised or a turn is edited (`joinLines`).
 
-  Each now takes well under a second for 40,000 characters. Random texts gave the same result as before the fix. The one
+  A review on 26 December found two more, fixed the same day:
+  - a list on one line after many spaces: each item got a copy of the spaces, so 200,000 characters took 11 s and 3.4 GB,
+    and 300,000 ran out of memory. At most 100 spaces are kept now (`MAX_INDENT`);
+  - many short lines, while a summary is edited or searched (`tidyLines`).
+
+  Each now takes well under a second for 120,000 characters. Random texts gave the same result as before the fix. The one
   difference is meant: a heading or list item with a Unicode line separator in it is now always read as one. Chat answers go
   through the same parser, and have a test too.
 - **Where:** `HEADING` in [richText.ts:64](../src/domain/richText.ts#L64), used by `parseText` and `tidyLines`.

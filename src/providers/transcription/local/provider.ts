@@ -1,9 +1,9 @@
 // Transcription on this computer (DECISIONS.md D50, D51, D53): a second TranscriptionProvider. The engine runs in the
 // desktop app's Rust side, through the injected bridge; this maps its result to NormalizedTokens, so segmentation, the
 // doc, playback, translation, export and projects don't know which engine ran.
-import { cardLabel } from '../../../domain/gpuCard';
+import { cardLabel, type GpuChoice } from '../../../domain/gpuCard';
 import { ProviderError } from '../../errors';
-import type { GpuChoice, TranscriptionProvider } from '../types';
+import type { TranscriptionProvider } from '../types';
 import { LocalSttError, toLocalError, type LocalSttBridge } from './bridge';
 import { toProviderError } from './errors';
 import { localLimits, localPack } from './limits';

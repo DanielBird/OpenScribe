@@ -325,7 +325,7 @@ test('Add to project works from the keyboard, and focus stays in the actions row
 
 test('Add to project: the project is chosen from the keyboard', async ({ page }) => {
   await page.addInitScript(() =>
-    sessionStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
+    localStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
   );
   const other = { id: '99999999-0000-4000-8000-000000000000', name: 'Field study Lyon' };
   const folder = await useProjectFolder(
@@ -376,7 +376,7 @@ test('the chat works from the keyboard: ask, Stop, the details, Copy, and Escape
     },
   });
   await page.addInitScript(() =>
-    sessionStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
+    localStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
   );
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));

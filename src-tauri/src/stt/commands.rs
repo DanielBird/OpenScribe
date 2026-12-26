@@ -5,15 +5,16 @@ use super::error::{SttError, SttErrorKind};
 use super::protocol::{Event, Job, Segment, Word};
 use super::worker::{self, Finished, ListingHung, Outcome};
 use super::{Stt, fake};
-use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
+use crate::packs::DownloadProgress;
+use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
+use crate::packs::lifecycle::{self, Download, PackStatus};
 use crate::packs::lock::{self, LockError, PackLock};
 use crate::packs::speech::{self as pack, PackState, SpeechPackInfo, Unusable};
-use crate::packs::{DownloadProgress, UnusableReason};
 use crate::shared::gpu::{Device, GpuDevice};
 use crate::shared::recording::{self, Recordings};
 use crate::shared::runs::CANCELLED_RUN_WAIT;
 use crate::shared::worker::Running;
-use crate::shared::{cpu, disk, power};
+use crate::shared::{cpu, power};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,15 +35,7 @@ pub const COMMANDS: &[&str] = &[
 
 // ---- What the page is told (bridge.ts reads each with a zod schema) ----
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "state", rename_all = "lowercase")]
-pub enum LocalSttStatus {
-  Ready { pack: SpeechPackInfo },
-  Missing { pack: SpeechPackInfo },
-  Unusable { pack: SpeechPackInfo, reason: UnusableReason },
-  #[serde(rename_all = "camelCase")]
-  Downloading { pack: SpeechPackInfo, received_bytes: u64, total_bytes: u64 },
-}
+pub type LocalSttStatus = PackStatus<SpeechPackInfo>;
 
 /// `TranscriptionProgress`'s local phases.
 #[derive(Debug, Clone, Serialize)]
@@ -181,20 +174,7 @@ fn pack_state() -> PackState {
 }
 
 fn status_now(stt: &Stt) -> LocalSttStatus {
-  let pack = pack::definition().info();
-  if let Some(download) = stt.current_download().filter(|d| !d.is_removal()) {
-    let (received_bytes, total_bytes) = download.progress();
-    return LocalSttStatus::Downloading { pack, received_bytes, total_bytes };
-  }
-  if !cpu::can_run_engine() {
-    return LocalSttStatus::Unusable { pack, reason: UnusableReason::Cpu };
-  }
-  match pack_state() {
-    PackState::Ready(_) => LocalSttStatus::Ready { pack },
-    PackState::Missing => LocalSttStatus::Missing { pack },
-    PackState::Unusable(Unusable::Damaged) => LocalSttStatus::Unusable { pack, reason: UnusableReason::Damaged },
-    PackState::Unusable(Unusable::Outdated) => LocalSttStatus::Unusable { pack, reason: UnusableReason::Outdated },
-  }
+  lifecycle::status(pack::definition().info(), &stt.download, pack_state)
 }
 
 /// Called with the card a run is about to use, once it has its place and its job, and before the models load there. The
@@ -277,37 +257,25 @@ pub async fn stt_download<R: Runtime>(
   stt: State<'_, Arc<Stt>>,
 ) -> Result<(), DownloadError> {
   let stt = Arc::clone(&stt);
-  let user_agent = format!("DeScribe/{}", app.package_info().version);
+  let with = Download {
+    user_agent: lifecycle::user_agent(&app),
+    is_test_list: pack::is_test_list(),
+    reason: "DeScribe is downloading its speech models",
+  };
   tauri::async_runtime::spawn_blocking(move || {
     let def = pack::definition();
     let next = Downloading::new(def.info().download_bytes);
     let held = stt.begin_download(next, Some(&download_id), CANCELLED_RUN_WAIT)?;
-    run_download(def, &held.state, user_agent, &on_progress)
+    lifecycle::download(def, &held.state, with, &on_progress)
   })
   .await
   .map_err(|e| DownloadError::new(DownloadErrorKind::Offline, e.to_string()))?
 }
 
-fn run_download(
-  def: &pack::PackDef,
-  state: &Downloading,
-  user_agent: String,
-  progress: &Channel<DownloadProgress>,
-) -> Result<(), DownloadError> {
-  let root = pack::root()
-    .ok_or_else(|| DownloadError::new(DownloadErrorKind::Write, "the app has no folder to keep them in"))?;
-  let _awake = power::KeepAwake::new("DeScribe is downloading its speech models");
-  let free = disk::free_bytes;
-  let opts = download::Options { user_agent, allow_loopback_http: pack::is_test_list(), free_bytes: &free };
-  download::download(def, &root, state, &opts, &mut |report| {
-    let _ = progress.send(DownloadProgress::from(report));
-  })
-}
-
 /// Stops the download named `download_id`. Its `stt_download` then fails with `cancelled`, even if this came first.
 #[tauri::command]
 pub fn stt_download_cancel(download_id: String, stt: State<'_, Arc<Stt>>) {
-  stt.cancel_download(&download_id);
+  stt.download.cancel(&download_id);
 }
 
 /// **Remove** in Settings: deletes the speech models and anything a download left (`download::remove`).
@@ -316,10 +284,7 @@ pub async fn stt_remove_models(stt: State<'_, Arc<Stt>>) -> Result<(), DownloadE
   let stt = Arc::clone(&stt);
   tauri::async_runtime::spawn_blocking(move || {
     let _held = stt.begin_download(Downloading::removal(), None, CANCELLED_RUN_WAIT)?;
-    match pack::root() {
-      Some(root) => download::remove(pack::definition(), &root),
-      None => Ok(()),
-    }
+    lifecycle::remove(pack::definition())
   })
   .await
   .map_err(|e| DownloadError::new(DownloadErrorKind::Write, e.to_string()))?
@@ -495,6 +460,7 @@ fn run_job(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::packs::UnusableReason;
 
   /// Audit BUG-3 of 21 December 2026. The lock is per file handle, so this test can stand in for another copy of the app.
   #[test]
@@ -806,7 +772,7 @@ mod exclusion_tests {
     assert_eq!(stt.begin_download(Downloading::removal(), None, NO_WAIT).unwrap_err().kind, DownloadErrorKind::InUse);
     assert_eq!(start((&stt, &Recordings::default()), "no-such-token", "r", None, &channel(), &|_| {}).unwrap_err().kind, SttErrorKind::Downloading);
     assert!(matches!(status_now(&stt), LocalSttStatus::Downloading { total_bytes: 10, .. }));
-    stt.cancel_any_download();
+    stt.download.cancel_any();
     assert!(held.state.is_cancelled());
     drop(held);
     assert!(!stt.is_busy());
@@ -896,15 +862,15 @@ mod exclusion_tests {
   #[test]
   fn a_download_cancel_that_arrives_first_is_kept() {
     let stt = Stt::default();
-    stt.cancel_download("d");
+    stt.download.cancel("d");
     let refused = stt.begin_download(Downloading::new(10), Some("d"), NO_WAIT).unwrap_err();
     assert_eq!(refused.kind, DownloadErrorKind::Cancelled);
-    assert!(stt.current_download().is_none());
+    assert!(stt.download.current().is_none());
 
-    stt.cancel_download("old");
+    stt.download.cancel("old");
     let held = stt.begin_download(Downloading::new(10), Some("e"), NO_WAIT).unwrap();
     assert!(!held.state.is_cancelled());
-    stt.cancel_download("e");
+    stt.download.cancel("e");
     assert!(held.state.is_cancelled());
   }
 
@@ -920,5 +886,38 @@ mod exclusion_tests {
       });
       assert!(stt.begin_download(Downloading::new(10), Some("d"), Duration::from_secs(5)).is_ok());
     });
+  }
+
+  /// A run that slipped in between the check and taking the place would use models that are being replaced.
+  #[test]
+  fn no_run_can_start_while_a_download_takes_its_place() {
+    let stt = &Stt::default();
+    let (locked, is_locked) = std::sync::mpsc::channel::<()>();
+    let (free, freed) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+      // The download's place is held up, so the download gets as far as waiting for it.
+      s.spawn(move || {
+        stt.download.if_free(|| {
+          locked.send(()).unwrap();
+          let _ = freed.recv();
+        })
+      });
+      is_locked.recv().unwrap();
+      let download = s.spawn(|| stt.begin_download(Downloading::new(10), Some("d"), NO_WAIT).map(std::mem::forget));
+
+      let asked = Instant::now();
+      let blocked = std::iter::repeat_with(|| {
+        let (done, is_done) = std::sync::mpsc::channel();
+        s.spawn(move || done.send(stt.is_running()));
+        is_done.recv_timeout(Duration::from_millis(100)).is_err()
+      })
+      .take_while(|_| asked.elapsed() < Duration::from_secs(5))
+      .any(|blocked| blocked);
+      drop(free);
+      assert!(blocked, "the runs' place is locked until the download has its own");
+      assert!(download.join().unwrap().is_ok());
+    });
+    // The download is still held (forgotten above), so a run is refused.
+    assert_eq!(stt.begin_run("r", NO_WAIT).err().map(|e| e.kind), Some(SttErrorKind::Downloading));
   }
 }

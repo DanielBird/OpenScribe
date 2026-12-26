@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests, setLocalSttBridgeForTests } from '../../providers';
 import type { LocalLlmStatus } from '../../providers/llm/local/bridge';
-import { SpeechPackError } from '../../providers/transcription/local/bridge';
+import { PackError } from '../../providers/packs/bridge';
 import { useSettingsStore } from '../../stores/settings';
 import { fakeLocalBridge, type FakeBridge } from '../../testing/localBridge';
 import {
@@ -160,7 +160,7 @@ describe('LocalModelSection (Phase 40)', () => {
     wrapper!.unmount();
     await mountWith(missing);
     expect(toggle().attributes('aria-expanded')).toBe('false');
-    llm.finish(new SpeechPackError('write', 'access denied'));
+    llm.finish(new PackError('write', 'access denied'));
     await flushPromises();
     expect(toggle().attributes('aria-expanded')).toBe('true');
     expect(wrapper!.find('[role="alert"]').exists()).toBe(true);
@@ -177,7 +177,7 @@ describe('LocalModelSection (Phase 40)', () => {
 
     await button('Download Gemma')!.trigger('click');
     await flushPromises();
-    llm.finish(new SpeechPackError('write', 'access denied'));
+    llm.finish(new PackError('write', 'access denied'));
     await flushPromises();
     expect(wrapper!.get('[role="alert"]').text()).toContain("DeScribe couldn't save Gemma.");
     expect(wrapper!.get('details pre').text()).toContain('write: access denied');

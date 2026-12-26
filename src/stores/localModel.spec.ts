@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../providers';
-import { SpeechPackError } from '../providers/transcription/local/bridge';
+import { PackError } from '../providers/packs/bridge';
 import {
   fakeLlmBridge,
   TEST_LLM_PACK,
@@ -103,7 +103,7 @@ describe('the Gemma store (Phase 40)', () => {
     const store = useLocalModelStore();
     await store.refresh();
     const done = store.download();
-    bridge.finish(new SpeechPackError('disk', 'bytes needed'));
+    bridge.finish(new PackError('disk', 'bytes needed'));
     await expect(done).resolves.toBe('failed');
     expect(store.error?.userMessage).toBe('Not enough disk space: Gemma needs 14.4 GB.');
     expect(store.error?.opts.detail).toBe('disk: bytes needed');
@@ -117,15 +117,15 @@ describe('the Gemma store (Phase 40)', () => {
     await expect(store.remove()).resolves.toBe('removed');
     expect(store.ready).toBe(false);
 
-    bridge.removeFails = new SpeechPackError('in-use', 'a request runs');
+    bridge.removeFails = new PackError('in-use', 'a request runs');
     await expect(store.remove()).resolves.toBe('failed');
     expect(store.error?.userMessage).toBe('Wait for Gemma to finish, then try again.');
-    bridge.removeFails = new SpeechPackError('other-window', 'held');
+    bridge.removeFails = new PackError('other-window', 'held');
     await store.remove();
     expect(store.error?.userMessage).toBe(
       'Another DeScribe window is using Gemma. Close it, then try again.',
     );
-    bridge.removeFails = new SpeechPackError('write', 'access denied');
+    bridge.removeFails = new PackError('write', 'access denied');
     await store.remove();
     expect(store.error?.userMessage).toContain("couldn't remove Gemma");
   });

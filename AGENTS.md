@@ -48,7 +48,7 @@ explaining why. Dev dependencies are fine when needed.
 | `npm run desktop:dev` | The desktop window on the Vite dev server in desktop mode, with hot reload |
 | `npm run build:desktop` | `vue-tsc -b && vite build --mode desktop` → `dist-desktop/` (Tauri's `beforeBuildCommand`) |
 | `npm run desktop:build` | `tauri build --no-bundle` → `src-tauri/target/release/describe.exe` |
-| `npm run desktop:pack` | The release exe, both speech engines' DLLs and Gemma's engine (`llm\`) as an unsigned x64 MSIX in `release/`, for the Store; `-- --sign` signs it for this PC |
+| `npm run desktop:pack` | The release exe, both speech engines' DLLs and Gemma's engine (`llm\`) as an unsigned x64 MSIX + `.sha256` in `release/`, for the Store. On a clean tree, after all checks and `cargo test` (D84, `docs/RELEASING.md`). `-- --sign` makes a signed `-trial.msix` for this PC, without them |
 | `npm run desktop:stt-runtime` | Builds both speech engines (NeMo-Speech.cpp, `src-tauri/stt-runtime.json`) into `src-tauri/stt-runtime/` and its `vulkan/` (gitignored). The Vulkan one needs the LunarG Vulkan SDK that `stt-runtime.json` pins. `-- -Only cpu\|vulkan` builds one; `-- -Only <engine> -From <bin>` copies an existing build |
 | `npm run desktop:llm-runtime` | Builds Gemma's engine (llama.cpp, `src-tauri/llm-runtime.json`) for Vulkan into `src-tauri/llm-runtime/` (gitignored), with the same Vulkan SDK. `-- -From <bin>` copies an existing build |
 | `npm run desktop:fetch-models` | Puts the speech models `src-tauri/speech-pack/pack.json` lists into `.speech-pack/` (gitignored) for debug builds; `-- --llm` puts Gemma's file (`src-tauri/llm-pack/pack.json`, 14.4 GB) into `.llm-pack/`; `-- --from <folder>` copies verified files |
@@ -87,21 +87,30 @@ explaining why. Dev dependencies are fine when needed.
    Windows Credential Manager, or in Rust's memory if **Remember keys** is unticked (DECISIONS.md D67). Never log keys, put them in
    URLs, include them in error messages, or commit them. Tests use obviously fake keys (`test-key`).
 4. **Layering.**
-   - `src/domain/**` is pure TypeScript: no imports from `vue`, `pinia`, DOM globals, `providers/`, `storage/`.
+   - `src/domain/**` is pure TypeScript: no imports from `vue`, `pinia`, DOM globals, or any other layer
+     (`providers/`, `features/`, `media/`, `desktop/`, `storage/`, `stores/`, `ui/`).
    - `src/providers/**` implements the interfaces in `providers/*/types.ts` and never imports Vue or stores.
-   - `src/features/**` (translation, export) may use domain + provider interfaces, never Vue or stores.
+   - `src/features/**` (translation, export) may use domain + provider interfaces, never Vue or stores. From
+     `providers/` that means `errors.ts`, `*/types.ts` and `llm/models.ts` (D85), and nothing from `media/` or `desktop/`.
    - `src/media/**` (browser media helpers such as `probeDuration`) never imports Vue, stores or UI.
    - `src/desktop/**` (the desktop app's Rust side: the recording handed over, the close guard) never imports Vue,
      stores, storage or UI. `src/desktop/ipc.ts` is the only code that imports `@tauri-apps/api` or touches
      WebView2's `chrome.webview` (D53).
    - `src/providers/foundry/**` is what the two Foundry providers share: the resource, signing in, errors.
      `src/providers/llm/foundry/client.ts` is the only code that imports `@anthropic-ai/foundry-sdk` (D66).
+   - `src/providers/packs/**` is what the speech models and Gemma share: status, download, removal, credits (D88).
+     `src/providers/llm/**` imports nothing from `providers/transcription/` but `types`.
    - `src/ui/editor/**` is the only code that imports `@tiptap/*`, and takes ProseMirror from `@tiptap/pm` (D76).
    - Stores (`src/stores/**`) orchestrate providers, features, media and storage, and never import from `src/ui/`.
-     Components talk to stores. Only stores use `src/storage/`.
+     Components talk to stores. Only stores use `src/storage/`; a component takes a type from there through a store.
+     From `providers/`, the UI may use what the features may: errors, types and `llm/models.ts` (D85).
+   - `src/storage/**` never imports Vue, stores or UI.
    - `src/storage/folder.ts` is the only code that calls the File System Access API (`showDirectoryPicker` and
      the handles it returns).
-   - ESLint enforces the import side of these rules (`no-restricted-imports` in `eslint.config.js`), and
+   - `src/lib/**` is below every layer: it imports none of them, nor Vue. `src/testing/**` is only for specs and benchmarks.
+   - App code has no `import()`, as a value or a type, and no `import.meta.glob`; specs may use them (D85).
+   - ESLint enforces the import side of these rules (`restrictImports` in `eslint.config.js`, checked by
+     `scripts/layering.spec.ts`: a new restriction goes in both), and
      `no-restricted-globals` / `no-restricted-properties` keep `showDirectoryPicker` in `folder.ts` and Tauri's
      globals in `ipc.ts`.
    - The desktop app's commands are listed in `src-tauri/build.rs` (`AppManifest::commands`), so each needs a

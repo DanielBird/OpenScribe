@@ -137,7 +137,7 @@ describe('storage/secrets', () => {
     expect(loadKey('elevenlabs')).toBe('test-key');
   });
 
-  // Another HTML file opened from disk can write to localStorage, but not to this tab's sessionStorage (audit SEC-1).
+  // Another HTML file opened from disk can write to localStorage (audit SEC-1).
   it('a tab with a key of its own reads none from localStorage, for any provider', () => {
     saveKey('claude', 'test-key', false);
     localStorage.setItem('describe.v1.key.claude', '"planted"');

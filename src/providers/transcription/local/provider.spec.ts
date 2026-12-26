@@ -69,7 +69,7 @@ function fakeBridge(
       throw outcome;
     },
     download: () => Promise.reject(new Error('unused')),
-    removeModels: () => Promise.reject(new Error('unused')),
+    remove: () => Promise.reject(new Error('unused')),
     devices: () => Promise.resolve([]),
   };
 }

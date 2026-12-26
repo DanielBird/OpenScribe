@@ -1,10 +1,10 @@
 // Gemma on this computer as an LlmProvider (Phase 40, decision 8): translation batches and session summaries, as
 // structured output held by a grammar, with thinking off. The reply is still parsed and checked with zod, as for
 // Claude and Gemini. Nothing is sent anywhere: the request goes to the desktop app's worker (`bridge.ts`).
+import type { GpuChoice } from '../../../domain/gpuCard';
 import type { LlmProviderId } from '../../../domain/transcript';
 import { z } from '../../../lib/zod';
 import { ProviderError } from '../../errors';
-import type { GpuChoice } from '../../transcription/types';
 import { LOCAL_MODEL } from '../models';
 import { DEFAULT_MAX_OUTPUT_TOKENS, type LlmProvider, type StructuredRequest } from '../types';
 import type { LocalLlmBridge, LocalLlmEvent, LocalLlmRequest, LocalLlmResult } from './bridge';

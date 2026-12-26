@@ -9,18 +9,13 @@ import type { KeyCheckResult } from '../providers/transcription/types';
 import { LOCAL_MODEL } from '../providers/llm/models';
 import { openKeys, resetKeysForTests } from '../storage/secrets';
 import { fakeKeyBridge } from '../testing/keyBridge';
-import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
 
 const mocks = vi.hoisted(() => ({
-  probeDuration:
-    vi.fn<(file: File, timeoutMs?: number, signal?: AbortSignal) => Promise<number | null>>(),
   verifyKey: vi.fn<(apiKey: string, signal?: AbortSignal) => Promise<KeyCheckResult>>(),
 }));
-
-vi.mock('../media/probeDuration', () => ({ probeDuration: mocks.probeDuration }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -28,32 +23,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const wav = (name = 'interview.wav', size?: number) => {
-  const file = new File(['RIFF'], name, { type: 'audio/wav' });
-  if (size !== undefined) Object.defineProperty(file, 'size', { value: size });
-  return file;
-};
-
 const localKey = (p: string) => localStorage.getItem(`describe.v1.key.${p}`);
 const sessionKey = (p: string) => sessionStorage.getItem(`describe.v1.key.${p}`);
 const storedPrefs = () =>
   JSON.parse(localStorage.getItem('describe.v1.prefs') ?? 'null') as unknown;
-
-/** A store with a valid key and a probed 5 s file: ready unless a test breaks one piece. */
-async function readyStore() {
-  const settings = useSettingsStore();
-  settings.elevenLabsKey = 'test-key';
-  mocks.probeDuration.mockResolvedValueOnce(5);
-  await settings.setFile(wav());
-  return settings;
-}
 
 describe('settings store', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     resetKeysForTests();
-    mocks.probeDuration.mockReset();
     mocks.verifyKey.mockReset();
     setTranscriptionProviderForTests({ ...createElevenLabsProvider(), verifyKey: mocks.verifyKey });
     setActivePinia(createPinia());
@@ -103,6 +82,70 @@ describe('settings store', () => {
 
       settings.setRememberKeys(true); // only the user's own tick moves it
       expect(localKey('claude')).toBe('"test-key-2"');
+    });
+
+    describe('remembered keys that this tab doesn’t show', () => {
+      beforeEach(() => {
+        localStorage.setItem('describe.v1.key.elevenlabs', '"test-key-e"');
+        sessionStorage.setItem('describe.v1.key.claude', '"test-key-c"');
+      });
+
+      it('ticking the box keeps them, and shows them', () => {
+        const settings = useSettingsStore();
+        expect(settings.elevenLabsKey).toBe('');
+        settings.setRememberKeys(true);
+        expect(localKey('elevenlabs')).toBe('"test-key-e"');
+        expect(localKey('claude')).toBe('"test-key-c"');
+        expect(settings.elevenLabsKey).toBe('test-key-e');
+        expect(settings.claudeKey).toBe('test-key-c');
+        expect(sessionStorage).toHaveLength(0);
+      });
+
+      it('Forget all keys is offered once this tab’s own are cleared, and deletes them', async () => {
+        const settings = useSettingsStore();
+        settings.claudeKey = '';
+        expect(settings.canForgetKeys).toBe(true);
+        expect(await settings.forgetAllKeys()).toBe(true);
+        expect(localKey('elevenlabs')).toBeNull();
+        expect(settings.canForgetKeys).toBe(false);
+      });
+    });
+
+    // Another HTML file can put keys in its own sessionStorage, then open DeScribe, which gets a copy (audit SEC-1).
+    describe('keys in sessionStorage when the page opens', () => {
+      const opened = (type: string) =>
+        vi
+          .spyOn(performance, 'getEntriesByType')
+          .mockReturnValue([{ type } as unknown as PerformanceEntry]);
+      beforeEach(() => {
+        localStorage.setItem('describe.v1.key.elevenlabs', '"test-key-e"');
+        sessionStorage.setItem('describe.v1.key.elevenlabs', '"planted"');
+        sessionStorage.setItem('describe.v1.key.claude', '"planted"');
+      });
+
+      it.each(['navigate', 'back_forward'])('are deleted, not used, after %s', (type) => {
+        opened(type);
+        const settings = useSettingsStore();
+        expect(settings.elevenLabsKey).toBe('test-key-e');
+        expect(settings.claudeKey).toBe('');
+        expect(settings.rememberKeys).toBe(true);
+        expect(sessionStorage).toHaveLength(0); // so a later reload doesn't bring them back
+      });
+
+      it('are kept after a reload', () => {
+        opened('reload');
+        expect(useSettingsStore().claudeKey).toBe('planted');
+      });
+
+      it('are kept when the browser had discarded the tab to save memory', () => {
+        opened('navigate');
+        vi.stubGlobal('document', Object.create(document, { wasDiscarded: { value: true } }));
+        try {
+          expect(useSettingsStore().claudeKey).toBe('planted');
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
     });
 
     it('saves a typed key to sessionStorage immediately, including plain assignments', () => {
@@ -592,15 +635,12 @@ describe('settings store', () => {
       expect(settings.zeroRetention).toBe(false);
       settings.languageHint = 'de';
       settings.zeroRetention = true;
-      settings.numSpeakers = 2;
       expect(storedPrefs()).toEqual({ languageHint: 'de', zeroRetention: true });
 
       setActivePinia(createPinia());
       const reloaded = useSettingsStore();
       expect(reloaded.languageHint).toBe('de');
       expect(reloaded.zeroRetention).toBe(true);
-      expect(reloaded.numSpeakers).toBeNull(); // per run
-      expect(reloaded.file).toBeNull();
     });
 
     it('falls back field by field when stored prefs are invalid', () => {
@@ -647,7 +687,6 @@ describe('settings store', () => {
       expect(storedPrefs()).toEqual({
         laterFeature: 1,
         languageHint: 'fr',
-        zeroRetention: false,
       });
     });
 
@@ -667,7 +706,6 @@ describe('settings store', () => {
       settings.hideTranslationNotice = true;
       expect(storedPrefs()).toEqual({
         languageHint: 'de',
-        zeroRetention: false,
         translationProvider: 'claude',
         translationModel: 'claude-sonnet-5-5',
         hideTranslationNotice: true,
@@ -903,161 +941,12 @@ describe('settings store', () => {
     });
   });
 
-  describe('file', () => {
-    it('probes the duration and checks the file', async () => {
-      const settings = useSettingsStore();
-      const probe = deferred<number | null>();
-      mocks.probeDuration.mockReturnValueOnce(probe.promise);
-      const file = wav();
-
-      const selecting = settings.setFile(file);
-      expect(settings.file).toBe(file);
-      expect(settings.fileProbing).toBe(true);
-      expect(settings.fileCheck).toBeNull();
-      expect(mocks.probeDuration).toHaveBeenCalledWith(file, undefined, expect.any(AbortSignal));
-
-      probe.resolve(65);
-      await selecting;
-      expect(settings.fileProbing).toBe(false);
-      expect(settings.fileDurationSec).toBe(65);
-      expect(settings.fileCheck).toEqual({ ok: true, errors: [], warnings: [] });
-    });
-
-    it('lets a newer selection win over a slower, older probe', async () => {
-      const settings = useSettingsStore();
-      const first = deferred<number | null>();
-      const second = deferred<number | null>();
-      mocks.probeDuration.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-      const older = wav('older.wav');
-      const newer = wav('newer.wav');
-
-      const selectingOlder = settings.setFile(older);
-      const olderSignal = mocks.probeDuration.mock.calls[0]?.[2];
-      const selectingNewer = settings.setFile(newer);
-      expect(olderSignal?.aborted).toBe(true);
-
-      second.resolve(12);
-      await selectingNewer;
-      first.resolve(99_999); // too long, but stale: must be ignored
-      await selectingOlder;
-
-      expect(settings.file).toBe(newer);
-      expect(settings.fileDurationSec).toBe(12);
-      expect(settings.fileProbing).toBe(false);
-      expect(settings.fileCheck?.ok).toBe(true);
-    });
-
-    it('clearFile cancels a running probe and resets the selection', async () => {
-      const settings = useSettingsStore();
-      const probe = deferred<number | null>();
-      mocks.probeDuration.mockReturnValueOnce(probe.promise);
-
-      const selecting = settings.setFile(wav());
-      const signal = mocks.probeDuration.mock.calls[0]?.[2];
-      settings.clearFile();
-      expect(signal?.aborted).toBe(true);
-      probe.resolve(5);
-      await selecting;
-
-      expect(settings.file).toBeNull();
-      expect(settings.fileDurationSec).toBeNull();
-      expect(settings.fileProbing).toBe(false);
-      expect(settings.fileCheck).toBeNull();
-    });
-
-    it('accepts a file whose duration could not be read, with a warning', async () => {
-      const settings = useSettingsStore();
-      settings.elevenLabsKey = 'test-key';
-      mocks.probeDuration.mockResolvedValueOnce(null);
-      await settings.setFile(wav());
-      expect(settings.fileCheck?.ok).toBe(true);
-      expect(settings.fileCheck?.warnings).toHaveLength(1);
-      expect(settings.isReady).toBe(true);
-    });
-  });
-
-  describe('isReady and missingRequirements', () => {
-    it('lists every missing piece for an empty form', () => {
-      const settings = useSettingsStore();
-      expect(settings.isReady).toBe(false);
-      expect(settings.missingRequirements).toEqual([
-        'Choose a recording.',
-        'Add your ElevenLabs API key in Settings.',
-      ]);
-    });
-
-    it('is ready with a key and a valid file', async () => {
-      const settings = await readyStore();
-      expect(settings.missingRequirements).toEqual([]);
-      expect(settings.isReady).toBe(true);
-    });
-
-    it('needs a non-blank ElevenLabs key', async () => {
-      const settings = await readyStore();
-      settings.elevenLabsKey = '   ';
-      expect(settings.isReady).toBe(false);
-      expect(settings.missingRequirements).toEqual(['Add your ElevenLabs API key in Settings.']);
-    });
-
-    it('does not need the translation keys', async () => {
-      const settings = await readyStore();
-      expect(settings.claudeKey).toBe('');
-      expect(settings.geminiKey).toBe('');
-      expect(settings.isReady).toBe(true);
-    });
-
-    it('waits while the file is being checked', () => {
-      const settings = useSettingsStore();
-      settings.elevenLabsKey = 'test-key';
-      mocks.probeDuration.mockReturnValueOnce(new Promise(() => {}));
-      void settings.setFile(wav());
-      expect(settings.isReady).toBe(false);
-      expect(settings.missingRequirements).toEqual(['Wait while the recording is checked.']);
-    });
-
-    it('rejects a 4 GB file', async () => {
-      const settings = useSettingsStore();
-      settings.elevenLabsKey = 'test-key';
-      mocks.probeDuration.mockResolvedValueOnce(600);
-      await settings.setFile(wav('huge.wav', 4 * 1024 ** 3));
-      expect(settings.fileCheck?.ok).toBe(false);
-      expect(settings.fileCheck?.errors[0]).toMatch(/too large \(4\.0 GB\)/);
-      expect(settings.isReady).toBe(false);
-      expect(settings.missingRequirements).toEqual([
-        'Choose a recording that meets the limits shown above.',
-      ]);
-    });
-
-    it('rejects a recording longer than 10 hours', async () => {
-      const settings = useSettingsStore();
-      settings.elevenLabsKey = 'test-key';
-      mocks.probeDuration.mockResolvedValueOnce(10 * 3600 + 1);
-      await settings.setFile(wav());
-      expect(settings.isReady).toBe(false);
-    });
-
-    it.each([0, 33, 2.5, -1, Number.NaN])('rejects %s speakers', async (n) => {
-      const settings = await readyStore();
-      settings.numSpeakers = n;
-      expect(settings.isReady).toBe(false);
-      expect(settings.missingRequirements).toEqual([
-        'Number of speakers must be a whole number from 1 to 32.',
-      ]);
-    });
-
-    it.each([null, 1, 2, 32])('accepts %s speakers', async (n) => {
-      const settings = await readyStore();
-      settings.numSpeakers = n;
-      expect(settings.isReady).toBe(true);
-    });
-  });
-
   describe('the engine (DECISIONS.md D53, Phase 36)', () => {
     const unusedBridge: LocalSttBridge = {
       status: () => Promise.reject(new Error('unused')),
       transcribe: () => Promise.reject(new Error('unused')),
       download: () => Promise.reject(new Error('unused')),
-      removeModels: () => Promise.reject(new Error('unused')),
+      remove: () => Promise.reject(new Error('unused')),
       devices: () => Promise.reject(new Error('unused')),
     };
     const ready: LocalSttStatus = { state: 'ready', pack: TEST_PACK };
@@ -1123,35 +1012,11 @@ describe('settings store', () => {
       expect(desktop().transcriptionEngine).toBe('elevenlabs');
     });
 
-    it('needs no ElevenLabs key on this computer', async () => {
-      desktop();
-      const settings = await readyStore();
-      settings.elevenLabsKey = '';
-      settings.setTranscriptionEngine('local');
-      expect(settings.missingRequirements).toEqual([]);
-      settings.setTranscriptionEngine('elevenlabs');
-      expect(settings.missingRequirements).toEqual(['Add your ElevenLabs API key in Settings.']);
-    });
-
-    it('ignores the number of speakers on this computer', async () => {
-      desktop();
-      const settings = await readyStore();
-      settings.numSpeakers = 40;
-      expect(settings.isReady).toBe(false);
-      settings.setTranscriptionEngine('local');
-      expect(settings.isReady).toBe(true);
-    });
-
-    it('takes the pack’s languages and limits on this computer', () => {
+    it('takes the pack’s languages on this computer', () => {
       const settings = desktop();
       settings.setTranscriptionEngine('local');
       expect(settings.languages).toHaveLength(25);
       expect(settings.languages.map((l) => l.code)).toContain('uk');
-      settings.file = new File(['x'], 'long.m4a', { type: 'audio/mp4' });
-      settings.fileDurationSec = 11 * 3600; // past ElevenLabs' 10 hours
-      expect(settings.fileCheck?.ok).toBe(true);
-      settings.setTranscriptionEngine('elevenlabs');
-      expect(settings.fileCheck?.ok).toBe(false);
     });
 
     it('asks for a language on this computer: Auto-detect and one it lacks become English', () => {
@@ -1219,30 +1084,54 @@ describe('settings store', () => {
       expect(settings.languageHint).toBe('en');
     });
 
+    it('stores what it replaced when it opens on this computer', () => {
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ transcriptionEngine: 'local' }));
+      desktop();
+      expect(storedPrefs()).toEqual({
+        transcriptionEngine: 'local',
+        languageHint: 'en',
+        languageAutoReplaced: true,
+      });
+    });
+
+    it('keeps a language chosen after it opened with the models already known to be gone', () => {
+      localStorage.setItem(
+        'describe.v1.prefs',
+        JSON.stringify({
+          transcriptionEngine: 'local',
+          languageHint: 'en',
+          languageAutoReplaced: true,
+        }),
+      );
+      const gone: LocalSttStatus = { state: 'missing', pack: TEST_PACK };
+      const settings = desktop(gone);
+      expect(settings.languageHint).toBe('auto');
+      expect(storedPrefs()).toMatchObject({ languageHint: 'auto', languageAutoReplaced: false });
+      settings.languageHint = 'fr';
+      setActivePinia(createPinia());
+      expect(desktop(gone).languageHint).toBe('fr');
+    });
+
     describe('while Rust first checks the models (audit BUG-6)', () => {
       const saved = (prefs: Record<string, unknown>) =>
         localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
 
-      it('trusts a saved This computer, and waits before Next', async () => {
+      it('trusts a saved This computer, and says that it is checking', () => {
         saved({ transcriptionEngine: 'local' });
-        desktop(null);
-        const settings = await readyStore();
-        settings.elevenLabsKey = '';
+        const settings = desktop(null);
         expect(settings.localAvailable).toBe(true);
         expect(settings.transcriptionEngine).toBe('local');
-        expect(settings.missingRequirements).toEqual(['Wait while the speech models are checked.']);
-        expect(settings.isReady).toBe(false);
+        expect(settings.engineChecking).toBe(true);
         useSpeechPackStore().status = ready;
         expect(settings.transcriptionEngine).toBe('local');
-        expect(settings.missingRequirements).toEqual([]);
+        expect(settings.engineChecking).toBe(false);
       });
 
-      it('is ElevenLabs at once when that is the saved choice', async () => {
-        desktop(null);
-        const settings = await readyStore();
+      it('is ElevenLabs at once when that is the saved choice', () => {
+        const settings = desktop(null);
         expect(settings.localAvailable).toBe(false);
         expect(settings.transcriptionEngine).toBe('elevenlabs');
-        expect(settings.missingRequirements).toEqual([]);
+        expect(settings.engineChecking).toBe(false);
       });
 
       it('keeps a language only this computer offers', () => {
@@ -1277,9 +1166,7 @@ describe('settings store', () => {
         await checking;
         setLocalSttBridgeForTests(null);
         expect(settings.transcriptionEngine).toBe('elevenlabs');
-        expect(settings.missingRequirements).not.toContain(
-          'Wait while the speech models are checked.',
-        );
+        expect(settings.engineChecking).toBe(false);
       });
     });
 
@@ -1419,21 +1306,7 @@ describe('settings store', () => {
       expect(settings.transcriptionEngine).toBe('foundry');
       expect(settings.transcription.id).toBe('foundry');
       expect(settings.languageHint).toBe('no'); // chosen for ElevenLabs, and kept
-      expect(settings.missingRequirements).toContain('Set up Microsoft Foundry in Settings.');
-      expect(settings.missingRequirements).not.toContain(
-        'Add your ElevenLabs API key in Settings.',
-      );
-    });
-
-    it('is ready to transcribe once it is set up, without an ElevenLabs key', async () => {
-      const settings = await readyStore();
-      settings.elevenLabsKey = '';
-      settings.setTranscriptionEngine('foundry');
-      expect(settings.missingRequirements).toEqual(['Set up Microsoft Foundry in Settings.']);
-      setUpFoundry(settings);
-      expect(settings.missingRequirements).toEqual([]);
-      settings.numSpeakers = 40; // not asked for: MAI takes no number
-      expect(settings.missingRequirements).toEqual([]);
+      expect(settings.transcriptionMissing('foundry')).toBe('setup');
     });
 
     it('says what each provider still needs', () => {

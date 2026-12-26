@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalSttBridgeForTests } from '../../providers/index';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useNavStore } from '../../stores/nav';
+import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry } from '../../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../../testing/localBridge';
@@ -105,7 +106,7 @@ describe('SetupView', () => {
 
     settings.elevenLabsKey = 'test-key';
     probeDuration.mockResolvedValueOnce(5);
-    await settings.setFile(new File(['RIFF'], 'a.wav', { type: 'audio/wav' }));
+    await useRecordingStore().setFile(new File(['RIFF'], 'a.wav', { type: 'audio/wav' }));
     await flushPromises();
     expect(nextButton().attributes('disabled')).toBeUndefined();
     expect(nextButton().attributes('aria-describedby')).toBeUndefined();
@@ -116,13 +117,12 @@ describe('SetupView', () => {
 
   it('parses the number of speakers: empty is Auto, digits are a number', async () => {
     wrapper = mount(SetupView);
-    const settings = useSettingsStore();
     await speakersInput().setValue('2');
-    expect(settings.numSpeakers).toBe(2);
+    expect(useRecordingStore().numSpeakers).toBe(2);
     await speakersInput().setValue('');
-    expect(settings.numSpeakers).toBeNull();
+    expect(useRecordingStore().numSpeakers).toBeNull();
     await speakersInput().setValue('40');
-    expect(settings.numSpeakers).toBe(40);
+    expect(useRecordingStore().numSpeakers).toBe(40);
     expect(wrapper.text()).toContain('Number of speakers must be a whole number from 1 to 32.');
   });
 

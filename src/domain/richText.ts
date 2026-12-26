@@ -159,6 +159,13 @@ function runOnItems(list: string): string[] {
   return list.split(new RegExp(String.raw`(?<!\s)\s+(?=[${marker}]\s+${start})`, 'u'));
 }
 
+/**
+ * The most spaces kept at the start of a line. Each item of a list on one line gets the line's own, so without a limit
+ * many spaces before many items would fill the memory (security audit SEC-2). No real list is this deep.
+ */
+const MAX_INDENT = 100;
+const DEEP_INDENT = new RegExp(String.raw`^(\s{${MAX_INDENT}})\s+(?=\S)`);
+
 /** A line with its list broken out, if it has one: the words before it, then one line per item. */
 function breakOut(line: string): string[] {
   const intro = RUN_ON.exec(line);
@@ -168,7 +175,8 @@ function breakOut(line: string): string[] {
   // "1. Cost" or "- 5 degrees" alone after a colon is part of the sentence.
   if (items.length < 2 && (!intro || /^(?:\d|\S\s+\d)/.test(items[0] ?? ''))) return [line];
   const before = intro ? [line.slice(0, at).trimEnd()] : [];
-  const indent = /^\s*/.exec(line)![0] + (intro && isItem(line) ? '  ' : '');
+  const inside = /^\s*/.exec(line)![0] + (intro && isItem(line) ? '  ' : '');
+  const indent = inside.slice(0, MAX_INDENT);
   return [...before, ...items.map((item) => indent + item.trimEnd())];
 }
 
@@ -180,7 +188,7 @@ interface Line {
 
 const linesOf = (text: string): Line[] =>
   text.split(LINE_BREAK).flatMap((line) => {
-    const pieces = breakOut(line);
+    const pieces = breakOut(line.replace(DEEP_INDENT, '$1'));
     return pieces.map((piece, i) => ({
       text: piece,
       breaks: i === pieces.length - 1 && HARD_BREAK.test(line),
@@ -193,31 +201,34 @@ const linesOf = (text: string): Line[] =>
  * gets a line per item. Not trimmed, so it can be used while the text is typed. Doing it twice changes nothing.
  */
 export function tidyLines(text: string): string {
-  let out = '';
+  /** Joined once, at the end: a long text can have very many lines. */
+  const out: string[] = [];
+  /** The first blank line, which is the text when there is nothing else. */
+  let onlyBlank = '';
   let blank = false;
   let before = 'none' as 'none' | 'text' | 'item' | 'heading';
   /** What joins a line to the one above it, in one paragraph or item. */
   let joint = ' ';
   for (const { text: line, breaks } of linesOf(text)) {
     if (line.trim() === '') {
-      if (before === 'none') out ||= line;
+      if (before === 'none') onlyBlank ||= line;
       else blank = true;
       continue;
     }
     const kind = HEADING.test(line) ? 'heading' : isItem(line) ? 'item' : 'text';
     // An indented line under an item is still the item's, after a blank line too.
     const inItem = kind === 'text' && before === 'item' && /^\s/.test(line);
-    if (before === 'none') out = line;
+    if (before === 'none') out.push(line);
     else if (!blank && (inItem || (kind === 'text' && before === 'text'))) {
       // After a line break, the indentation says that the line is still the item's.
-      out = out.trimEnd() + joint + (inItem && joint !== ' ' ? line : line.trimStart());
-    } else out += (blank ? '\n\n' : '\n') + line;
+      out.push(out.pop()!.trimEnd(), joint, inItem && joint !== ' ' ? line : line.trimStart());
+    } else out.push(blank ? '\n\n' : '\n', line);
     before = inItem ? 'item' : kind;
     blank = false;
     // An empty item has no line to break: its text starts below.
     joint = breaks && !(kind === 'item' && EMPTY_ITEM.test(line)) ? '  \n' : ' ';
   }
-  return out;
+  return out.length > 0 ? out.join('') : onlyBlank;
 }
 
 /** The text as it is saved when its editing ends: tidied, without empty items, and trimmed. */

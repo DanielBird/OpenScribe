@@ -47,8 +47,8 @@ set it yourself for any `winapp` command run by hand.
 |---|---|
 | `npm run desktop:dev` | `tauri dev`: the window on the Vite dev server in desktop mode, with hot reload. Rust changes rebuild and restart the window. |
 | `npm run desktop:build` | `tauri build --no-bundle`: runs `build:desktop`, then makes `src-tauri/target/release/describe.exe`. |
-| `npm run desktop:pack` | `scripts/pack-desktop.mjs`: checks the three engines against their `built.json` (the speech engines from `desktop:stt-runtime`, Gemma's from `desktop:llm-runtime`) and that the third-party notices are up to date (D36). Then it runs `desktop:build` and makes an unsigned x64 MSIX for the Store, `release/DeScribe-v<version>-x64.msix`. The speech processor engine goes beside the exe, the speech Vulkan engine in `vulkan\`, and llama.cpp in `llm\` (D63). |
-| `npm run desktop:pack -- --sign` | The same, signed with a development certificate, `devcert.pfx`, so it installs on this PC. |
+| `npm run desktop:pack` | `scripts/pack-desktop.mjs`, for the Store. It refuses uncommitted changes, a version without a dated CHANGELOG entry, and one already packed (D84). It checks the three engines against their `built.json` (the speech engines from `desktop:stt-runtime`, Gemma's from `desktop:llm-runtime`) and that the third-party notices are up to date (D36), and runs every check of `npm run release` and `cargo test`. Then it runs `desktop:build` and makes an unsigned x64 MSIX, `release/DeScribe-v<version>-x64.msix`, and a `.sha256` that also names the commit. The speech processor engine goes beside the exe, the speech Vulkan engine in `vulkan\`, and llama.cpp in `llm\` (D63). |
+| `npm run desktop:pack -- --sign` | A trial for this PC, never for the Store: `release/DeScribe-v<version>-x64-trial.msix`, signed with a development certificate, `devcert.pfx`. It checks only the engines and the notices, accepts uncommitted changes, and replaces the last trial. |
 
 **Sizes (2026-10-31, version 1.0.0):**
 - `dist-desktop/`: `index.html`, one JS file (1.43 MB), one CSS file (129 KB) and two small chunks.
@@ -167,6 +167,8 @@ wildcards are for the user's own Microsoft Foundry resource (D66, Phase 42) and 
 above is the one in the repository; W13 read the web view's before they were added.
 
 ## The Store
+
+The steps for each release are in [RELEASING.md](../RELEASING.md#the-desktop-app).
 
 **On the Store: 1.1.0** (the maintainer, 2026-11-16). The steps below weren't recorded when it was submitted; record
 Partner Center's exact wording with the next submission.

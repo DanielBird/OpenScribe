@@ -296,6 +296,31 @@ describe('tidyLines', () => {
   });
 });
 
+describe('a very deep indentation', () => {
+  const deep = (n: number, rest: string) => ' '.repeat(n) + rest;
+
+  it('is cut to 100 spaces, and the lists stay as they were', () => {
+    expect(tidyLines(deep(500, 'We need: - Cost - Time'))).toBe(
+      [deep(100, 'We need:'), deep(100, '- Cost'), deep(100, '- Time')].join('\n'),
+    );
+    expect(parse(deep(500, 'We need: - Cost - Time'))).toEqual(['p: We need:', '- Cost', '- Time']);
+    expect(tidyLines(deep(100, '- a'))).toBe(deep(100, '- a'));
+    // Only spaces: kept, as they are while the text is typed.
+    expect(tidyLines(deep(500, ''))).toBe(deep(500, ''));
+  });
+
+  it.each([
+    deep(98, '- We need: - Cost - Time'),
+    deep(99, '- We need: - Cost - Time'),
+    deep(100, '- We need: - Cost - Time'),
+    `${deep(98, '- a')}\n${deep(300, '- b: 1. C 2. D')}\n${deep(200, 'e')}`,
+  ])('gives the same text again: %j', (text) => {
+    const once = tidyLines(text);
+    expect(tidyLines(once)).toBe(once);
+    expect(parseText(once)).toEqual(parseText(text));
+  });
+});
+
 describe('finishLines', () => {
   it('trims, and drops the items with nothing in them', () => {
     expect(finishLines(' We need:\n- a\n- \n- b\n-  ')).toBe('We need:\n- a\n- b');
@@ -310,9 +335,12 @@ describe('finishLines', () => {
 
 // A summary's file in a shared folder can hold any text, of any length (security audit SEC-2).
 describe('a hostile text', () => {
-  const LENGTH = 40_000;
+  // Long enough that a pattern whose time grows with the square of the length takes several seconds.
+  const LENGTH = 120_000;
   const filled = (before: string, fill: string, after: string) =>
     before + fill.repeat(Math.ceil(LENGTH / fill.length)) + after;
+  const numbered = (count: number) =>
+    Array.from({ length: count }, (_, i) => `${i + 1}. b`).join(' ');
 
   it.each([
     ['spaces in a heading', filled('# a', ' ', 'x')],
@@ -323,12 +351,17 @@ describe('a hostile text', () => {
     ['spaces before a numbered item with a line separator', filled('1.', ' ', 'a\u2028x')],
     ['spaces in a list on one line', filled('a: - B', ' ', 'x')],
     ['spaces in a numbered list on one line', filled('a: 1. B', ' ', 'x')],
-    ['bold italic that never closes', filled('', '***a ', '')],
+    ['three asterisks, again and again', filled('', '***a ', '')],
     ['bold that never closes', filled('', '**a ', '')],
     ['italic that never closes', filled('', '*a ', '')],
     ['italic with _ that never closes', filled('', '_a ', '')],
-    ['every marker, never closed', filled('', '***a **b *c _d ', '')],
+    ['bold and italic that never close', filled('', '**a *b _c ', '')],
     ['only asterisks', filled('', '*', '')],
+    ['an indented list on one line', `${filled('', ' ', 'a: ')}${filled('', '- B ', '')}`],
+    ['an indented numbered list on one line', `${filled('', ' ', 'a: ')}${numbered(4_000)}`],
+    ['an indented list on one line with •', `${filled('', ' ', '')}${filled('', '• b ', '')}`],
+    ['many short lines', 'a\n'.repeat(200_000)],
+    ['many short lines in an item', `- a\n${'  b\n'.repeat(200_000)}`],
   ])('is read and tidied quickly: %s', (_, hostile) => {
     const start = performance.now();
     parseText(hostile);

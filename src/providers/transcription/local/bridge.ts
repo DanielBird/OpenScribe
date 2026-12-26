@@ -2,8 +2,10 @@
 // typed: every reply is parsed here (AGENTS.md rule 6). Only the desktop build reaches this module.
 import { invokeCommand, openChannel } from '../../../desktop/ipc';
 import { tokenOf } from '../../../desktop/recordings';
+import type { GpuChoice } from '../../../domain/gpuCard';
 import { z } from '../../../lib/zod';
-import type { GpuChoice, TranscriptionProgress } from '../types';
+import { packCommands, packStatusSchema, type PackBridge } from '../../packs/bridge';
+import type { TranscriptionProgress } from '../types';
 
 export const LOCAL_ERROR_KINDS = [
   'busy',
@@ -20,34 +22,6 @@ export const LOCAL_ERROR_KINDS = [
   'cancelled',
 ] as const;
 export type LocalErrorKind = (typeof LOCAL_ERROR_KINDS)[number];
-
-/** Why a download of the speech models ended (src-tauri/src/stt/download.rs), `cancelled` and `in-use` included. */
-export const DOWNLOAD_ERROR_KINDS = [
-  'blocked',
-  'offline',
-  'busy',
-  'disk',
-  'write',
-  'mismatch',
-  'gone',
-  'cancelled',
-  'in-use',
-  'other-window',
-] as const;
-export type DownloadErrorKind = (typeof DOWNLOAD_ERROR_KINDS)[number];
-/** The failures a user can act on (Phase 35, Task 2). */
-export type DownloadFailure = Exclude<DownloadErrorKind, 'cancelled' | 'in-use'>;
-
-/** A download or removal that failed, as Rust reports it: a kind, and a detail naming hosts, never a URL or folder. */
-export class SpeechPackError extends Error {
-  constructor(
-    public readonly kind: DownloadErrorKind,
-    public readonly detail: string,
-  ) {
-    super(`${kind}: ${detail}`);
-    this.name = 'SpeechPackError';
-  }
-}
 
 /** A failure as Rust reports it: a kind, and a detail with no paths outside the pack. */
 export class LocalSttError extends Error {
@@ -82,26 +56,7 @@ function makeSchemas() {
     pack,
     gpuDevice,
     devices: z.array(gpuDevice),
-    status: z.discriminatedUnion('state', [
-      z.object({ state: z.literal('ready'), pack }),
-      z.object({ state: z.literal('missing'), pack }),
-      z.object({
-        state: z.literal('unusable'),
-        pack,
-        reason: z.enum(['damaged', 'outdated', 'cpu']),
-      }),
-      z.object({
-        state: z.literal('downloading'),
-        pack,
-        receivedBytes: z.number().int().nonnegative(),
-        totalBytes: z.number().int().nonnegative(),
-      }),
-    ]),
-    downloadProgress: z.object({
-      receivedBytes: z.number().int().nonnegative(),
-      totalBytes: z.number().int().nonnegative(),
-    }),
-    downloadError: z.object({ kind: z.enum(DOWNLOAD_ERROR_KINDS), detail: z.string() }),
+    status: packStatusSchema(pack),
     result: z.object({
       language: z.string().nullable(),
       durationSec: finite.nonnegative(),
@@ -164,28 +119,8 @@ export function toLocalError(raw: unknown): LocalSttError {
   return new LocalSttError('engine', detail.slice(0, 300));
 }
 
-/** What Rust rejected a download or removal with. Anything unexpected counts as `offline`, with what came. */
-export function toSpeechPackError(raw: unknown): SpeechPackError {
-  if (raw instanceof SpeechPackError) return raw;
-  const parsed = bridgeSchemas().downloadError.safeParse(raw);
-  if (parsed.success) return new SpeechPackError(parsed.data.kind, parsed.data.detail);
-  const detail =
-    raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : 'an unreadable reply';
-  return new SpeechPackError('offline', detail.slice(0, 300));
-}
-
-export interface LocalSttBridge {
-  status(): Promise<LocalSttStatus>;
-  /**
-   * Downloads the speech models this build lists, reporting bytes of the whole download. Rejects with a
-   * SpeechPackError (`cancelled` when `signal` aborts). Rust takes no URL, host or folder from the page.
-   */
-  download(opts: {
-    signal: AbortSignal;
-    onProgress: (receivedBytes: number, totalBytes: number) => void;
-  }): Promise<void>;
-  /** Deletes the speech models and anything a download left. Rejects with a SpeechPackError. */
-  removeModels(): Promise<void>;
+/** The speech commands. The download and removal reject with a PackError, the rest with a LocalSttError. */
+export interface LocalSttBridge extends PackBridge<LocalSttStatus> {
   /** The graphics cards the models can run on: none without one, or without Vulkan. */
   devices(): Promise<GpuDevice[]>;
   /** `device` is the card to run on; null is the processor. Rust falls back to the processor when it's gone. */
@@ -199,6 +134,12 @@ export interface LocalSttBridge {
 /** The bridge to the desktop app's commands. */
 export function createTauriSttBridge(): LocalSttBridge {
   return {
+    // Two files of under a gigabyte: their check is over too soon to be worth saying.
+    ...packCommands(
+      { download: 'stt_download', cancel: 'stt_download_cancel', remove: 'stt_remove_models' },
+      { reportsCheck: false },
+    ),
+
     async status() {
       try {
         return bridgeSchemas().status.parse(await invokeCommand('stt_status'));
@@ -250,34 +191,6 @@ export function createTauriSttBridge(): LocalSttBridge {
         throw toLocalError(error);
       } finally {
         signal.removeEventListener('abort', cancel);
-      }
-    },
-
-    async download({ signal, onProgress }) {
-      if (signal.aborted) throw new SpeechPackError('cancelled', 'cancelled before starting');
-      const channel = openChannel((message) => {
-        const progress = bridgeSchemas().downloadProgress.safeParse(message);
-        if (progress.success) onProgress(progress.data.receivedBytes, progress.data.totalBytes);
-      });
-      const downloadId = crypto.randomUUID();
-      const cancel = () => {
-        invokeCommand('stt_download_cancel', { downloadId }).catch(() => {});
-      };
-      signal.addEventListener('abort', cancel, { once: true });
-      try {
-        await invokeCommand('stt_download', { downloadId, onProgress: channel });
-      } catch (error) {
-        throw toSpeechPackError(error);
-      } finally {
-        signal.removeEventListener('abort', cancel);
-      }
-    },
-
-    async removeModels() {
-      try {
-        await invokeCommand('stt_remove_models');
-      } catch (error) {
-        throw toSpeechPackError(error);
       }
     },
   };

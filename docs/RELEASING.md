@@ -1,6 +1,7 @@
 # Releasing DeScribe
 
-A release is one file, `DeScribe-v<version>.html`, shared on SharePoint. This page is for the maintainer.
+A release is one file, `DeScribe-v<version>.html`, shared on SharePoint. The desktop app is released separately, as an
+MSIX in the Microsoft Store ([below](#the-desktop-app)). This page is for the maintainer.
 
 ## Versions
 
@@ -25,7 +26,9 @@ A release is one file, `DeScribe-v<version>.html`, shared on SharePoint. This pa
      `release/DeScribe-v<version>.html` already exists (a released file is never replaced);
    - runs typecheck, lint, the unit tests, a check that `THIRD-PARTY-NOTICES.txt` is up to date (`npm run notices`
      fixes it), the build, `verify:single-file` and the e2e tests, and stops at the first failure;
-   - writes `release/DeScribe-v<version>.html` and `release/DeScribe-v<version>.sha256` (`release/` is gitignored);
+   - checks that nothing was changed or committed meanwhile;
+   - writes `release/DeScribe-v<version>.html` and `release/DeScribe-v<version>.sha256`, which also names the commit
+     (`release/` is gitignored);
    - prints the checklist for the steps below.
 3. **Run the manual checklist** in [TESTING.md](TESTING.md) on Edge and Chrome with the release file. If a scenario
    fails, fix it, bump the patch version and start again. A file that has failed is never shared.
@@ -44,6 +47,27 @@ Get-FileHash .\DeScribe-v2.0.0.html -Algorithm SHA256
 ```
 
 The hash must match the first word of `DeScribe-v2.0.0.sha256`. The comparison ignores case.
+
+## The desktop app
+
+The package for the Store follows the same rules as the HTML file (DECISIONS.md D84). It needs the tools in
+[reference/desktop.md](reference/desktop.md#prerequisites), and the speech and Gemma engines built.
+
+1. **Prepare a commit on `main`** with the version and its dated CHANGELOG entry, as in step 1 above. If the HTML file is
+   released too, use the same commit.
+2. **Try it:** `npm run desktop:pack -- --sign` makes `release/DeScribe-v<version>-x64-trial.msix`. Install it, and run the
+   [desktop checklist](reference/desktop.md#checklist). If something fails, fix it and commit again.
+3. **Run `npm run desktop:pack`** from that commit. It refuses to run in the same cases as `npm run release`, and runs the
+   same checks, then `cargo test`. It writes `release/DeScribe-v<version>-x64.msix`, unsigned, and its `.sha256`.
+4. **Run the Windows App Certification Kit** on that file
+   ([what to expect](reference/desktop.md#the-certification-kit)).
+5. **Tag the commit** as in step 4 above, unless the HTML file's release already did.
+6. **Upload to Partner Center,** and record the submission in [reference/desktop.md](reference/desktop.md#the-store).
+
+**If a problem turns up after step 3,** fix it, bump the patch version and start again. A package is never replaced by the
+script. Only delete one by hand to reuse its version if it was never uploaded.
+
+**The trial is never uploaded.** It's packed without the checks, from whatever files are there.
 
 ## The desktop app's model packs
 

@@ -7,6 +7,9 @@ import type { TranscriptDoc } from '../../domain/transcript';
 import type { FileStat } from '../../storage/folder';
 import type { SessionFileInfo } from '../../storage/projectFiles';
 
+/** For the components, which don't import storage (AGENTS.md rule 4). */
+export type { FileStat };
+
 /**
  * A summary's status as the files show it (PROJECTS.md §5.3): none yet, up to date, out of date because the
  * transcript or the brief changed, or there but not readable, so it mustn't be taken for missing. The pipeline adds `queued`, `running` and `failed` (`pipeline.statusOf`).

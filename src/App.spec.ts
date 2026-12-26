@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from './App.vue';
 import { useNavStore } from './stores/nav';
+import { useRecordingStore } from './stores/recording';
 import { useSettingsStore } from './stores/settings';
 
 describe('App shell', () => {
@@ -92,7 +93,7 @@ describe('App shell', () => {
 
     const settings = useSettingsStore();
     settings.elevenLabsKey = 'test-key';
-    settings.file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+    useRecordingStore().file = new File(['x'], 'a.wav', { type: 'audio/wav' });
     expect(useNavStore().goTo('glossary')).toBe(true);
     await flushPromises();
 

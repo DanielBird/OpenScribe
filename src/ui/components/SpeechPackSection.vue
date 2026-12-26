@@ -1,55 +1,44 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue';
-import { formatDownloadSize } from '../../domain/filecheck';
+import { computed, watch } from 'vue';
 import { cardLabel } from '../../domain/gpuCard';
 import { formatTimestamp } from '../../domain/transcript';
 import { useJobStore, type LocalRunRecord } from '../../stores/job';
 import { useSettingsStore } from '../../stores/settings';
-import { useSpeechPackStore, type SpeechPackOutcome } from '../../stores/speechPack';
-import { useConfirm } from '../composables/useConfirm';
-import AccordionBand from './AccordionBand.vue';
-import ConfirmDialog from './ConfirmDialog.vue';
-import ErrorDetails from './ErrorDetails.vue';
+import { useSpeechPackStore } from '../../stores/speechPack';
+import ModelPackSection from './ModelPackSection.vue';
+import RunOnChoice from './RunOnChoice.vue';
+import RunTimings from './RunTimings.vue';
 
 // Settings' band for the speech models (DECISIONS.md D50, D54), desktop only: SettingsView renders it only when
-// `__DESKTOP__` is true. Download, its progress and Cancel, Remove; one state at a time (D13). With the models ready
-// and a graphics card found, where they run (Phase 37).
+// `__DESKTOP__` is true. The download and removal are ModelPackSection's. With the models ready and a graphics card found,
+// where they run (Phase 37).
 const store = useSpeechPackStore();
 const job = useJobStore();
 const settings = useSettingsStore();
-const { confirm, dialog: confirmDialog } = useConfirm();
 
-const id = useId();
-const ids = {
-  progress: `${id}-progress`,
-  size: `${id}-size`,
-  device: `${id}-device`,
+const WORDS = {
+  installed: 'Speech models are installed.',
+  missing: 'Transcribes without ElevenLabs, using speech models from NVIDIA.',
+  outdated: 'This version of DeScribe needs newer speech models.',
+  damaged: 'The speech models are damaged.',
+  cpu: "This computer can't run the speech models.",
+  download: 'Download speech models',
+  remove: 'Remove models',
+  removeTitle: 'Remove the speech models?',
+  removeMessage: (size: string) =>
+    `To transcribe on this computer again, you'll need to download them again (${size}).`,
+  announce: {
+    downloading: 'Downloading the speech models.',
+    installed: 'Speech models installed.',
+    removed: 'Speech models removed.',
+  },
 };
-const action = useTemplateRef<HTMLButtonElement>('action');
-const cancelButton = useTemplateRef<HTMLButtonElement>('cancelButton');
-
-type View = 'checking' | 'downloading' | 'missing' | 'outdated' | 'damaged' | 'cpu' | 'ready';
-
-const view = computed<View>(() => {
-  const status = store.status;
-  if (store.busy === 'downloading' || status?.state === 'downloading') return 'downloading';
-  if (!status) return 'checking';
-  if (status.state === 'unusable') return status.reason;
-  return status.state;
-});
-
-/** "340 MB of 0.8 GB" while downloading. */
-const progressText = computed(() => {
-  const p = store.progress;
-  if (!p) return '';
-  return `${formatDownloadSize(p.received)} of ${formatDownloadSize(p.total, true)}`;
-});
 
 const seconds = (sec: number) => `${sec.toFixed(1)} s`;
 
 /** Settings asks for the graphics cards when the models are ready, never at launch (Phase 37, decision 2). */
 watch(
-  () => view.value === 'ready',
+  () => store.status?.state === 'ready',
   (ready) => {
     if (ready) void settings.refreshDevices();
   },
@@ -98,231 +87,28 @@ const lastRun = computed(() => {
     ],
   };
 });
-
-/** Closed each time Settings opens, like the other bands. A failure while Settings is open opens it, to show the error. */
-const open = ref(false);
-watch(
-  () => store.error,
-  (error) => {
-    if (error) open.value = true;
-  },
-);
-
-/** For screen readers only: the start and the end, not every tick. A failure is announced by its own alert. */
-const announcement = ref('');
-const DONE: Partial<Record<SpeechPackOutcome, string>> = {
-  installed: 'Speech models installed.',
-  cancelled: 'Download cancelled.',
-  removed: 'Speech models removed.',
-};
-
-onMounted(() => {
-  void store.refresh();
-});
-
-/** Focus stays here when the button pressed goes away: Cancel while downloading, then the state's own button. */
-async function focusAction(): Promise<void> {
-  await nextTick();
-  (action.value ?? cancelButton.value)?.focus();
-}
-
-async function download(): Promise<void> {
-  announcement.value = 'Downloading the speech models.';
-  const done = store.download();
-  await nextTick();
-  cancelButton.value?.focus();
-  const outcome = await done;
-  announcement.value = DONE[outcome] ?? '';
-  await focusAction();
-}
-
-async function remove(): Promise<void> {
-  announcement.value = '';
-  const ok = await confirm({
-    title: 'Remove the speech models?',
-    message: `To transcribe on this computer again, you'll need to download them again (${store.size}).`,
-    confirmLabel: 'Remove',
-    danger: true,
-  });
-  if (!ok) return;
-  const outcome = await store.remove();
-  announcement.value = DONE[outcome] ?? '';
-  await focusAction();
-}
 </script>
 
 <template>
-  <AccordionBand
-    v-model:open="open"
-    title="Transcribe on this computer"
-    :aria-busy="view === 'checking'"
-  >
-    <div v-if="view === 'downloading'" class="downloading">
-      <p :id="ids.progress">{{ progressText }}</p>
-      <progress
-        class="progress"
-        :aria-labelledby="ids.progress"
-        :value="store.progress?.received ?? 0"
-        :max="store.progress?.total || 1"
+  <ModelPackSection title="Transcribe on this computer" :store="store" :words="WORDS">
+    <template #ready>
+      <RunOnChoice
+        v-if="showDevices"
+        :options="settings.deviceOptions"
+        :checked="settings.checkedDevice.id"
+        @choose="settings.setLocalDevice"
       />
-      <div v-if="store.busy === 'downloading'">
-        <button ref="cancelButton" type="button" class="button" @click="store.cancel">
-          Cancel
-        </button>
-      </div>
-    </div>
-
-    <template v-else-if="view === 'ready'">
-      <p>Speech models are installed.</p>
-      <fieldset v-if="showDevices" class="run-on">
-        <legend class="legend">Run on</legend>
-        <div class="choices">
-          <label v-for="option in settings.deviceOptions" :key="option.id" class="choice">
-            <input
-              type="radio"
-              :name="ids.device"
-              :value="option.id"
-              :checked="option.id === settings.checkedDevice.id"
-              @change="settings.setLocalDevice(option.choice)"
-              @click="settings.setLocalDevice(option.choice)"
-            />
-            {{ option.label }}
-          </label>
-        </div>
-      </fieldset>
       <div v-if="lastRun" class="last-run">
         <p>{{ lastRun.line }}</p>
-        <details>
-          <summary>Timings</summary>
-          <dl class="timings">
-            <template v-for="item in lastRun.timings" :key="item.label">
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
-            </template>
-          </dl>
-        </details>
-      </div>
-      <div>
-        <button
-          ref="action"
-          type="button"
-          class="button"
-          :disabled="store.busy !== null"
-          @click="remove"
-        >
-          Remove models
-        </button>
+        <RunTimings :items="lastRun.timings" />
       </div>
     </template>
-
-    <template v-else-if="view === 'cpu'">
-      <p>This computer can't run the speech models.</p>
-    </template>
-
-    <template v-else-if="view !== 'checking'">
-      <p v-if="view === 'missing'">
-        Transcribes without ElevenLabs, using speech models from NVIDIA.
-      </p>
-      <p v-else-if="view === 'outdated'">This version of DeScribe needs newer speech models.</p>
-      <p v-else>The speech models are damaged.</p>
-      <div class="action">
-        <button
-          ref="action"
-          type="button"
-          class="button"
-          :aria-describedby="ids.size"
-          :disabled="store.busy !== null"
-          @click="download"
-        >
-          {{ view === 'damaged' ? 'Download again' : 'Download speech models' }}
-        </button>
-        <span :id="ids.size" class="hint">{{ store.size }} from huggingface.co</span>
-      </div>
-    </template>
-
-    <template v-if="store.error && view !== 'downloading'">
-      <p class="error" role="alert">{{ store.error.userMessage }}</p>
-      <ErrorDetails :error="store.error" />
-    </template>
-    <template #always>
-      <span class="visually-hidden" role="status" aria-live="polite">{{ announcement }}</span>
-      <ConfirmDialog v-bind="confirmDialog" />
-    </template>
-  </AccordionBand>
+  </ModelPackSection>
 </template>
 
 <style scoped>
-.run-on {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.legend {
-  padding: 0;
-  font-weight: 600;
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-}
-
-.choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-
-.choice input {
-  margin: 0;
-  accent-color: var(--color-accent);
-}
-
 .last-run {
   display: grid;
   gap: var(--space-2);
-}
-
-.timings {
-  display: grid;
-  grid-template-columns: max-content auto;
-  gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.timings dt {
-  color: var(--color-text-muted);
-}
-
-.timings dd {
-  margin: 0;
-}
-
-.downloading {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.progress {
-  width: min(100%, 30rem);
-  height: 0.75rem;
-  accent-color: var(--color-accent);
-}
-
-.action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-
-.error {
-  color: var(--color-danger);
 }
 </style>

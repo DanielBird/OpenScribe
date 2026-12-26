@@ -17,6 +17,7 @@ import foundryReply from '../../fixtures/foundry/two-speakers-de.json';
 import { resetKeysForTests } from '../storage/secrets';
 import { useGlossaryStore } from '../stores/glossary';
 import { useJobStore } from '../stores/job';
+import { useRecordingStore } from '../stores/recording';
 import { useSettingsStore } from '../stores/settings';
 import { useSpeechPackStore } from '../stores/speechPack';
 import { useTranscriptStore } from '../stores/transcript';
@@ -145,10 +146,10 @@ function setUp(engine: 'elevenlabs' | 'foundry' | 'local') {
   useSpeechPackStore().status = { state: 'ready', pack: TEST_PACK };
   settings.setLocalDevice(CARD);
   settings.setTranscriptionEngine(engine);
-  settings.file = FILE;
-  settings.fileDurationSec = 17.5;
+  useRecordingStore().file = FILE;
+  useRecordingStore().fileDurationSec = 17.5;
   settings.languageHint = 'de';
-  settings.numSpeakers = 2;
+  useRecordingStore().numSpeakers = 2;
   settings.zeroRetention = true;
   useGlossaryStore().addFromText('Oticon');
   const job = useJobStore();
@@ -240,7 +241,7 @@ describe('a transcription, from Settings to what leaves the page', () => {
       const { settings } = setUp('elevenlabs');
       settings.elevenLabsKey = '  test-key-elevenlabs\n';
       settings.languageHint = 'auto';
-      settings.numSpeakers = null;
+      useRecordingStore().numSpeakers = null;
       settings.zeroRetention = false;
       useGlossaryStore().clear();
       await start();
@@ -261,7 +262,7 @@ describe('a transcription, from Settings to what leaves the page', () => {
       await request().respond(429, elevenLabs429);
       settings.elevenLabsKey = 'test-key-2';
       settings.languageHint = 'fr';
-      settings.numSpeakers = 5;
+      useRecordingStore().numSpeakers = 5;
       settings.zeroRetention = false;
       useGlossaryStore().clear();
       await click('Try again');
@@ -490,7 +491,8 @@ describe('a transcription, from Settings to what leaves the page', () => {
 
     it('asks for the chosen engine’s own setup, whatever the others have', () => {
       const { settings } = setUp('elevenlabs');
-      const missing = () => settings.missingRequirements.filter((m) => m === KEY || m === SETUP);
+      const missing = () =>
+        useRecordingStore().missingRequirements.filter((m) => m === KEY || m === SETUP);
       expect(missing()).toEqual([]);
       settings.elevenLabsKey = ' ';
       expect(missing()).toEqual([KEY]);

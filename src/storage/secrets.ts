@@ -1,6 +1,6 @@
 // API keys (AGENTS.md rule 3: the only module that reads or writes them). DECISIONS.md D3:
 // "Remember keys on this computer" ticked → localStorage, unticked → sessionStorage (survives a reload,
-// cleared when the tab closes). A tab with keys of its own reads no others, since any HTML file opened from disk can write
+// cleared when the tab closes or goes to another page). A tab with keys of its own reads no others, since any HTML file opened from disk can write
 // to localStorage (security audit SEC-1). Never log a key or put it in an error message.
 //
 // The desktop app keeps them in Windows Credential Manager, or in Rust's memory, instead, and its box comes ticked (D67):
@@ -73,6 +73,25 @@ const isString = (v: unknown): v is string => typeof v === 'string';
 /** HTML file only: whether this tab has a key of its own, for any provider. */
 const tabHasKeys = () =>
   KEY_PROVIDERS.some((p) => readJson('session', storageKey(p), '', isString) !== '');
+
+/**
+ * HTML file only: whether what is in sessionStorage can be this tab's own. A page that another one opened starts with a copy
+ * of that one's sessionStorage, and a page that follows another file in a tab shares it, so another local file can put keys
+ * there (audit SEC-1). After a reload it can't have, nor when the browser reloads a tab that it discarded to save memory.
+ */
+function tabIsReloaded(): boolean {
+  const [entry] = performance.getEntriesByType('navigation');
+  const { wasDiscarded } = document as Document & { wasDiscarded?: boolean };
+  return (
+    !entry || (entry as PerformanceNavigationTiming).type === 'reload' || wasDiscarded === true
+  );
+}
+
+/** Call it before the first `loadKey`. HTML file only: deletes the keys in sessionStorage unless the page was reloaded. */
+export function dropForeignKeys(): void {
+  if (__DESKTOP__ || tabIsReloaded()) return;
+  for (const p of KEY_PROVIDERS) removeKey('session', storageKey(p));
+}
 
 /** The stored key, `''` if none: in the HTML file, from sessionStorage if this tab has any key there, else localStorage. */
 export function loadKey(p: KeyProvider): string {

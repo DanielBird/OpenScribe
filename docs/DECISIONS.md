@@ -24,12 +24,19 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 
 ### D3 — API keys: "Remember keys on this computer" opt-in
 - **Decision:** Ticked → the keys are stored in `localStorage`. Unticked → they are stored in `sessionStorage`
-  (survives a reload, cleared when the tab closes). One checkbox, at the top of Settings (D27),
+  (survives a reload, cleared when the tab closes or goes to another page). One checkbox, at the top of Settings (D27),
   applies to the ElevenLabs, Claude and Gemini keys together. A key typed in the Translate dialog follows it.
 - **A tab uses one place** (2026-12-26; security audit SEC-1): if its `sessionStorage` has any key, it reads only that and
   the box starts unticked. Otherwise it reads `localStorage`, and the box starts ticked if a key is there. Starting moves no
   key: only the user's own tick or untick does. Before, a key in `localStorage` won, ticked the box and moved the others
   there, so another local file could plant one to expose the unticked ones.
+- **Unticked keys survive only a reload** (2026-12-26): when the page opens in any other way, the HTML file deletes the keys in
+  its `sessionStorage` before reading any. A page opened by another local file starts with a copy of that file's
+  `sessionStorage`, so the file could plant a key there that replaced a remembered one, with the box unticked. The browser
+  says how the page was opened. A tab that it discarded to save memory counts as reloaded.
+- **Remembered keys that a tab doesn't show** are kept when the user ticks the box, and then appear in the empty fields.
+  **Forget all keys** is offered while there are any. Unticking, and entering a key for the same provider with the box
+  unticked, delete them: unticked means that they aren't on the computer.
 - **Why:** Balances convenience and safety. Users decide. One setting instead of one per key (2026-10-14): the
   risk is the same for every key, and one choice is simpler.
 - **Consequence:** The help text must warn that in Chromium, every HTML file opened from disk shares the same
@@ -40,7 +47,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
   - use the saved handle to the project folder, without a prompt while DeScribe has access. Reading was tested; writing
     wasn't. Afterwards the browser asks first;
   - plant a key that a tab with no key of its own then uses, such as a new tab. The box is then ticked too;
-  - read unticked keys, if it is opened in DeScribe's own tab.
+  - read or replace unticked keys, if it is opened in DeScribe's own tab.
 - **Declined** (2026-12-26): encrypting with a passphrase, a switch for keeping transcripts, unticked keys in memory only, and
   no longer saving the folder's handle, which would lose **Reconnect** and the recent projects.
 - If `localStorage` is full, a ticked key stays in the tab. After a reload that tab shows only the keys kept there; the
@@ -1767,3 +1774,99 @@ summarise them.
   - A rate limit lasts for Gemini (T15) and for Claude in Foundry, not for Claude at Anthropic, as before.
   - A Claude model in Foundry has no record of its own: it is the same model, at the same list prices (D66).
   - Nothing changes for the user.
+
+### D84 — A Store package is made only from committed code that passed every check (2026-12-26; maintainability audit MNT-1)
+- **Decision:** `npm run desktop:pack` follows the rules of `npm run release`: a clean tree, a dated CHANGELOG entry, a version
+  not packed yet, and every check first, plus `cargo test`. Both take the rules from `scripts/releaseChecks.mjs`. A trial for
+  this PC (`-- --sign`) skips them, and has `-trial` in its name.
+- **Why:** the package was built without tests, from whatever files were there, and replaced one of the same version. Nothing
+  tied it to a commit.
+- **Consequences:**
+  - A package for the Store takes several minutes longer, and there is no option to skip the checks.
+  - The web build and the e2e specs run too: the desktop app has the same page, and `verify:single-file` checks its CSP.
+  - Both scripts check the tree again after the build, and the `.sha256` names the commit.
+  - `npm run release` still needs no Rust toolchain, so it doesn't run `cargo test`.
+  - A new check goes in `checkCommands`, so both releases get it.
+
+### D85 — ESLint's layering rules are made by one helper, and a spec checks them (2026-12-26; maintainability audit MNT-2)
+- **Decision:**
+  - `restrictImports` in `eslint.config.js` makes every `no-restricted-imports` block. It always adds the packages with one
+    home (zod, Tauri, the Foundry SDK, Tiptap), and matches a layer's bare folder (`'../providers'`) as well as its files, however
+    the path is written (`@/providers` too, should there be an alias).
+  - `scripts/layering.spec.ts` lints made-up files with the real config.
+  - Features and the UI may import `providers/errors`, `providers/*/types` and `providers/llm/models` (a model's facts, D83),
+    and nothing else from `providers/`.
+  - `src/lib/` imports no layer, and app code doesn't import `src/testing/`.
+  - App code has no `import()`, as a value or a type, in a script or a template, and no `import.meta.glob`.
+- **Why:** ESLint replaces a rule's options per file instead of merging them. Seven blocks repeated the same list by hand, and
+  imports that AGENTS.md rule 4 forbids passed. `no-restricted-imports` doesn't see `import()`, which a single file has no use
+  for anyway.
+- **Consequences:**
+  - Specs in `domain/`, `features/` and `ui/` may still import providers, and those in `domain/` and `ui/` storage. Specs in
+    `storage/`, `stores/` and `ui/editor/` keep to their layer's rules. Any spec may use `import()` for its mocks.
+
+### D86 — A transcript edit is saved by `commit`, and a change to turns' text goes through `withTurns` (2026-12-26; maintainability audit MNT-3)
+- **Decision:**
+  - In `stores/transcript.ts`, every edit ends in `commit` (saved after the delay) or `commitNow` (saved at once). They
+    replace the document, mark it unsaved in its project and save it. Only `setDoc`, `loadAutosave`, `clear` and **Reload**
+    set the document directly: they aren't edits.
+  - A change to the text or words of turns goes through `withTurns` in `domain/turnText.ts`, which gives a translation from
+    before D39 its `sourceHashes` first.
+  - Find and replace in a transcript is in `domain/transcriptReplace.ts`, as it is for a summary in `summaryReplace.ts`.
+- **Why:** each of the eight edits did its own saving, and two repeated the hash rule. Forgetting either passed the type
+  check, and could lose an edit or show outdated English as current.
+- **Consequences:** nothing stops a new edit from setting the document directly, so it also belongs in the list of edits in
+  `transcriptLink.spec.ts`.
+
+### D87 — Preferences are one table, and the recording has its own store (2026-12-26; maintainability audit MNT-4)
+- **Decision:**
+  - `stores/settings/prefs.ts` makes one ref for each field of `PrefsSchema`, and loads, saves and resets all of them in loops.
+  - `stores/recording.ts` has what belongs to one run: the file and its check, the number of speakers, and what Setup still
+    needs. It reads the settings store, which never uses it.
+  - The API keys and the graphics cards are modules in `stores/settings/`, which `settings.ts` puts together.
+- **Why:** a preference was defined in about five places. One left out of `resetPrefs` would have survived **Clear saved data**,
+  and neither the compiler nor a spec would have said so.
+- **Consequences:**
+  - **A new preference** needs its field in the schema, a line in what `settings.ts` returns, and a changed value in
+    `prefs.spec.ts`, which doesn't compile without it.
+  - Preferences are saved one at a time, except the translation's provider and model. Each provider has its own default
+    model, so one of the two alone would load as another choice (`SAVED_WITH` in `prefs.ts`).
+  - What the engine's rules do to the language at start is saved at once, with `languageAutoReplaced`. If the two disagreed in
+    storage, the next start could replace a language the user had chosen.
+
+### D88 — Every model pack has one life cycle, in each layer (2026-12-26; maintainability audit MNT-5)
+- **Decision:** the speech models and Gemma share one piece in each layer for their status, download, cancel and removal.
+
+  | Layer | Shared | What a pack adds |
+  |---|---|---|
+  | Rust | `packs/place.rs`, `packs/lifecycle.rs` | its commands, and what it must wait for or end first |
+  | Bridge | `src/providers/packs/` | the commands' names, its status' schema, what its failures call it |
+  | Store | `stores/modelPack.ts` | Gemma's `ready` and last request |
+  | Settings | `ModelPackSection.vue`, `RunOnChoice.vue`, `RunTimings.vue` | its words, and what it shows once installed |
+
+- **Why:** each was written twice, so a fix had to be made twice. Gemma's code also took its download errors, credits and card
+  type from the speech provider's folder.
+- **Consequences:**
+  - `src/providers/llm/` imports nothing from `providers/transcription/` but `types`, and ESLint checks it.
+  - The speech models' download takes its place while the runs' place is locked, so a run can't start in between. A test in
+    `stt/commands.rs` checks it.
+  - Rust says how far the check of a finished file is for every pack, but only Gemma's bridge passes it on: the speech
+    models' check is over in a second or so.
+  - The graphics cards are still listed by the speech commands (`stt_devices`), for Gemma too: it is the speech engine's
+    worker that finds them.
+  - A third pack needs its list in `packs/`, its commands with their permissions, a bridge, a store and a section.
+  - Nothing changes for the user, but one technical detail: Gemma's "already being downloaded" is now worded as the speech
+    models' is.
+
+### D89 — A search hit only displays; what one hit has at a time is the list's (2026-12-26; maintainability audit MNT-6)
+- **Decision:**
+  - `SearchHit.vue` shows one hit from its props. It uses no store.
+  - `SessionSearch.vue` keeps what only one hit has at a time: the open quote (`useOpenQuote`), "Copied" and the text to copy
+    by hand (`useCopies`), and the error from **Open**.
+  - `useCopy`, for one thing to copy, is made from `useCopies`.
+- **Why:** the search, the hit's markup and the hand-measured animations were in one component, and it had its own copy of
+  `useCopy`. With the state in each hit, several could be open or show a text to copy at once, each with its own status line
+  for screen readers.
+- **Consequences:**
+  - `useOpenQuote` measures `SearchHit`'s `.snippet`, `.before`, `.after` and `.quote-text`, so these change together.
+  - Anything that replaces the results calls its `close()`, since a hit found again keeps its element, height included.

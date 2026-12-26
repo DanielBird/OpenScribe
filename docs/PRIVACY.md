@@ -119,7 +119,8 @@ your project's transcript text so it opens quickly. **In the single-file version
 on your computer can read all of it:** see [Security](#security).
 
 **API keys** are saved only while **Remember keys on this computer** is ticked. It starts ticked in the desktop app, and
-unticked in the single-file version. Unticked, keys are kept only until you close the app or the browser tab.
+unticked in the single-file version. Unticked, keys are kept only until you close the app or the browser tab, or
+go to another page in that tab.
 - **The desktop app** saves them in Windows Credential Manager, which encrypts them under your Windows sign-in, on this
   computer only. **Uninstalling DeScribe doesn't delete them:** choose **Forget all keys** in Settings first.
 - **If your organisation blocks Credential Manager,** the checkbox starts unticked. Ticked, the desktop app saves them
@@ -193,7 +194,7 @@ storage. A harmful one, such as an attachment, could therefore:
   **Remember keys on this computer** is ticked;
 - read the files in your project folder while DeScribe has it open, without asking you. We haven't ruled out that it could
   change them too;
-- read keys that you chose not to remember, if you open it in the same tab as DeScribe.
+- read or replace keys that you chose not to remember, if you open it in the same tab as DeScribe.
 
 Don't open web pages from files that you don't trust. **For sensitive interviews, use the desktop app:** its storage is
 separate from your browser's.

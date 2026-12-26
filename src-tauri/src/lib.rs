@@ -176,7 +176,7 @@ pub fn run() {
           PageLoadEvent::Started => {
             close_guard::CLOSE_GUARD.set(false);
             reloaded.cancel_any_run();
-            reloaded.cancel_any_download();
+            reloaded.download.cancel_any();
             reloaded_llm.page_gone();
             reloaded_foundry.page_gone();
           }

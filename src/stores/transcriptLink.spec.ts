@@ -439,6 +439,68 @@ describe('saving to the folder', () => {
 });
 
 // What happens while a save is still being written, e.g. to a slow OneDrive folder.
+describe('every edit', () => {
+  type Store = ReturnType<typeof useTranscriptStore>;
+  const [first, second] = doc.speakers;
+  const { en } = withSourceHashes(withTranslation(doc)).translations;
+  const text = doc.turns[0]!.text;
+  const start = text.search(/\S+/);
+  const word = /^[\p{L}\p{N}]+/u.exec(text.slice(start))![0];
+
+  // An edit added to the store belongs here too (audit MNT-3).
+  const edits: [name: string, edit: (store: Store) => unknown, before?: (store: Store) => void][] =
+    [
+      ['setTranslation', (store) => store.setTranslation(doc.id, en!)],
+      ['renameSpeaker', (store) => store.renameSpeaker(first!.id, 'Anna')],
+      ['setTurnSpeaker', (store) => store.setTurnSpeaker('t1', second!.id)],
+      [
+        'mergeSpeakers',
+        (store) => store.mergeSpeakers(first!.id),
+        (store) => store.renameSpeaker(second!.id, first!.label),
+      ],
+      [
+        'undoMergeSpeakers',
+        (store) => store.undoMergeSpeakers(),
+        (store) => {
+          store.renameSpeaker(second!.id, first!.label);
+          store.mergeSpeakers(first!.id);
+        },
+      ],
+      ['editTurnText', (store) => store.editTurnText('t1', 'Something else.')],
+      [
+        'replaceMatches',
+        (store) =>
+          store.replaceMatches(
+            'original',
+            [{ textId: 't1', start, end: start + word.length }],
+            'P1',
+            word,
+            'one',
+          ),
+      ],
+      ['deleteTurns', (store) => store.deleteTurns(new Set(['t1']))],
+    ];
+
+  it.each(edits)('%s counts as unsaved until the file has it', async (_name, edit, before) => {
+    const folder = memoryFolder('P', projectFiles([doc]));
+    const { transcript } = await openLinked(folder);
+    before?.(transcript);
+    await transcript.flush();
+    expect(transcript.unsavedInProject).toBe(false);
+    const was = transcript.doc;
+
+    const done = edit(transcript);
+    expect(transcript.doc).not.toBe(was);
+    expect(transcript.unsavedInProject).toBe(true);
+
+    await done;
+    await transcript.flush();
+    expect(transcript.unsavedInProject).toBe(false);
+    expect(fileDoc(folder)).toEqual(transcript.doc);
+    await expect(loadLastTranscript()).resolves.toEqual(transcript.doc);
+  });
+});
+
 describe('while a save is running', () => {
   it('saves a later change after it, one write at a time', async () => {
     const folder = memoryFolder('P', projectFiles([doc]));

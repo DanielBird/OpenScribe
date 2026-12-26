@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import type { Page, Route } from '@playwright/test';
 import { PROJECT_FILE } from '../../src/domain/sessionFiles';
 import { makeCorpus } from '../../src/testing/corpus';
@@ -139,6 +140,83 @@ test('a key that another local file planted isn’t used, and doesn’t expose a
   await page.getByLabel('Claude (Anthropic) API key').fill('test-key-c2');
   expect(await other.evaluate(() => localStorage.getItem('describe.v1.key.claude'))).toBeNull();
   await other.close();
+});
+
+for (const how of ['opens', 'goes to'] as const) {
+  test(`a key that another local file puts in sessionStorage before it ${how} DeScribe isn’t used (SEC-1)`, async ({
+    page,
+    context,
+  }, testInfo) => {
+    await openHome(page);
+    const app = page.url();
+    await page.evaluate(() =>
+      localStorage.setItem('describe.v1.key.elevenlabs', '"test-key-remembered"'),
+    );
+
+    const file = testInfo.outputPath('other.html');
+    writeFileSync(file, '<!doctype html><title>Other</title>');
+    const other = await context.newPage();
+    await other.goto(pathToFileURL(file).href);
+    await other.evaluate(() => sessionStorage.setItem('describe.v1.key.elevenlabs', '"planted"'));
+    let opened = other;
+    if (how === 'opens') {
+      const popup = context.waitForEvent('page');
+      await other.evaluate((url) => void window.open(url), app);
+      opened = await popup;
+    } else {
+      await other.evaluate((url) => void (location.href = url), app);
+      await other.waitForURL(app);
+    }
+
+    for (const reload of [false, true]) {
+      if (reload) await opened.reload();
+      await openSettings(opened);
+      await openBand(opened, 'API keys');
+      await expect(keyInput(opened)).toHaveValue('test-key-remembered');
+      await expect(rememberBox(opened)).toBeChecked();
+    }
+  });
+}
+
+test('remembered keys that a tab doesn’t show can be forgotten there, and ticking the box keeps them', async ({
+  page,
+  context,
+}) => {
+  const claudeInput = page.getByLabel('Claude (Anthropic) API key');
+  const stored = () => page.evaluate(() => localStorage.getItem('describe.v1.key.elevenlabs'));
+  await openHome(page);
+  await openSettings(page);
+  await openBand(page, 'API keys');
+  await claudeInput.fill('test-key-c');
+
+  const other = await context.newPage();
+  await openHome(other);
+  await openSettings(other);
+  await openBand(other, 'API keys');
+  await rememberBox(other).check();
+  await keyInput(other).fill('test-key-e');
+  await other.close();
+
+  await page.reload();
+  await openSettings(page);
+  await openBand(page, 'API keys');
+  await expect(keyInput(page)).toHaveValue('');
+  await rememberBox(page).check();
+  await expect(keyInput(page)).toHaveValue('test-key-e');
+  expect(await stored()).toBe('"test-key-e"');
+
+  // The same again, but clearing this tab's key.
+  await page.evaluate(() => {
+    localStorage.removeItem('describe.v1.key.claude');
+    sessionStorage.setItem('describe.v1.key.claude', '"test-key-c"');
+  });
+  await page.reload();
+  await openSettings(page);
+  await openBand(page, 'API keys');
+  await claudeInput.fill('');
+  await page.getByRole('button', { name: 'Forget all keys' }).click();
+  await expect(page.getByRole('button', { name: 'Forget all keys' })).toHaveCount(0);
+  expect(await stored()).toBeNull();
 });
 
 test('a remembered key survives a new tab, and unticking removes it from localStorage', async ({

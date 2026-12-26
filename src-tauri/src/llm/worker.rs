@@ -193,17 +193,12 @@ impl Thread {
         Some(Msg::Shutdown) => break,
       };
       let now = Instant::now();
-      for action in host.on(input, now) {
-        self.carry_out(action, answer.as_ref());
-      }
+      self.handle(&mut host, input, now, answer.as_ref());
       // A busy thread may never time out: what is due is done after each message.
       if host.next_deadline().is_some_and(|at| at <= now) {
-        for action in host.on(Input::Tick, now) {
-          self.carry_out(action, None);
-        }
+        self.handle(&mut host, Input::Tick, now, None);
       }
       let busy = host.is_busy();
-      self.busy.store(busy, Ordering::SeqCst);
       if busy && awake.is_none() {
         // A summary can take ten minutes on the laptop: it mustn't die because the laptop went to sleep.
         awake = KeepAwake::new("DeScribe is running Gemma");
@@ -213,6 +208,15 @@ impl Thread {
     }
     for (_, proc) in self.workers.drain() {
       proc.end();
+    }
+  }
+
+  /// Tells `host` and does what it asks. `busy` is set first, so whoever gets a reply finds it already up to date.
+  fn handle(&mut self, host: &mut Host, input: Input, now: Instant, answer: Option<&SyncSender<bool>>) {
+    let actions = host.on(input, now);
+    self.busy.store(host.is_busy(), Ordering::SeqCst);
+    for action in actions {
+      self.carry_out(action, answer);
     }
   }
 

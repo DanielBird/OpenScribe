@@ -15,6 +15,7 @@ import type {
 import { readJson, removeKey, writeJson } from '../storage/local';
 import { useGlossaryStore } from './glossary';
 import { usePlaybackStore } from './playback';
+import { useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
 import {
@@ -151,11 +152,12 @@ export const useJobStore = defineStore('job', () => {
 
   function snapshot(file: File, engine: EngineSetup): RunSnapshot {
     const settings = useSettingsStore();
+    const recording = useRecordingStore();
     const provider = getTranscriptionProvider(engine.id);
     // A provider that can't take an option is sent none, and the doc says none was used.
     const keyterms = provider.supports.keyterms ? [...useGlossaryStore().validTerms] : [];
     const zeroRetention = provider.supports.zeroRetention && settings.zeroRetention;
-    const numSpeakers = provider.supports.numSpeakers ? settings.numSpeakers : null;
+    const numSpeakers = provider.supports.numSpeakers ? recording.numSpeakers : null;
     return {
       engine,
       input: {
@@ -170,7 +172,7 @@ export const useJobStore = defineStore('job', () => {
         fileSize: file.size,
         mimeType: file.type,
         lastModified: file.lastModified,
-        durationSec: settings.fileDurationSec,
+        durationSec: recording.fileDurationSec,
       },
       request: {
         provider: provider.id,
@@ -290,7 +292,8 @@ export const useJobStore = defineStore('job', () => {
   function start(): Promise<void> {
     if (isActive.value) return Promise.resolve();
     const settings = useSettingsStore();
-    const { file, transcriptionEngine } = settings;
+    const { transcriptionEngine } = settings;
+    const { file } = useRecordingStore();
     if (!file) return refuse(new ProviderError('validation', MESSAGES.noFile));
     const { setup, missing } = setupFor(transcriptionEngine, settings);
     if (missing !== null) {

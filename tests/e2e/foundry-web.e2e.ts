@@ -33,7 +33,7 @@ test('the Translate dialog offers Claude and Gemini only', async ({ page }) => {
       'describe.v1.prefs',
       JSON.stringify({ translationProvider: 'foundry', foundry }),
     );
-    sessionStorage.setItem('describe.v1.key.foundry', '"test-key"');
+    localStorage.setItem('describe.v1.key.foundry', '"test-key"');
   });
   await mockElevenLabs(page, () => ok());
   await openApp(page);
@@ -75,7 +75,7 @@ test('Setup offers no engine, and asks for the ElevenLabs key', async ({ page })
       'describe.v1.prefs',
       JSON.stringify({ transcriptionEngine: 'foundry', foundry }),
     );
-    sessionStorage.setItem('describe.v1.key.foundry', '"test-key"');
+    localStorage.setItem('describe.v1.key.foundry', '"test-key"');
   });
   await openApp(page);
   await expect(page.getByRole('heading', { level: 2, name: 'API key' })).toBeVisible();

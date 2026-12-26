@@ -8,15 +8,11 @@ import {
   type TranscriptDoc,
   type TranscriptVersion,
 } from '../domain/transcript';
-import {
-  findMatches,
-  hiddenInWords,
-  replaceInText,
-  replaceInWords,
-  type TextMatch,
-} from '../domain/replace';
+import type { TextMatch } from '../domain/replace';
 import { defaultNameOf, mergeSameName, undoMerge, type MergeUndo } from '../domain/speakers';
-import { staleTurnIds as staleTurnIdsOf, turnSourceHashes } from '../domain/translation';
+import { replaceInTranscript } from '../domain/transcriptReplace';
+import { staleTurnIds as staleTurnIdsOf } from '../domain/translation';
+import { withTurnText } from '../domain/turnText';
 import { FOLDER_MESSAGES, FolderError, type FileStat } from '../storage/folder';
 import {
   clearLastTranscript,
@@ -40,6 +36,10 @@ export type { TranscriptLink };
 export const useTranscriptStore = defineStore('transcript', () => {
   const project = useProjectStore();
 
+  /**
+   * An edit replaces it through `commit` or `commitNow` (DECISIONS.md D86). Only what shows another transcript, or the
+   * folder's version of this one, sets it directly: `setDoc`, `loadAutosave`, `clear` and **Reload**.
+   */
   const doc = shallowRef<TranscriptDoc | null>(null);
   const view = ref<TranscriptVersion>('original');
   /** The turn Output scrolls to and marks once it shows the transcript (a quote's **Open**, a speaker's circle); Output clears it. */
@@ -168,9 +168,17 @@ export const useTranscriptStore = defineStore('transcript', () => {
     if (folderSaveError.value) throw folderSaveError.value;
   }
 
-  function scheduleSave(): void {
+  /** Every edit ends here: shows `next`, marks it unsaved in its project, and saves it after the delay. */
+  function commit(next: TranscriptDoc): void {
+    doc.value = next;
     if (projectLink.value) folderUnsaved.value = true;
     folder.schedule();
+  }
+
+  /** `commit` for an edit that is saved at once. */
+  function commitNow(next: TranscriptDoc): Promise<void> {
+    commit(next);
+    return saveNow(); // ends the wait
   }
 
   // --- Actions ------------------------------------------------------------------------------------
@@ -197,10 +205,11 @@ export const useTranscriptStore = defineStore('transcript', () => {
   function setTranslation(docId: string, translation: Translation): Promise<boolean> {
     const current = doc.value;
     if (!current || current.id !== docId) return Promise.resolve(false);
-    doc.value = { ...current, translations: { ...current.translations, en: translation } };
     view.value = 'en';
-    if (projectLink.value) folderUnsaved.value = true;
-    return saveNow().then(() => true);
+    return commitNow({
+      ...current,
+      translations: { ...current.translations, en: translation },
+    }).then(() => true);
   }
 
   /** Trims `label`; an empty label restores the default ("Speaker 2"). The save is debounced. */
@@ -213,11 +222,10 @@ export const useTranscriptStore = defineStore('transcript', () => {
     const nextLabel = label.trim() || defaultNameOf(speaker, index);
     if (speaker.label === nextLabel) return;
 
-    doc.value = {
+    commit({
       ...current,
       speakers: current.speakers.map((s, i) => (i === index ? { ...s, label: nextLabel } : s)),
-    };
-    scheduleSave();
+    });
   }
 
   /**
@@ -235,8 +243,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
     const turns = current.turns.slice();
     turns[index] = { ...turn, speakerId };
-    doc.value = { ...current, turns };
-    scheduleSave();
+    commit({ ...current, turns });
   }
 
   /**
@@ -246,9 +253,8 @@ export const useTranscriptStore = defineStore('transcript', () => {
   function mergeSpeakers(speakerId: string): void {
     const merged = doc.value && mergeSameName(doc.value, speakerId);
     if (!merged) return;
-    doc.value = merged.doc;
     mergeUndo.value = merged.undo;
-    scheduleSave();
+    commit(merged.doc);
   }
 
   /** Takes the last merge back, keeping what has changed since. The save is debounced. */
@@ -256,9 +262,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     const undo = mergeUndo.value;
     mergeUndo.value = null;
     const before = doc.value && undo && undoMerge(doc.value, undo);
-    if (!before) return;
-    doc.value = before;
-    scheduleSave();
+    if (before) commit(before);
   }
 
   /** The last merge can't be undone any more: the user has left Output. */
@@ -267,40 +271,18 @@ export const useTranscriptStore = defineStore('transcript', () => {
   }
 
   /**
-   * Replaces one turn's text, cleaned (DECISIONS.md D19). Ignores an unknown turn, and text that is
-   * empty or unchanged once cleaned. Only that turn gets a new object. The save is debounced.
-   * A translation from before D39 doesn't say what it was made from: it takes the text before this edit, as the
-   * English counted as current until now, so this edit makes the turn's English out of date.
+   * Replaces one turn's text, cleaned (DECISIONS.md D19), which makes its English out of date (D39). Ignores an unknown
+   * turn, and text that is empty or unchanged once cleaned. The save is debounced.
    */
   function editTurnText(turnId: string, text: string): void {
-    const current = doc.value;
-    if (!current) return;
-    const index = current.turns.findIndex((t) => t.id === turnId);
-    const turn = current.turns[index];
-    const nextText = cleanTurnText(text);
-    if (!turn || nextText === '' || nextText === turn.text) return;
-
-    const en = current.translations.en;
-    const translations =
-      en && !en.sourceHashes
-        ? { ...current.translations, en: { ...en, sourceHashes: turnSourceHashes(current.turns) } }
-        : current.translations;
-    const turns = current.turns.slice();
-    turns[index] = { ...turn, text: nextText };
-    doc.value = { ...current, turns, translations };
-    scheduleSave();
+    const next = doc.value && withTurnText(doc.value, turnId, text);
+    if (next) commit(next);
   }
 
   /**
-   * Replaces the matches of `find` in the Original (text and words) or the English (Phase 38, DECISIONS.md D59).
-   * The replacement goes in as typed, cleaned (D19); an empty one, or no matches, does nothing. A match that no
-   * longer points at `find` in the doc is skipped. `'one'` (Replace) changes, in the turn's words, the occurrence
-   * with the match's index. `'all'` (Replace all) changes every occurrence in the words of the matches' turns, and
-   * in the words of any turn that has more occurrences than its text shows (`hiddenInWords`, e.g. after Edit text),
-   * even with no matches at all. Only turns that change get new objects. The English keeps its `sourceHashes`, so a
-   * replacement there doesn't make a stale turn current; one in the Original makes those turns' English out of date
-   * (D39), as an edit does. The save is debounced. Returns how many of `matches` were replaced (one that already
-   * read as the replacement counts), so the caller can tell a skipped one.
+   * Replaces matches of `find` in the Original or the English (Phase 38, DECISIONS.md D59), as `replaceInTranscript`
+   * says. The replacement goes in as typed, cleaned (D19); an empty one does nothing. The save is debounced. Returns how
+   * many of `matches` were replaced, so the caller can tell a skipped one.
    */
   function replaceMatches(
     version: TranscriptVersion,
@@ -312,72 +294,15 @@ export const useTranscriptStore = defineStore('transcript', () => {
     const current = doc.value;
     const text = cleanTurnText(replacement);
     if (!current || text === '') return 0;
-    if (matches.length === 0 && (scope === 'one' || version === 'en')) return 0;
-    let replaced = 0;
-
-    const byTurn = new Map<string, TextMatch[]>();
-    for (const m of matches) byTurn.set(m.textId, [...(byTurn.get(m.textId) ?? []), m]);
-    /** Every match of `find` in `source` now, and those of them that were asked for. */
-    const check = (turnId: string, source: string) => {
-      const now = findMatches([{ textId: turnId, text: source }], find);
-      const wanted = byTurn.get(turnId) ?? [];
-      const keep = now.filter((n) => wanted.some((w) => w.start === n.start && w.end === n.end));
-      return { now, keep };
-    };
-
-    const en = current.translations.en;
-    if (version === 'en') {
-      if (!en) return 0;
-      let texts: Record<string, string> | null = null;
-      for (const turnId of byTurn.keys()) {
-        if (!Object.hasOwn(en.texts, turnId)) continue;
-        const source = en.texts[turnId]!;
-        const { keep } = check(turnId, source);
-        replaced += keep.length;
-        const next = keep.length > 0 ? replaceInText(source, keep, text) : source;
-        if (next === source) continue;
-        texts ??= { ...en.texts };
-        texts[turnId] = next;
-      }
-      if (!texts) return replaced;
-      doc.value = { ...current, translations: { ...current.translations, en: { ...en, texts } } };
-      scheduleSave();
-      return replaced;
-    }
-
-    let changed = false;
-    const turns = current.turns.map((turn) => {
-      let nextText = turn.text;
-      let which: 'all' | { index: number; of: number } | null = null;
-      if (byTurn.has(turn.id)) {
-        const { now, keep } = check(turn.id, turn.text);
-        replaced += keep.length;
-        if (keep.length > 0) {
-          nextText = replaceInText(turn.text, keep, text);
-          which =
-            scope === 'one' && keep.length === 1
-              ? { index: now.indexOf(keep[0]!), of: now.length }
-              : 'all';
-        }
-      }
-      // Replace all also takes the name out of words that the text no longer shows.
-      if (!which && scope === 'all' && hiddenInWords(turn.text, turn.words, find) > 0) {
-        which = 'all';
-      }
-      const words = which ? replaceInWords(turn.words, find, text, which) : turn.words;
-      if (nextText === turn.text && words === turn.words) return turn;
-      changed = true;
-      return { ...turn, text: nextText, words };
-    });
-    if (!changed) return replaced;
-
-    // As in editTurnText: a translation from before D39 was made from the text before this change.
-    const translations =
-      en && !en.sourceHashes
-        ? { ...current.translations, en: { ...en, sourceHashes: turnSourceHashes(current.turns) } }
-        : current.translations;
-    doc.value = { ...current, turns, translations };
-    scheduleSave();
+    const { doc: next, replaced } = replaceInTranscript(
+      current,
+      version,
+      matches,
+      text,
+      find,
+      scope,
+    );
+    if (next !== current) commit(next);
     return replaced;
   }
 
@@ -389,10 +314,8 @@ export const useTranscriptStore = defineStore('transcript', () => {
   function deleteTurns(turnIds: ReadonlySet<string>): Promise<boolean> {
     const next = doc.value && withoutTurns(doc.value, turnIds);
     if (!next) return Promise.resolve(false);
-    doc.value = next;
     mergeUndo.value = null;
-    if (projectLink.value) folderUnsaved.value = true;
-    return saveNow().then(() => true);
+    return commitNow(next).then(() => true);
   }
 
   /**

@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalSttBridgeForTests } from '../providers';
-import { SpeechPackError } from '../providers/transcription/local/bridge';
+import { PackError } from '../providers/packs/bridge';
 import { fakeLocalBridge, TEST_PACK, type FakeBridge } from '../testing/localBridge';
 import { useSavedDataStore } from './savedData';
 import { useSpeechPackStore } from './speechPack';
@@ -73,9 +73,13 @@ describe('the speech pack store', () => {
     await store.refresh();
     const done = store.download();
     expect(store.busy).toBe('downloading');
-    expect(store.progress).toEqual({ received: 0, total: TEST_PACK.downloadBytes });
+    expect(store.progress).toEqual({ received: 0, total: TEST_PACK.downloadBytes, checked: null });
     bridge.progress(340_000_000);
-    expect(store.progress).toEqual({ received: 340_000_000, total: TEST_PACK.downloadBytes });
+    expect(store.progress).toEqual({
+      received: 340_000_000,
+      total: TEST_PACK.downloadBytes,
+      checked: null,
+    });
     bridge.next = { state: 'ready', pack: TEST_PACK };
     bridge.finish();
     await expect(done).resolves.toBe('installed');
@@ -109,7 +113,7 @@ describe('the speech pack store', () => {
     const store = useSpeechPackStore();
     await store.refresh();
     const done = store.download();
-    bridge.finish(new SpeechPackError('disk', '921000000 bytes needed, 10 free'));
+    bridge.finish(new PackError('disk', '921000000 bytes needed, 10 free'));
     await expect(done).resolves.toBe('failed');
     expect(store.error?.userMessage).toBe('Not enough disk space: the speech models need 0.8 GB.');
     expect(store.error?.opts.detail).toBe('disk: 921000000 bytes needed, 10 free');
@@ -127,7 +131,7 @@ describe('the speech pack store', () => {
     await expect(store.remove()).resolves.toBe('removed');
     expect(store.status?.state).toBe('missing');
 
-    bridge.removeFails = new SpeechPackError('write', 'removing: access denied');
+    bridge.removeFails = new PackError('write', 'removing: access denied');
     await expect(store.remove()).resolves.toBe('failed');
     expect(store.error?.userMessage).toContain("couldn't remove the speech models");
   });
@@ -136,7 +140,7 @@ describe('the speech pack store', () => {
     bridge.next = { state: 'downloading', pack: TEST_PACK, receivedBytes: 5, totalBytes: 10 };
     const store = useSpeechPackStore();
     await store.refresh();
-    expect(store.progress).toEqual({ received: 5, total: 10 });
+    expect(store.progress).toEqual({ received: 5, total: 10, checked: null });
   });
 
   it('is left alone by Clear saved data: the models aren’t the user’s data', async () => {

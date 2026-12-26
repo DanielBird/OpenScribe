@@ -20,6 +20,7 @@ import { useNavStore } from './nav';
 import { usePlaybackStore } from './playback';
 import { setUpFoundry } from '../testing/foundry';
 import { TEST_PACK } from '../testing/localBridge';
+import { useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
 import { useTranscriptStore } from './transcript';
@@ -66,10 +67,10 @@ const FILE = new File(['0123456789'], 'interview.wav', { type: 'audio/wav', last
 function makeReady() {
   const settings = useSettingsStore();
   settings.elevenLabsKey = 'test-key';
-  settings.file = FILE;
-  settings.fileDurationSec = 17.5;
+  useRecordingStore().file = FILE;
+  useRecordingStore().fileDurationSec = 17.5;
   settings.languageHint = 'de';
-  settings.numSpeakers = 2;
+  useRecordingStore().numSpeakers = 2;
   settings.zeroRetention = true;
   useGlossaryStore().addFromText('Oticon\nFoo [bar]'); // the second term is invalid and not sent
   return settings;

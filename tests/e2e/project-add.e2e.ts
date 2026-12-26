@@ -636,7 +636,7 @@ const confirmAdd = (page: Page) =>
 /** Transcribes, then opens both folders from the dialog, which stays open on `Field study Lyon`, the second opened. */
 async function twoProjects(page: Page) {
   await page.addInitScript(() =>
-    sessionStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
+    localStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
   );
   const folder = await useProjectFolder(
     page,

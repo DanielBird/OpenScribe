@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue';
 import { useNavStore } from '../../stores/nav';
+import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore } from '../../stores/speechPack';
 import FileDrop from '../components/FileDrop.vue';
@@ -8,6 +9,7 @@ import LastTranscriptBanner from '../components/LastTranscriptBanner.vue';
 import StepFooter from '../components/StepFooter.vue';
 
 const settings = useSettingsStore();
+const recording = useRecordingStore();
 const nav = useNavStore();
 const id = useId();
 const ids = {
@@ -54,14 +56,14 @@ const languages = computed(() =>
 
 // NaN (an entry that isn't a number) is left out so that re-rendering doesn't wipe what the user typed.
 const speakersValue = computed(() => {
-  const n = settings.numSpeakers;
+  const n = recording.numSpeakers;
   return n === null || Number.isNaN(n) ? undefined : n;
 });
 
 function onSpeakersInput(event: Event): void {
   const el = event.target as HTMLInputElement;
-  if (el.validity.badInput) settings.numSpeakers = Number.NaN;
-  else settings.numSpeakers = el.value === '' ? null : Number(el.value);
+  if (el.validity.badInput) recording.numSpeakers = Number.NaN;
+  else recording.numSpeakers = el.value === '' ? null : Number(el.value);
 }
 
 // Collapsed, Options says what it holds, so it needn't be opened to check.
@@ -85,12 +87,12 @@ const optionsSummary = computed(() => {
         <h2 id="setup-recording">Recording</h2>
         <div class="band-content recording">
           <FileDrop
-            :file="settings.file"
-            :duration-sec="settings.fileDurationSec"
-            :probing="settings.fileProbing"
-            :check="settings.fileCheck"
-            @select="settings.setFile"
-            @remove="settings.clearFile"
+            :file="recording.file"
+            :duration-sec="recording.fileDurationSec"
+            :probing="recording.fileProbing"
+            :check="recording.fileCheck"
+            @select="recording.setFile"
+            @remove="recording.clearFile"
           />
           <LastTranscriptBanner />
         </div>
@@ -205,12 +207,12 @@ const optionsSummary = computed(() => {
       </section>
     </div>
 
-    <StepFooter :missing="settings.missingRequirements">
+    <StepFooter :missing="recording.missingRequirements">
       <template #primary="{ describedBy }">
         <button
           type="button"
           class="button button-primary"
-          :disabled="!settings.isReady"
+          :disabled="!recording.isReady"
           :aria-describedby="describedBy"
           @click="nav.goTo('glossary')"
         >

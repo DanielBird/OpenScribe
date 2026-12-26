@@ -151,7 +151,7 @@ describe('FileDrop', () => {
   });
 
   it('emits remove and moves focus back to Choose file', async () => {
-    // A parent that clears the file on remove, as SetupView does through the settings store.
+    // A parent that clears the file on remove, as SetupView does through the recording store.
     const onRemove = vi.fn();
     const Host = defineComponent(() => {
       const file = shallowRef<File | null>(new File(['x'], 'a.wav', { type: 'audio/wav' }));

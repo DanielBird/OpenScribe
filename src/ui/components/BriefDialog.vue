@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
-import type { FileStat } from '../../storage/folder';
-import { useProjectStore } from '../../stores/project';
+import { useProjectStore, type FileStat } from '../../stores/project';
 import { useModalDialog } from '../composables/useModalDialog';
 
 // The project brief (PROJECTS.md §5.6): the name, the research questions, the context and the respondent details

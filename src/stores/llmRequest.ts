@@ -2,12 +2,12 @@
 // the chat) and for Settings' own `llmMissing`: the counterpart of transcriptionRequest.ts. The one place that tells the
 // providers apart by what they need. Each provider's own type says what that is, so a setup that lacks something can't be
 // made (Phase 42, task 4).
+import type { GpuChoice } from '../domain/gpuCard';
 import type { CloudLlmProviderId, LlmProviderId } from '../domain/transcript';
 import { ProviderError } from '../providers/errors';
 import { deploymentOf, type FoundrySetup } from '../providers/foundry/types';
 import type { LlmSetup } from '../providers/index';
 import { isFoundryClaudeModel, recordedModel } from '../providers/llm/models';
-import type { GpuChoice } from '../providers/transcription/types';
 import { gemmaWaitOf, type GemmaWait } from './localModel';
 import type { MissingSetup } from './transcriptionRequest';
 

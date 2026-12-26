@@ -91,7 +91,8 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 small Windows services
   src/app_folder.rs             the app's own folder: the model packs and those copies
   src/packs/                    both model packs (D54, D64): the shared check, receipt and clean-up (files.rs), the
-                                download over WinHTTP (download.rs), each pack's list and folder (speech.rs, llm.rs)
+                                download over WinHTTP (download.rs), the place a download or removal holds (place.rs),
+                                what their commands do (lifecycle.rs, D88), each pack's list and folder (speech.rs, llm.rs)
   src/llm/                      Gemma on the computer (D63, D64): the commands and the queue (commands.rs, host.rs,
                                 worker.rs), and the worker (`describe.exe --llm-worker`): llama.cpp's C API (llama.rs),
                                 the file's header (gguf.rs), placement, tokens, prefix reuse with checkpoints,
@@ -109,7 +110,11 @@ src/
   stores/                       Pinia stores (orchestration; the only place that wires providers ↔ UI)
     nav.ts                      mode (Home · Transcribe · Project · Settings), Transcribe's step + guards
     desktopRecording.ts         the desktop app's Choose file (Windows' dialog) and native drops (D53)
-    settings.ts                 keys (via storage/secrets) + Verify key, prefs, selected File + file check
+    settings.ts                 the saved choices: engine and language rules, Foundry's setup, chat limits, chat author. Put
+                                together from settings/ (D87): keys.ts (API keys, via storage/secrets, + Verify key),
+                                devices.ts (graphics cards, desktop), prefs.ts (every preference: load, save, reset)
+    recording.ts                the chosen File + file check, the number of speakers, what Setup still needs (one run, not
+                                saved)
     glossary.ts                 term list, persisted on every change
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
     llmRequest.ts               the same for each language model provider
@@ -124,6 +129,7 @@ src/
     playback.ts                 audio object URL, attach + source match, current time, active turn, follow
     export.ts                   builds the .docx (busy + error state) and starts the download
     savedData.ts                "Clear saved data" (About): glossary, prefs, last transcript, project folder + text cache
+    modelPack.ts                what the next two share (D88): a pack's status, download, Cancel, Remove
     speechPack.ts               the speech models (desktop): status, Download with progress, Cancel, Remove (D54)
     localModel.ts               Gemma (desktop): status, Download, Cancel, Remove, the last request's timings (D63)
     project.ts                  project folder: connect / reconnect, the recent projects (D49), project file + brief,
@@ -141,6 +147,8 @@ src/
   domain/                       PURE TS — no Vue, no DOM, no I/O
     transcript.ts               canonical types + formatTimestamp, formatDateTime, normalizeLanguage, languageName,
                                 defaultSpeakerLabel, cleanTurnText / joinLines (edited turn text), isoDate
+    turnText.ts                 withTurns, withTurnText: every change to what turns say (D86)
+    transcriptReplace.ts        find and replace in a transcript (D59), on replace.ts
     text.ts                     plural, oneLine
     tokens.ts                   NormalizedToken / NormalizedTranscription (provider output, re-exported by providers)
     segmentation.ts             normalized tokens → speakers + turns
@@ -168,9 +176,11 @@ src/
     transcription/foundry/      MAI-Transcribe, desktop only (D66): bridge.ts (the converted recording), parts.ts and
                                 stitch.ts (long recordings), send.ts, request.ts, transport.ts, mapper.ts, provider.ts,
                                 verify.ts (Settings' Verify)
+    packs/                      what the speech models and Gemma share, desktop only (D88): bridge.ts (status schema,
+                                download, removal, PackError), errors.ts (their messages), credits.ts (About)
     transcription/local/        on the computer, desktop only (D53): bridge.ts (the commands, zod schemas), mapper.ts
                                 (words + speaker segments → tokens, the clean-up), limits.ts (from pack.json),
-                                errors.ts, provider.ts
+                                errors.ts, wording.ts, provider.ts
     llm/types.ts                LlmProvider.generateStructured; the agent contract (AgentProvider, AgentTool, …)
     llm/models.ts               one record of facts per model: provider, label, prices, chat limits (D83). The lists made
                                 from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Foundry's and Gemma
@@ -188,7 +198,7 @@ src/
     llm/local/                  Gemma, desktop only (D63, D64): bridge.ts (the llm_* commands, zod schemas),
                                 format.ts (the template's turns as segments), grammar.ts (JSON Schema → GBNF, the
                                 tool-call grammar), reply.ts, errors.ts, provider.ts, agent.ts (with the room guard),
-                                credit.ts
+                                credit.ts, wording.ts
   features/
     translation/                batching.ts, prompt.ts, translate.ts
     export/                     docxModel.ts (pure), docxRender.ts, download.ts, fileName.ts
@@ -223,20 +233,24 @@ src/
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
-                                SpeechPackSection, LocalModelSection, FoundrySection (Settings, desktop only),
+                                SpeechPackSection, LocalModelSection, FoundrySection (Settings, desktop only);
+                                ModelPackSection, RunOnChoice, RunTimings (what the first two share, D88),
                                 AboutSection (Settings),
                                 OpenSettingsButton, ProjectModelSelect;
                                 Analyse mode: ProjectHeader, BriefDialog, SessionList, SessionSummary, QuoteCard,
                                 SummariseDialog, KeyDialog; the chat: ChatPane (Chat | Search),
                                 ChatMessage, ChatCompaction, AnswerBlocks, ChatActivity, ChatInput, SessionSearch (its
-                                Search mode), ChatList (the saved chats)
+                                Search mode), SearchHit (one hit in it, D89), ChatList (the saved chats)
     composables/useConfirm.ts   promise-based confirmation, rendered by ConfirmDialog
     composables/useModalDialog.ts  native <dialog> open/close, Escape and focus return (ConfirmDialog,
                                 BriefDialog)
     composables/useProjectUi.ts the Brief dialog, the Change chooser, the selected session, the sidebar's tab and the
                                 chat pane's mode, shared by the Analyse mode components
     composables/useRovingListbox.ts  one Tab stop and arrow keys for a listbox (SessionList, ChatList)
-    composables/useCopy.ts      Copy with the copied icon and the Ctrl+C fallback (QuoteCard)
+    composables/useCopy.ts      Copy with the copied icon and the Ctrl+C fallback: one thing (QuoteCard), or one of a
+                                list (useCopies: SessionSearch)
+    composables/useOpenQuote.ts which search hit shows its whole turn, and the motion of opening and closing it (D89)
+    motion.ts                   animations measured by hand (useOpenQuote, SessionSearch's Show all)
     clipboard.ts                writeClipboard (Copy buttons)
     providerNames.ts            each LLM provider's name, company and key label, in the order the UI lists them
     speakerColor.ts             speaker index → `var(--speaker-N)`, cycling after 10 (D15)
@@ -268,6 +282,7 @@ fixtures/
 tests/e2e/                      Playwright specs (file:// + route mocks): *.e2e.ts, *.perf.ts, helpers.ts,
                                 projectFolder.ts (the fake project folder)
 scripts/                        postbuild.mjs, verify-single-file.mjs, release.mjs, live-check-elevenlabs.mjs,
+                                releaseChecks.mjs (the rules release.mjs and pack-desktop.mjs share, D84), layering.spec.ts (AGENTS.md rule 4, D85),
                                 make-elevenlabs-fixtures.mjs, make-foundry-fixtures.mjs, make-test-audio.mjs,
                                 make-large-fixture.mjs,
                                 pack-desktop.mjs (the MSIX), speech-pack-test-server.mjs (a stand-in for Hugging

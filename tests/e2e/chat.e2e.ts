@@ -66,11 +66,11 @@ function deferred() {
   return { promise, resolve };
 }
 
-/** Opens the seeded project in Analyse mode, with the Claude key stored for this tab. */
+/** Opens the seeded project in Analyse mode, with the Claude key remembered. */
 async function openChat(page: Page, withKey = true) {
   if (withKey) {
     await page.addInitScript(() =>
-      sessionStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
+      localStorage.setItem('describe.v1.key.claude', JSON.stringify('test-key')),
     );
   }
   await openHome(page);
@@ -132,7 +132,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await useProjectFolder(page, SEEDED);
   await page.addInitScript(() =>
-    sessionStorage.setItem('describe.v1.key.gemini', JSON.stringify('test-key-gemini')),
+    localStorage.setItem('describe.v1.key.gemini', JSON.stringify('test-key-gemini')),
   );
   const claude = await mockAgent(page, () => says('Not Claude.'));
   // About $0.23 a request with Gemini 4 Hydrogen: 0.1M in × $1.50 + 0.01M out × $7.50.

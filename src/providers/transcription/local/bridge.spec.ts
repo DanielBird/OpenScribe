@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GpuChoice, TranscriptionProgress } from '../types';
+import type { GpuChoice } from '../../../domain/gpuCard';
+import type { TranscriptionProgress } from '../types';
 
 // The bridge talks to Rust only through these two modules: both are faked here.
 const invoke = vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>();
@@ -14,8 +15,8 @@ vi.mock('../../../desktop/ipc', () => ({
 const token = vi.fn<(file: File) => string | null>();
 vi.mock('../../../desktop/recordings', () => ({ tokenOf: (file: File) => token(file) }));
 
-const { createTauriSttBridge, LocalSttError, SpeechPackError, toLocalError, toSpeechPackError } =
-  await import('./bridge');
+const { createTauriSttBridge, LocalSttError, toLocalError } = await import('./bridge');
+const { PackError, toPackError } = await import('../../packs/bridge');
 
 const PACK = { id: 'p', version: '1', languages: ['en'], maxSpeakers: 8, downloadBytes: 10 };
 const RESULT = {
@@ -215,24 +216,29 @@ describe('the bridge', () => {
 
   describe('the download', () => {
     const download = (
-      onProgress: (r: number, t: number) => void = () => {},
+      onProgress: (r: number, t: number, checked?: number) => void = () => {},
       signal = new AbortController().signal,
     ) => createTauriSttBridge().download({ signal, onProgress });
 
     it('starts it with nothing but its id and a channel, and passes progress on', async () => {
-      const seen: [number, number][] = [];
+      const seen: unknown[][] = [];
       invoke.mockImplementation(async (command) => {
         if (command !== 'stt_download') return null;
         channelListener?.({ receivedBytes: 4, totalBytes: 10 });
         channelListener?.({ receivedBytes: 'four', totalBytes: 10 }); // ignored
+        // Rust says how far the check is for every pack. Settings shows it only for Gemma (DECISIONS.md D88).
+        channelListener?.({ receivedBytes: 10, totalBytes: 10, checkedBytes: 3 });
         return null;
       });
-      await expect(download((r, t) => seen.push([r, t]))).resolves.toBeUndefined();
+      await expect(download((...bytes) => seen.push(bytes))).resolves.toBeUndefined();
       expect(invoke).toHaveBeenCalledWith('stt_download', {
         downloadId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         onProgress: { id: 1 },
       });
-      expect(seen).toEqual([[4, 10]]);
+      expect(seen).toEqual([
+        [4, 10, undefined],
+        [10, 10, undefined],
+      ]);
     });
 
     it('cancels it in Rust when its signal aborts', async () => {
@@ -267,23 +273,23 @@ describe('the bridge', () => {
       ]) {
         invoke.mockRejectedValueOnce({ kind, detail: 'huggingface.co 403' });
         const error = await download().catch((e: unknown) => e);
-        expect(error).toBeInstanceOf(SpeechPackError);
+        expect(error).toBeInstanceOf(PackError);
         expect(error).toMatchObject({ kind, detail: 'huggingface.co 403' });
       }
     });
 
     it('removes the models, and reads a failure to', async () => {
       invoke.mockResolvedValueOnce(null);
-      await expect(createTauriSttBridge().removeModels()).resolves.toBeUndefined();
+      await expect(createTauriSttBridge().remove()).resolves.toBeUndefined();
       expect(invoke).toHaveBeenCalledWith('stt_remove_models', undefined);
       invoke.mockRejectedValueOnce({ kind: 'in-use', detail: 'a transcription is running' });
-      await expect(createTauriSttBridge().removeModels()).rejects.toMatchObject({ kind: 'in-use' });
+      await expect(createTauriSttBridge().remove()).rejects.toMatchObject({ kind: 'in-use' });
     });
 
     it('makes anything unexpected an offline failure', () => {
-      expect(toSpeechPackError({ kind: 'surprise', detail: 'x' }).kind).toBe('offline');
-      expect(toSpeechPackError('IPC said no').detail).toBe('IPC said no');
-      expect(toSpeechPackError(new Error('boom'))).toBeInstanceOf(SpeechPackError);
+      expect(toPackError({ kind: 'surprise', detail: 'x' }).kind).toBe('offline');
+      expect(toPackError('IPC said no').detail).toBe('IPC said no');
+      expect(toPackError(new Error('boom'))).toBeInstanceOf(PackError);
     });
   });
 });

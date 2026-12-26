@@ -5,7 +5,7 @@ import type {
   LocalSttStatus,
   SpeechPackInfo,
 } from '../providers/transcription/local/bridge';
-import { SpeechPackError } from '../providers/transcription/local/bridge';
+import { PackError } from '../providers/packs/bridge';
 
 export const TEST_PACK: SpeechPackInfo = {
   id: 'nvidia-test-pack',
@@ -24,9 +24,9 @@ export interface FakeBridge extends LocalSttBridge {
   /** Sends progress to the running download. */
   progress(receivedBytes: number, totalBytes?: number): void;
   /** Ends the running download: with an error kind, or successfully. */
-  finish(error?: SpeechPackError): void;
-  /** Makes `removeModels()` fail with this. */
-  removeFails: SpeechPackError | null;
+  finish(error?: PackError): void;
+  /** Makes `remove()` fail with this. */
+  removeFails: PackError | null;
   /** Whether a download is waiting to be finished. */
   readonly downloading: boolean;
   /** Makes `status()` wait until `release()`: the start, while Rust hashes the models. */
@@ -40,7 +40,7 @@ export function fakeLocalBridge(
   status: LocalSttStatus = { state: 'missing', pack: TEST_PACK },
 ): FakeBridge {
   let onProgress: ((r: number, t: number) => void) | null = null;
-  let settle: ((error?: SpeechPackError) => void) | null = null;
+  let settle: ((error?: PackError) => void) | null = null;
   let waiting: ((error?: Error) => void)[] | null = null;
   const bridge: FakeBridge = {
     next: status,
@@ -76,14 +76,12 @@ export function fakeLocalBridge(
           if (error) reject(error);
           else resolve();
         };
-        signal.addEventListener(
-          'abort',
-          () => settle?.(new SpeechPackError('cancelled', 'cancelled')),
-          { once: true },
-        );
+        signal.addEventListener('abort', () => settle?.(new PackError('cancelled', 'cancelled')), {
+          once: true,
+        });
       });
     },
-    removeModels() {
+    remove() {
       bridge.calls.push('remove');
       return bridge.removeFails ? Promise.reject(bridge.removeFails) : Promise.resolve();
     },

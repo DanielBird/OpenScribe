@@ -6,17 +6,18 @@ use super::error::{LlmError, LlmErrorKind};
 use super::host::{IDLE_TIMEOUT, LoadSpec, LocalLlmResult, PageEvent};
 use super::protocol::{Device, GenerateRequest, LazyGrammar, Sampling, Segment};
 use super::worker::LlmHost;
-use crate::packs::download::{self, DownloadError, DownloadErrorKind, Downloading};
+use crate::packs::download::{DownloadError, DownloadErrorKind, Downloading};
 use crate::packs::files::{PackState, Unusable};
-use crate::packs::Listed;
+use crate::packs::lifecycle::{self, Download, PackStatus};
 use crate::packs::llm::{self as pack, LlmPackDef};
 use crate::packs::lock::{self, LockError, PackLock};
-use crate::packs::{DownloadProgress, UnusableReason};
-use crate::shared::runs::{Slot, is_usable_id};
-use crate::shared::{cpu, disk, power};
+use crate::packs::place::{DownloadHeld, DownloadPlace};
+use crate::packs::{DownloadProgress, Listed};
+use crate::shared::cpu;
+use crate::shared::runs::is_usable_id;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Runtime, State};
@@ -39,15 +40,7 @@ fn info(def: &LlmPackDef) -> LlmPackInfo {
   LlmPackInfo { id: def.id.clone(), version: def.version.clone(), download_bytes: def.download_bytes() }
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "state", rename_all = "lowercase")]
-pub enum LocalLlmStatus {
-  Ready { pack: LlmPackInfo },
-  Missing { pack: LlmPackInfo },
-  Unusable { pack: LlmPackInfo, reason: UnusableReason },
-  #[serde(rename_all = "camelCase")]
-  Downloading { pack: LlmPackInfo, received_bytes: u64, total_bytes: u64 },
-}
+pub type LocalLlmStatus = PackStatus<LlmPackInfo>;
 
 /// What the page asks of Gemma: the prompt and how to write the reply. Nothing that names a file or a folder.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -85,25 +78,7 @@ impl PageRequest {
 pub struct Llm {
   host: LlmHost,
   /// Gemma's download or removal, apart from the speech pack's (D54's rule is per pack).
-  download: Mutex<Slot<Downloading>>,
-}
-
-/// The download's or removal's place, held until this is dropped.
-pub struct LlmDownloadHeld<'a> {
-  llm: &'a Llm,
-  pub state: Arc<Downloading>,
-}
-
-impl std::fmt::Debug for LlmDownloadHeld<'_> {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    f.debug_struct("LlmDownloadHeld").field("state", &self.state).finish_non_exhaustive()
-  }
-}
-
-impl Drop for LlmDownloadHeld<'_> {
-  fn drop(&mut self) {
-    self.llm.downloads().release();
-  }
+  download: DownloadPlace,
 }
 
 /// How long an idle worker keeps the model; a debug build may shorten it with `DESCRIBE_LLM_IDLE_SECS` (LM10 over CDP).
@@ -121,28 +96,18 @@ impl Default for Llm {
 impl Llm {
   /// With workers started from `exe`.
   pub fn new(exe: PathBuf, idle_timeout: Duration) -> Self {
-    Self { host: LlmHost::start(exe, idle_timeout), download: Mutex::new(Slot::default()) }
-  }
-
-  fn downloads(&self) -> MutexGuard<'_, Slot<Downloading>> {
-    self.download.lock().unwrap_or_else(|e| e.into_inner())
-  }
-
-  fn current_download(&self) -> Option<Arc<Downloading>> {
-    self.downloads().current().cloned()
+    Self { host: LlmHost::start(exe, idle_timeout), download: DownloadPlace::default() }
   }
 
   /// A request is running or waiting, or Gemma is downloading: closing the window asks first (decision 14).
   pub fn is_busy(&self) -> bool {
-    self.host.is_busy() || self.current_download().is_some_and(|d| !d.is_removal())
+    self.host.is_busy() || self.download.downloading().is_some()
   }
 
   /// The page was loaded again (F5): its requests and Gemma's download are cancelled; the model stays loaded.
   pub fn page_gone(&self) {
     self.host.page_gone();
-    if let Some(download) = self.current_download() {
-      download.cancel();
-    }
+    self.download.cancel_any();
   }
 
   /// A transcription is starting on `device` (decision 14): an idle Gemma there makes way.
@@ -150,37 +115,17 @@ impl Llm {
     self.host.make_way_for(device)
   }
 
-  /// Takes the download's place for `next` (named `id` by the page; a removal has none), unless a cancel for it came
-  /// first, or another download or removal of Gemma holds it.
-  pub fn begin_download(&self, next: Downloading, id: Option<&str>) -> Result<LlmDownloadHeld<'_>, DownloadError> {
-    if id.is_some_and(|id| !is_usable_id(id)) {
-      return Err(DownloadError::new(DownloadErrorKind::Offline, "the download has no usable id"));
-    }
-    let mut downloads = self.downloads();
-    if id.is_some_and(|id| downloads.take_early_cancel(id)) {
-      return Err(DownloadError::new(DownloadErrorKind::Cancelled, "cancelled before it started"));
-    }
-    if downloads.current().is_some() {
-      return Err(DownloadError::new(DownloadErrorKind::InUse, "Gemma is already being downloaded or removed"));
-    }
-    let state = downloads.hold(id, next);
-    Ok(LlmDownloadHeld { llm: self, state })
-  }
-
-  pub fn cancel_download(&self, id: &str) {
-    if let Some(download) = self.downloads().named_or_remember(id) {
-      download.cancel();
-    }
+  /// Takes the download's place (`DownloadPlace::begin`), then ends an idle worker. Refused while Gemma works.
+  fn begin_change(&self, next: Downloading, id: Option<&str>) -> Result<DownloadHeld<'_>, DownloadError> {
+    let held = self.download.begin(next, id, || Ok(()))?;
+    self.end_worker()?;
+    Ok(held)
   }
 
   /// **Remove**: refused while Gemma works; otherwise the worker is ended first (its memory map holds the file).
   fn remove(&self) -> Result<(), DownloadError> {
-    let _held = self.begin_download(Downloading::removal(), None)?;
-    self.end_worker()?;
-    match pack::root() {
-      Some(root) => download::remove(pack::definition(), &root),
-      None => Ok(()),
-    }
+    let _held = self.begin_change(Downloading::removal(), None)?;
+    lifecycle::remove(pack::definition())
   }
 
   /// Before Gemma's file changes: ends an idle worker, which has the file and its lock. Refused while Gemma works.
@@ -196,7 +141,7 @@ impl Llm {
     if !is_usable_id(id) {
       return Err(LlmError::new(LlmErrorKind::Engine, "the request has no usable id"));
     }
-    if self.current_download().is_some() {
+    if self.download.current().is_some() {
       return Err(LlmError::new(LlmErrorKind::NotReady, "Gemma is being downloaded or removed"));
     }
     if !cpu::can_run_engine() {
@@ -235,17 +180,14 @@ impl Llm {
   ) -> Result<std::sync::mpsc::Receiver<super::host::Outcome>, LlmError> {
     let models = hold_model(pack::root().as_deref())?;
     let (request, load) = self.prepare(&id, device, request)?;
-    let downloads = self.downloads();
-    if downloads.current().is_some() {
-      return Err(LlmError::new(LlmErrorKind::NotReady, "Gemma is being downloaded or removed"));
-    }
-    // A removal that finished since the check has let go of the place, but not left the file.
-    if !load.model.is_file() {
-      return Err(LlmError::new(LlmErrorKind::NotReady, "Gemma isn't downloaded"));
-    }
-    let outcome = self.host.generate(id, request, load, models, on_event);
-    drop(downloads);
-    Ok(outcome)
+    let queued = self.download.if_free(|| {
+      // A removal that finished since the check has let go of the place, but not left the file.
+      if !load.model.is_file() {
+        return Err(LlmError::new(LlmErrorKind::NotReady, "Gemma isn't downloaded"));
+      }
+      Ok(self.host.generate(id, request, load, models, on_event))
+    });
+    queued.unwrap_or_else(|| Err(LlmError::new(LlmErrorKind::NotReady, "Gemma is being downloaded or removed")))
   }
 }
 
@@ -300,20 +242,8 @@ fn find_engine(candidates: &[PathBuf]) -> Option<PathBuf> {
 
 fn status_now(llm: &Llm) -> LocalLlmStatus {
   let def = pack::definition();
-  let pack = info(def);
-  if let Some(download) = llm.current_download().filter(|d| !d.is_removal()) {
-    let (received_bytes, total_bytes) = download.progress();
-    return LocalLlmStatus::Downloading { pack, received_bytes, total_bytes };
-  }
-  if !cpu::can_run_engine() {
-    return LocalLlmStatus::Unusable { pack, reason: UnusableReason::Cpu };
-  }
-  match pack::root().map(|root| pack::check(&root, def)) {
-    Some(PackState::Ready(_)) => LocalLlmStatus::Ready { pack },
-    Some(PackState::Unusable(Unusable::Damaged)) => LocalLlmStatus::Unusable { pack, reason: UnusableReason::Damaged },
-    Some(PackState::Unusable(Unusable::Outdated)) => LocalLlmStatus::Unusable { pack, reason: UnusableReason::Outdated },
-    Some(PackState::Missing) | None => LocalLlmStatus::Missing { pack },
-  }
+  let check = || pack::root().map_or(PackState::Missing, |root| pack::check(&root, def));
+  lifecycle::status(info(def), &llm.download, check)
 }
 
 // ---- The commands ----
@@ -338,19 +268,15 @@ pub async fn llm_download<R: Runtime>(
   llm: State<'_, Arc<Llm>>,
 ) -> Result<(), DownloadError> {
   let llm = Arc::clone(&llm);
-  let user_agent = format!("DeScribe/{}", app.package_info().version);
+  let with = Download {
+    user_agent: lifecycle::user_agent(&app),
+    is_test_list: pack::is_test_list(),
+    reason: "DeScribe is downloading Gemma",
+  };
   tauri::async_runtime::spawn_blocking(move || {
     let def = pack::definition();
-    let held = llm.begin_download(Downloading::new(def.download_bytes()), Some(&download_id))?;
-    llm.end_worker()?;
-    let root = pack::root()
-      .ok_or_else(|| DownloadError::new(DownloadErrorKind::Write, "the app has no folder to keep it in"))?;
-    let _awake = power::KeepAwake::new("DeScribe is downloading Gemma");
-    let free = disk::free_bytes;
-    let opts = download::Options { user_agent, allow_loopback_http: pack::is_test_list(), free_bytes: &free };
-    download::download(def, &root, &held.state, &opts, &mut |report| {
-      let _ = on_progress.send(DownloadProgress::from(report));
-    })
+    let held = llm.begin_change(Downloading::new(def.download_bytes()), Some(&download_id))?;
+    lifecycle::download(def, &held.state, with, &on_progress)
   })
   .await
   .map_err(|e| DownloadError::new(DownloadErrorKind::Offline, e.to_string()))?
@@ -360,7 +286,7 @@ pub async fn llm_download<R: Runtime>(
 /// does.
 #[tauri::command]
 pub fn llm_download_cancel(download_id: String, llm: State<'_, Arc<Llm>>) {
-  llm.cancel_download(&download_id);
+  llm.download.cancel(&download_id);
 }
 
 /// **Remove** in Settings: ends an idle worker, then deletes Gemma's file and anything a download left. `in-use` while
@@ -405,6 +331,7 @@ pub fn llm_cancel(request_id: String, llm: State<'_, Arc<Llm>>) {
 mod tests {
   use super::*;
   use crate::llm::protocol::{Placement, Stop, Usage};
+  use crate::packs::UnusableReason;
 
   fn pack_info() -> LlmPackInfo {
     info(&pack::compiled())
@@ -500,17 +427,17 @@ mod tests {
       sampling: Sampling::default(),
     };
     assert_eq!(llm.prepare("", None, request()).unwrap_err().kind, LlmErrorKind::Engine);
-    let held = llm.begin_download(Downloading::new(10), Some("d")).unwrap();
+    let held = llm.begin_change(Downloading::new(10), Some("d")).unwrap();
     assert!(llm.is_busy(), "a download holds the window open");
     assert_eq!(llm.prepare("r", None, request()).unwrap_err().kind, LlmErrorKind::NotReady);
     assert!(matches!(status_now(&llm), LocalLlmStatus::Downloading { total_bytes: 10, .. }));
-    let refused = llm.begin_download(Downloading::removal(), None).unwrap_err();
+    let refused = llm.begin_change(Downloading::removal(), None).unwrap_err();
     assert_eq!(refused.kind, DownloadErrorKind::InUse, "a removal waits for the download");
     llm.page_gone();
     assert!(held.state.is_cancelled(), "F5 cancels the download");
     drop(held);
     assert!(!llm.is_busy());
-    let _removal = llm.begin_download(Downloading::removal(), None).unwrap();
+    let _removal = llm.begin_change(Downloading::removal(), None).unwrap();
     assert!(!llm.is_busy(), "a removal doesn't hold the window open");
     let queued = llm.enqueue("q".into(), None, request(), |_| {});
     assert_eq!(queued.unwrap_err().kind, LlmErrorKind::NotReady, "nothing is queued while Gemma is removed");
@@ -519,10 +446,10 @@ mod tests {
   #[test]
   fn a_download_cancel_that_arrives_first_is_kept() {
     let llm = Llm::new(PathBuf::from("no-such-exe"), IDLE_TIMEOUT);
-    llm.cancel_download("d");
-    assert_eq!(llm.begin_download(Downloading::new(1), Some("d")).unwrap_err().kind, DownloadErrorKind::Cancelled);
-    let held = llm.begin_download(Downloading::new(1), Some("e")).unwrap();
-    llm.cancel_download("e");
+    llm.download.cancel("d");
+    assert_eq!(llm.begin_change(Downloading::new(1), Some("d")).unwrap_err().kind, DownloadErrorKind::Cancelled);
+    let held = llm.begin_change(Downloading::new(1), Some("e")).unwrap();
+    llm.download.cancel("e");
     assert!(held.state.is_cancelled());
   }
 }

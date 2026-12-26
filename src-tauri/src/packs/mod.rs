@@ -1,7 +1,8 @@
 //! The model packs the desktop app downloads when the user asks (DECISIONS.md D50, D51, D54; Phase 40, Task 3): the
 //! speech models (`speech.rs`) and Gemma (`llm.rs`). Each pack's list is a `pack.json` compiled into the exe. Both
-//! share the check of a folder (`files.rs`), the download (`download.rs`) and the lock that keeps two open copies of the
-//! app apart (`lock.rs`).
+//! share the check of a folder (`files.rs`), the download (`download.rs`), the place a download or removal holds
+//! (`place.rs`), what their commands do (`lifecycle.rs`) and the lock that keeps two open copies of the app apart
+//! (`lock.rs`).
 //!
 //! Each pack has its own root (`Place`): `<app folder>/speech-pack/` and `<app folder>/llm-pack/`. A folder
 //! `<root>/<pack id>/` holds a pack's files and `receipt.json`, which names the pack's kind. A pack cleans up only
@@ -11,8 +12,10 @@ pub mod download;
 #[cfg(all(test, windows))]
 mod download_tests;
 pub mod files;
+pub mod lifecycle;
 pub mod llm;
 pub mod lock;
+pub mod place;
 pub mod speech;
 
 use crate::app_folder;

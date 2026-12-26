@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TRANSCRIPT_SCHEMA_VERSION, type TranscriptDoc } from '../domain/transcript';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
-import { useSettingsStore } from './settings';
+import { useRecordingStore } from './recording';
 import { useTranscriptStore } from './transcript';
 
 function emptyDoc(): TranscriptDoc {
@@ -54,7 +54,7 @@ describe('nav store', () => {
 
   it('opens glossary at any time, even without a key or a recording', () => {
     const nav = useNavStore();
-    expect(useSettingsStore().isReady).toBe(false);
+    expect(useRecordingStore().isReady).toBe(false);
     expect(nav.canEnter('glossary')).toBe(true);
     expect(nav.goTo('glossary')).toBe(true);
     expect(nav.step).toBe('glossary');

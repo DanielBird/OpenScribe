@@ -515,7 +515,8 @@ src/
 
 The layering rules don't change:
 - Features receive a `CorpusReader` and an `AgentProvider` as arguments.
-- Only stores use `storage/` and `providers/`.
+- Only stores use `storage/`, and only stores use a provider itself. Features and components may import a provider's
+  types, its errors and the models' facts (D85).
 - `ProjectFolder` is the only code that calls the File System Access API.
 
 There are no new runtime dependencies.

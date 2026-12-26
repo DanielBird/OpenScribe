@@ -3,8 +3,7 @@ import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import type { ProjectFile } from '../../domain/project';
 import { projectCopyDevice } from '../../domain/sessionFiles';
 import { formatDateTime } from '../../domain/transcript';
-import type { FileStat } from '../../storage/folder';
-import { useProjectStore, type BriefCopy } from '../../stores/project';
+import { useProjectStore, type BriefCopy, type FileStat } from '../../stores/project';
 import { useModalDialog } from '../composables/useModalDialog';
 
 // The brief in use beside another version of it (DECISIONS.md D78), showing only the parts that differ. The user keeps

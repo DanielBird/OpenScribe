@@ -1,12 +1,21 @@
 // Makes a release: release/DeScribe-v<version>.html plus its SHA-256 (docs/RELEASING.md).
 // Refuses to run with uncommitted changes, without a dated CHANGELOG entry for the version, or when the
 // version has already been released. Runs every check first (typecheck, lint, unit tests, third-party notices,
-// build, single-file check, e2e) and stops at the first failure.
+// build, single-file check, e2e) and stops at the first failure. The rules are in releaseChecks.mjs, shared with
+// pack-desktop.mjs.
 // Usage: npm run release
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {
+  checkCommands,
+  checksumText,
+  requireCleanTree,
+  requireDatedEntry,
+  requireSameCommit,
+  requireUnreleased,
+} from './releaseChecks.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -19,53 +28,41 @@ function stop(message) {
   process.exit(1);
 }
 
-// 1. A release must be reproducible from a commit, so the tree must be clean.
-const dirty = execSync('git status --porcelain', { cwd: root, encoding: 'utf8' }).trim();
-if (dirty) {
-  stop(`the working tree has uncommitted changes. Commit or stash them first:\n${dirty}`);
-}
-// 2. A released version is never replaced: colleagues may already have that file.
-if (existsSync(target)) {
-  stop(`${name}.html already exists. Bump "version" in package.json for a new release.`);
+/** Runs `check`, and stops with what it says if it throws. */
+function need(check) {
+  try {
+    return check();
+  } catch (error) {
+    stop(error.message);
+  }
 }
 
-// 3. The changelog says what this version is and when it was released.
+// 1. What needs no build: a clean tree, a version not released yet, and its CHANGELOG entry.
+const commit = need(() => requireCleanTree(root));
+need(() => requireUnreleased(target));
 const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-const dated = new RegExp(
-  `^## \\[${version.replaceAll('.', '\\.')}\\] - \\d{4}-\\d{2}-\\d{2}$`,
-  'm',
-);
-if (!dated.test(changelog)) {
-  stop(`CHANGELOG.md has no dated entry "## [${version}] - YYYY-MM-DD". Add one and commit it.`);
-}
+need(() => requireDatedEntry(changelog, version));
 
-// 4. Every check, in the order of the Definition of Done.
-const run = (cmd) => {
-  console.log(`\nrelease: ${cmd}`);
-  execSync(cmd, { cwd: root, stdio: 'inherit' });
-};
+// 2. Every check, the build included.
 try {
-  run('npm run typecheck');
-  run('npm run lint');
-  run('npm test');
-  run('node scripts/make-notices.mjs --check --web');
-  run('npm run build');
-  run('npm run verify:single-file');
-  run('npx playwright test --project=chromium');
+  for (const command of checkCommands()) {
+    console.log(`\nrelease: ${command}`);
+    execSync(command, { cwd: root, stdio: 'inherit' });
+  }
 } catch {
   stop('a check failed (see above). Nothing was released.');
 }
+need(() => requireSameCommit(root, commit));
 
-// 5. Copy the build and write its checksum in the usual `sha256sum` format.
+// 3. Copy the build, and write its checksum and commit.
 const source = fileURLToPath(new URL('../dist/describe.html', import.meta.url));
 mkdirSync(releaseDir, { recursive: true });
 copyFileSync(source, target);
 const sha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
-writeFileSync(`${releaseDir}${name}.sha256`, `${sha256}  ${name}.html\n`);
-const commit = execSync('git rev-parse --short HEAD', { cwd: root, encoding: 'utf8' }).trim();
+writeFileSync(`${releaseDir}${name}.sha256`, checksumText(sha256, `${name}.html`, commit));
 
 console.log(`
-release: ${name} built from ${commit}
+release: ${name} built from ${commit.slice(0, 7)}
   file:    release/${name}.html
   sha256:  ${sha256}  (also in release/${name}.sha256)
 
