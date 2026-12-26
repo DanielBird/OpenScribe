@@ -151,7 +151,8 @@ async function clearSavedData(): Promise<void> {
             <div class="remember-notes">
               <p :id="ids.rememberKeysHelp" class="hint">
                 <template v-if="!desktop"
-                  >Any web page you open from a file on this computer can read them.</template
+                  >Any web page you open from a file on this computer can read or replace
+                  them.</template
                 >
                 {{ desktop ? 'Untick' : 'Leave unticked' }} on shared computers.
               </p>

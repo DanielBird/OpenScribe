@@ -99,8 +99,9 @@ older version that someone opens again.
 Two consequences:
 - Two open tabs share this data, and the last one to save wins. Nothing locks it; the User Guide tells colleagues
   to use one tab.
-- Any other HTML file opened from disk can read this storage (DECISIONS D3). That's why remembering a key is
-  opt-in.
+- Any other HTML file opened from disk can read and change this storage, and use the saved link to the project folder while
+  DeScribe has access to it (DECISIONS D3). That's why remembering a key is opt-in, and why the desktop app is the one for
+  sensitive interviews. Publish [PRIVACY.md](PRIVACY.md) with the first release that says so.
 
 **The desktop app** has storage of its own, with the same names, except for its keys (DECISIONS D67):
 - **Remembered keys** are in Windows Credential Manager, as `Dtype.DeScribe/<provider>`. An update keeps them, and so does

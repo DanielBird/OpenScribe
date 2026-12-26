@@ -1,6 +1,6 @@
 # DeScribe privacy statement
 
-*Last updated: 17 December 2026*
+*Last updated: 26 December 2026*
 
 This statement explains what personal data DeScribe handles, where it goes, and how you control it. It covers the
 DeScribe desktop app from the Microsoft Store and the single-file version that runs in Edge or Chrome. DeScribe is
@@ -115,7 +115,8 @@ Whoever manages the resource can tell you how Claude was deployed.
 - **The single-file version** keeps its data in your browser's storage for that file.
 
 This storage holds your settings, glossary, name, last transcript, links to your recent project folders, and a copy of
-your project's transcript text so it opens quickly.
+your project's transcript text so it opens quickly. **In the single-file version, other web pages that you open from files
+on your computer can read all of it:** see [Security](#security).
 
 **API keys** are saved only while **Remember keys on this computer** is ticked. It starts ticked in the desktop app, and
 unticked in the single-file version. Unticked, keys are kept only until you close the app or the browser tab.
@@ -182,8 +183,20 @@ it. API keys are never written to logs, web addresses or error messages.
   Credential Manager, they aren't encrypted.
 - Versions 2.0.0 and earlier of the desktop app saved keys unencrypted. The update moves them, but traces of the old
   copies can stay on the disk for a while. To be safe, replace those keys with new ones at the provider.
-- In the single-file version, any other web page you open from a file on your computer can read them.
+- In the single-file version, any other web page you open from a file on your computer can read or replace them. With a
+  replaced key, your recordings or text would go to someone else's account with the provider.
 - If you share a computer, untick **Remember keys on this computer**. In the single-file version it starts unticked.
+
+**The single-file version and other files:** browsers give all web pages opened from files on your computer the same
+storage. A harmful one, such as an attachment, could therefore:
+- read your last transcript, the copy of your projects' transcript text, your glossary and your settings, whether or not
+  **Remember keys on this computer** is ticked;
+- read the files in your project folder while DeScribe has it open, without asking you. We haven't ruled out that it could
+  change them too;
+- read keys that you chose not to remember, if you open it in the same tab as DeScribe.
+
+Don't open web pages from files that you don't trust. **For sensitive interviews, use the desktop app:** its storage is
+separate from your browser's.
 
 ## Where your data is processed
 

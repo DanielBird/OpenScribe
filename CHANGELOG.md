@@ -56,7 +56,15 @@ All notable changes to DeScribe are recorded here. The format follows
 - **Desktop app:** a key that isn't remembered is now kept only in memory. A copy used to stay on the disk until
   DeScribe's next start.
 
-The HTML file keeps keys as before.
+The HTML file still keeps remembered keys in the browser.
+
+### Security
+
+- **HTML file:** another web page opened from a file on your computer could make DeScribe use a different API key, or save keys
+  that you had chosen not to remember. A tab in which you have entered keys without remembering them now uses only those.
+- **HTML file: use the desktop app for sensitive interviews.** Other web pages opened from files on your computer can still read
+  what DeScribe keeps in the browser, and the project folder while it is open. Settings, the user guide and the
+  [privacy statement](docs/PRIVACY.md) now say so.
 
 ### Fixed
 

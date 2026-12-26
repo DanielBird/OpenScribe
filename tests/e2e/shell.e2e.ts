@@ -76,12 +76,36 @@ test('ships the CSP from DECISIONS.md T1 as the first element in <head>', async 
   expect(content).toContain(
     'connect-src https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com',
   );
+  expect(content).toMatch(/script-src 'sha256-[A-Za-z0-9+/]{43}=';/);
   expect(content).not.toContain('unsafe-eval');
 
   const firstHeadChild = await page.evaluate(
     () => document.head.firstElementChild?.outerHTML ?? '',
   );
   expect(firstHeadChild).toContain('Content-Security-Policy');
+});
+
+test('the CSP blocks inline scripts other than the app itself', async ({ page, consoleErrors }) => {
+  await openApp(page);
+
+  const ran = await page.evaluate(() => {
+    const script = document.createElement('script');
+    script.textContent = "document.documentElement.dataset.injected = 'script'";
+    document.body.append(script);
+    const button = document.createElement('button');
+    button.setAttribute('onclick', "document.documentElement.dataset.injected = 'handler'");
+    document.body.append(button);
+    button.click();
+    button.remove();
+    return document.documentElement.dataset.injected ?? 'nothing';
+  });
+  expect(ran).toBe('nothing');
+
+  // One violation each for the script and the handler, expected here.
+  const isCspViolation = (e: string) => /Content Security Policy/i.test(e);
+  await expect.poll(() => consoleErrors.filter(isCspViolation).length).toBe(2);
+  const unexpected = consoleErrors.filter((e) => !isCspViolation(e));
+  consoleErrors.splice(0, consoleErrors.length, ...unexpected);
 });
 
 test('the CSP blocks requests to hosts outside the allow-list', async ({ page, consoleErrors }) => {

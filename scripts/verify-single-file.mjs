@@ -3,6 +3,7 @@
 // of it (the markers below), and fails if DeScribe's source no longer has one of them.
 // Usage: node scripts/verify-single-file.mjs [--dist <dir>]   (defaults to ./dist)
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -187,6 +188,17 @@ if (html) {
     if (!sameSet) {
       fail(
         `CSP connect-src must be exactly [${ALLOWED_HOSTS.join(' ')}], got [${connect.join(' ')}]`,
+      );
+    }
+    // Only the scripts in this file may run, each by the hash of its text as a browser reads it (DECISIONS.md T1).
+    const hashes = scripts.map(
+      ([, , code]) =>
+        `'sha256-${createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64')}'`,
+    );
+    const scriptSrc = directives.get('script-src') ?? [];
+    if (scriptSrc.join(' ') !== hashes.join(' ')) {
+      fail(
+        `CSP script-src must be exactly the inlined script's hash [${hashes.join(' ')}], got [${scriptSrc.join(' ')}]`,
       );
     }
     if (content.includes("'unsafe-eval'")) fail("CSP must never contain 'unsafe-eval'");

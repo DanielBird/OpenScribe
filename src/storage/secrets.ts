@@ -1,6 +1,7 @@
 // API keys (AGENTS.md rule 3: the only module that reads or writes them). DECISIONS.md D3:
 // "Remember keys on this computer" ticked → localStorage, unticked → sessionStorage (survives a reload,
-// cleared when the tab closes). Never log a key or put it in an error message.
+// cleared when the tab closes). A tab with keys of its own reads no others, since any HTML file opened from disk can write
+// to localStorage (security audit SEC-1). Never log a key or put it in an error message.
 //
 // The desktop app keeps them in Windows Credential Manager, or in Rust's memory, instead, and its box comes ticked (D67):
 // desktopKeys.ts, behind `__DESKTOP__`. There the keys are read once, by `openKeys`, so these functions stay synchronous in both builds.
@@ -69,19 +70,20 @@ export function resetKeysForTests(bridge?: KeyBridge): void {
 const storageKey = (p: KeyProvider) => `key.${p}`;
 const isString = (v: unknown): v is string => typeof v === 'string';
 
-/** The stored key, from localStorage first, then sessionStorage. `''` if none. */
+/** HTML file only: whether this tab has a key of its own, for any provider. */
+const tabHasKeys = () =>
+  KEY_PROVIDERS.some((p) => readJson('session', storageKey(p), '', isString) !== '');
+
+/** The stored key, `''` if none: in the HTML file, from sessionStorage if this tab has any key there, else localStorage. */
 export function loadKey(p: KeyProvider): string {
   if (__DESKTOP__) return desktop().load(p);
-  return (
-    readJson('local', storageKey(p), '', isString) ||
-    readJson('session', storageKey(p), '', isString)
-  );
+  return readJson(tabHasKeys() ? 'session' : 'local', storageKey(p), '', isString);
 }
 
 /**
  * Stores the trimmed key in exactly one place. An empty value deletes it from both. In the desktop app, one that couldn't
  * be read isn't deleted, and nothing is written if nothing changed. In the HTML file, a ticked key that localStorage
- * refuses (it is full) goes in sessionStorage, so a reload keeps it.
+ * refuses (it is full) goes in sessionStorage, so a reload keeps it, but then shows only the keys kept there.
  */
 export function saveKey(p: KeyProvider, value: string, remember: boolean): void {
   if (__DESKTOP__) return desktop().save(p, value, remember);
@@ -100,7 +102,7 @@ export function saveKey(p: KeyProvider, value: string, remember: boolean): void 
     return;
   }
   writeJson('session', name, key);
-  // Always: an older key there would win at the next start, and an unticked one mustn't stay on the computer.
+  // Always: an older key there would come back in a new tab, and an unticked one mustn't stay on the computer.
   removeKey('local', name);
 }
 
@@ -111,12 +113,13 @@ export function isRemembered(p: KeyProvider): boolean {
 }
 
 /**
- * Whether the checkbox is ticked when the app starts: if any key is remembered. Without a key the desktop app has it as the
- * user left it, or ticked if they never changed it, unless Credential Manager is blocked.
+ * Whether the checkbox is ticked when the app starts: if any key is remembered and, in the HTML file, this tab has none of
+ * its own. Without a key the desktop app has it as the user left it, or ticked if they never changed it, unless Credential
+ * Manager is blocked.
  */
 export function remembersKeys(): boolean {
   if (__DESKTOP__) return desktop().remembers();
-  return KEY_PROVIDERS.some(isRemembered);
+  return !tabHasKeys() && KEY_PROVIDERS.some(isRemembered);
 }
 
 /** The user ticked or unticked the checkbox. Moves no key: call `saveKey` for each. The HTML file needs no record of it. */

@@ -458,6 +458,7 @@ test('the field the caret enters is named and tinted, and so is one pointed at (
 
 test('pasted text keeps its bold and lists and loses the rest; dropped text goes in as one line in a name', async ({
   page,
+  consoleErrors,
 }) => {
   const folder = await openSummary(page);
   await edit(page);
@@ -478,6 +479,11 @@ test('pasted text keeps its bold and lists and loses the rest; dropped text goes
       'Charging is part of the bedtime routine.\n\nAlso\n\nSome **bold** and a link\n- One\n- Two',
     );
   expect(await page.evaluate(() => (window as { __ran?: number }).__ran)).toBeUndefined();
+  // Chromium 156 reports the image's onerror as blocked by the CSP even in the detached document that parses the paste,
+  // where it could never run. Edge and Chrome 159 don't.
+  const isBlockedHandler = (e: string) => e.startsWith('Executing inline event handler violates');
+  const unexpected = consoleErrors.filter((e) => !isBlockedHandler(e));
+  consoleErrors.splice(0, consoleErrors.length, ...unexpected);
   await expect(summary(page).locator('h2, h3:not([contenteditable="false"]), a, img')).toHaveCount(
     0,
   );

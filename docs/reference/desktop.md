@@ -136,13 +136,17 @@ Made by `winapp manifest generate`, then edited:
 - **Folder access:** WebView2's File System Access prompts name the origin ("http://tauri.localhost will be able to
   edit files in …") and come twice, view then edit (W10, 1.0.0); their wording can't be set. The window's
   `on_permission_request` answers `PermissionKind::FileSystemAccess` (WebView2's `FILE_READ_WRITE`) with **Allow**,
-  since the user has just chosen the folder in Windows' picker; every other permission keeps WebView2's default
-  (DECISIONS T18). **Confirmed on the installed build:** no prompts any more, including Chromium's three-way
-  prompt for a remembered folder ("Allow this time / Allow on every visit / Don't allow") on Reconnect.
+  since the user has just chosen the folder in Windows' picker, but only while the app's own page is showing
+  (`own_page.rs`); every other permission keeps WebView2's default (DECISIONS T18).
+  **Confirmed on the installed build:** no prompts any more, including Chromium's three-way prompt for a remembered
+  folder ("Allow this time / Allow on every visit / Don't allow") on Reconnect.
 - **Links:** WebView2 opens nothing for a link with `target="_blank"` (W8, 1.0.0). The handler refuses every new
   window and opens `http`/`https` URLs in the default browser with `tauri_plugin_opener::open_url`. The plugin isn't
   registered, so it injects no script and needs no capability (DECISIONS T16). All the app's external links (Settings'
-  About) have `target="_blank"`; nothing guards a link without it, which would navigate the window away.
+  About) have `target="_blank"`; a link without it does nothing, because of the next point.
+- **Navigation:** `on_navigation` refuses every page but the app's own (`src-tauri/src/own_page.rs`):
+  `http://tauri.localhost`, or `devUrl` under `tauri dev`. Turning on `useHttpsScheme` would need `own_page.rs` changed
+  too; a test fails if it is. WebView2 still sends the first request to a refused address, but never shows the page.
 
 ### The CSP
 
@@ -650,4 +654,5 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
 | 2026-12-16 | Maintainer's PC, a release exe on scratch profiles over CDP, fake keys (the agent) | Phase 43's CM1, CM2 and CM9, and CM6 and CM7 in part | All pass. Keys saved by 2.0.0's exe moved to Credential Manager. Reading the keys takes 11–15 ms, and the first paint is at 280 ms, against 276 ms in 2.0.0. Details in the phase file's Handoff (Task 5). |
 | 2026-12-16 | Maintainer's PC, a release exe on a scratch profile over CDP, fake keys (the agent) | Phase 43's task 6: what Settings says when a key can't be read, saved or moved, with failures caused in Windows | All pass. `forget` and `blocked` were seen only with stand-in replies. Details in the phase file's Handoff (Task 6). |
 | 2026-12-16 | Work laptop (the maintainer) | Phase 43's CM4 in part, with `cmdkey` | `DisableDomainCreds` is 0. A generic entry is saved, and is still there after signing out and in. |
+| 2026-12-25 | Maintainer's PC, a debug exe on a scratch profile over CDP (the agent) | Navigation (security audit, SEC-4): a script's, a link without `target="_blank"` and a `blob:` page; F5, a download, and read-write access to a file | All three refused; the rest work, access without a prompt. An exe from 2026-12-16 followed all three. |
 | – | Work laptop | W1–W16 from the direct link | Not run |

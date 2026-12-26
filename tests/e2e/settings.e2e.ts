@@ -116,6 +116,31 @@ test('an unremembered key survives a reload but not a new tab', async ({ page, c
   await newTab.close();
 });
 
+test('a key that another local file planted isn’t used, and doesn’t expose an unticked one (SEC-1)', async ({
+  page,
+  context,
+}) => {
+  await openHome(page);
+  await openSettings(page);
+  await openBand(page, 'API keys');
+  await page.getByLabel('Claude (Anthropic) API key').fill('test-key-c');
+
+  // Every file:// page has the same localStorage, so a second tab stands in for the other file.
+  const other = await context.newPage();
+  await openHome(other);
+  await other.evaluate(() => localStorage.setItem('describe.v1.key.elevenlabs', '"planted"'));
+
+  await page.reload();
+  await openSettings(page);
+  await openBand(page, 'API keys');
+  await expect(page.getByLabel('Claude (Anthropic) API key')).toHaveValue('test-key-c');
+  await expect(keyInput(page)).toHaveValue('');
+  await expect(rememberBox(page)).not.toBeChecked();
+  await page.getByLabel('Claude (Anthropic) API key').fill('test-key-c2');
+  expect(await other.evaluate(() => localStorage.getItem('describe.v1.key.claude'))).toBeNull();
+  await other.close();
+});
+
 test('a remembered key survives a new tab, and unticking removes it from localStorage', async ({
   page,
   context,

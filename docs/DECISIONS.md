@@ -25,12 +25,26 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 ### D3 — API keys: "Remember keys on this computer" opt-in
 - **Decision:** Ticked → the keys are stored in `localStorage`. Unticked → they are stored in `sessionStorage`
   (survives a reload, cleared when the tab closes). One checkbox, at the top of Settings (D27),
-  applies to the ElevenLabs, Claude and Gemini keys together. It starts ticked when any key is already in
-  `localStorage`, and the other keys then move there too. A key typed in the Translate dialog follows it.
+  applies to the ElevenLabs, Claude and Gemini keys together. A key typed in the Translate dialog follows it.
+- **A tab uses one place** (2026-12-26; security audit SEC-1): if its `sessionStorage` has any key, it reads only that and
+  the box starts unticked. Otherwise it reads `localStorage`, and the box starts ticked if a key is there. Starting moves no
+  key: only the user's own tick or untick does. Before, a key in `localStorage` won, ticked the box and moved the others
+  there, so another local file could plant one to expose the unticked ones.
 - **Why:** Balances convenience and safety. Users decide. One setting instead of one per key (2026-10-14): the
   risk is the same for every key, and one choice is simpler.
 - **Consequence:** The help text must warn that in Chromium, every HTML file opened from disk shares the same
-  storage, so another local HTML file could read a remembered key.
+  storage, so another local HTML file could read a remembered key, or replace it.
+- **What remains in the HTML file** (accepted by the maintainer, 2026-12-26). It is meant to be convenient, and sensitive
+  interviews belong in the desktop app. Settings, the user guide and PRIVACY.md say so. Another local file can:
+  - read the last transcript, the projects' cached text, the glossary and the settings;
+  - use the saved handle to the project folder, without a prompt while DeScribe has access. Reading was tested; writing
+    wasn't. Afterwards the browser asks first;
+  - plant a key that a tab with no key of its own then uses, such as a new tab. The box is then ticked too;
+  - read unticked keys, if it is opened in DeScribe's own tab.
+- **Declined** (2026-12-26): encrypting with a passphrase, a switch for keeping transcripts, unticked keys in memory only, and
+  no longer saving the folder's handle, which would lose **Reconnect** and the recent projects.
+- If `localStorage` is full, a ticked key stays in the tab. After a reload that tab shows only the keys kept there; the
+  remembered ones are back in a new tab.
 - **The desktop app** keeps its keys elsewhere from Phase 43, and its checkbox comes ticked: D67.
 
 ### D4 — Clean verbatim transcripts, fixed
@@ -77,10 +91,13 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 ### T1 — CSP injected only in production builds
 A `<meta http-equiv="Content-Security-Policy">` is added by a small Vite plugin with `apply: 'build'` (the dev
 server needs inline modules and HMR websockets). The policy is:
-`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:;
+`default-src 'none'; script-src 'sha256-…'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:;
 font-src data:; connect-src https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com;
 base-uri 'none'; form-action 'none'`.
-`'unsafe-inline'` is unavoidable because the whole app is inlined. `'unsafe-eval'` must never be added.
+The hash is of the app's own inlined script, worked out at each build, so no other script or inline event handler runs
+(since 2026-12-26; security audit SEC-7. Before that, `script-src` was `'unsafe-inline'`). Changing the script in the built
+file by hand stops the app from starting. Styles still need `'unsafe-inline'`. `'unsafe-eval'` must never be added.
+`npm run verify:single-file` checks that `script-src` is exactly that hash.
 
 ### T2 — XHR, not fetch, for the transcription upload
 `fetch` cannot report upload progress. Files can be gigabytes in size, so users need a progress bar. The XHR is
@@ -582,8 +599,8 @@ summarise them.
 - **Why:** in the installed 1.0.0 the links in Settings (`target="_blank"`) opened nothing (W8). Registering the
   plugin would inject a link-click script whose IPC calls the empty capability refuses; calling its function from Rust
   needs neither.
-- **Consequence:** a second window would need the same handler. A link without `target="_blank"` would still navigate
-  the app's window away; the app has none.
+- **Consequence:** a second window would need the same handler. A link without `target="_blank"` does nothing:
+  since 2026-12-25 the window refuses every page but the app's own (`own_page.rs`, security audit SEC-4).
 
 ### T17 — The installed desktop app keeps its data in its package folder (2026-10-31; Phase 24)
 - **Decision:** when the app has package identity (installed as MSIX), `src-tauri/src/lib.rs` sets the window's
@@ -599,7 +616,8 @@ summarise them.
 
 ### T18 — The desktop app grants folder access itself (2026-10-31; Phase 24)
 - **Decision:** the window's `on_permission_request` (Tauri 2.12) answers `PermissionKind::FileSystemAccess`
-  (WebView2's `FILE_READ_WRITE`) with **Allow**. Every other permission keeps WebView2's default.
+  (WebView2's `FILE_READ_WRITE`) with **Allow**, and since 2026-12-25 only while the app's own page is showing (security
+  audit SEC-4). Every other permission keeps WebView2's default.
 - **Why:** after the folder picker, WebView2 asked twice, in prompts that name the page's address ("http://tauri.localhost
   will be able to edit files in …"), and again on each **Reconnect** (W10). Their wording can't be set. The user has
   already chosen the folder in Windows' own picker, which is the consent a desktop app asks for.

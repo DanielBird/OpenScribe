@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vue from '@vitejs/plugin-vue';
 import type { Plugin } from 'vite';
@@ -15,10 +16,13 @@ const API_HOSTS = [
   'https://generativelanguage.googleapis.com',
 ];
 
-/** DECISIONS.md T1. `'unsafe-inline'` is unavoidable for a single inlined file; never add `'unsafe-eval'`. */
+/** Stands for the app script's SHA-256 until the script is inlined, and its final text known. */
+const SCRIPT_HASH = 'sha256-APP_SCRIPT';
+
+/** DECISIONS.md T1. Only the app's own inlined script may run: never add `'unsafe-inline'` or `'unsafe-eval'` to it. */
 const CSP = [
   "default-src 'none'",
-  "script-src 'unsafe-inline'",
+  `script-src '${SCRIPT_HASH}'`,
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
   'media-src blob:',
@@ -28,11 +32,19 @@ const CSP = [
   "form-action 'none'",
 ].join('; ');
 
-/** Injects the CSP meta as the first child of <head>. Build only: the dev server needs HMR and inline modules. */
+/** The CSP source for an inline script: a browser hashes its text after turning every line ending into LF. */
+const scriptHash = (code: string) =>
+  `sha256-${createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64')}`;
+
+/**
+ * Injects the CSP meta as the first child of <head>, then puts the inlined script's hash in it. Build only: the dev
+ * server needs HMR and inline modules. Must come after viteSingleFile(), which inlines the script in the same hook.
+ */
 function cspPlugin(): Plugin {
   return {
     name: 'describe-csp',
     apply: 'build',
+    enforce: 'post',
     transformIndexHtml() {
       return [
         {
@@ -41,6 +53,21 @@ function cspPlugin(): Plugin {
           injectTo: 'head-prepend',
         },
       ];
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const page = bundle['index.html'];
+        if (page?.type !== 'asset') return this.error('index.html is missing from the build');
+        const html = String(page.source);
+        const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+        const code = scripts[0]?.[1];
+        if (scripts.length !== 1 || !code) {
+          return this.error(`expected one inlined script in index.html, found ${scripts.length}`);
+        }
+        if (!html.includes(SCRIPT_HASH)) return this.error('the CSP is missing from index.html');
+        page.source = html.replace(SCRIPT_HASH, scriptHash(code));
+      },
     },
   };
 }

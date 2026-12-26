@@ -3,6 +3,7 @@ mod close_guard;
 // First, so its `sym!` macro is in scope in the engines' modules below.
 #[macro_use]
 mod dll;
+mod own_page;
 mod splash;
 pub mod foundry;
 pub mod keys;
@@ -11,6 +12,7 @@ pub mod packs;
 pub mod shared;
 pub mod stt;
 
+use own_page::OwnPage;
 use shared::recording::Recordings;
 use splash::Splash;
 use std::path::PathBuf;
@@ -162,7 +164,11 @@ pub fn run() {
           None => overdue.close_splash(),
         }
       });
+      let own = OwnPage::new(tauri::is_dev(), app.config().build.dev_url.as_ref());
+      let own_asks = own.clone();
       let window = window
+        // The window shows only the app's own page. A link out has target="_blank" and goes through on_new_window.
+        .on_navigation(move |url| own.is(url))
         .on_page_load(move |window, payload| match payload.event() {
           PageLoadEvent::Finished => launch.reveal(&window),
           // F5 or a navigation: the page that held the close guard, and owned any local run, download, Gemma request
@@ -176,9 +182,12 @@ pub fn run() {
           }
         })
         // The user chose the folder in Windows' own picker, so the app grants access to it itself: WebView2's prompts
-        // would name http://tauri.localhost and ask twice. Every other permission keeps WebView2's default.
-        .on_permission_request(|_webview, kind| match kind {
-          PermissionKind::FileSystemAccess => PermissionResponse::Allow,
+        // would name http://tauri.localhost and ask twice. Only for the app's own page: any other would get WebView2's
+        // prompt. Every other permission keeps WebView2's default.
+        .on_permission_request(move |webview, kind| match kind {
+          PermissionKind::FileSystemAccess if webview.url().is_ok_and(|url| own_asks.is(&url)) => {
+            PermissionResponse::Allow
+          }
           _ => PermissionResponse::Default,
         })
         .on_new_window(|url, _features| {

@@ -74,17 +74,35 @@ describe('settings store', () => {
       expect(sessionKey('claude')).toBe('"session-key"');
     });
 
-    it('turns remember on when any key is in localStorage, and moves the others there', () => {
+    it('turns remember on when a key is in localStorage and this tab has none', () => {
       localStorage.setItem('describe.v1.key.elevenlabs', '"remembered-key"');
-      sessionStorage.setItem('describe.v1.key.claude', '"session-key"');
       const settings = useSettingsStore();
       expect(settings.elevenLabsKey).toBe('remembered-key');
-      expect(settings.claudeKey).toBe('session-key');
-      expect(settings.geminiKey).toBe('');
       expect(settings.rememberKeys).toBe(true);
-      expect(localKey('claude')).toBe('"session-key"');
-      expect(sessionKey('claude')).toBeNull();
-      expect(localKey('gemini')).toBeNull();
+      expect(localKey('elevenlabs')).toBe('"remembered-key"');
+      expect(sessionKey('elevenlabs')).toBeNull();
+    });
+
+    // Another HTML file opened from disk can write to localStorage (audit SEC-1).
+    it('a key planted in localStorage isn’t used, and moves none of this tab’s keys there', () => {
+      localStorage.setItem('describe.v1.key.elevenlabs', '"planted"');
+      sessionStorage.setItem('describe.v1.key.claude', '"session-key"');
+      const settings = useSettingsStore();
+      expect(settings.elevenLabsKey).toBe('');
+      expect(settings.claudeKey).toBe('session-key');
+      expect(settings.rememberKeys).toBe(false);
+      // Starting changed neither storage.
+      expect(localKey('elevenlabs')).toBe('"planted"');
+      expect(localKey('claude')).toBeNull();
+      expect(sessionKey('claude')).toBe('"session-key"');
+      expect(sessionKey('elevenlabs')).toBeNull();
+
+      settings.claudeKey = 'test-key-2';
+      expect(localKey('claude')).toBeNull();
+      expect(sessionKey('claude')).toBe('"test-key-2"');
+
+      settings.setRememberKeys(true); // only the user's own tick moves it
+      expect(localKey('claude')).toBe('"test-key-2"');
     });
 
     it('saves a typed key to sessionStorage immediately, including plain assignments', () => {

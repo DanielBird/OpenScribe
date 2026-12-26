@@ -204,7 +204,9 @@ const licencesOpen = ref(false);
             <p v-else>
               Your API keys (when remember keys is selected), glossary, settings and last
               transcript, links to your recent project folders, and a copy of the projects'
-              transcript text are saved on this computer in your browser's storage.
+              transcript text are saved on this computer in your browser's storage. Any web page you
+              open from a file on this computer can read it. For sensitive interviews, use the
+              desktop app.
             </p>
           </dd>
         </div>

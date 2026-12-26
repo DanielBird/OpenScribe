@@ -19,8 +19,8 @@ What changed:
 - **SEC-7:** the suggested fix works in Edge and Chrome.
 - **Section 4** now says when the desktop app's keys aren't in Credential Manager.
 
-**Fixed on 25 December 2026:** SEC-2, with regression tests, and SEC-3. Their entries describe the code before the
-fix. The other findings are open.
+**Fixed on 25 December 2026:** SEC-2, with regression tests, SEC-3 and SEC-4. **On 26 December 2026:** SEC-5 and SEC-7,
+and SEC-1 in part. Their entries describe the code before the fix. The other findings are open.
 
 ## 1. Scope and method
 
@@ -56,13 +56,13 @@ Severity here is about security, so it isn't the scale of the other audits:
 
 | ID | Severity | Area | Finding |
 |---|---|---|---|
-| SEC-1 | Medium | HTML file | Another local HTML file can read DeScribe's stored data, replace its keys, and expose unticked ones |
+| SEC-1 | Medium · **Partly fixed** | HTML file | Another local HTML file can read DeScribe's stored data, replace its keys, and expose unticked ones |
 | SEC-2 | Medium · **Fixed** | Summaries, chat | A crafted heading can freeze DeScribe |
 | SEC-3 | Low · **Fixed** | Development | The development signing certificate has a publicly known password |
-| SEC-4 | Low | Desktop app | The window's navigation isn't restricted, and any page in it gets file-system access |
-| SEC-5 | Low | Desktop app | Two Rust crates have known crash advisories |
+| SEC-4 | Low · **Fixed** | Desktop app | The window's navigation isn't restricted, and any page in it gets file-system access |
+| SEC-5 | Low · **Fixed** | Desktop app | Two Rust crates have known crash advisories |
 | SEC-6 | Low | Development | Six moderate npm advisories, in development tools only |
-| SEC-7 | Low | HTML file | The content security policy allows any inline script |
+| SEC-7 | Low · **Fixed** | HTML file | The content security policy allows any inline script |
 | SEC-8 | Low | Prompts | Text in a transcript can influence a translation or a summary |
 
 SEC-2 was the one to fix first: the change is small, and one file in a shared folder can affect a whole team.
@@ -71,6 +71,23 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 
 ### SEC-1 — Another local HTML file can read the stored data and replace the keys (Medium)
 
+- **Partly fixed (26 December 2026):** suggestions 1 to 3 below. The maintainer declined 4 and 5
+  ([D3](DECISIONS.md)): the HTML file is meant to be convenient, and sensitive interviews belong in the desktop app.
+  - A tab with a key of its own reads none from `localStorage`, for any provider, and its box starts unticked. Starting
+    DeScribe moves no key.
+  - Settings, the user guide, PRIVACY.md and D3 say what other local files can read and replace, and recommend the desktop
+    app.
+
+  Tested with the built file in Edge 159 and Chrome 159: with an unticked Claude key, a planted ElevenLabs key and a reload,
+  the planted key wasn't used and the Claude key didn't reach `localStorage`. An end-to-end test covers it.
+- **Wider than first written: the project folder.** Another local file can load the folder's handle from `describe-v1`.
+  Tested in Edge 159 and Chrome 159 with two test pages and a dummy folder, not with DeScribe itself:
+  - while the page with access was open, a file in another folder listed the folder and read a file in it, without a prompt;
+  - once that page was closed, and after a browser restart, `queryPermission` said `prompt` and reading failed;
+  - not tested: writing. The test page had read access only, and DeScribe asks for write access too.
+- **What remains:** the stored data and an open project folder can be read. A planted key is still used in a tab with no key of
+  its own, and a key typed there is then saved to `localStorage`. A file opened in DeScribe's own tab can read its unticked
+  keys.
 - **Where:** [secrets.ts:73](../src/storage/secrets.ts#L73) (`loadKey`), and everything the HTML file keeps in
   `localStorage` and IndexedDB. The desktop app isn't affected.
 - **What:** Chromium gives every page opened from `file://` in a browser profile the same storage. D3 accepts this for
@@ -93,7 +110,8 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 - **Impact:** a user who opens a hostile HTML file, such as an attachment, can lose their remembered keys and the last
   transcript, and also their unticked keys if DeScribe is open in a tab that is then reloaded. With a planted ElevenLabs
   key, later recordings would be uploaded to the attacker's account.
-- **Not tested:** whether another local file can also use the saved handle to the project folder.
+- **Not tested** in the audit: whether another local file can also use the saved handle to the project folder. It can: see
+  above.
 - **Suggested fix:** the app can't separate itself from other local files, so:
   1. recommend the desktop app for sensitive interviews;
   2. say in PRIVACY.md, the user guide and D3 that transcripts can be read, and that keys can be replaced;
@@ -174,6 +192,17 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 
 ### SEC-4 — The window's navigation isn't restricted (Low)
 
+- **Fixed (25 December 2026):** as suggested below, in [own_page.rs](../src-tauri/src/own_page.rs) and `lib.rs`:
+  - the window refuses every page but the app's own: `http://tauri.localhost`, or the dev server under `tauri dev` only.
+    Other debug builds have the page inside, so they don't allow the dev server;
+  - file-system access is allowed only while the app's own page is showing. Any other page would get WebView2's prompt.
+
+  Tested in a debug exe, against a local web server: a script's navigation, a link without `target="_blank"` and a `blob:`
+  page were all refused, where an exe from before the fix followed them. Reloading, saving a file and access without a prompt
+  still work. Refusing file-system access to another page was tested only in the address check's unit tests, since no
+  such page can be shown any more.
+- **What remains:** WebView2 still sent the first request to the refused address, though its page never showed. So this
+  keeps other sites out of the window, but isn't a block on network requests.
 - **Where:** [lib.rs:180](../src-tauri/src/lib.rs#L180).
 - **What:** the window has no `on_navigation` handler, and `on_permission_request` allows file-system access without
   looking at which page asks.
@@ -186,6 +215,10 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 
 ### SEC-5 — Rust crates with known advisories (Low)
 
+- **Fixed (26 December 2026):** `serde_json` is now 1.0.157, `url` 2.5.9 and `cookie` 0.18.4, with `form_urlencoded` 1.2.3,
+  which came with `url`. The notices are regenerated and `npm run desktop:test` passes. Checked against OSV again, none of
+  the five advisories in the table is left. The six other crates below are still reported.
+- **Not done:** `cargo audit` before each release.
 - **Where:** `src-tauri/Cargo.lock`.
 
   | Crate | Advisory | Fixed in | In DeScribe |
@@ -211,6 +244,14 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
 
 ### SEC-7 — The HTML file's policy allows any inline script (Low)
 
+- **Fixed (26 December 2026):** as suggested below. The build puts the inlined script's SHA-256 hash in `script-src`
+  ([vite.config.ts](../vite.config.ts)), `verify:single-file` fails if `script-src` is anything but that hash, and T1 is
+  corrected. An end-to-end test checks that an added inline script and an inline event handler don't run.
+
+  Tested over `file://` in Edge 159, Chrome 159 and Chromium 156: DeScribe opens on Home, and both are blocked.
+- **What remains:** styles still need `'unsafe-inline'`. Pasting HTML that has an event handler into a summary can log a
+  blocked handler in the console of older browsers (seen in Chromium 156, not in Edge or Chrome 159). It never ran, before
+  the fix either.
 - **Where:** [vite.config.ts:21](../vite.config.ts#L21).
 - **What:** with `script-src 'unsafe-inline'`, the policy wouldn't stop a script that got into the page. No way to inject
   one was found: model text and pasted text never become HTML in the page. The desktop app uses `script-src 'self'`.

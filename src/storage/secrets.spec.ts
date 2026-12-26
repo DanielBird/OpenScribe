@@ -93,6 +93,16 @@ describe('storage/secrets', () => {
       expect(isRemembered('claude')).toBe(false);
     });
 
+    it('a key kept for this tab hides the remembered ones until a new tab', () => {
+      saveKey('gemini', 'test-key-g', true);
+      fill();
+      saveKey('claude', 'test-key', true);
+      expect(loadKey('gemini')).toBe('');
+      expect(remembersKeys()).toBe(false);
+      sessionStorage.clear(); // a new tab
+      expect(loadKey('gemini')).toBe('test-key-g');
+    });
+
     it('an edited key doesn’t leave the old one to come back', () => {
       saveKey('claude', 'test-key-old', true);
       fill();
@@ -127,10 +137,20 @@ describe('storage/secrets', () => {
     expect(loadKey('elevenlabs')).toBe('test-key');
   });
 
-  it('prefers localStorage over sessionStorage when loading', () => {
-    localStorage.setItem('describe.v1.key.elevenlabs', '"from-local"');
-    sessionStorage.setItem('describe.v1.key.elevenlabs', '"from-session"');
-    expect(loadKey('elevenlabs')).toBe('from-local');
+  // Another HTML file opened from disk can write to localStorage, but not to this tab's sessionStorage (audit SEC-1).
+  it('a tab with a key of its own reads none from localStorage, for any provider', () => {
+    saveKey('claude', 'test-key', false);
+    localStorage.setItem('describe.v1.key.claude', '"planted"');
+    localStorage.setItem('describe.v1.key.elevenlabs', '"planted"');
+    expect(loadKey('claude')).toBe('test-key');
+    expect(loadKey('elevenlabs')).toBe('');
+    expect(remembersKeys()).toBe(false);
+  });
+
+  it('a tab without one, such as a new tab, reads the remembered keys', () => {
+    localStorage.setItem('describe.v1.key.claude', '"test-key"');
+    expect(loadKey('claude')).toBe('test-key');
+    expect(remembersKeys()).toBe(true);
   });
 
   it('ignores stored values that are not strings', () => {
@@ -148,9 +168,9 @@ describe('storage/secrets', () => {
     expect(session('claude')).toBeNull();
   });
 
-  it('keeps providers separate', () => {
-    saveKey('elevenlabs', 'eleven', true);
-    saveKey('claude', 'claude', false);
+  it.each([true, false])('keeps providers separate (remember %s)', (remember) => {
+    saveKey('elevenlabs', 'eleven', remember);
+    saveKey('claude', 'claude', remember);
     forgetKey('gemini');
     expect(loadKey('elevenlabs')).toBe('eleven');
     expect(loadKey('claude')).toBe('claude');

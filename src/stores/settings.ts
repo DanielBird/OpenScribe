@@ -377,10 +377,12 @@ export const useSettingsStore = defineStore('settings', () => {
     gemini: geminiKey,
     foundry: foundryKey,
   };
-  // One setting for all keys. On if any key is already remembered; the rest then join it, so every
-  // stored key is in the same place. In the desktop app it comes on (D67).
+  // One setting for all keys. In the desktop app it comes on, and at the start every key joins it (D67). The HTML file moves
+  // none until the user changes the box: another local file may have put a key in localStorage (security audit SEC-1).
   const rememberKeys = ref(secrets.remembersKeys());
-  for (const p of KEY_PROVIDERS) secrets.saveKey(p, keyRefs[p].value, rememberKeys.value);
+  if (__DESKTOP__) {
+    for (const p of KEY_PROVIDERS) secrets.saveKey(p, keyRefs[p].value, rememberKeys.value);
+  }
   const keyChecks = ref(perProvider<KeyCheckState>(() => ({ status: 'idle', result: null })));
   const checkControllers: Partial<Record<KeyProvider, AbortController>> = {};
 

@@ -121,6 +121,7 @@ describe('SettingsView', () => {
       expect(wrapper!.findAll('input[type="checkbox"]')).toHaveLength(1);
       const help = wrapper!.get(`#${rememberBox().attributes('aria-describedby')}`);
       expect(help.text()).toContain('Leave unticked on shared computers.');
+      expect(help.text()).toContain('can read or replace them');
     });
 
     it('moves every key to localStorage when ticked, and back when unticked', async () => {
@@ -281,7 +282,7 @@ describe('SettingsView', () => {
         'The transcripts you add to a project, and its brief, summaries and chats. Everyone who can open the folder can read them.',
       );
       expect(text.replace(/\s+/g, ' ')).toContain(
-        "Your API keys (when remember keys is selected), glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage.",
+        "Your API keys (when remember keys is selected), glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop app.",
       );
     });
 
