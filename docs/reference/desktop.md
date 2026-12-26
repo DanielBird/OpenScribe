@@ -70,7 +70,10 @@ public half. Trust that one once, as administrator: `winapp cert install devcert
 - **The password** is random, not `winapp`'s publicly known default. It is in `~\.describe-dev\`, encrypted by Windows
   for this user on this PC, so a copy of the repository folder can't sign anything.
 - **The key is only in the file.** `winapp cert generate` also leaves the certificate, with an exportable key, in the
-  user's **Personal** store. The script removes it. Trusting the `.cer` puts no key in the computer's store either.
+  user's **Personal** store, and `winapp sign` leaves the key in the user's Windows key store
+  (`%APPDATA%\Microsoft\Crypto\Keys`), a copy each time, which no certificate store shows. The script removes both. After
+  a `winapp sign` or `winapp pack --cert` run by hand, the next `--sign` removes that certificate's copies. Trusting the
+  `.cer` puts no key in the computer's store either.
 - **`--sign` stops before the build** if `devcert.pfx` has no saved password (made before 25 December 2026, or on another
   PC) or is for another Publisher, and says to delete it. The next `--sign` makes a new one, to trust once more. Remove
   the old one from **Trusted People** (`certlm.msc`) and **Personal** (`certmgr.msc`).

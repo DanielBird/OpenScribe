@@ -175,14 +175,20 @@ SEC-2 was the one to fix first: the change is small, and one file in a shared fo
   - the password is random, kept in `~\.describe-dev\`, and encrypted by Windows for this user on this PC;
   - the copy that `winapp cert generate` leaves in **Personal**, with an exportable key, is removed. The audit hadn't
     said where those copies came from;
+  - the copy of the key that `winapp sign` leaves in the user's Windows key store (`%APPDATA%\Microsoft\Crypto\Keys`)
+    each time is removed too (added on 26 December 2026: the first fix missed it, and that copy signs without the
+    password);
   - only the public half, `devcert.cer`, is trusted, so no key goes into the computer's store;
   - a `devcert.pfx` with no saved password, such as the old one, is refused before the build.
 
-  Tested with a small package and a throwaway certificate. Not tested: a full `desktop:pack -- --sign` with a new
-  certificate, and trusting the `.cer`, which needs an administrator.
+  Tested with a small package and throwaway certificates. A full `desktop:pack -- --sign` made a signed package on 26
+  December 2026, before the key store fix. Not tested: a full one since, and trusting the `.cer`, which needs an
+  administrator.
 - **On the maintainer's PC:** the old `devcert.pfx` was deleted on 25 December 2026, and the three certificates were removed
-  from **Personal** and **Trusted People**. None is left in any certificate store. The third, `CN=DanielBird`, matches this project's first development certificate:
-  the log in [reference/desktop.md](reference/desktop.md#verification-log) names it on 31 October 2026.
+  from **Personal** and **Trusted People**. None is left in any certificate store. Four copies of the old
+  file's key (certificate `739DF8E0…`) and one of the new certificate's were still in the Windows key store, and were
+  deleted on 26 December. The third certificate, `CN=DanielBird`, matches this project's first
+  development certificate: the log in [reference/desktop.md](reference/desktop.md#verification-log) names it on 31 October 2026.
 - **Where:** [pack-desktop.mjs:229](../scripts/pack-desktop.mjs#L229), for `npm run desktop:pack -- --sign`.
 - **What:** the script makes `devcert.pfx` without giving a password, so `winapp` uses its default, `password`, which its
   own help calls publicly known. [reference/desktop.md](reference/desktop.md) says so too, and calls the file "for
