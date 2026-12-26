@@ -52,15 +52,44 @@ test('the top row names the current page, and the whole path while the pointer i
   await openApp(page);
   await pointAway(page);
   await unfolded(place(page, 'Setup'));
-  for (const name of ['Home', 'Glossary', 'Output']) await folded(place(page, name));
+  for (const name of ['Home', 'Glossary', 'Output', 'Analyse']) await folded(place(page, name));
 
   await pointAtRow(page);
-  for (const name of ['Home', 'Setup', 'Glossary', 'Output']) await unfolded(place(page, name));
+  for (const name of ['Home', 'Setup', 'Glossary', 'Output', 'Analyse'])
+    await unfolded(place(page, name));
 
   await pointAway(page);
-  for (const name of ['Home', 'Glossary', 'Output']) await folded(place(page, name));
+  for (const name of ['Home', 'Glossary', 'Output', 'Analyse']) await folded(place(page, name));
   await unfolded(place(page, 'Setup'));
 });
+
+test('Analyse in the path goes there from a step, and Back returns to it', async ({ page }) => {
+  await openApp(page);
+  await clickInHeader(page, 'Glossary');
+  await clickInHeader(page, 'Analyse');
+  await expect(page.getByRole('heading', { level: 1, name: 'Analyse' })).toBeFocused();
+  await pointAway(page);
+  await folded(place(page, 'Glossary'));
+  await unfolded(place(page, 'Analyse'));
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
+});
+
+for (const width of [1280, 689, 688, 593, 592, 375]) {
+  test(`the open path stays on one line at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await openApp(page);
+    await pointAtRow(page);
+    await unfolded(place(page, 'Analyse'));
+    const tops = () =>
+      page
+        .getByRole('banner')
+        .locator('button.step')
+        .evaluateAll((els) => new Set(els.map((el) => el.getBoundingClientRect().top)).size);
+    await expect.poll(tops).toBe(1);
+  });
+}
 
 test('the path unfolds from the left and folds from the right', async ({ page }) => {
   await openApp(page);
@@ -97,7 +126,7 @@ test('the keyboard opens the path while it is in it', async ({ page }) => {
 
   await page.getByRole('heading', { level: 1, name: 'Setup' }).focus();
   await page.keyboard.press('Shift+Tab');
-  await expect(page.getByRole('button', { name: 'Glossary', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Analyse', exact: true })).toBeFocused();
   await unfolded(place(page, 'Home'));
 
   await page.keyboard.press('Tab');
@@ -154,6 +183,37 @@ test('opening Transcribe or Analyse from Home shows its page where it rests', as
   }
 });
 
+// The project's controls are at the end of the row, or on their own line where the open path leaves them no room.
+for (const width of [1280, 1153, 1152, 900, 700, 500, 375]) {
+  test(`opening the path in a project moves nothing below it (${width}px wide)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await useProjectFolder(page, { Study: projectFiles([germanSession(1)]) });
+    await openHome(page);
+    await enterProject(page);
+    await page.getByRole('button', { name: 'Open project…' }).click();
+    await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+    await pointAway(page);
+    await folded(place(page, 'Home'));
+    const banner = page.getByRole('banner');
+    await expect(banner.locator('[aria-current]')).toHaveText('Analyse');
+    const boxes = async () => [
+      await banner.boundingBox(),
+      await banner.getByRole('button', { name: 'Brief' }).boundingBox(),
+    ];
+    const closed = await boxes();
+
+    await pointAtRow(page);
+    for (const name of ['Home', 'Setup', 'Glossary', 'Output', 'Analyse'])
+      await unfolded(place(page, name));
+    await expect
+      .poll(() => banner.evaluate((el) => el.getAnimations({ subtree: true }).length))
+      .toBe(0);
+    expect(await boxes()).toEqual(closed);
+  });
+}
+
 test("straight from Home into Analyse, the steps still folding away don't push its name", async ({
   page,
 }) => {
@@ -166,11 +226,11 @@ test("straight from Home into Analyse, the steps still folding away don't push i
   await expect(banner.locator('nav')).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Analyse' }).click();
-  const name = banner.locator('.project-name');
+  const name = banner.locator('[aria-current]');
   await expect(name).toHaveText('Analyse');
   expect(await banner.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
   expect((await name.boundingBox())?.x).toBe((await banner.boundingBox())?.x);
-  await expect(banner.locator('nav')).toHaveCount(0);
+  await expect(banner.locator('nav')).toHaveCount(1);
 });
 
 test('the row keeps its height while the steps come and go', async ({ page }) => {

@@ -15,7 +15,7 @@ import SpeechPackSectionImpl from '../components/SpeechPackSection.vue';
 import StepFooter from '../components/StepFooter.vue';
 import { useConfirm } from '../composables/useConfirm';
 
-// Opened from the footer, from any mode: the API keys, saved data, and what is sent where (D27).
+// Opened from Home, or from any other page's footer: the API keys, saved data, and what is sent where (D27).
 const settings = useSettingsStore();
 const savedData = useSavedDataStore();
 const transcript = useTranscriptStore();

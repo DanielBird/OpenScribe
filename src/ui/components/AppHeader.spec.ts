@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import { useNavStore } from '../../stores/nav';
+import { useProjectStore } from '../../stores/project';
 import AppHeader from './AppHeader.vue';
 
 describe('AppHeader', () => {
@@ -49,12 +50,44 @@ describe('AppHeader', () => {
       { text: 'Glossary', at: '4', fold: true },
       { text: '/', at: '5', fold: true },
       { text: 'Output', at: '6', fold: true },
+      { text: '/', at: '7', fold: true },
+      { text: 'Analyse', at: '8', fold: true },
     ]);
-    expect(lastPlace()).toBe('6');
+    expect(lastPlace()).toBe('8');
 
     nav.goTo('glossary');
     await nextTick();
     expect(places().filter((p) => !p.fold)).toEqual([{ text: 'Glossary', at: '4', fold: false }]);
+  });
+
+  it('in Transcribe, Analyse opens Project mode and is not one of the steps', async () => {
+    const nav = useNavStore();
+    nav.enter('transcribe');
+    wrapper = mount(AppHeader);
+    expect(wrapper.get('nav').text()).not.toContain('Analyse');
+
+    await wrapper.get('.analyse button').trigger('click');
+    expect(nav.mode).toBe('project');
+  });
+
+  it('in Analyse, shows the same path with only Analyse unfolded, whatever the project is called', () => {
+    useProjectStore().$patch({ status: 'ready' });
+    useNavStore().enter('project');
+    wrapper = mount(AppHeader);
+    expect(places().map((p) => p.text)).toEqual([
+      'Home',
+      '/',
+      'Setup',
+      '/',
+      'Glossary',
+      '/',
+      'Output',
+      '/',
+      'Analyse',
+    ]);
+    expect(places().filter((p) => !p.fold)).toEqual([{ text: 'Analyse', at: '8', fold: false }]);
+    expect(wrapper.findAll('[aria-current]').map((el) => el.text())).toEqual(['Analyse']);
+    expect(lastPlace()).toBe('8');
   });
 
   it('in Settings, folds Home and its separator, leaving Settings', () => {

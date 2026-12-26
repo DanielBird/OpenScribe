@@ -479,9 +479,9 @@ export const mockGemini = (page: Page, answer: LlmAnswer = englishFor) =>
     answer,
   );
 
-/** Opens Settings from the footer and waits for it. */
+/** Opens Settings, from Home's button or another page's footer, and waits for it. */
 export async function openSettings(page: Page): Promise<void> {
-  await page.getByRole('contentinfo').getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
 }
 

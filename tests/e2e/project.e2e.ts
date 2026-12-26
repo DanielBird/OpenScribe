@@ -82,7 +82,6 @@ test("New project creates the project file and opens the Brief; a folder that is
   await dialog.getByRole('textbox', { name: 'Respondent details' }).fill('Age\nCountry');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('banner')).toContainText('Hearing at home 2026');
   expect(JSON.parse(folder.files(ROOT)[PROJECT_FILE]!)).toMatchObject({
     name: 'Hearing at home 2026',
     brief: {

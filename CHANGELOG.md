@@ -21,6 +21,9 @@ All notable changes to DeScribe are recorded here. The format follows
   comes back when the transcript or the brief is edited again.
 - **Find and replace in a summary:** in Analyse, the search button beside **Edit** replaces a name or word throughout a
   session's summary, as on Output. Quotes and research questions keep their wording.
+- **Go straight between Transcribe and Analyse:** the path at the top is now the same in both, from **Home** through
+  **Setup**, **Glossary** and **Output** to **Analyse**. In a project it says **Analyse** instead of the project's name,
+  which is on Home and in the **Brief**.
 
 ### Changed
 
@@ -32,6 +35,9 @@ All notable changes to DeScribe are recorded here. The format follows
   - Pasted text keeps its bold, italic and lists.
   - Summaries are saved as before. An older version of DeScribe shows a line break as a space, and bold italic text with a
     stray asterisk.
+- **Settings is easier to find on Home:** it's a button under **Transcribe** and **Analyse**. On the other pages it's still the
+  link at the bottom.
+- **Home's buttons slide into place** one after another when it opens, unless animations are turned off in Windows.
 - The steps at the top of Output no longer move up slightly when you start to scroll.
 - **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under
   the name (duration, language and so on) are there when you scroll back up.

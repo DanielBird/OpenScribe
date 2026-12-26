@@ -164,7 +164,7 @@ onMounted(() => {
 
 <template>
   <section ref="root" class="view" aria-labelledby="project-title">
-    <!-- The top row shows the project's name; this heading names the view and takes focus on a mode change. -->
+    <!-- The top row shows the title; this heading names the view and takes focus on a mode change. -->
     <h1 id="project-title" class="visually-hidden" tabindex="-1">Analyse</h1>
     <p class="visually-hidden" role="status">{{ announcement }}</p>
 

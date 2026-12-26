@@ -15,12 +15,14 @@ const LABELS: Record<Step, string> = {
 /** How long the row takes to swap one page's name for the next. */
 const SWAP_MS = 260;
 
-/** The page the row names: Home, a Transcribe step, the project or Settings. */
+/** The page the row names: Home, a Transcribe step, Analyse or Settings. */
 const page = computed(() => (nav.mode === 'transcribe' ? nav.step : nav.mode));
-/** The path's last place: Home is 0 and its separator 1, then the page (2), or the steps and their separators. */
+/** Transcribe's steps and Analyse share one path; Home and Settings show only their own name. */
+const inPath = computed(() => nav.mode === 'transcribe' || nav.mode === 'project');
+/** The path's last place: Home is 0 and its separator 1, then Settings (2), or the steps, Analyse and their separators. */
 const last = computed(() => {
   if (nav.mode === 'home') return 0;
-  return nav.mode === 'transcribe' ? 2 * STEPS.length : 2;
+  return inPath.value ? 2 * STEPS.length + 2 : 2;
 });
 
 const headerEl = useTemplateRef<HTMLElement>('header');
@@ -58,7 +60,7 @@ function leaving(el: Element): void {
 
 <template>
   <!-- The top row, on every page. It names the current page; with the pointer over it (or the keyboard in it), it
-       unfolds to the whole path: Home, then Transcribe's steps, the project's name or Settings (DECISIONS.md D32).
+       unfolds to the whole path: Home, then Transcribe's steps and Analyse, or Settings (DECISIONS.md D32, D90).
        The project's controls sit at the end once it's open. -->
   <header
     ref="header"
@@ -78,17 +80,17 @@ function leaving(el: Element): void {
       </span>
     </Transition>
     <Transition name="swap" :css="!instant" @before-leave="leaving">
-      <nav v-if="nav.mode === 'transcribe'" aria-label="Steps">
+      <nav v-if="inPath" aria-label="Steps">
         <ol>
           <li v-for="(s, i) in STEPS" :key="s">
             <span v-if="i > 0" class="slot fold" :style="{ '--at': 2 * i + 1 }" aria-hidden="true">
               <span class="separator">/</span>
             </span>
-            <span class="slot" :class="{ fold: nav.step !== s }" :style="{ '--at': 2 * i + 2 }">
+            <span class="slot" :class="{ fold: page !== s }" :style="{ '--at': 2 * i + 2 }">
               <button
                 type="button"
                 class="step"
-                :aria-current="nav.step === s ? 'step' : undefined"
+                :aria-current="page === s ? 'step' : undefined"
                 :disabled="!nav.canEnter(s)"
                 @click="nav.goTo(s)"
               >
@@ -98,15 +100,27 @@ function leaving(el: Element): void {
           </li>
         </ol>
       </nav>
-      <span
-        v-else-if="nav.mode === 'project'"
-        class="step current project-name"
-        aria-current="page"
-      >
-        {{ project.projectName ?? 'Analyse' }}
-      </span>
       <span v-else-if="nav.mode === 'settings'" class="step current" aria-current="page">
         Settings
+      </span>
+    </Transition>
+    <!-- After the steps, but outside their list, as it isn't one of them. -->
+    <Transition name="swap" :css="!instant" @before-leave="leaving">
+      <span v-if="inPath" class="analyse">
+        <span class="slot fold" :style="{ '--at': last - 1 }" aria-hidden="true">
+          <span class="separator">/</span>
+        </span>
+        <span class="slot" :class="{ fold: page !== 'project' }" :style="{ '--at': last }">
+          <button
+            type="button"
+            class="step"
+            :class="{ current: page === 'project' }"
+            :aria-current="page === 'project' ? 'page' : undefined"
+            @click="nav.enter('project')"
+          >
+            Analyse
+          </button>
+        </span>
       </span>
     </Transition>
     <ProjectHeader
@@ -258,16 +272,21 @@ ol {
   translate: var(--fold-shift) 0;
 }
 
-/* A long project name wraps rather than pushing the controls off the row. */
-.project-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* The controls sit at the end of the row, and wrap under the name in a narrow window. */
+/* The controls sit at the end of the row. */
 .project-controls {
   margin-left: auto;
   padding-left: var(--space-5);
+}
+
+/* Where the open path (634px) and the controls (up to about 415px, by the model's name) might not fit on one line, the
+   controls always have their own, so opening the path doesn't move them or the page. */
+@media (max-width: 72rem) {
+  .project-controls {
+    flex: 0 0 100%;
+    /* Brief's text, inside its padding and border, lines up with the path. */
+    margin-left: calc(-1 * (var(--space-1) + 1px));
+    padding-left: 0;
+  }
 }
 
 ol {
@@ -276,7 +295,8 @@ ol {
   list-style: none;
 }
 
-li {
+li,
+.analyse {
   display: flex;
   align-items: baseline;
 }
@@ -319,11 +339,18 @@ button.step {
   cursor: not-allowed;
 }
 
-/* Keep the row on one line in narrow windows: at 375px it needs 388px at the lg size, against 343px
-   (chosen by the maintainer in Phase 11). */
-@media (max-width: 30rem) {
+/* Keep Transcribe's whole path on one line in narrow windows, scrollbar included: it needs 634px at full size, 539px with
+   the separators closer, and 327px with the smaller text, against 343px in a 375px window. --top-row-bottom (tokens.css)
+   changes at the second width too. */
+@media (max-width: 43rem) {
   .separator {
     padding-inline: var(--space-3);
+  }
+}
+
+@media (max-width: 37rem) {
+  .separator {
+    padding-inline: var(--space-1);
   }
 
   .step,

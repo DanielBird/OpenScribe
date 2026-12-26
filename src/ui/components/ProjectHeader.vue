@@ -3,7 +3,7 @@ import { useId } from 'vue';
 import { useProjectUi } from '../composables/useProjectUi';
 import ProjectModelSelect from './ProjectModelSelect.vue';
 
-// The Project row's controls, beside "Home / <project name>": the brief, Change, which shows the chooser to open or
+// The Project row's controls, at the end of the top row: the brief, Change, which shows the chooser to open or
 // create another project, and the project model (saved on this computer, DECISIONS.md D23; Claude or Gemini, D26).
 const ui = useProjectUi();
 const id = useId();

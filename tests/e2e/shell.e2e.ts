@@ -60,7 +60,9 @@ test('opens on Home; Transcribe returns to the step left, and Home leads back', 
   await clickInHeader(page, 'Home');
   await project.click();
   await expect(heading('Analyse')).toBeFocused();
-  await expect(page.getByRole('banner')).toHaveText(/^\s*Home\s*\/\s*Analyse\s*$/);
+  await expect(page.getByRole('banner')).toHaveText(
+    /^\s*Home\s*\/\s*Setup\s*\/\s*Glossary\s*\/\s*Output\s*\/\s*Analyse\s*$/,
+  );
   await expect(page.getByText('A project can be a local or shared folder.')).toBeVisible();
   await clickInHeader(page, 'Home');
   await expect(heading('Home')).toBeFocused();
@@ -126,4 +128,34 @@ test('the CSP blocks requests to hosts outside the allow-list', async ({ page, c
   await expect.poll(() => consoleErrors.some(isCspViolation)).toBe(true);
   const unexpected = consoleErrors.filter((e) => !isCspViolation(e));
   consoleErrors.splice(0, consoleErrors.length, ...unexpected);
+});
+
+test('Home brings in Transcribe, Analyse and Settings in turn, and not with reduced motion', async ({
+  page,
+}) => {
+  await openHome(page);
+  // Each button's entrance: its name and when it starts. Read from the styles, so it doesn't depend on the moment.
+  const entrances = () =>
+    page
+      .getByRole('main')
+      .getByRole('button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { animationName, animationDelay } = getComputedStyle(button);
+          return {
+            name: button.textContent.trim(),
+            moves: animationName !== 'none',
+            delay: parseFloat(animationDelay),
+          };
+        }),
+      );
+  const shown = await entrances();
+  expect(shown.map((e) => e.name)).toEqual(['Transcribe', 'Analyse', 'Settings']);
+  expect(shown.every((e) => e.moves)).toBe(true);
+  expect(shown[0]!.delay).toBe(0);
+  expect(shown[1]!.delay).toBeGreaterThan(shown[0]!.delay);
+  expect(shown[2]!.delay).toBeGreaterThan(shown[1]!.delay);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await entrances()).some((e) => e.moves)).toBe(false);
 });

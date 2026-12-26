@@ -527,7 +527,7 @@ summarise them.
 
 ### D32 — The top row names the current page, and unfolds to the path (2026-10-29)
 - **Decision** (maintainer): the top row shows only the current page's name (a Transcribe step, the project, Settings,
-  or Home). While the pointer is over the row (not over Analyse's **Brief**, **Change** and model controls), or the
+  or Home; Analyse is no longer named after its project, D90). While the pointer is over the row (not over Analyse's **Brief**, **Change** and model controls), or the
   keyboard is in it, the whole path unfolds one place at a time from the left; it folds back from the right when the
   pointer leaves. A page change while it's closed swaps the name: the old one folds away as the new one slides in.
   Opening Transcribe or Analyse from Home doesn't: the page's name is simply there, where it rests (maintainer,
@@ -1870,3 +1870,22 @@ summarise them.
 - **Consequences:**
   - `useOpenQuote` measures `SearchHit`'s `.snippet`, `.before`, `.after` and `.quote-text`, so these change together.
   - Anything that replaces the results calls its `close()`, since a hit found again keeps its element, height included.
+
+### D90 — Transcribe and Analyse share one path in the top row (2026-12-26)
+- **Decision** (maintainer): on the Transcribe steps and in Analyse, the unfolded top row (D32) is the same path: Home,
+  Setup, Glossary, Output, **Analyse**. So the user goes between them without passing Home. The row always calls the page
+  Analyse, where D32 had it name the project.
+- **Consequences:**
+  - Analyse is outside the **Steps** navigation, since it isn't a step. The browser's Back returns to the page left.
+  - The open project's name is no longer on Analyse itself. Home's **Analyse** tile and the **Brief** show it, and screen
+    readers still hear it when the project opens.
+  - The path is longer, so to stay on one line its separators move closer below 43rem, and its text is smaller below 37rem
+    (was 30rem). `--top-row-bottom` changes at 37rem too.
+  - Up to 72rem, **Brief**, **Change** and the model have their own line under the path, so opening it moves nothing.
+
+### D91 — Settings is a button on Home (2026-12-26)
+- **Decision** (maintainer): Home opens Settings from a slim bar under the **Transcribe** and **Analyse** tiles, where D27
+  had only the footer's link. The other pages keep that link; Home has no footer, so it names Settings once (D13).
+- **Why:** the small link was easy to miss, and Settings holds the keys a new user needs first.
+- **Consequence:** the bar ranks below the tiles: smaller text, less height, and a pale blue on hover where they fill with
+  the accent.

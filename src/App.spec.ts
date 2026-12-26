@@ -23,14 +23,31 @@ describe('App shell', () => {
 
   const buttonNamed = (name: string) => wrapper!.findAll('button').find((b) => b.text() === name)!;
 
-  it('opens on Home, titled Home, with no steps, and with Settings in the footer', () => {
+  it('opens on Home, titled Home, with no steps, and with Settings under the tiles', () => {
     wrapper = mount(App);
     expect(wrapper.find('h1').text()).toBe('Home');
     expect(wrapper.find('nav').exists()).toBe(false);
     expect(wrapper.get('header').text()).toBe('Home');
     expect(wrapper.get('header [aria-current="page"]').text()).toBe('Home');
     expect(wrapper.find('header button').exists()).toBe(false);
-    expect(wrapper.get('footer').text()).toBe('Settings');
+    expect(wrapper.findAll('main button').map((b) => b.text())).toEqual([
+      'Transcribe',
+      'Analyse',
+      'Settings',
+    ]);
+    expect(wrapper.find('footer').exists()).toBe(false);
+  });
+
+  it('opens Settings from Home, and Back returns to Home', async () => {
+    wrapper = mount(App, { attachTo: document.body });
+    await buttonNamed('Settings').trigger('click');
+    await flushPromises();
+    expect(useNavStore().mode).toBe('settings');
+    expect(document.activeElement?.textContent).toBe('Settings');
+
+    await buttonNamed('Back').trigger('click');
+    await flushPromises();
+    expect(useNavStore().mode).toBe('home');
   });
 
   it('Transcribe shows the steps and Home returns to Home, moving focus each time', async () => {
@@ -53,7 +70,7 @@ describe('App shell', () => {
     expect(document.activeElement?.textContent).toBe('Home');
   });
 
-  it('Project shows Home / Project and its first state', async () => {
+  it('Project shows the same path as the steps, and its first state', async () => {
     wrapper = mount(App, { attachTo: document.body });
     await buttonNamed('Analyse').trigger('click');
     await flushPromises();
@@ -62,8 +79,8 @@ describe('App shell', () => {
         .get('header')
         .findAll('button, .separator, [aria-current]')
         .map((el) => el.text()),
-    ).toEqual(['Home', '/', 'Analyse']);
-    expect(wrapper.find('nav[aria-label="Steps"]').exists()).toBe(false);
+    ).toEqual(['Home', '/', 'Setup', '/', 'Glossary', '/', 'Output', '/', 'Analyse']);
+    expect(wrapper.findAll('header [aria-current]')).toHaveLength(1);
     expect(wrapper.get('header [aria-current="page"]').text()).toBe('Analyse');
     expect(document.activeElement?.textContent).toBe('Analyse');
     // happy-dom has no File System Access, so Project mode says which browsers can open projects.

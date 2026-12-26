@@ -72,7 +72,7 @@
 }
 
 /* The top row's text is smaller here (AppHeader). */
-@media (max-width: 30rem) {
+@media (max-width: 37rem) {
   :root {
     --top-row-bottom: calc(var(--space-5) + 1.75rem);
   }

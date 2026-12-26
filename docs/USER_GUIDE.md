@@ -23,7 +23,7 @@ Use Edge or Chrome. Firefox isn't supported.
 
 ### ElevenLabs (required, unless the Windows app transcribes another way)
 
-Your keys are on **Settings**: the link at the bottom of every page.
+Your keys are on **Settings**: the button on Home, or the link at the bottom of every other page.
 
 1. Sign in at [elevenlabs.io](https://elevenlabs.io) and open **API keys**. The link is on Settings.
 2. Create a key and **restrict it to Speech-to-Text**. A restricted key can't be used for anything else if it leaks.
@@ -318,7 +318,7 @@ A project is a folder with every session's transcript and summary in it. It can 
 example in OneDrive) that the whole team can use. In Analyse mode you can see all the sessions, read their summaries
 and search them together.
 
-**Open or create a project.** On Home, click **Analyse**.
+**Open or create a project.** On Home, or at the end of the path at the top of Transcribe, click **Analyse**.
 - **Open project…**: choose the project folder, the one with `describe-project.json` in it.
 - **New project…**: choose an empty folder. To share the project, put the folder in your OneDrive (or a SharePoint
   library you sync). DeScribe writes `describe-project.json` there and opens the **Brief**.

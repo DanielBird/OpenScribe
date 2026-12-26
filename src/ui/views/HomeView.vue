@@ -58,6 +58,22 @@ const running = computed(() => {
         </svg>
         <span v-if="project.projectName" class="mode-status">{{ project.projectName }}</span>
       </button>
+      <button type="button" class="settings" @click="nav.openSettings()">
+        <span>Settings</span>
+        <svg
+          class="mode-arrow"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M7 17 17 7M8 7h9v9" />
+        </svg>
+      </button>
     </div>
   </section>
 </template>
@@ -73,6 +89,26 @@ const running = computed(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+}
+
+/* The buttons fade in and rise into place one after another, each time Home is shown. They can be clicked throughout. */
+.modes > button {
+  animation: arrive 450ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.modes > :nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.modes > :nth-child(3) {
+  animation-delay: 240ms;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 1.25rem;
+  }
 }
 
 /* A tile with no outline: the mode's name and an arrow at the top, what the mode is doing at the bottom.
@@ -163,6 +199,40 @@ const running = computed(() => {
   background: var(--color-on-accent);
 }
 
+/* Settings: a slim bar under both tiles, in their tint. It ranks below them, so its hover is a pale blue, not the
+   accent fill (DECISIONS.md D91). */
+.settings {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 4%, var(--color-surface));
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settings:is(:hover, :active) {
+  background: var(--color-button-hover);
+  color: var(--color-accent);
+}
+
+.settings:is(:hover, :active) .mode-arrow {
+  color: var(--color-accent);
+  transform: translate(0.125rem, -0.125rem);
+}
+
 @keyframes pulse {
   50% {
     opacity: 0.35;
@@ -181,10 +251,12 @@ const running = computed(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .mode,
-  .mode-arrow {
+  .mode-arrow,
+  .settings {
     transition: none;
   }
 
+  .modes > button,
   .mode-status.busy::before {
     animation: none;
   }

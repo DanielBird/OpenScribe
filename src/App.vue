@@ -48,8 +48,8 @@ watch(view, async () => {
       <UnsavedSummaryNotice />
       <component :is="views[view]" />
     </main>
-    <!-- Not on Settings itself: the top row already names it. -->
-    <footer v-if="nav.mode !== 'settings'" class="app-footer">
+    <!-- Not on Home, which has its own Settings button, nor on Settings itself: the top row already names it. -->
+    <footer v-if="nav.mode !== 'home' && nav.mode !== 'settings'" class="app-footer">
       <button type="button" class="link-button" @click="nav.openSettings()">Settings</button>
     </footer>
   </div>

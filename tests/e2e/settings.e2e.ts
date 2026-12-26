@@ -31,8 +31,7 @@ const CORS = {
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 
-const settingsLink = (page: Page) =>
-  page.getByRole('contentinfo').getByRole('button', { name: 'Settings' });
+const settingsLink = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
 const keyInput = (page: Page) => page.getByLabel('ElevenLabs API key');
 /** One key's field on Settings: its input, Show key, Verify key and the check's result. */
 const field = (page: Page, label: string) =>
@@ -41,8 +40,13 @@ const rememberBox = (page: Page) =>
   page.getByRole('checkbox', { name: 'Remember keys on this computer' });
 const backButton = (page: Page) => page.getByRole('button', { name: 'Back' });
 
-test('Settings opens from the footer and Back returns to where it was opened', async ({ page }) => {
+test('Settings opens from Home and the footer, and Back returns to where it was opened', async ({
+  page,
+}) => {
   await openHome(page);
+  // Home has its own button, so no footer.
+  await expect(settingsLink(page)).toHaveCount(1);
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
   await openSettings(page);
   await expect(settingsLink(page)).toHaveCount(0);
   await expect(page.getByRole('banner')).toContainText('Settings');
