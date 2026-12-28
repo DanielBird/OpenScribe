@@ -25,7 +25,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 ### D3 — API keys: "Remember keys on this computer" opt-in
 - **Decision:** Ticked → the keys are stored in `localStorage`. Unticked → they are stored in `sessionStorage`
   (survives a reload, cleared when the tab closes or goes to another page). One checkbox, at the top of Settings (D27),
-  applies to the ElevenLabs, Claude and Gemini keys together. A key typed in the Translate dialog follows it.
+  applies to the ElevenLabs, Claude, Gemini and Foundry (D70) keys together. A key typed in the Translate dialog follows it.
 - **A tab uses one place** (2026-12-26; security audit SEC-1): if its `sessionStorage` has any key, it reads only that and
   the box starts unticked. Otherwise it reads `localStorage`, and the box starts ticked if a key is there. Starting moves no
   key: only the user's own tick or untick does. Before, a key in `localStorage` won, ticked the box and moved the others
@@ -47,7 +47,9 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
   - use the saved handle to the project folder, without a prompt while DeScribe has access. Reading was tested; writing
     wasn't. Afterwards the browser asks first;
   - plant a key that a tab with no key of its own then uses, such as a new tab. The box is then ticked too;
-  - read or replace unticked keys, if it is opened in DeScribe's own tab.
+  - read or replace unticked keys, if it is opened in DeScribe's own tab;
+  - replace the settings, such as the name of the Foundry resource, so that recordings, text and the Foundry key go to someone
+    else's (accepted on 2026-12-28; D70).
 - **Declined** (2026-12-26): encrypting with a passphrase, a switch for keeping transcripts, unticked keys in memory only, and
   no longer saving the folder's handle, which would lose **Reconnect** and the recent projects.
 - If `localStorage` is full, a ticked key stays in the tab. After a reload that tab shows only the keys kept there; the
@@ -99,8 +101,9 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 A `<meta http-equiv="Content-Security-Policy">` is added by a small Vite plugin with `apply: 'build'` (the dev
 server needs inline modules and HMR websockets). The policy is:
 `default-src 'none'; script-src 'sha256-…'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:;
-font-src data:; connect-src https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com;
-base-uri 'none'; form-action 'none'`.
+font-src data:; connect-src https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com
+https://*.cognitiveservices.azure.com https://*.services.ai.azure.com; base-uri 'none'; form-action 'none'`.
+The last two hosts are for the user's own Microsoft Foundry resource (since 2026-12-28; D70).
 The hash is of the app's own inlined script, worked out at each build, so no other script or inline event handler runs
 (since 2026-12-26; security audit SEC-7. Before that, `script-src` was `'unsafe-inline'`). Changing the script in the built
 file by hand stops the app from starting. Styles still need `'unsafe-inline'`. `'unsafe-eval'` must never be added.
@@ -1499,7 +1502,7 @@ summarise them.
 - **Decision** (maintainer, 2026-12-14): the desktop app can transcribe with Microsoft's MAI-Transcribe-2.5 (Azure
   Speech's fast transcription) and run translation, summaries and the chat on Claude deployed in Foundry, both in one
   Foundry resource whose endpoint and key the user enters. The app converts every recording to mono audio on the
-  computer first. Foundry is one more choice; the HTML file has none.
+  computer first. Foundry is one more choice; the HTML file has none. *Replaced by D70: the HTML file has it too.*
 - **Amended** (maintainer, 2026-12-15): one Claude deployment for each model, Sonnet 5.5 and Opus 5.5, where there was one in
   all. The model menus list **Sonnet 5.5 in Foundry** and **Opus 5.5 in Foundry**, so changing model doesn't take a trip to
   Settings. One without a deployment is greyed out, with no other words.
@@ -1510,9 +1513,9 @@ summarise them.
 - **Consequences:**
   - The desktop CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`, the first
     hosts that aren't fixed. Only a resource name typed by the user reaches them; `verify-single-file.mjs` keeps the
-    web build free of both.
+    web build free of both. *Both builds have them since D70.*
   - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of the desktop build. Its 1.x needs
-    `@anthropic-ai/sdk` 1.x; moving both is a phase of its own.
+    `@anthropic-ai/sdk` 1.x; moving both is a phase of its own. *Of both builds since D70.*
   - Microsoft's catalog lists MAI-Transcribe-2.5 as a **preview** (2026-12-15). Its published length limits disagree,
     and none is given for diarization. The strictest is 2 hours and 250 MB a request (reference/foundry.md).
   - Recordings over 1 hour go in parts (maintainer, 2026-12-15), up to 10 hours in all. MAI numbers the speakers of each
@@ -1526,7 +1529,7 @@ summarise them.
   - A converted copy of the recording sits in the app's folder while a Foundry run lasts.
   - Claude in Foundry has no server-side fallback: a refusal ends as `refused`.
   - Signing in with the Azure CLI (Entra ID) is left for later. `FoundryAuth` is where it goes, and Rust would run
-    `az`; that is why Foundry is in the desktop app only.
+    `az`; that is why Foundry is in the desktop app only. *The HTML file has Foundry since D70, without this.*
   - Live checks FY1–FY8 (reference/foundry.md). Colleagues get Foundry once FY1–FY4 pass.
 
 ### D67 — The desktop app keeps API keys in Windows Credential Manager (2026-12-16; Phase 43)
@@ -1584,6 +1587,26 @@ summarise them.
   - Each name is a button, and only the turn whose list was opened last has a `<select>`: one in every turn doubled the
     time a rename takes on a 3-hour transcript (D17). The buttons add about 70 ms to showing the first matches in
     **Find and replace** there (about 140 ms, over the perf test's 100 ms target); accepted as too rare to matter.
+
+### D70 — Microsoft Foundry in the HTML file too (2026-12-17; Phase 44)
+- **Decision** (maintainer): the HTML file offers Microsoft Foundry as the desktop app does (D66), for transcription,
+  translation, summaries and the chat. It sends a recording as it is, so only WAV, MP3, FLAC and Ogg Opus, up to 2 hours and
+  249 MB. This replaces D66's "the HTML file has none".
+- **Status:** built on 2026-12-28. Live checks FH1 (in Chrome and Edge) and FH2 passed on 2026-12-28, so it goes ahead.
+  FH3–FH5 are open. The HTML file doesn't go to colleagues with Foundry in it until FH3, FH4 and Phase 42's FY2 and FY4 pass.
+- **Why:** colleagues who use the HTML file have the same Azure agreements. Microsoft's model takes only those formats, and
+  converting others in the browser needs a new library, which the maintainer didn't want.
+- **Consequences:**
+  - The HTML file's CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. `connect-src` no
+    longer stops data from going to somebody else's Azure resource. `script-src` still stops injected code from running (T1).
+  - The resource's name is saved in `localStorage` with the other settings. Another local HTML file can replace it, as it can a
+    key (D3), and recordings, text and the user's key would then go to that resource. The maintainer accepted this on 2026-12-28,
+    with the resource's name shown on Setup while Foundry is chosen, so that a change can be noticed.
+  - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of both builds.
+  - M4A and video are refused with Foundry in the HTML file. ElevenLabs and the desktop app take them.
+  - No cutting into parts there, so a long recording that MAI can't do in one request fails. The desktop app cuts it.
+  - A remembered Foundry key is unencrypted in the browser's storage, as the other keys are, and all of D3 applies to it.
+  - Live checks FH1–FH5 (reference/foundry.md), besides Phase 42's.
 
 ### D71 — A speaker's circle goes to their first turn (2026-12-17)
 - **Decision** (maintainer): under **Speakers** on Output, clicking a speaker's circle scrolls to their first turn, tints it

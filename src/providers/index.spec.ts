@@ -38,20 +38,18 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     deployment: { name: 'team-claude', model: MODEL },
   };
 
-  it('transcribes in the desktop app, with one provider for every run', () => {
-    vi.stubGlobal('__DESKTOP__', true);
-    const provider = getTranscriptionProvider('foundry');
+  it.each([
+    ['the desktop app, which converts the recording', true, 36_000, undefined],
+    ['the HTML file, as the recording is', false, 7200, ['wav', 'mp3', 'flac', 'ogg', 'opus']],
+  ])('transcribes in %s', async (_build, desktop, maxDurationSec, extensions) => {
+    vi.stubGlobal('__DESKTOP__', desktop);
+    vi.resetModules(); // the module keeps its provider, and a real page has one build
+    const providers = await import('./index');
+    const provider = providers.getTranscriptionProvider('foundry');
     expect([provider.id, provider.model]).toEqual(['foundry', 'MAI-Transcribe-2.5']);
-    expect(getTranscriptionProvider('foundry')).toBe(provider);
-  });
-
-  it('is not in the web build, and never another provider instead', async () => {
-    const message = /only in the desktop app/;
-    expect(() => getTranscriptionProvider('foundry')).toThrow(message);
-    expect(() => getLlmProvider({ id: 'foundry', setup })).toThrow(message);
-    expect(() => getAgentProvider({ id: 'foundry', setup })).toThrow(message);
-    const { signal } = new AbortController();
-    await expect(verifyFoundry(foundry, signal)).rejects.toThrow(message);
+    expect(provider.limits.maxDurationSec).toBe(maxDurationSec);
+    expect(provider.limits.accepts?.extensions).toEqual(extensions);
+    expect(providers.getTranscriptionProvider('foundry')).toBe(provider); // one for every run
   });
 
   it('transcribes on this computer only in the desktop app, and never with ElevenLabs instead', () => {
@@ -60,8 +58,7 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     expect(getTranscriptionProvider('local').id).toBe('local');
   });
 
-  it('makes Claude on its deployment in the desktop app, named by its Claude model', () => {
-    vi.stubGlobal('__DESKTOP__', true);
+  it('makes Claude on its deployment, named by its Claude model', () => {
     const provider = getLlmProvider({ id: 'foundry', setup });
     expect([provider.id, provider.model]).toEqual(['foundry', MODEL]);
     // A chat's model says that it runs in Foundry, so it can't go on at Anthropic.
@@ -83,7 +80,6 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   });
 
   it('sends each model to its own deployment', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
     const sent: unknown[] = [];
     vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
       sent.push((JSON.parse(String(init?.body)) as { model: unknown }).model);
@@ -102,7 +98,6 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   });
 
   it('verifies every deployment, each with its own result', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
     vi.mocked(postSpeech).mockResolvedValueOnce({ status: 200, bodyText: '{}', requestId: null });
     vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) =>
       String(init?.body).includes('team-opus')
@@ -121,7 +116,6 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   });
 
   it('verifies both halves, whatever the other one finds', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
     const speech = (status: number) =>
       vi.mocked(postSpeech).mockResolvedValueOnce({ status, bodyText: '{}', requestId: null });
     const claude = (status: number) =>
@@ -159,7 +153,6 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     const noAnswer = { ok: false, message: FOUNDRY_MESSAGES.noAnswer };
 
     beforeEach(() => {
-      vi.stubGlobal('__DESKTOP__', true);
       vi.useFakeTimers();
     });
 

@@ -2,9 +2,9 @@
 
 DeScribe turns recorded interviews and meetings, in English or many other languages, into speaker-labelled, timestamped
 transcripts, and helps a research team find quotes and themes across a whole project of them. It sends recordings to
-ElevenLabs Speech-to-Text and uses Claude or Gemini to translate, summarise and answer questions, always with the
-user's own API keys. The Windows app can also do all of this with the user's own Microsoft Foundry resource, or on the
-computer.
+ElevenLabs Speech-to-Text and uses Claude or Gemini to translate, summarise and answer questions. The user's own Microsoft
+Foundry resource can do all of this instead. The API keys are always the user's own. The Windows app can also do all of it
+on the computer.
 
 One source builds two apps:
 
@@ -23,8 +23,9 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 
 **Transcribe** (Setup → Glossary → Output):
 - Transcription with ElevenLabs `scribe_v2`: speakers, word timestamps, language auto or one of the 36 ElevenLabs
-  transcribes most accurately, optional number of speakers, zero retention. Recordings up to 3 GB and 10 hours.
-- A glossary of project terms, sent to ElevenLabs as key terms.
+  transcribes most accurately, optional number of speakers, zero retention. Recordings up to 3 GB and 10 hours. Or with
+  Microsoft Foundry (below).
+- A glossary of project terms, sent with the recording as key terms.
 - The transcript by speaker turn: rename speakers, merge one person reported as several, give a turn to another
   speaker, edit the text, click a turn to play the recording from there.
 - Translation to English with Claude or Gemini, and `.docx` export of the original or the English version.
@@ -40,13 +41,18 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 - A project chat with Claude or Gemini: the model searches and reads the transcripts and summaries, then answers with
   quotes that DeScribe checks. What it did and the approximate cost are under each answer. Chats are saved in the
   project folder for colleagues to read, and `/compact` summarises a long one.
-- The model for project work is chosen in Analyse: Claude Sonnet 5.5 or Opus 5.5, Gemini 4 Hydrogen or Gemini 4 Carbon.
+- The model for project work is chosen in Analyse: Claude Sonnet 5.5 or Opus 5.5 (from Anthropic or in Microsoft Foundry),
+  Gemini 4 Hydrogen or Gemini 4 Carbon.
 
-**Only in the Windows app:**
-- **Microsoft Foundry** ([DECISIONS.md](docs/DECISIONS.md) D66): transcription with MAI-Transcribe-2.5, and Claude for text,
-  in one Foundry resource whose endpoint and key the user enters in Settings. Its checks on a real resource aren't
-  finished: see the live checks in [docs/reference/foundry.md](docs/reference/foundry.md#live-checks).
-- **On the computer:** transcription with NVIDIA's speech models (D50), and text with Google's Gemma 4 (D63).
+**Microsoft Foundry** ([DECISIONS.md](docs/DECISIONS.md) D66, D70): transcription with MAI-Transcribe-2.5, and Claude for text,
+in one Foundry resource whose endpoint and key the user enters in Settings.
+- The HTML file sends a recording as it is: WAV, MP3, FLAC or Ogg Opus, up to 2 hours and 249 MB. The Windows app converts
+  any recording first, and sends a long one in parts, up to 10 hours.
+- Its checks on a real resource aren't finished, and colleagues don't get it until they pass: see the live checks in
+  [docs/reference/foundry.md](docs/reference/foundry.md#live-checks).
+
+**Only in the Windows app,** on the computer: transcription with NVIDIA's speech models (D50), and text with Google's Gemma 4
+(D63).
 
 **Settings:** API keys (with **Verify key** and **Remember keys on this computer**), your name on chats, **Clear
 saved data**, and where data goes.
@@ -55,13 +61,12 @@ The user-facing description is [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ## Where data goes
 
-- The HTML file calls only three hosts: `api.elevenlabs.io`, `api.anthropic.com` and
-  `generativelanguage.googleapis.com`. The desktop app may also call the user's own Foundry resource
-  (`*.cognitiveservices.azure.com` and `*.services.ai.azure.com`), and downloads the models the user asks for from
-  Hugging Face.
+- Both apps call only `api.elevenlabs.io`, `api.anthropic.com`, `generativelanguage.googleapis.com` and the user's own
+  Foundry resource (`*.cognitiveservices.azure.com` and `*.services.ai.azure.com`). The desktop app also downloads the
+  models the user asks for from Hugging Face.
 - A Content Security Policy limits both pages: injected into the HTML file at build time, and in
   `src-tauri/tauri.conf.json` for the desktop app. `npm run verify:single-file` fails if the two lists, and its own,
-  disagree, or if the HTML file contains any of Foundry's code.
+  disagree, or if the HTML file contains any of the desktop app's code.
 - There is no backend. Keys, the glossary, settings and the last transcript stay in the browser's (or the desktop
   app's own) storage. The desktop app keeps remembered keys in Windows Credential Manager instead, unless the user's
   organisation blocks it (D67). Project files live in the folder the user picks.

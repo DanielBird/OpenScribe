@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTranscriptionProviderForTests } from '../providers/index';
 import type { LocalSttStatus } from '../providers/transcription/local/bridge';
+import { createFoundryProvider } from '../providers/transcription/foundry/provider';
+import { wholeFileRoute } from '../providers/transcription/foundry/wholeFileRoute';
 import { createLocalProvider } from '../providers/transcription/local/provider';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
@@ -274,9 +276,17 @@ describe('recording store', () => {
       const { recording } = await desktop(null);
       expect(recording.missingRequirements).toEqual([]);
     });
+  });
 
-    it('needs Foundry’s setup, and no ElevenLabs key or number of speakers', async () => {
-      const { settings, recording } = await desktop();
+  describe.each([
+    ['in the web build', false],
+    ['in the desktop app', true],
+  ])('Microsoft Foundry %s', (_, desktop) => {
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', desktop));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('needs its setup, and no ElevenLabs key or number of speakers', async () => {
+      const { settings, recording } = await readyStore();
       settings.elevenLabsKey = '';
       settings.setTranscriptionEngine('foundry');
       expect(recording.missingRequirements).toEqual(['Set up Microsoft Foundry in Settings.']);
@@ -284,6 +294,30 @@ describe('recording store', () => {
       expect(recording.missingRequirements).toEqual([]);
       recording.numSpeakers = 40; // not asked for: MAI takes no number
       expect(recording.missingRequirements).toEqual([]);
+    });
+  });
+
+  describe('the HTML file’s route to Microsoft Foundry', () => {
+    beforeEach(() =>
+      setTranscriptionProviderForTests(createFoundryProvider(wholeFileRoute()), 'foundry'),
+    );
+    afterEach(() => setTranscriptionProviderForTests(null, 'foundry'));
+
+    it.each([
+      ['an M4A', 'interview.m4a', 1000, 5, /^Microsoft Foundry can't take this format here\./],
+      ['a file over 249 MB', 'interview.wav', 249_000_001, 5, /^The file is too large/],
+      ['one over 2 hours', 'interview.wav', 1000, 7201, /^The recording is too long/],
+    ])('refuses %s, until the engine changes', async (_what, name, size, durationSec, error) => {
+      const { settings, recording } = await readyStore();
+      setUpFoundry(settings);
+      mocks.probeDuration.mockResolvedValueOnce(durationSec);
+      await recording.setFile(wav(name, size));
+      expect(recording.isReady).toBe(true);
+      settings.setTranscriptionEngine('foundry');
+      expect(recording.fileCheck?.errors).toEqual([expect.stringMatching(error)]);
+      expect(recording.isReady).toBe(false);
+      settings.setTranscriptionEngine('elevenlabs');
+      expect(recording.isReady).toBe(true);
     });
   });
 });

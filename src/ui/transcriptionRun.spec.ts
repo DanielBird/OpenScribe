@@ -1,7 +1,7 @@
 // A transcription from Settings to what leaves the page, for each engine: the real stores, providers and status panel,
 // with fakes only where the page ends (XMLHttpRequest, and the desktop app's commands). It names no type or function of
 // the provider contract, so the wiring between them can change while this stays as it is. The e2e specs do the same in a
-// browser, but only for the web build, which has only ElevenLabs.
+// browser, but only for the web build, which has ElevenLabs and Microsoft Foundry.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

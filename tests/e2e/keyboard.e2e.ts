@@ -8,7 +8,9 @@ import {
   mockElevenLabs,
   ok,
   openApp,
+  openBand,
   openHome,
+  openSettings,
   projectAnswer,
   run,
   test,
@@ -122,6 +124,41 @@ test('the full flow works from the keyboard, with visible focus throughout', asy
   await tabTo(page, page.getByRole('button', { name: 'Back' }));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
+});
+
+test('the engine is chosen from the keyboard, also when Foundry is the choice and isn’t set up', async ({
+  page,
+}) => {
+  const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
+  await page.addInitScript(
+    (prefs) => localStorage.setItem('describe.v1.prefs', prefs),
+    JSON.stringify({ transcriptionEngine: 'foundry', foundry }),
+  );
+  await openApp(page);
+  const elevenLabs = page.getByRole('radio', { name: 'ElevenLabs' });
+  const inFoundry = page.getByRole('radio', { name: 'Microsoft Foundry' });
+  await expect(inFoundry).toBeChecked();
+  await expect(inFoundry).toBeDisabled();
+  await expect(inFoundry).toHaveAccessibleDescription('Set up in Settings Resource: contoso');
+
+  // A disabled choice doesn't keep the keyboard from the other one.
+  await tabTo(page, elevenLabs);
+  await page.keyboard.press('Space');
+  await expect(elevenLabs).toBeChecked();
+  await tabTo(page, page.getByRole('button', { name: 'Set up in Settings' }));
+
+  await openSettings(page);
+  await openBand(page, 'Microsoft Foundry');
+  await page.getByLabel('API key', { exact: true }).fill('test-key');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Setup' })).toBeFocused();
+  await tabTo(page, elevenLabs);
+  await page.keyboard.press('ArrowRight');
+  await expect(inFoundry).toBeFocused();
+  await expect(inFoundry).toBeChecked();
+  await expect(inFoundry).toHaveAccessibleDescription('Resource: contoso');
+  await page.keyboard.press('ArrowLeft');
+  await expect(elevenLabs).toBeChecked();
 });
 
 test('Home and the Home button in the nav work from the keyboard', async ({ page }) => {

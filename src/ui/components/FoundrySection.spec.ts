@@ -26,14 +26,12 @@ describe('FoundrySection (Phase 42)', () => {
     sessionStorage.clear();
     resetKeysForTests();
     mocks.verifyFoundry.mockReset();
-    vi.stubGlobal('__DESKTOP__', true);
     setActivePinia(createPinia());
   });
 
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
-    vi.unstubAllGlobals();
   });
 
   function mountSection() {

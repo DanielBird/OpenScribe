@@ -11,7 +11,6 @@ import { useSettingsStore } from './settings';
 
 describe('useModelReady', () => {
   beforeEach(() => {
-    vi.stubGlobal('__DESKTOP__', true);
     localStorage.clear();
     resetKeysForTests();
     setActivePinia(createPinia());
@@ -38,6 +37,7 @@ describe('useModelReady', () => {
   });
 
   it('offers Gemma once it is downloaded', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
     const bridge = fakeLlmBridge();
     setLocalLlmBridgeForTests(bridge);
     const isReady = useModelReady();

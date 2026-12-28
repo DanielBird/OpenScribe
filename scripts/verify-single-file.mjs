@@ -9,16 +9,13 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Must match API_HOSTS in vite.config.ts and, with DESKTOP_ONLY_HOSTS, connect-src in src-tauri/tauri.conf.json (checked
- * below). Changing either list needs a DECISIONS.md entry.
+ * Must match API_HOSTS in vite.config.ts and connect-src in src-tauri/tauri.conf.json (checked below). Changing the list
+ * needs a DECISIONS.md entry.
  */
 const ALLOWED_HOSTS = [
   'https://api.elevenlabs.io',
   'https://api.anthropic.com',
   'https://generativelanguage.googleapis.com',
-];
-/** The user's own Microsoft Foundry resource, whose name is part of the host: the desktop app only (DECISIONS.md D66). */
-const DESKTOP_ONLY_HOSTS = [
   'https://*.cognitiveservices.azure.com',
   'https://*.services.ai.azure.com',
 ];
@@ -37,7 +34,7 @@ const TAURI_MARKERS = [
 // model's file name. Gemma's commands, its pack's file and its Settings band (D63) too; its labels "Gemma 4" and "Gemma 4
 // on this computer" aren't markers, since both builds name it.
 // The API keys in Windows Credential Manager (D67): the command that reads them, what Settings says when Windows refuses,
-// and About's words.
+// and About's words. The recording converted for Microsoft Foundry (D66): the HTML file has Foundry too (D70), but not that.
 const DESKTOP_MARKERS = [
   'stt_start',
   'stt_download',
@@ -53,15 +50,7 @@ const DESKTOP_MARKERS = [
   'protect your saved keys',
   'organisation blocks Windows Credential Manager',
   'Remembered API keys are in',
-];
-/** Strings that only the Foundry code contains: its hosts, its SDK, its Settings band, Verify and transcription (D66). */
-const FOUNDRY_MARKERS = [
-  ...DESKTOP_ONLY_HOSTS.map((h) => h.replace('https://*.', '')),
-  'AnthropicFoundry',
-  'Keys and Endpoint',
-  'foundryCheck',
   'foundry_prepare',
-  'transcribeStyle',
 ];
 const EXPECTED_FILE = 'describe.html';
 const WARN_BYTES = 3 * 1024 * 1024;
@@ -218,9 +207,6 @@ if (html) {
   for (const marker of DESKTOP_MARKERS) {
     if (html.includes(marker)) fail(`found desktop-only code ("${marker}") in the web build`);
   }
-  for (const marker of FOUNDRY_MARKERS) {
-    if (html.includes(marker)) fail(`found Foundry code ("${marker}") in the web build`);
-  }
 }
 
 // A marker whose text has been changed in the source would match nothing, and the checks above would pass unnoticed.
@@ -232,14 +218,13 @@ const source = [
 ]
   .map((file) => readFileSync(file, 'utf8'))
   .join('\n');
-for (const marker of [...DESKTOP_MARKERS, ...FOUNDRY_MARKERS]) {
+for (const marker of DESKTOP_MARKERS) {
   if (!source.includes(marker)) {
     fail(`the marker "${marker}" isn't in the source any more: change it here too`);
   }
 }
 
-// The same hosts in all three places, and Foundry's in the desktop CSP only (AGENTS.md rule 2), whichever build was
-// checked above.
+// The same hosts in all three places (AGENTS.md rule 2), whichever build was checked above.
 try {
   const viteConfig = readFileSync(VITE_CONFIG, 'utf8');
   const list = viteConfig.match(/const API_HOSTS = \[([\s\S]*?)\]/)?.[1];
@@ -262,10 +247,7 @@ try {
     const connect = (directives.get('connect-src') ?? []).filter(
       (h) => !TAURI_IPC_SOURCES.includes(h),
     );
-    checkHosts('connect-src in src-tauri/tauri.conf.json', connect, [
-      ...ALLOWED_HOSTS,
-      ...DESKTOP_ONLY_HOSTS,
-    ]);
+    checkHosts('connect-src in src-tauri/tauri.conf.json', connect, ALLOWED_HOSTS);
     if (csp.includes("'unsafe-eval'")) fail("the desktop CSP must never contain 'unsafe-eval'");
     if (directives.get('default-src')?.join(' ') !== "'none'")
       fail("the desktop CSP's default-src must be 'none'");

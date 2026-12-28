@@ -52,12 +52,13 @@ describe('SettingsView', () => {
     return wrapper!.get<HTMLInputElement>(`#${label?.attributes('for')}`);
   };
 
-  it('shows the sections in order: key storage, saved data, API keys, chats, about', () => {
+  it('shows the sections in order: key storage, saved data, API keys, Foundry, chats, about', () => {
     mountView();
     expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
       'Key storage',
       'Saved data',
       'API keys',
+      'Microsoft Foundry',
       'Chats',
       'About',
     ]);
@@ -66,6 +67,10 @@ describe('SettingsView', () => {
       'ElevenLabs API key',
       'Claude (Anthropic) API key',
       'Gemini (Google) API key',
+      'Endpoint',
+      'API key',
+      'Sonnet 5.5',
+      'Opus 5.5',
       'Your name',
     ]);
   });
@@ -75,6 +80,7 @@ describe('SettingsView', () => {
     const toggles = wrapper!.findAll('.band > h2 button');
     expect(toggles.map((t) => [t.text(), t.attributes('aria-expanded')])).toEqual([
       ['API keys', 'false'],
+      ['Microsoft Foundry', 'false'],
       ['Chats', 'false'],
       ['About', 'false'],
     ]);
@@ -109,7 +115,8 @@ describe('SettingsView', () => {
   it('gives every input a label', () => {
     mountView();
     for (const input of wrapper!.findAll('input')) {
-      expect(wrapper!.find(`label[for="${input.attributes('id')}"]`).exists()).toBe(true);
+      const { labels } = input.element as HTMLInputElement;
+      expect(labels?.[0]?.textContent?.trim(), input.html()).toBeTruthy();
     }
   });
 
@@ -118,7 +125,7 @@ describe('SettingsView', () => {
 
     it('is one checkbox for all keys, with the shared-computer warning', () => {
       mountView();
-      expect(wrapper!.findAll('input[type="checkbox"]')).toHaveLength(1);
+      expect(wrapper!.findAll('.remember input[type="checkbox"]')).toHaveLength(1);
       const help = wrapper!.get(`#${rememberBox().attributes('aria-describedby')}`);
       expect(help.text()).toContain('Leave unticked on shared computers.');
       expect(help.text()).toContain('can read or replace them');
@@ -274,7 +281,9 @@ describe('SettingsView', () => {
         'What is sent',
         'What is saved',
       ]);
-      expect(text).toContain('Your recording and glossary are sent to ElevenLabs.');
+      expect(text).toContain(
+        'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource).',
+      );
       expect(text).toContain('The transcript text and glossary (not the audio) are sent');
       expect(text).toContain('its text and the project brief are sent');
       expect(text).toContain('your question, the brief, the summaries and the transcript passages');
@@ -309,6 +318,9 @@ describe('SettingsView', () => {
         'https://aistudio.google.com',
         'https://policies.google.com/privacy',
         'https://ai.google.dev/gemini-api/terms',
+        'https://portal.azure.com',
+        'https://privacy.microsoft.com/privacystatement',
+        'https://azure.microsoft.com/support/legal/',
       ]);
       for (const a of links) {
         expect(a.attributes('target')).toBe('_blank');
@@ -353,24 +365,46 @@ describe('SettingsView', () => {
   it('says nothing of the speech models or Hugging Face in the web build', () => {
     mountView();
     const text = wrapper!.text().replace(/\s+/g, ' ');
-    expect(text).toContain('Your recording and glossary are sent to ElevenLabs.');
+    expect(text).toContain(
+      'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource).',
+    );
+    expect(text).not.toContain('temporary copy');
     expect(text).not.toMatch(/speech models|Models on this computer/i);
     expect(text).not.toContain('Hugging Face');
     // Nor of Gemma (Phase 40): no band, no credit, nothing in About's data flow.
     expect(text).not.toContain('Gemma');
   });
 
-  it('says nothing of Microsoft Foundry in the web build (Phase 42)', () => {
+  it('lists Microsoft’s service in the web build too, and not Hugging Face (Phase 44)', () => {
+    mountView();
+    const services = wrapper!
+      .findAll('.part')
+      .find((part) => part.find('h3').text() === 'Services and API keys')!;
+    expect(services.findAll('dt').map((dt) => dt.text())).toEqual([
+      'ElevenLabs',
+      'Anthropic (Claude)',
+      'Google (Gemini)',
+      'Microsoft (Foundry)',
+    ]);
+    expect(services.text()).toContain(
+      "Copy the endpoint and a key from the resource's Keys and Endpoint page.",
+    );
+  });
+
+  it('names Microsoft for text and recordings in the web build', () => {
     mountView();
     const text = wrapper!.text().replace(/\s+/g, ' ');
     expect(text).toContain(
-      'are sent to the provider you pick: Anthropic (Claude) or Google (Gemini).',
+      'are sent to the provider you pick: Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry).',
     );
     expect(text).toContain(
-      'to the provider chosen for the project: Anthropic (Claude) or Google (Gemini). When you ask',
+      'to the provider chosen for the project: Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry). When you ask',
     );
     expect(text).toContain('are sent to the same provider.');
-    expect(text).not.toMatch(/Foundry|Microsoft/);
+    expect(text).toContain(
+      'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource).',
+    );
+    expect(text).not.toContain('temporary copy');
   });
 
   it('says nothing of Windows Credential Manager in the web build (Phase 43)', () => {
@@ -715,7 +749,8 @@ describe('SettingsView', () => {
       mountView();
       const text = wrapper!.text().replace(/\s+/g, ' ');
       expect(text).toContain(
-        'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource).',
+        'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource). ' +
+          'For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends.',
       );
       expect(text).toContain(
         "With This computer, the recording is transcribed on this device and isn't sent anywhere.",

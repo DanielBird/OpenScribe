@@ -7,10 +7,19 @@ export interface FileCheck {
   warnings: string[];
 }
 
+export interface AcceptedFormats {
+  /** Lower case, without the dot. */
+  extensions: readonly string[];
+  /** What to say about any other file: what is wrong, and what to do. */
+  error: string;
+}
+
 export interface FileLimits {
   maxFileBytes: number;
   maxDurationSec: number;
   minDurationSec: number;
+  /** Only for an engine that can't take every usual format. */
+  accepts?: AcceptedFormats;
 }
 
 /** File extensions that ElevenLabs and browsers commonly handle. Others get a warning, not an error. */
@@ -87,7 +96,9 @@ export function checkFile(
   const dot = info.name.lastIndexOf('.');
   const ext = dot > 0 ? info.name.slice(dot + 1).toLowerCase() : '';
   const isMediaType = /^(audio|video)\//.test(info.type);
-  if (!KNOWN_MEDIA_EXTENSIONS.includes(ext) && !isMediaType) {
+  if (limits.accepts && ext && !limits.accepts.extensions.includes(ext)) {
+    errors.push(limits.accepts.error);
+  } else if (!KNOWN_MEDIA_EXTENSIONS.includes(ext) && !isMediaType) {
     warnings.push(
       ext
         ? `".${ext}" files are not a usual audio or video format, so the transcription may fail.`

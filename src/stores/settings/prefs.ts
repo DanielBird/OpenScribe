@@ -9,7 +9,6 @@ import { isFoundryResourceName } from '../../providers/foundry/resource';
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
-  isCatalogProvider,
   isKnownModel,
   isProjectModel,
   PROJECT_MODELS,
@@ -32,7 +31,7 @@ const PrefsSchema = z.object({
   zeroRetention: z.boolean().catch(false),
   /**
    * The provider and model of the last translation, offered first next time. `'local'` is Gemma, in the desktop app
-   * only (Phase 40, decision 10), as `'foundry'` is (D66); the web build reads both as Claude.
+   * only (Phase 40, decision 10); the web build reads it as Claude. `'foundry'` is Claude in Foundry (D66, D70).
    */
   translationProvider: z.enum(['claude', 'gemini', 'local', 'foundry']).catch('claude'),
   translationModel: z.string().optional().catch(undefined),
@@ -49,8 +48,8 @@ const PrefsSchema = z.object({
   /** The name saved with your chats (D29); empty for the one made up for this browser. */
   userName: z.string().catch(''),
   /**
-   * Where the desktop app transcribes, as chosen on Setup (DECISIONS.md D53, Phase 36). `'local'` is used only while
-   * the speech models are ready; the web build always uses ElevenLabs.
+   * Where recordings are transcribed, as chosen on Setup (DECISIONS.md D53, D70). `'local'` is used only in the desktop
+   * app, while the speech models are ready; otherwise it reads as ElevenLabs.
    */
   transcriptionEngine: z.enum(['elevenlabs', 'local', 'foundry']).catch('elevenlabs'),
   /** Drop fillers and doubled words from a local transcript (the maintainer, 2026-11-15). No UI yet. */
@@ -74,8 +73,8 @@ const PrefsSchema = z.object({
     .optional()
     .catch(undefined),
   /**
-   * The user's Microsoft Foundry resource in the desktop app (Phase 42, decisions 2 and 3); its key is in secrets.ts.
-   * The resource becomes part of a host, so a saved one is checked again. The web build ignores all of it.
+   * The user's Microsoft Foundry resource (Phase 42, decisions 2 and 3); its key is in secrets.ts. The resource becomes
+   * part of a host, so a saved one is checked again.
    */
   foundry: z
     .object({
@@ -123,17 +122,15 @@ function wasRetired(saved: string | undefined): boolean {
 
 /**
  * What the app uses for `stored`:
- * - **The translation provider:** Gemma and Foundry only in the desktop app. The web build's storage is another browser's,
- *   but a saved one reads as Claude.
+ * - **The translation provider:** Gemma only in the desktop app. The web build's storage is another browser's, but a
+ *   saved Gemma reads as Claude.
  * - **The models:** a retired one moves to its replacement (D65), and a missing, unknown or outdated one is the default.
  *
  * Whether the language is offered depends on the engine, so settings.ts looks at that.
  */
 function usable(stored: StoredPrefs): Prefs {
   const translationProvider: LlmProviderId =
-    __DESKTOP__ || isCatalogProvider(stored.translationProvider)
-      ? stored.translationProvider
-      : 'claude';
+    __DESKTOP__ || stored.translationProvider !== 'local' ? stored.translationProvider : 'claude';
   const projectModel = stored.projectModel && replacementOf(stored.projectModel);
   return {
     ...stored,

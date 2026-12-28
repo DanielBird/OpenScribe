@@ -48,7 +48,7 @@ async function translate(page: Page, provider: 'Claude' | 'Gemini' = 'Claude') {
   await translateButton(page).click();
   const dialog = translateDialog(page);
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('radio', { name: provider }).check();
+  await dialog.getByRole('radio', { name: provider, exact: true }).check();
   const company = provider === 'Claude' ? 'Anthropic' : 'Google';
   await dialog.getByLabel(`${provider} (${company}) API key`).fill('test-key');
   await expect(

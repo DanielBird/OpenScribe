@@ -1,5 +1,4 @@
-// A Microsoft Foundry set up in Settings (Phase 42). `settings.foundry` is set only in the desktop build, so a spec also
-// needs `vi.stubGlobal('__DESKTOP__', true)`.
+// A Microsoft Foundry set up in Settings (Phase 42), in either build.
 import type { FoundryClaudeModel } from '../providers/llm/models';
 import type { useSettingsStore } from '../stores/settings';
 

@@ -76,11 +76,11 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   /**
    * The engine that transcribes: ElevenLabs unless This computer is chosen and can run (decision 3). Microsoft Foundry
-   * stays chosen while it isn't set up, as after a restart without its key: a recording meant for the user's own
-   * resource must not go to ElevenLabs instead (D66).
+   * stays chosen while it isn't set up, as after a restart or in a new tab without its key: a recording meant for the
+   * user's own resource must not go to ElevenLabs instead (D66, D70).
    */
   const transcriptionEngine = computed<TranscriptionProviderId>(() => {
-    if (__DESKTOP__ && preferredEngine.value === 'foundry') return 'foundry';
+    if (preferredEngine.value === 'foundry') return 'foundry';
     return localAvailable.value && preferredEngine.value === 'local' ? 'local' : 'elevenlabs';
   });
   function setTranscriptionEngine(engine: TranscriptionProviderId): void {
@@ -121,7 +121,6 @@ export const useSettingsStore = defineStore('settings', () => {
   });
   /** Keeps the resource's name from `text`. Empty removes it; anything else is refused (`false`) and changes nothing. */
   function setFoundryEndpoint(text: string): boolean {
-    if (!__DESKTOP__) return false;
     const resource = text.trim() === '' ? '' : parseFoundryResource(text);
     if (resource === null) return false;
     foundryResource.value = resource;
@@ -142,7 +141,7 @@ export const useSettingsStore = defineStore('settings', () => {
     foundryDeployments.value = { ...foundryDeployments.value, [model]: name };
     return true;
   }
-  /** Foundry once it is set up: the endpoint, the key and a Claude deployment are saved (decision 4). Desktop only. */
+  /** Foundry once it is set up: the endpoint, the key and a Claude deployment are saved (decision 4). */
   const foundry = computed<FoundrySetup | null>(() => {
     const resource = foundryResource.value;
     const key = foundryKey.value.trim();
@@ -152,7 +151,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (name !== undefined) deployments[model] = name.trim() || model;
     }
     const none = Object.keys(deployments).length === 0;
-    if (!__DESKTOP__ || resource === '' || key === '' || none) return null;
+    if (resource === '' || key === '' || none) return null;
     return { resource, auth: { kind: 'key', key }, deployments };
   });
 

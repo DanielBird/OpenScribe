@@ -2,7 +2,7 @@
 // leave this folder.
 import { z } from '../../../lib/zod';
 
-// Made when first used, never at import, so the web build leaves this module out (AGENTS.md rule 1).
+// Made when first used, never at import: most sessions transcribe nothing with Foundry.
 function makeReplySchema() {
   const ms = z.number().nonnegative();
   return z.object({

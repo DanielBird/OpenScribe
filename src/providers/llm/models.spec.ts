@@ -77,6 +77,8 @@ describe('project models', () => {
       'claude-opus-5-5',
       'gemini-4-hydrogen',
       'gemini-4-carbon',
+      'foundry:claude-sonnet-5-5',
+      'foundry:claude-opus-5-5',
     ]);
     expect(PROJECT_MODELS.default).toBe('claude-sonnet-5-5');
   });
@@ -96,27 +98,33 @@ describe('Claude in Foundry (Phase 42)', () => {
     vi.resetModules();
   });
 
-  it('names and prices a chat by the Claude model it started on, in both builds', () => {
+  it('names a chat by where it runs, and prices it as the Claude model it started on', () => {
     expect(CHAT_MODEL).toBe('foundry:claude-opus-5-5');
     expect(projectProviderOf(CHAT_MODEL)).toBe('foundry');
-    expect(projectModelLabel(CHAT_MODEL)).toBe('Opus 5.5');
+    expect(projectModelLabel(CHAT_MODEL)).toBe('Opus 5.5 in Foundry');
+    expect(projectModelLabel('claude-opus-5-5')).toBe('Opus 5.5');
     expect(estimateCostUsd(CHAT_MODEL, usage)).toBe(estimateCostUsd('claude-opus-5-5', usage));
-    expect(isProjectModel(CHAT_MODEL)).toBe(false);
+    expect(isProjectModel(CHAT_MODEL)).toBe(true);
   });
 
-  it('is offered only in the desktop app, each model between Gemini and Gemma', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
+  it.each([
+    ['the web build, after Gemini', false, []],
+    [
+      'the desktop app, between Gemini and Gemma',
+      true,
+      [{ id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' }],
+    ],
+  ])('is offered in %s', async (_, desktop, after) => {
+    vi.stubGlobal('__DESKTOP__', desktop);
     vi.resetModules();
-    const desktop = await import('./models');
-    expect(desktop.PROJECT_MODELS.options.slice(4)).toEqual([
+    const { PROJECT_MODELS: project } = await import('./models');
+    expect(project.options.slice(4)).toEqual([
       { id: 'foundry:claude-sonnet-5-5', provider: 'foundry', label: 'Sonnet 5.5 in Foundry' },
       { id: 'foundry:claude-opus-5-5', provider: 'foundry', label: 'Opus 5.5 in Foundry' },
-      { id: LOCAL_MODEL.id, provider: 'local', label: 'Gemma 4 (this computer)' },
+      ...after,
     ]);
-    const ids = desktop.PROJECT_MODELS.options.map((o) => o.id);
+    const ids = project.options.map((o) => o.id);
     expect(ids).toEqual(expect.arrayContaining(FOUNDRY_CLAUDE_MODELS.map(foundryModelId)));
-    expect(desktop.projectModelLabel(CHAT_MODEL)).toBe('Opus 5.5 in Foundry');
-    expect(desktop.projectModelLabel('claude-opus-5-5')).toBe('Opus 5.5');
   });
 
   it('is recorded as the Claude model', () => {
@@ -148,7 +156,6 @@ describe('the facts behind every list (D83)', () => {
     vi.stubGlobal('__DESKTOP__', desktop);
     vi.resetModules();
     const { TRANSLATION_MODELS: lists, PROJECT_MODELS: project } = await import('./models');
-    const inFoundry = desktop ? ' in Foundry' : '';
     expect(lists).toEqual({
       claude: {
         default: 'claude-opus-5-5',
@@ -164,8 +171,8 @@ describe('the facts behind every list (D83)', () => {
       foundry: {
         default: 'claude-sonnet-5-5',
         options: [
-          { id: 'claude-sonnet-5-5', label: `Sonnet 5.5${inFoundry}` },
-          { id: 'claude-opus-5-5', label: `Opus 5.5${inFoundry}` },
+          { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 in Foundry' },
+          { id: 'claude-opus-5-5', label: 'Opus 5.5 in Foundry' },
         ],
       },
       local: {

@@ -24,8 +24,8 @@ export const PROVIDER_NAMES: Readonly<Record<CloudLlmProviderId, ProviderNames>>
 const LISTED = ['claude', 'gemini'] as const satisfies readonly CatalogProviderId[];
 
 /**
- * The providers both builds offer, in the order the UI lists them. Claude in Foundry and Gemma are only in the desktop
- * app, and can be chosen only once they are set up, so the controls that offer them add them.
+ * The providers that need only a key, in the order the UI lists them. Claude in Foundry, and Gemma in the desktop app, can
+ * be chosen only once they are set up, so the controls that offer them add them.
  */
 export const PROVIDER_LIST: readonly ({ id: CatalogProviderId } & ProviderNames)[] = LISTED.map(
   (id) => ({ id, ...PROVIDER_NAMES[id] }),

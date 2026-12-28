@@ -10,9 +10,8 @@ import { useSettingsStore } from '../../stores/settings';
 import AccordionBand from './AccordionBand.vue';
 import ApiKeyField from './ApiKeyField.vue';
 
-// Settings' band for the user's Microsoft Foundry resource (Phase 42, decisions 2–4), desktop only: SettingsView
-// renders it only when `__DESKTOP__` is true. **Remember keys** and **Forget all keys**, in the first band, cover its
-// key too.
+// Settings' band for the user's Microsoft Foundry resource (Phase 42, decisions 2–4). **Remember keys** and **Forget
+// all keys**, in the first band, cover its key too.
 const settings = useSettingsStore();
 const checker = useFoundryCheckStore();
 

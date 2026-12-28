@@ -4,33 +4,15 @@
 import { invokeCommand, openChannel } from '../../../desktop/ipc';
 import { tokenOf } from '../../../desktop/recordings';
 import { z } from '../../../lib/zod';
-import type { ConvertedAudio } from './parts';
+import {
+  FOUNDRY_AUDIO_ERROR_KINDS,
+  FoundryAudioError,
+  type FoundryAudioBridge,
+  type FoundryAudioErrorKind,
+} from './audio';
 
 /** The most `foundry_read` gives at once (`uploads::MAX_READ`). */
 const MAX_READ_BYTES = 16 * 1024 * 1024;
-
-export const FOUNDRY_AUDIO_ERROR_KINDS = [
-  'busy',
-  'recording',
-  'unreadable',
-  'ogg-opus',
-  'disk',
-  'out-of-memory',
-  'engine',
-  'cancelled',
-] as const;
-export type FoundryAudioErrorKind = (typeof FOUNDRY_AUDIO_ERROR_KINDS)[number];
-
-/** A failure as Rust reports it: a kind, and a detail that names no path. */
-export class FoundryAudioError extends Error {
-  constructor(
-    public readonly kind: FoundryAudioErrorKind,
-    public readonly detail: string,
-  ) {
-    super(`${kind}: ${detail}`);
-    this.name = 'FoundryAudioError';
-  }
-}
 
 // Made when first used, never at import, so the web build leaves this module out (AGENTS.md rule 1).
 function makeSchemas() {
@@ -69,26 +51,6 @@ function toAudioError(raw: unknown): FoundryAudioError {
   const detail =
     raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : 'an unreadable reply';
   return new FoundryAudioError('engine', detail.slice(0, 300));
-}
-
-/** The converted recording. It is a copy of the recording in the clear, so whoever gets one must release it. */
-export interface PreparedAudio extends ConvertedAudio {
-  /** Deletes the copy, and lets Windows sleep again. Never rejects: the app deletes what is left when it starts. */
-  release(): Promise<void>;
-}
-
-export interface FoundryAudioBridge {
-  /**
-   * Converts the recording to mono audio. Rejects with a FoundryAudioError and leaves no copy: `cancelled` when `signal`
-   * aborts, `ogg-opus` for a file that can be uploaded as it is.
-   */
-  prepare(
-    file: File,
-    opts: {
-      signal: AbortSignal;
-      onProgress: (progress: { doneSec: number; totalSec: number | null }) => void;
-    },
-  ): Promise<PreparedAudio>;
 }
 
 /** The bridge to the desktop app's commands. */

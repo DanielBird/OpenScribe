@@ -75,9 +75,14 @@ test('ships the CSP from DECISIONS.md T1 as the first element in <head>', async 
   await expect(csp).toHaveCount(1);
   const content = (await csp.getAttribute('content')) ?? '';
   expect(content).toContain("default-src 'none'");
-  expect(content).toContain(
-    'connect-src https://api.elevenlabs.io https://api.anthropic.com https://generativelanguage.googleapis.com',
-  );
+  const connect = content.split(';').find((d) => d.trim().startsWith('connect-src '));
+  expect(connect?.trim().split(/\s+/).slice(1)).toEqual([
+    'https://api.elevenlabs.io',
+    'https://api.anthropic.com',
+    'https://generativelanguage.googleapis.com',
+    'https://*.cognitiveservices.azure.com',
+    'https://*.services.ai.azure.com',
+  ]);
   expect(content).toMatch(/script-src 'sha256-[A-Za-z0-9+/]{43}=';/);
   expect(content).not.toContain('unsafe-eval');
 

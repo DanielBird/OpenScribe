@@ -1,7 +1,5 @@
 // The user's Foundry resource, and the two addresses DeScribe calls on it (Phase 42, decision 2). Only the resource's
-// name is kept, and both addresses are built from it, so nothing the user pastes becomes a host. The web build must
-// contain none of these hosts (decision 10): code it shares reaches `parseFoundryResource` and the addresses only
-// behind `__DESKTOP__`.
+// name is kept, and both addresses are built from it, so nothing the user pastes becomes a host.
 
 const SPEECH_HOST = 'cognitiveservices.azure.com';
 const CLAUDE_HOST = 'services.ai.azure.com';

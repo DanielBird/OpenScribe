@@ -12,7 +12,7 @@ import daily from '../../../../fixtures/foundry/error-429-daily-assumed.json';
 import diarization from '../../../../fixtures/foundry/error-503-diarization.json';
 import { technicalDetails } from '../../errors';
 import { parseFoundryError, type FoundryFailure } from '../../foundry/errors';
-import { FOUNDRY_AUDIO_ERROR_KINDS, FoundryAudioError } from './bridge';
+import { FOUNDRY_AUDIO_ERROR_KINDS, FoundryAudioError } from './audio';
 import {
   audioError,
   FOUNDRY_SPEECH_MESSAGES,
@@ -20,11 +20,18 @@ import {
   isDailyLimit,
   isTemporary,
   maybeTooLong,
-  oggOpusError,
   speechError,
+  wholeFileError,
 } from './errors';
 
 const KEY = 'test-key-SENTINEL-0123';
+/** Not a fixture: only the code is documented. */
+const badFormat = {
+  error: {
+    code: 'InvalidArgument',
+    innerError: { code: 'InvalidAudioFormat', message: 'The format is not supported.' },
+  },
+};
 const NOW = new Date('2026-12-15T15:30:00Z');
 
 const failure = (status: number, body: unknown = {}): FoundryFailure => ({
@@ -141,19 +148,68 @@ describe('what a failure means for the run', () => {
   });
 });
 
-describe('an Ogg Opus file', () => {
+describe('an Ogg Opus file in the desktop app', () => {
+  const oggOpusError = (failure: FoundryFailure) =>
+    wholeFileError(failure, KEY, NOW, { onePiece: FOUNDRY_SPEECH_MESSAGES.oggOpus });
+
   it.each([
     [400, length, 'validation'],
     [413, error413, 'validation'],
     [408, timeout, 'server'],
     [503, diarization, 'server'],
   ])('needs another format after a %s', (status, body, kind) => {
-    const error = oggOpusError(failure(status, body), KEY, NOW);
+    const error = oggOpusError(failure(status, body));
     expect([error.kind, error.userMessage]).toEqual([kind, FOUNDRY_SPEECH_MESSAGES.oggOpus]);
   });
 
   it('has the usual message for anything else', () => {
-    expect(oggOpusError(failure(401, error401), KEY, NOW).kind).toBe('auth');
+    expect(oggOpusError(failure(401, error401)).kind).toBe('auth');
+    expect(oggOpusError(failure(415, error415)).userMessage).toBe(
+      FOUNDRY_SPEECH_MESSAGES.refusedFile,
+    );
+    expect(oggOpusError(failure(400, badFormat)).userMessage).toBe(
+      "Microsoft Foundry couldn't process the recording: The format is not supported.",
+    );
+  });
+});
+
+describe('a recording that the HTML file sent as it is', () => {
+  const { onePiece, unreadable } = FOUNDRY_SPEECH_MESSAGES;
+  const error = (status: number, body?: unknown) =>
+    wholeFileError(failure(status, body), KEY, NOW, { onePiece, unreadable });
+
+  it.each([
+    [400, length, 'validation', onePiece],
+    [413, error413, 'validation', onePiece],
+    [408, timeout, 'server', onePiece],
+    [500, '', 'server', onePiece],
+    [501, '', 'server', onePiece],
+    [503, diarization, 'server', onePiece],
+    [415, error415, 'validation', unreadable],
+    [400, badFormat, 'validation', unreadable],
+  ])('%s says what to do with it', (status, body, kind, message) => {
+    const { kind: found, userMessage, opts } = error(status, body);
+    expect([found, userMessage, opts.status]).toEqual([kind, message, status]);
+  });
+
+  it.each([
+    [0, ''],
+    [400, language],
+    [401, error401],
+    [403, error403],
+    [404, error404],
+    [422, {}],
+    [429, rateLimit],
+    [429, daily],
+  ])('%s has the usual message', (status, body) => {
+    expect(error(status, body)).toEqual(shown(status, body));
+  });
+
+  it('never shows the key', () => {
+    for (const status of [400, 408, 413, 415, 503]) {
+      const found = error(status, { error: { code: KEY, message: `bad ${KEY}` } });
+      expect(`${found.userMessage}\n${technicalDetails(found)}`).not.toContain('SENTINEL');
+    }
   });
 });
 

@@ -25,6 +25,9 @@ function deferred<T>() {
 
 const localKey = (p: string) => localStorage.getItem(`describe.v1.key.${p}`);
 const sessionKey = (p: string) => sessionStorage.getItem(`describe.v1.key.${p}`);
+const save = (prefs: Record<string, unknown>) =>
+  localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
+const SAVED_FOUNDRY = { resource: 'contoso', deployments: { 'claude-opus-5-5': 'my-claude' } };
 const storedPrefs = () =>
   JSON.parse(localStorage.getItem('describe.v1.prefs') ?? 'null') as unknown;
 
@@ -1198,12 +1201,11 @@ describe('settings store', () => {
     });
   });
 
-  describe('Microsoft Foundry (D66, Phase 42)', () => {
-    const SAVED = { resource: 'contoso', deployments: { 'claude-opus-5-5': 'my-claude' } };
-    const save = (prefs: Record<string, unknown>) =>
-      localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
-
-    beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
+  describe.each([
+    ['in the web build', false],
+    ['in the desktop app', true],
+  ])('Microsoft Foundry %s (D66, D70)', (_, desktop) => {
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', desktop));
     afterEach(() => vi.unstubAllGlobals());
 
     it('is set up once the endpoint, the key and a deployment are saved (decision 4)', () => {
@@ -1260,7 +1262,7 @@ describe('settings store', () => {
       settings.setFoundryEndpoint('contoso');
       settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
       settings.foundryKey = 'test-key';
-      expect(storedPrefs()).toEqual({ foundry: SAVED });
+      expect(storedPrefs()).toEqual({ foundry: SAVED_FOUNDRY });
 
       setActivePinia(createPinia());
       expect(useSettingsStore().foundry).toEqual({
@@ -1280,10 +1282,10 @@ describe('settings store', () => {
     });
 
     it('drops a saved resource that is not a name, and keeps the other fields', () => {
-      save({ foundry: { ...SAVED, resource: 'example.com/' } });
+      save({ foundry: { ...SAVED_FOUNDRY, resource: 'example.com/' } });
       const settings = useSettingsStore();
       expect(settings.foundryResource).toBe('');
-      expect(settings.foundryDeployments).toEqual(SAVED.deployments);
+      expect(settings.foundryDeployments).toEqual(SAVED_FOUNDRY.deployments);
     });
 
     it('ignores a saved deployment of another model, and a name that is not text', () => {
@@ -1292,21 +1294,11 @@ describe('settings store', () => {
         'claude-sonnet-5-5': 3,
         'claude-opus-5-5': '',
       };
-      save({ foundry: { ...SAVED, deployments } });
+      save({ foundry: { ...SAVED_FOUNDRY, deployments } });
       const settings = useSettingsStore();
       settings.foundryKey = 'test-key';
       expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
       expect(settings.foundryResource).toBe('contoso');
-    });
-
-    it('stays the engine without its key: a recording never goes to ElevenLabs instead', () => {
-      save({ transcriptionEngine: 'foundry', foundry: SAVED, languageHint: 'no' });
-      const settings = useSettingsStore();
-      expect(settings.foundry).toBeNull();
-      expect(settings.transcriptionEngine).toBe('foundry');
-      expect(settings.transcription.id).toBe('foundry');
-      expect(settings.languageHint).toBe('no'); // chosen for ElevenLabs, and kept
-      expect(settings.transcriptionMissing('foundry')).toBe('setup');
     });
 
     it('says what each provider still needs', () => {
@@ -1325,9 +1317,6 @@ describe('settings store', () => {
       expect(missing('foundry', 'foundry:claude-opus-5-5')).toBeNull();
       expect(missing('foundry', 'foundry:claude-sonnet-5-5')).toBe('setup');
       expect(missing('foundry', 'toString')).toBe('setup');
-      vi.stubGlobal('__DESKTOP__', false);
-      settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
-      expect(missing('foundry', 'claude-opus-5-5')).toBe('setup'); // never in the web build
     });
 
     it('keeps the Translate dialog’s model in Foundry, whatever is deployed now', () => {
@@ -1347,25 +1336,74 @@ describe('settings store', () => {
       expect(localStorage.getItem('describe.v1.prefs')).toBeNull();
     });
 
-    it('is nowhere in the web build, which leaves the saved values alone', () => {
-      vi.stubGlobal('__DESKTOP__', false);
+    it('keeps a saved provider and project model that aren’t set up, and says so', () => {
+      save({
+        translationProvider: 'foundry',
+        translationModel: 'claude-opus-5-5',
+        projectModel: 'foundry:claude-opus-5-5',
+      });
+      const settings = useSettingsStore();
+      settings.claudeKey = 'test-key';
+      expect(settings.translationProvider).toBe('foundry');
+      expect(settings.projectModel).toBe('foundry:claude-opus-5-5');
+      expect(settings.llmMissing('foundry', settings.projectModel)).toBe('setup');
+    });
+
+    it('stays the engine without its key: a recording never goes to ElevenLabs instead', () => {
       const saved = {
         transcriptionEngine: 'foundry',
         translationProvider: 'foundry',
         projectModel: 'foundry:claude-opus-5-5',
-        foundry: SAVED,
+        foundry: SAVED_FOUNDRY,
+        languageHint: 'no',
       };
       save(saved);
-      sessionStorage.setItem('describe.v1.key.foundry', '"test-key"');
       const settings = useSettingsStore();
+      settings.elevenLabsKey = 'test-key';
       expect(settings.foundry).toBeNull();
-      expect(settings.setFoundryEndpoint('fabrikam')).toBe(false);
-      expect(settings.transcriptionEngine).toBe('elevenlabs');
-      expect(settings.translationProvider).toBe('claude');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
-      expect(settings.projectModel).toBe('claude-sonnet-5-5');
+      expect(settings.transcriptionEngine).toBe('foundry');
+      expect(settings.transcription.id).toBe('foundry');
+      expect(settings.languageHint).toBe('no'); // chosen for ElevenLabs, and kept
+      expect(settings.transcriptionMissing('foundry')).toBe('setup');
       settings.zeroRetention = true;
       expect(storedPrefs()).toMatchObject(saved);
+    });
+
+    it.each([
+      ['nothing of the resource', undefined, ''],
+      ['a resource that isn’t valid', { ...SAVED_FOUNDRY, resource: 'example.com/' }, ''],
+      [
+        'one deployment for all, as an older build saved it',
+        { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
+        'contoso',
+      ],
+    ])('stays the engine with %s saved', (_what, foundry, resource) => {
+      save({ transcriptionEngine: 'foundry', foundry });
+      const settings = useSettingsStore();
+      settings.elevenLabsKey = 'test-key';
+      settings.foundryKey = 'test-key';
+      expect(settings.foundryResource).toBe(resource);
+      expect(settings.foundry).toBeNull();
+      expect(settings.transcription.id).toBe('foundry');
+      expect(settings.transcriptionMissing('foundry')).toBe('setup');
+    });
+  });
+
+  describe('Microsoft Foundry in the web build', () => {
+    it('leaves This computer to the desktop app: a saved one reads as ElevenLabs', () => {
+      save({ transcriptionEngine: 'local' });
+      expect(useSettingsStore().transcriptionEngine).toBe('elevenlabs');
+    });
+
+    it.each([
+      ['this tab only', false],
+      ['localStorage while keys are remembered', true],
+    ])('keeps its key in %s', (_place, remember) => {
+      const settings = useSettingsStore();
+      settings.rememberKeys = remember;
+      settings.foundryKey = 'test-key';
+      expect(localKey('foundry')).toBe(remember ? '"test-key"' : null);
+      expect(sessionKey('foundry')).toBe(remember ? null : '"test-key"');
     });
   });
 

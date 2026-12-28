@@ -6,14 +6,17 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * The only hosts the HTML file may contact (AGENTS.md rule 2). Adding one also means updating
+ * The only hosts the page may contact, in both builds (AGENTS.md rule 2). Adding one also means updating
  * scripts/verify-single-file.mjs (which checks the lists agree), connect-src in src-tauri/tauri.conf.json,
- * docs/DECISIONS.md and the About panel. The desktop app's CSP also has Microsoft Foundry's hosts (D66).
+ * docs/DECISIONS.md and the About panel. The last two are for the user's own Microsoft Foundry resource, whose name is
+ * part of the host (D66, D70).
  */
 const API_HOSTS = [
   'https://api.elevenlabs.io',
   'https://api.anthropic.com',
   'https://generativelanguage.googleapis.com',
+  'https://*.cognitiveservices.azure.com',
+  'https://*.services.ai.azure.com',
 ];
 
 /** Stands for the app script's SHA-256 until the script is inlined, and its final text known. */

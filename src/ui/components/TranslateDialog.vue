@@ -16,16 +16,15 @@ import ApiKeyField from './ApiKeyField.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 
 // Choices for "Translate to English": provider, model and, when needed, the key. The translation itself
-// runs after the dialog closes; TranslateButton shows its progress (DECISIONS.md D14). The desktop app has two more
-// providers, greyed out until they are set up in Settings: **Claude in Foundry** (Phase 42, decision 4), which has its
-// key there, and **This computer**, which is Gemma (Phase 40, decision 11) and has no key and no data notice. Their
-// words are desktop-only constants, so none of them reaches the web build.
-const DESKTOP_PROVIDERS = __DESKTOP__
-  ? ([
-      { id: 'foundry', label: PROVIDER_NAMES.foundry.label, note: 'Set up in Settings' },
-      { id: 'local', label: 'This computer', note: 'Download Gemma in Settings' },
-    ] as const)
-  : [];
+// runs after the dialog closes; TranslateButton shows its progress (DECISIONS.md D14). Some providers are greyed out until
+// they are set up in Settings: **Claude in Foundry** (Phase 42, decision 4), which has its key there, and, in the desktop
+// app only, **This computer**, which is Gemma (Phase 40, decision 11) and has no key and no data notice.
+const SET_UP_PROVIDERS = [
+  { id: 'foundry', label: PROVIDER_NAMES.foundry.label, note: 'Set up in Settings' },
+  ...(__DESKTOP__
+    ? ([{ id: 'local', label: 'This computer', note: 'Download Gemma in Settings' }] as const)
+    : []),
+] as const;
 const props = defineProps<{
   open: boolean;
   /**
@@ -57,8 +56,8 @@ const cloud = computed<CloudLlmProviderId | null>(() =>
 );
 const isProviderReady = (p: LlmProviderId) =>
   TRANSLATION_MODELS[p].options.some((m) => isReady(p, m.id));
-const desktopProviders = computed(() =>
-  DESKTOP_PROVIDERS.map((p) => ({
+const setUpProviders = computed(() =>
+  SET_UP_PROVIDERS.map((p) => ({
     ...p,
     ready: isProviderReady(p.id),
     noteId: `${id}-${p.id}-note`,
@@ -180,7 +179,7 @@ function onConfirm(): void {
           />
           {{ p.label }}
         </label>
-        <span v-for="p in desktopProviders" :key="p.id" class="desktop-provider">
+        <span v-for="p in setUpProviders" :key="p.id" class="set-up-provider">
           <label class="provider" :class="{ disabled: !p.ready }">
             <input
               v-model="provider"
@@ -261,7 +260,7 @@ function onConfirm(): void {
   accent-color: var(--color-accent);
 }
 
-.desktop-provider {
+.set-up-provider {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

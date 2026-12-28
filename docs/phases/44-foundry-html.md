@@ -20,6 +20,9 @@ D69 and D71 to D91 are taken. All UI text here is a draft (D13).
 maintainer's answers and the approach are the same, and `src/providers/transcription/foundry/` hasn't changed. What did is in
 the *Handoff*.
 
+**Updated on 2026-12-28:** tasks 1 to 5 are built, and D70 is in DECISIONS.md. Live checks FH3–FH5 are open, so the HTML file doesn't go
+to colleagues with Foundry yet. What each task found is in the *Handoff*.
+
 **Depends on:** Phase 42 (everything Foundry), including its refactor of 2026-12-16 (`EngineSetups`, `LlmSetups`). Branch
 `phase-44-foundry-html` from `main`, once `Refactoring` is merged into it: on 2026-12-27 `main` is 25 commits behind, and has none
 of the modules named below that D80 to D88 brought.
@@ -302,25 +305,25 @@ export function createFoundryProvider(
 
 ## Acceptance criteria
 
-- [ ] The HTML file, opened from `file://`, has the Microsoft Foundry band in Settings. It takes every form of endpoint that the
+- [x] The HTML file, opened from `file://`, has the Microsoft Foundry band in Settings. It takes every form of endpoint that the
       desktop app takes, and Verify reports transcription and each Claude deployment.
-- [ ] With Foundry set up, an MP3, a WAV, a FLAC and an Ogg Opus file are each transcribed, with speakers, turns and word
+- [x] With Foundry set up, an MP3, a WAV, a FLAC and an Ogg Opus file are each transcribed, with speakers, turns and word
       timings. The bytes sent are the file's own, under a fixed name. The transcript records what Phase 42's decision 8 says.
-- [ ] An M4A, a video, a file over 249 MB and one over 2 hours are refused on Setup with what to do, and accepted again
+- [x] An M4A, a video, a file over 249 MB and one over 2 hours are refused on Setup with what to do, and accepted again
       once ElevenLabs is chosen. A renamed M4A is refused before anything is sent.
-- [ ] Translation, a summary in **Add to project** and a chat question run on Claude in Foundry, with the deployment's name as
+- [x] Translation, a summary in **Add to project** and a chat question run on Claude in Foundry, with the deployment's name as
       `model` and no `betas` or `fallbacks`.
-- [ ] Until Foundry is set up, every Foundry choice is greyed out, and Setup and the Translate dialog lead to Settings. A chosen
+- [x] Until Foundry is set up, every Foundry choice is greyed out, and Setup and the Translate dialog lead to Settings. A chosen
       Foundry stays chosen after the key is gone, and nothing goes to another provider instead.
-- [ ] The Foundry key is remembered only with the box ticked, **Forget all keys** removes it, and no error or Technical details
+- [x] The Foundry key is remembered only with the box ticked, **Forget all keys** removes it, and no error or Technical details
       contain it. Unticked, it survives a reload but not a new tab, where the endpoint and the deployments are still there and
       Setup asks for Foundry's setup.
-- [ ] The HTML file's CSP has exactly the five hosts, and so has the desktop app's. `verify:single-file` passes, and fails for a
+- [x] The HTML file's CSP has exactly the five hosts, and so has the desktop app's. `verify:single-file` passes, and fails for a
       sixth host and for `foundry_prepare`.
-- [ ] The desktop app behaves as before: the same formats, limits, words and requests.
-- [ ] The HTML file's size before and after is in the Handoff (2,167 kB on 2026-12-27, as Vite prints it; it
+- [x] The desktop app behaves as before: the same formats, limits, words and requests.
+- [x] The HTML file's size before and after is in the Handoff (2,167 kB on 2026-12-27, as Vite prints it; it
       was 1,727 kB when this was planned).
-- [ ] Task 5's documents, About and the notices are updated.
+- [x] Task 5's documents, About and the notices are updated.
 - [ ] The Definition of Done, `cargo test` included.
 
 ## Required tests
@@ -421,3 +424,104 @@ planner recommended converting in the browser, and the maintainer chose the form
 - **Added to the tasks:** T1 and D3 in DECISIONS.md, more comments to correct, and the specs `shell`, `gemma-web`, `ProjectHeader`,
   `AddToProjectDialog`, `prefs` and `recording`.
 - **Run:** a web build, for its size. No spec was run, no Foundry host was contacted, and Microsoft's pages weren't read again.
+
+**2026-12-28, task 1: the probe is ready,** and FH1 and FH2 wait for the maintainer. The steps are in
+[reference/foundry.md](../reference/foundry.md#from-file). No Foundry host has been contacted.
+- **Compared with the app:** against a local server, the probe's transcription and `count_tokens` were the same as the app's own code
+  sends: URL, method, headers and body, preflights included. The streamed request differs only in its body: a short prompt, 1,024
+  tokens and no output format. FH4 covers those.
+- **Read differently from the text above:** a streamed request goes to `/v1/messages?beta=true`, and only it has
+  `x-stainless-helper-method`. A page can't read `access-control-allow-origin`, so the maintainer reads it in the browser's tools.
+- **For task 3:** the probe sends MP3 as `audio/mpeg` and FLAC as `audio/flac`. The route should send the types that FH2 passes with.
+- **For e2e specs:** Playwright answers the preflight of a routed request itself and allows any origin, so `page.route` can't show a
+  refused one. The mocks' own answer to `OPTIONS` isn't used.
+
+**2026-12-28, the probe's results:** FH1 passes in Chrome 159 and FH2 passes, so tasks 2 to 5 go ahead
+([results](../reference/foundry.md#from-file)). FH1 passes in Edge 159 too (the same day). Both hosts
+answer `access-control-allow-origin: *`, on the preflights and the replies, so FH1 is done.
+- **The planted resource** (*Risks*): the maintainer accepts it, as D3 does for a key. Added to task 4: Setup shows the name of the
+  resource while Foundry is chosen, so that a change can be noticed.
+
+**2026-12-28, task 2: Claude in Foundry works in the HTML file,** with mocked requests only. FH3 and FH4 wait for tasks 3 and 4.
+- **Size:** 2,184 kB as Vite prints it (2,167 kB before), 629 kB gzipped. `verify:single-file` reads 2,133 KB.
+- **Brought forward,** so that the build and the texts agree: AGENTS.md rule 2 and the dependency row, About's list of who can
+  receive text, and the notices. The rest of task 5 is as planned: About's entry for Microsoft and all recordings, and the documents
+  (T1's quoted CSP too).
+- **The verifier** has one list of five hosts. `foundry_prepare` is the marker for the desktop app's conversion, so task 3's route
+  must keep that command out of the web build.
+- **Between tasks 2 and 4,** Verify in the HTML file also checks transcription, which Setup doesn't offer there yet.
+- **Task 3:** `providers/index.ts` still refuses transcription in the web build (`FOUNDRY_SPEECH_IS_DESKTOP_ONLY`), and
+  `index.spec.ts` has a test for it.
+- **Task 4:** a saved engine `foundry` still reads as ElevenLabs (`settings.ts`, and the comment in `prefs.ts`). The tests that say so
+  are in `settings.spec.ts` ("where the builds differ") and `foundry-web.e2e.ts` ("Setup offers no engine").
+- **For e2e specs:** `foundry-web.e2e.ts` has its own `test`, which fails if a page asks any host but the resource's two and
+  ElevenLabs. `mockAnthropic` and `mockAgent` take a URL pattern. The radio **Claude** needs `exact: true`, since **Claude in Foundry**
+  is beside it.
+
+**2026-12-28, task 3: the HTML file has a route for recordings,** which Setup can't choose until task 4. Tested with made-up replies
+only: no Foundry host was contacted.
+- **Size:** 2,194 kB as Vite prints it (2,184 kB after task 2), 632 kB gzipped. `verify:single-file` reads 2,142 KB.
+- **The desktop app:** a move, as planned. `provider.spec.ts` is now `convertedRoute.spec.ts`, with only its imports and how it
+  builds the provider changed. `parts.ts`, `stitch.ts`, `send.ts`, `mapper.ts` and their specs are untouched.
+- **Beyond the contracts:** `wholeFile.ts` has `sendWhole`, and `CONVERTED_LIMITS` holds the two limits that differ. A recording that
+  was moved or changed after it was chosen gets the desktop app's words, "DeScribe can't find this recording any more. Choose it
+  again on Setup."
+- **Formats:** an `ID3` tag alone makes a file an MP3, and what follows it isn't checked. AAC with such a tag, named `.mp3`, is
+  therefore uploaded, and only Microsoft can refuse it. RF64 WAVs, and MP3s that start with empty bytes, are refused.
+- **By the extension, as decision 2 says,** a good file with another one (an MP3 named `.m4a`, or `.oga`, `.wave`) is refused on Setup.
+- **For task 4:** `providers/index.ts` keeps the first Foundry provider it makes, with that build's route. A spec that switches
+  `__DESKTOP__` needs `vi.resetModules()`, or `setTranscriptionProviderForTests` as in `recording.spec.ts`. That spec chooses Foundry
+  as the desktop app until `settings.ts` allows it in both builds.
+- **For task 5:** Setup shows the size limit as **237.5 MB**, since `formatBytes` counts in units of 1,024, so the guide shouldn't
+  promise 249 MB without saying so. reference/foundry.md still says that a file is called `audio.wav` or `audio.ogg` only. A comment in
+  `verify.ts` still says that the web build leaves the module out.
+- **For the maintainer:** a recording refused for its length or size reads "Try again later, or split it" (decision 5), but trying
+  again can't help there, and the button isn't shown. In the desktop app, an Ogg Opus file answered with a 415 still asks the user to
+  report how DeScribe prepared it, which it didn't. Both are as decided.
+- **E2E:** with Playwright's default number of workers on the maintainer's PC (24 threads), `a11y.e2e.ts` "Output with a playing
+  transcript…" passes its 30 s limit and fails. It does so without task 3 too (a copy of the code as task 2 left it, twice). With
+  `--workers=4` all 248 pass, and that test takes 12 s. Not changed here.
+
+**2026-12-28, task 4: Setup offers Microsoft Foundry in the HTML file,** so a recording can go there from start to finish. Tested with
+made-up replies only: no Foundry host was contacted. FH3 and FH4 can now be run in the built file.
+- **Size:** 2,194 kB as Vite prints it, as after task 3, 632 kB gzipped. `verify:single-file` reads 2,143 KB.
+- **The resource's name** (D70) is a line under the choices, "Resource: contoso", while Foundry is chosen, also without its key. It is
+  also part of the choice's description for a screen reader. In the HTML file only: the desktop app has a storage of its own, and
+  doesn't change.
+- **Brought forward from task 5:** About's sentence on where a recording goes, which would have been untrue. The desktop app's text
+  is the same as before.
+- **Try again repeats the last run's engine,** in both builds, as before. After a failed run with ElevenLabs, choosing Foundry on Setup
+  and then **Try again** on Output sends the recording to ElevenLabs again. **Run** uses the choice. Left as it is.
+- **Transcription alone still needs a Claude deployment** ticked in Settings (Phase 42, decision 4). The guide should say so.
+- **For e2e specs:** Playwright leaves an uploaded file's bytes out of `postDataBuffer()`. `watchForms` in `foundry-web.e2e.ts` copies
+  each form as the page sends it.
+- **For task 5:** as planned, with About's entry for Microsoft still to add. TESTING.md still says that the HTML file offers Foundry
+  nowhere, and the guide that it is in the Windows app only.
+
+**2026-12-28, task 5: the words, the documents and the notices.** The phase is built. It stays ◐, since FH3–FH5 are open, and the HTML
+file doesn't go to colleagues with Foundry until FH3, FH4 and Phase 42's FY2 and FY4 pass (TESTING.md, RELEASING.md).
+- **About** lists **Microsoft (Foundry)** in both builds. The desktop app's text and order are the same. The notices were already right.
+- **Size, final:** 2,194.7 kB as Vite prints it (2,167 kB before the phase), 632 kB gzipped. `verify:single-file` reads 2,143 KB.
+- **The verifier, again on the final code** (a scratch copy): it passes as it is. It fails for a sixth host in `vite.config.ts`, for one in
+  `tauri.conf.json`, and for a planted `foundry_prepare`.
+- **Run:** typecheck, lint, 4,301 unit tests, the notices' check, both builds, and the e2e specs `settings`, `a11y`, `foundry-web` (49),
+  `shell`, `setup` and `keyboard` with `--workers=4`. The full e2e run and `cargo test` weren't part of this task.
+- **What each ticked criterion rests on.** Every reply from Foundry in these tests is made up. Real replies have been seen only in the
+  probe (FH1, FH2), which isn't the app.
+  - *Settings and Verify:* `foundry-web` ("Settings sets Foundry up…"), `resource.spec` (each form of endpoint), `foundryCheck.spec`.
+  - *The four formats:* `wholeFileRoute.spec` (name, type and bytes of each; speakers and turns), `foundry-web` (a WAV, from Setup to
+    Output), `job.spec` (what the transcript records). FH2 is what shows that MAI takes the four.
+  - *Refusals:* `recording.spec` (an M4A, 249 MB, 2 hours), `foundry-web` (an M4A, a video, a renamed M4A).
+  - *Claude's three uses:* `foundry-web` (translation, **Add to project**, the chat).
+  - *Greyed out, and nothing sent elsewhere:* `foundry-web`, `SetupView.spec`, `TranslateDialog.spec`, `ProjectModelSelect.spec`.
+  - *The key:* `foundry-web` (a reload and a new tab), `settings.spec` (**Forget all keys**), and "never shows the key" or "never puts the
+    key…" in the specs of the errors, the routes and Claude's service.
+  - *Five hosts:* `shell` and the verifier, above.
+  - *The desktop app as before:* `convertedRoute.spec`, `limits.spec` and `transcriptionRun.spec`; nothing in `src-tauri/` has changed. The app
+    itself wasn't started.
+- **Nobody has tried the VLC steps** in the guide. They are written from memory of VLC's menus.
+- **Older mistakes, left alone:** the guide's troubleshooting sends the reader to Setup for the ElevenLabs key, which is on Settings.
+  README says that a summary is "regenerated, not edited", which Phase 39 changed.
+
+**2026-12-28, the Definition of Done run** on the final code: typecheck, lint, 4,301 unit tests, `cargo test`, the notices' check, both
+builds, `verify:single-file`, and all 253 e2e tests with `--workers=4`. Its box stays open for the maintainer's commit.

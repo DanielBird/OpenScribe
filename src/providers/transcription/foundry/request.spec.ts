@@ -33,6 +33,15 @@ describe('the definition', () => {
 });
 
 describe('the form', () => {
+  it.each(['audio.wav', 'audio.mp3', 'audio.flac', 'audio.ogg'] as const)(
+    'keeps the type of %s',
+    (name) => {
+      const blob = new Blob(['x'], { type: 'audio/x' });
+      const audio = buildFormData(blob, name, options()).get('audio') as File;
+      expect([audio.name, audio.type]).toEqual([name, 'audio/x']);
+    },
+  );
+
   it('has the audio under a fixed name, and the definition as JSON', async () => {
     const form = buildFormData(new Blob(['RIFF']), 'audio.wav', options({ languageHint: 'de' }));
     expect([...form.keys()]).toEqual(['audio', 'definition']);

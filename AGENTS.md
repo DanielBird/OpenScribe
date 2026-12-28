@@ -8,8 +8,9 @@ Instructions for any coding agent working in this repository. Read this file fir
 
 **DeScribe** is a transcription tool distributed as **one self-contained HTML file**. Colleagues download it
 from SharePoint and double-click it; it runs from `file://` in Edge or Chrome with no install and no server.
-It sends an audio/video file to the ElevenLabs Speech-to-Text API, shows a speaker-labelled, timestamped
-transcript, plays audio from any turn, optionally translates to English (Claude or Gemini), and exports `.docx`.
+It sends an audio/video file to the ElevenLabs Speech-to-Text API, or an audio file to the user's own Microsoft
+Foundry resource (D70), shows a speaker-labelled, timestamped transcript, plays audio from any turn, optionally
+translates to English (Claude or Gemini), and exports `.docx`.
 The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX for the Microsoft Store; D35,
 [docs/reference/desktop.md](docs/reference/desktop.md)).
 
@@ -20,12 +21,13 @@ The same source also builds a **Windows desktop app** (Tauri 2, packed as MSIX f
 | UI | Vue 3, Composition API, `<script setup lang="ts">` single-file components |
 | Language | TypeScript 6.0 (`~6.0`; `typescript-eslint` does not support 6.1+/7 yet), `strict: true`. Node ≥ 22.12. |
 | Build | Vite + `vite-plugin-singlefile` → `dist/describe.html` |
-| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). What the features share is in `src-tauri/src/shared/` (D80). Microsoft Foundry, with the user's own resource and key (D66): MAI-Transcribe-2.5 (`src/providers/transcription/foundry/`, the recording converted first by `src-tauri/src/foundry/`) and Claude (`src/providers/llm/foundry/`). |
+| Desktop | Tauri 2 (`src-tauri/`, WebView2) embedding `vite build --mode desktop` → `dist-desktop/`; MSIX via Microsoft's `winapp` CLI. `__DESKTOP__` is the only switch in `src/`. Transcription on the computer (D50, D53): NVIDIA's NeMo-Speech.cpp in a worker process (`src-tauri/src/stt/`), as two engines: the processor's, and a Vulkan one in `vulkan\` for the graphics card the user chooses (D58). Gemma on the computer (D63, D64): llama.cpp built for Vulkan, in `llm\`, run by a worker process that stays (`src-tauri/src/llm/`, `describe.exe --llm-worker`). What the features share is in `src-tauri/src/shared/` (D80). It converts a recording for Microsoft Foundry (`src-tauri/src/foundry/`). |
+| Microsoft Foundry | In both builds, with the user's own resource and key (D66, D70): MAI-Transcribe-2.5 (`src/providers/transcription/foundry/`) and Claude (`src/providers/llm/foundry/`). A recording has two routes there: the desktop app's (`convertedRoute.ts`: converted by Rust, a long one in parts) and the HTML file's (`wholeFileRoute.ts`: the file as it is). |
 | State | Pinia |
 | Styling | Plain scoped CSS + design tokens in `src/ui/styles/tokens.css`. No UI kit, no CSS framework. |
 | Unit / component tests | Vitest + `@vue/test-utils` + `happy-dom` (+ `fake-indexeddb` where needed) |
 | E2E tests | Playwright, run against the **built** `dist/describe.html` over `file://`, with API calls mocked by `page.route()` |
-| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@google/genai`, `@tiptap/*` (D76; all on one version); in the desktop build only, `@tauri-apps/api` (D53) and `@anthropic-ai/foundry-sdk` 0.6.x (D66) |
+| Runtime deps (allowed) | `vue`, `pinia`, `zod`, `idb-keyval`, `docx`, `@anthropic-ai/sdk`, `@anthropic-ai/foundry-sdk` 0.6.x (D66, D70), `@google/genai`, `@tiptap/*` (D76; all on one version); in the desktop build only, `@tauri-apps/api` (D53) |
 
 Adding any other runtime dependency requires a one-line entry in [docs/DECISIONS.md](docs/DECISIONS.md)
 explaining why. Dev dependencies are fine when needed.
@@ -64,16 +66,16 @@ explaining why. Dev dependencies are fine when needed.
    the desktop build uses does no work at import (no top-level zod schemas or parsing: make them when first used), so
    the web build can leave it out.
 2. **Allowed network hosts only.**
-   - **The page** talks only to `https://api.elevenlabs.io`, `https://api.anthropic.com` and
-     `https://generativelanguage.googleapis.com`. These are enforced by the CSP injected at build time, and in the
-     desktop app by the CSP in `src-tauri/tauri.conf.json`. Adding a host means updating the CSP (`API_HOSTS` in
-     `vite.config.ts`), `connect-src` in `tauri.conf.json`, `ALLOWED_HOSTS` in `scripts/verify-single-file.mjs` (which
-     fails when the three disagree), `docs/DECISIONS.md`, and the data-flow text in Settings' About section.
-   - **The page, in the desktop app only,** may also talk to the user's own Microsoft Foundry resource:
-     `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com` (DECISIONS.md D66). The addresses are
-     built only in `src/providers/foundry/resource.ts`, from a checked resource name, and by the Foundry SDK. The same
-     script fails if the desktop CSP has any other extra host, or the web build contains Foundry's hosts or SDK
-     (`DESKTOP_ONLY_HOSTS`, `FOUNDRY_MARKERS`).
+   - **The page,** in both builds, talks only to `https://api.elevenlabs.io`, `https://api.anthropic.com`,
+     `https://generativelanguage.googleapis.com` and the user's own Microsoft Foundry resource:
+     `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com` (DECISIONS.md D66, D70). These are
+     enforced by the CSP injected at build time, and in the desktop app by the CSP in `src-tauri/tauri.conf.json`.
+     Adding a host means updating the CSP (`API_HOSTS` in `vite.config.ts`), `connect-src` in `tauri.conf.json`,
+     `ALLOWED_HOSTS` in `scripts/verify-single-file.mjs` (which fails when the three disagree), `docs/DECISIONS.md`, and
+     the data-flow text in Settings' About section.
+   - **Foundry's addresses** are built only in `src/providers/foundry/resource.ts`, from a checked resource name, and by the
+     Foundry SDK. The same script fails if the web build contains the desktop app's conversion of a recording for Foundry
+     (`foundry_prepare`, in `DESKTOP_MARKERS`).
    - **Rust, in the desktop app,** downloads only the URLs in `src-tauri/speech-pack/pack.json` and
      `src-tauri/llm-pack/pack.json` (Gemma's, D63), compiled into the exe: each one HTTPS on `huggingface.co`, pinned
      to a commit (`pack::is_pinned`, checked by `cargo test` for both lists), and the HTTPS hosts its redirects name.

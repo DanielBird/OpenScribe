@@ -5,7 +5,7 @@ import { ProviderError, type ProviderErrorKind } from '../providers/errors';
 import { setTranscriptionProviderForTests, type EngineSetups } from '../providers/index';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
-import { FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
+import { CONVERTED_LIMITS, FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
 import type {
   NormalizedTranscription,
   TranscriptionInput,
@@ -685,7 +685,7 @@ describe('job store', () => {
       foundry = fakeProvider('foundry', {
         model: 'MAI-Transcribe-2.5',
         supports: { keyterms: true, zeroRetention: false, numSpeakers: false, autoDetect: true },
-        limits: FOUNDRY_SPEECH_LIMITS,
+        limits: { ...FOUNDRY_SPEECH_LIMITS, ...CONVERTED_LIMITS },
       });
       setTranscriptionProviderForTests(foundry.provider, 'foundry');
       vi.stubGlobal('__DESKTOP__', true);
@@ -833,6 +833,26 @@ describe('job store', () => {
       expect(job.error?.opts.fixIn).toBe('settings');
       expect(foundry.calls).toHaveLength(1);
       expect(fake.calls).toHaveLength(0);
+    });
+
+    describe('in the web build', () => {
+      beforeEach(() => vi.stubGlobal('__DESKTOP__', false));
+
+      it('starts by uploading to Foundry', () => {
+        makeFoundryReady();
+        const job = useJobStore();
+        void job.start();
+        expect(job.status).toBe('uploading');
+        expect([foundry.calls.length, fake.calls.length]).toEqual([1, 0]);
+      });
+
+      it('sends nothing to anyone while Foundry is chosen and its key is gone', async () => {
+        makeFoundryReady().foundryKey = '';
+        const job = useJobStore();
+        await job.start();
+        expect(job.error?.userMessage).toBe('Set up Microsoft Foundry in Settings.');
+        expect([foundry.calls.length, fake.calls.length]).toEqual([0, 0]);
+      });
     });
   });
 });

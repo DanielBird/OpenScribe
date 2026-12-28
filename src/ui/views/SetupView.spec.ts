@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLocalSttBridgeForTests } from '../../providers/index';
+import { setLocalSttBridgeForTests, setTranscriptionProviderForTests } from '../../providers/index';
+import { createFoundryProvider } from '../../providers/transcription/foundry/provider';
+import { wholeFileRoute } from '../../providers/transcription/foundry/wholeFileRoute';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useNavStore } from '../../stores/nav';
 import { useRecordingStore } from '../../stores/recording';
@@ -36,10 +38,17 @@ describe('SetupView', () => {
     return wrapper!.get(`#${label?.attributes('for')}`);
   };
 
-  it('shows the recording, the key band while the key is missing, and the options', () => {
+  it('shows the recording, the engines, the key band while the key is missing, and the options', () => {
     wrapper = mount(SetupView);
-    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['Recording', 'API key', 'Options']);
+    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual([
+      'Recording',
+      'Transcribe with',
+      'API key',
+      'Options',
+    ]);
     expect(wrapper.findAll('label').map((l) => l.text())).toEqual([
+      'ElevenLabs',
+      'Microsoft Foundry',
       'Language',
       'Number of speakers',
       'Zero retention',
@@ -64,7 +73,11 @@ describe('SetupView', () => {
       useSettingsStore().setKey('elevenlabs', 'test-key');
       await flushPromises();
       expect(openSettings()).toBeUndefined();
-      expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(['Recording', 'Options']);
+      expect(wrapper.findAll('h2').map((h) => h.text())).toEqual([
+        'Recording',
+        'Transcribe with',
+        'Options',
+      ]);
     });
   });
 
@@ -87,8 +100,10 @@ describe('SetupView', () => {
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) {
       const id = control.attributes('id');
-      expect(id, control.html()).toBeTruthy();
-      expect(wrapper.find(`label[for="${id}"]`).exists(), control.html()).toBe(true);
+      const label = id
+        ? wrapper.find(`label[for="${id}"]`).element
+        : control.element.closest('label'); // a radio is inside its label
+      expect(label?.textContent?.trim(), control.html()).toBeTruthy();
     }
   });
 
@@ -157,13 +172,15 @@ describe('SetupView', () => {
     });
   });
 
-  describe('in the desktop app (Phase 36)', () => {
-    const radio = (label: string) =>
-      wrapper!
-        .findAll('label')
-        .find((l) => l.text() === label)!
-        .get<HTMLInputElement>('input[type="radio"]');
+  const radio = (label: string) =>
+    wrapper!
+      .findAll('label')
+      .find((l) => l.text() === label)!
+      .get<HTMLInputElement>('input[type="radio"]');
+  const engines = () =>
+    wrapper!.findAll<HTMLInputElement>('input[type="radio"]').map((r) => r.element.value);
 
+  describe('in the desktop app (Phase 36)', () => {
     async function mountDesktop(state: 'ready' | 'missing' = 'ready') {
       vi.stubGlobal('__DESKTOP__', true);
       setLocalSttBridgeForTests(fakeLocalBridge({ state, pack: TEST_PACK }));
@@ -175,9 +192,6 @@ describe('SetupView', () => {
       setLocalSttBridgeForTests(null);
       vi.unstubAllGlobals();
     });
-
-    const engines = () =>
-      wrapper!.findAll<HTMLInputElement>('input[type="radio"]').map((r) => r.element.value);
 
     it('doesn’t offer This computer until the speech models are ready', async () => {
       await mountDesktop('missing');
@@ -268,66 +282,6 @@ describe('SetupView', () => {
       expect(radio('ElevenLabs').element.checked).toBe(true);
     });
 
-    describe('Microsoft Foundry (Phase 42)', () => {
-      const settingsLink = () =>
-        wrapper!.findAll('button').find((b) => b.text() === 'Set up in Settings');
-
-      it('is disabled until it is set up, with the way to Settings', async () => {
-        await mountDesktop();
-        const { element } = radio('Microsoft Foundry');
-        expect([element.disabled, element.checked]).toEqual([true, false]);
-        expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBe(
-          settingsLink()!.attributes('id'),
-        );
-        await settingsLink()!.trigger('click');
-        expect(useNavStore().mode).toBe('settings');
-      });
-
-      it('can be chosen once it is set up, with the options it takes', async () => {
-        await mountDesktop();
-        const settings = useSettingsStore();
-        setUpFoundry(settings);
-        await flushPromises();
-        expect(settingsLink()).toBeUndefined();
-        expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBeUndefined();
-        await radio('Microsoft Foundry').setValue(true);
-        expect(settings.transcriptionEngine).toBe('foundry');
-        expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
-          'Recording',
-          'Transcribe with',
-          'Options',
-        ]);
-        expect(wrapper!.text()).not.toContain('Number of speakers');
-        expect(wrapper!.text()).not.toContain('Zero retention');
-        const languages = byLabel('Language')
-          .findAll('option')
-          .map((o) => o.attributes('value'));
-        expect(languages).toHaveLength(66);
-        expect(languages[0]).toBe('auto');
-        expect(wrapper!.text()).not.toContain('ElevenLabs API key');
-      });
-
-      it('stays chosen without its key, and Next waits for it', async () => {
-        localStorage.setItem(
-          'describe.v1.prefs',
-          JSON.stringify({
-            transcriptionEngine: 'foundry',
-            foundry: { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
-          }),
-        );
-        await mountDesktop();
-        const { element } = radio('Microsoft Foundry');
-        expect([element.disabled, element.checked]).toEqual([true, true]);
-        expect(wrapper!.findAll('h2').map((h) => h.text())).not.toContain('API key');
-        expect(wrapper!.get('[data-testid="step-footer"]').text()).toContain(
-          'Set up Microsoft Foundry in Settings.',
-        );
-        await radio('ElevenLabs').setValue(true);
-        expect(useSettingsStore().transcriptionEngine).toBe('elevenlabs');
-        expect(radio('Microsoft Foundry').element.checked).toBe(false);
-      });
-    });
-
     it('lists the pack’s languages with This computer', async () => {
       await mountDesktop();
       await radio('This computer').setValue(true);
@@ -345,6 +299,152 @@ describe('SetupView', () => {
           .findAll('option')
           .map((o) => o.attributes('value')),
       ).toContain('ja');
+    });
+  });
+
+  describe.each([
+    ['in the web build', false],
+    ['in the desktop app', true],
+  ])('Microsoft Foundry %s (D66, D70)', (_, desktop) => {
+    beforeEach(() => vi.stubGlobal('__DESKTOP__', desktop));
+    afterEach(() => vi.unstubAllGlobals());
+
+    const settingsLink = () =>
+      wrapper!.findAll('button').find((b) => b.text() === 'Set up in Settings');
+
+    it('is disabled until it is set up, with the way to Settings', async () => {
+      wrapper = mount(SetupView);
+      const { element } = radio('Microsoft Foundry');
+      expect([element.disabled, element.checked]).toEqual([true, false]);
+      expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBe(
+        settingsLink()!.attributes('id'),
+      );
+      await settingsLink()!.trigger('click');
+      expect(useNavStore().mode).toBe('settings');
+    });
+
+    it('can be chosen once it is set up, with the options it takes', async () => {
+      wrapper = mount(SetupView);
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      await flushPromises();
+      expect(settingsLink()).toBeUndefined();
+      await radio('Microsoft Foundry').setValue(true);
+      expect(settings.transcriptionEngine).toBe('foundry');
+      expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
+        'Recording',
+        'Transcribe with',
+        'Options',
+      ]);
+      expect(wrapper!.text()).not.toContain('Number of speakers');
+      expect(wrapper!.text()).not.toContain('Zero retention');
+      const languages = byLabel('Language')
+        .findAll('option')
+        .map((o) => o.attributes('value'));
+      expect(languages).toHaveLength(66);
+      expect(languages[0]).toBe('auto');
+      expect(wrapper!.text()).not.toContain('ElevenLabs API key');
+    });
+
+    it('stays chosen without its key, and Next waits for it', async () => {
+      localStorage.setItem(
+        'describe.v1.prefs',
+        JSON.stringify({
+          transcriptionEngine: 'foundry',
+          foundry: { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
+        }),
+      );
+      wrapper = mount(SetupView);
+      const { element } = radio('Microsoft Foundry');
+      expect([element.disabled, element.checked]).toEqual([true, true]);
+      expect(wrapper!.findAll('h2').map((h) => h.text())).not.toContain('API key');
+      expect(wrapper!.get('[data-testid="step-footer"]').text()).toContain(
+        'Set up Microsoft Foundry in Settings.',
+      );
+      await radio('ElevenLabs').setValue(true);
+      expect(useSettingsStore().transcriptionEngine).toBe('elevenlabs');
+      expect(radio('Microsoft Foundry').element.checked).toBe(false);
+    });
+  });
+
+  describe('Microsoft Foundry’s resource (D70)', () => {
+    const PREFS = { transcriptionEngine: 'foundry', foundry: { resource: 'contoso' } };
+    const save = (prefs: object) =>
+      localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
+    const resource = () => wrapper!.find<HTMLElement>('.resource');
+    /** What a screen reader adds to the radio. */
+    const description = () =>
+      (radio('Microsoft Foundry').attributes('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((id) => wrapper!.get(`[id="${id}"]`).text());
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is named while Foundry is chosen, and always describes its choice', async () => {
+      const settings = useSettingsStore();
+      setUpFoundry(settings);
+      wrapper = mount(SetupView);
+      expect(resource().element.style.display).toBe('none');
+      expect(description()).toEqual(['Resource: contoso']);
+      await radio('Microsoft Foundry').setValue(true);
+      expect(resource().element.style.display).toBe('');
+      expect(resource().text()).toBe('Resource: contoso');
+      expect(wrapper.html()).not.toContain('test-key');
+    });
+
+    it('is named without the key too, after the way to Settings', () => {
+      save(PREFS);
+      wrapper = mount(SetupView);
+      expect(resource().element.style.display).toBe('');
+      expect(description()).toEqual(['Set up in Settings', 'Resource: contoso']);
+    });
+
+    it('isn’t mentioned when none is saved', () => {
+      save({ transcriptionEngine: 'foundry' });
+      wrapper = mount(SetupView);
+      expect(resource().exists()).toBe(false);
+      expect(description()).toEqual(['Set up in Settings']);
+    });
+
+    it('isn’t shown in the desktop app, which has a storage of its own', () => {
+      vi.stubGlobal('__DESKTOP__', true);
+      save(PREFS);
+      wrapper = mount(SetupView);
+      expect(radio('Microsoft Foundry').element.checked).toBe(true);
+      expect(resource().exists()).toBe(false);
+      expect(description()).toEqual(['Set up in Settings']);
+    });
+  });
+
+  describe('in the web build', () => {
+    beforeEach(() =>
+      setTranscriptionProviderForTests(createFoundryProvider(wholeFileRoute()), 'foundry'),
+    );
+    afterEach(() => setTranscriptionProviderForTests(null, 'foundry'));
+
+    it('never offers This computer, also when it is the saved choice', () => {
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ transcriptionEngine: 'local' }));
+      wrapper = mount(SetupView);
+      expect(engines()).toEqual(['elevenlabs', 'foundry']);
+      expect(radio('ElevenLabs').element.checked).toBe(true);
+    });
+
+    it('refuses an M4A while Foundry is chosen', async () => {
+      const settings = useSettingsStore();
+      settings.elevenLabsKey = 'test-key';
+      setUpFoundry(settings);
+      wrapper = mount(SetupView);
+      probeDuration.mockResolvedValueOnce(5);
+      await useRecordingStore().setFile(new File(['x'], 'a.m4a', { type: 'audio/mp4' }));
+      await radio('Microsoft Foundry').setValue(true);
+      expect(wrapper.get('.issues').text()).toBe(
+        "Error: Microsoft Foundry can't take this format here. Convert the file to MP3, or choose ElevenLabs.",
+      );
+      expect(nextButton().attributes('disabled')).toBeDefined();
+      await radio('ElevenLabs').setValue(true);
+      expect(wrapper.get('.issues').text()).toBe('');
+      expect(nextButton().attributes('disabled')).toBeUndefined();
     });
   });
 });

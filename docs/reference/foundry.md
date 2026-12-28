@@ -4,7 +4,7 @@
 not a summary), the npm package, and unauthenticated requests. What has run against a real Foundry resource since is in
 [Live checks](#live-checks). [Sources](#sources) are at the end.*
 
-Desktop app only (DECISIONS.md D66). One Foundry resource, with one key, serves both halves:
+In the desktop app (DECISIONS.md D66) and in the HTML file (D70). One Foundry resource, with one key, serves both halves:
 
 | Half | Host | Used for |
 |---|---|---|
@@ -72,7 +72,9 @@ sends it; the rest is FY2):
 
 - `locales` only for a language chosen in Setup, and `phraseList` only with a glossary.
 - Never `maxSpeakers`, so Setup doesn't ask for the number of speakers with Foundry.
-- The file is named `audio.wav` (`audio.ogg` for Ogg Opus), never the recording's own name.
+- The file has a fixed name, never the recording's own. The desktop app sends `audio.wav`, or `audio.ogg` for Ogg Opus. The HTML
+  file sends `audio.wav` (`audio/wav`), `audio.mp3` (`audio/mpeg`), `audio.flac` (`audio/flac`) or `audio.ogg` (`audio/ogg`), by
+  the file's first bytes.
 - 408, 429 (not the daily limit), 500, 502, 503, 504 and a broken connection are sent again after 5 s, then after 30 s.
 
 **What Verify sends** (`verify.ts`): one second of silence, as a 16 kHz mono WAV, with `"locales": ["en"]` and the rest as above. Any
@@ -106,7 +108,8 @@ region without MAI answers.
   failed from 15 minutes for one user and above about 32 minutes for another, while the same files worked without it. The
   second user's 47-minute file worked ten days later. On 2026-12-14 someone reported a 3-hour file working with
   diarization on **2.5**.
-- **DeScribe sends at most 1 h per request** (except Ogg Opus, which goes whole) and cuts longer recordings into parts (the phase file's decision 15), well
+- **The HTML file sends the whole file in one request,** up to 2 h and 249,000,000 bytes (Phase 44). FH3 checks that length.
+- **The desktop app sends at most 1 h per request** (except Ogg Opus, which goes whole) and cuts longer recordings into parts (the phase file's decision 15), well
   inside 2 h and 250 MB: 1 h of 16 kHz mono 16-bit WAV is 115 MB. Each reply numbers its speakers on its own, and
   Microsoft documents no way to carry speakers from one request to the next.
 - **Quota per resource:** 600 requests a minute, shared with fast and batch transcription. For 2.5 also **100 hours of
@@ -120,7 +123,7 @@ region without MAI answers.
 - **Formats:** WAV, MP3, FLAC, Ogg-Opus (the MAI page). The catalog lists only the first three.
 - **Mono:** "Diarization is only supported on single-channel (mono) audio" is on the *Fast transcription* page, in its
   Python and Java versions only. *Configure language identification and diarization* says it too. Stereo is merged to mono
-  unless `channels` is set, so a stereo Ogg Opus may still get speakers (FY3).
+  unless `channels` is set, so a stereo Ogg Opus may still get speakers (FY3). Stereo MP3 and WAV do: FH2, [below](#from-file).
 
 ### Languages
 
@@ -178,6 +181,8 @@ tried, since that needs a resource.
 **On the user's own resource** (`<resource>.cognitiveservices.azure.com`, 2026-12-15): Verify's transcription request from
 `http://tauri.localhost` got its 200, so the host allows the app's origin and the key's header. A real run sends the same header to
 the same address.
+
+**From the HTML file,** whose origin is `null`, both of the resource's hosts allow DeScribe's requests: FH1, [below](#from-file).
 
 ## Claude in Foundry
 
@@ -288,7 +293,7 @@ Tried on 2026-12-15 in a scratch copy of the app. `package.json` is unchanged un
   `messages` and `beta.messages` have no `batches`. Code that takes either client asks for the part it uses
   (`ClaudeClient` in `claudeService.ts`).
 - **Size:** 3.1 kB more in the desktop bundle (0.9 kB gzipped). Behind `__DESKTOP__`, the web build contains none of it:
-  no `AnthropicFoundry`, no `services.ai.azure.com`.
+  no `AnthropicFoundry`, no `services.ai.azure.com`. *Until Phase 44 (D70): the HTML file has it too since 2026-12-28.*
 - **Licence:** MIT.
 
 #### Headers from a browser
@@ -310,7 +315,8 @@ headers except `x-stainless-helper-method`. A streamed `/v1/messages` request fr
 ## Live checks
 
 With the maintainer's resource and key, given at the time (AGENTS.md *External APIs*). What each one checks in full is in
-[the phase file](../phases/42-foundry.md#live-checks). **Colleagues get Foundry once FY1–FY4 pass.**
+[the phase file](../phases/42-foundry.md#live-checks). **Colleagues get Foundry in the desktop app once FY1–FY4 pass,** and in the
+HTML file once FH3, FH4, FY2 and FY4 do.
 
 | Id | Check | Result |
 |---|---|---|
@@ -322,6 +328,49 @@ With the maintainer's resource and key, given at the time (AGENTS.md *External A
 | FY6 | Verify's one second of silence passes and costs about nothing; what a region without MAI answers | **In part** (2026-12-15): the silence passes. *Left:* its cost on the bill, and a region without MAI. |
 | FY7 | A wrong key, endpoint and deployment name, and a resource limited to some networks, give decision 13's messages | *Pending*. Speech, wrong key: 401 with the JSON body, seen without a key. |
 | FY8 | A long glossary is accepted and helps | *Pending* |
+
+### From `file://`
+
+For the HTML file (Phase 44, D70). **FH1 and FH2 decided that the phase goes ahead** (2026-12-28). What each one checks in
+full is in [its phase file](../phases/44-foundry-html.md#live-checks).
+
+| Id | Check | Result |
+|---|---|---|
+| FH1 | From `file://`, in Edge and in Chrome: a transcription, `count_tokens` and a streamed `/v1/messages?beta=true`; the `access-control-allow-origin` of each | **Passes in Chrome 159 and Edge 159** (the maintainer, 2026-12-28, from `file://`, origin `null`): in each, all three requests got a 200 that the page could read, and the stream arrived in pieces. In Edge, a mono MP3 of 0:20 took 1.2 s and came back with word times. `access-control-allow-origin` is `*` on all three preflights and all three replies, read in the browser's tools. |
+| FH2 | Speakers in a stereo interview against the same in mono, as MP3 and WAV; also FLAC and Ogg Opus. One browser is enough | **Passes** (the maintainer, 2026-12-28, Chrome 159): a truly stereo recording of 1:41 with 2 people, as six files. Each gave the same 2 speakers, with the same shares (59% and 41%) and 21 changes of speaker, stereo and mono alike. So stereo doesn't lose the speakers. |
+| FH3 | How long a whole file with speakers can be: 30 min, 1 h, just under 2 h | *Pending* |
+| FH4 | Translation, a summary and the chat with Claude in Foundry, in the built HTML file | *Pending* |
+| FH5 | Verify and a transcription on a work laptop, on the company network | *Pending* |
+
+**Running the probe** (`scripts/spikes/foundry-probe.html`). It sends what DeScribe sends, once and without repeats. The recordings go
+to your own Azure resource and cost a little ([Price](#price)), so use ones that you may send there.
+
+1. Double-click the file, so that its address starts with `file:`. Enter the endpoint, the key and a Claude deployment's name. The
+   page saves nothing: copy the results before closing or reloading it.
+2. **FH1, in Edge and again in Chrome.** Press F12, open **Network** and tick **Disable cache**, or the browser may skip a preflight.
+   Choose a short recording and press **Run FH1**.
+   - Each line says two things: **CORS**, which decides the phase, and what became of the **request**. A 401, 404 or 429 with
+     "CORS: allowed" is a wrong key, a wrong deployment name or a limit. Put it right and run again: FH1 passes when all three work.
+   - A page can't see why there was no reply, so "inferred" marks a conclusion. The probe then sends one more request with a made-up
+     key, and a 401 for that one in Network is expected. The Console has the browser's exact
+     reason: only "blocked by CORS policy" there makes it a refusal, since a connection that drops looks the same to the page.
+   - For the preflight and the reply of each request, read `access-control-allow-origin` under **Response Headers** and add it as a
+     note, such as "count_tokens preflight allow-origin = *". The *request* headers hold the key: no screenshots, HAR files or "Copy
+     as cURL".
+3. **FH2, in one browser.** Start from an interview of some minutes that was recorded in stereo, best with the people on different
+   sides. A mono recording saved as stereo proves nothing. `ffprobe` says which it is. Make the six files from it:
+   ```
+   ffmpeg -i interview.wav -t 300 -ac 2 stereo.wav
+   ffmpeg -i stereo.wav stereo.mp3
+   ffmpeg -i stereo.wav -ac 1 mono.wav
+   ffmpeg -i mono.wav mono.mp3
+   ffmpeg -i mono.wav mono.flac
+   ffmpeg -i mono.wav -c:a libopus mono.ogg
+   ```
+   Choose all six, enter how many people speak, and press **Run FH2**. Open the turns under each file to see whether the right person
+   says each one. They are only on the screen. Add what you find as a note.
+4. **Copy results**, and put them in the table above. The key, the resource, the deployment, file names and what was said are left
+   out of them, but read them through first.
 
 ## Verification log
 

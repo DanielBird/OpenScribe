@@ -301,11 +301,20 @@ async function mockLlm(
   return calls;
 }
 
-/** Fakes the Claude Messages API (`api.anthropic.com`), streaming the reply when the request asks for it. */
-export const mockAnthropic = (page: Page, answer: LlmAnswer = englishFor) =>
+const ANTHROPIC = 'https://api.anthropic.com/**';
+
+/**
+ * Fakes the Claude Messages API, streaming the reply when the request asks for it. `pattern` is where Claude is:
+ * `api.anthropic.com`, or a Foundry resource.
+ */
+export const mockAnthropic = (
+  page: Page,
+  answer: LlmAnswer = englishFor,
+  pattern: string = ANTHROPIC,
+) =>
   mockLlm(
     page,
-    'https://api.anthropic.com/**',
+    pattern,
     'x-api-key',
     (body) => (body.messages as { content: string }[])[0]!.content,
     (text, body) => {
@@ -344,14 +353,16 @@ export interface AgentCall {
 
 /**
  * Fakes the project agent's requests to Claude (Phase 17): those with `tools`. Request n gets `replies(n)`; others go
- * on to any other `api.anthropic.com` route. An error reply says not to retry, so a 429 shows at once.
+ * on to any other route of `pattern`, which is as in `mockAnthropic`. An error reply says not to retry, so a 429 shows at
+ * once.
  */
 export async function mockAgent(
   page: Page,
   replies: (n: number, call: AgentCall) => AgentReply | Promise<AgentReply>,
+  pattern: string = ANTHROPIC,
 ) {
   const calls: AgentCall[] = [];
-  await page.route('https://api.anthropic.com/**', async (route: Route) => {
+  await page.route(pattern, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: LLM_CORS });

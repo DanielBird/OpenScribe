@@ -33,14 +33,15 @@ Confirmed reasons a researcher picks DeScribe over the transcription built into 
 
 - **Any recording.** Field recordings from microphones, not just Teams meetings. Audio or video up to 3 GB and
   10 hours.
-- **The researcher controls the data.** Their own API keys. The recording goes only to ElevenLabs. Transcript text
-  goes to Anthropic or Google only when they translate, and only to the one they pick. A Content Security Policy
-  limits the page to those three API hosts. In the Windows app they can choose their own Microsoft Foundry resource
-  instead, or keep everything on the computer. Zero retention is available on ElevenLabs Enterprise.
+- **The researcher controls the data.** Their own API keys. The recording goes only to the service they choose:
+  ElevenLabs, or their own Microsoft Foundry resource. Transcript text goes to Anthropic, Google or that resource only
+  when they translate or work in a project, and only to the one they pick. A Content Security Policy limits the page
+  to those services' hosts. In the Windows app they can keep everything on the computer. Zero retention is available
+  on ElevenLabs Enterprise.
 - **No install, no IT.** One HTML file from SharePoint, double-clicked, running from `file://` in Edge or Chrome.
 - **Domain accuracy.** A glossary of product names, people and jargon (`Oticon Intent`, `BTE`, `audiogram`) is
   sent to ElevenLabs as key terms and given to the translation.
-- **Any language to English** on demand, with Claude or Gemini, exported to Word.
+- **Any language to English** on demand, with Claude (also in Microsoft Foundry) or Gemini, exported to Word.
 
 ## Operating Context
 
@@ -52,7 +53,7 @@ Confirmed reasons a researcher picks DeScribe over the transcription built into 
 - **Recordings are long.** Multi-hour sessions take several minutes to transcribe and the tab must stay open. A
   3-hour session is about 2,200 turns and 25,000 words, and the Output step must stay responsive at that size.
 - **Costs are the researcher's own:** ElevenLabs bills per hour of audio (a glossary adds about 20%); translation
-  bills the Claude or Gemini account.
+  bills the Claude or Gemini account. Microsoft Foundry bills the organisation's Azure subscription for both.
 - **What persists:** the glossary, settings and the latest transcript stay in the browser; the recording does
   not, so playback after a reload means attaching it again. Every HTML file opened from disk shares one browser
   storage. Glossaries are shared between colleagues by copy and paste.
@@ -73,8 +74,8 @@ Confirmed reasons a researcher picks DeScribe over the transcription built into 
 - `.docx` export of the original or the English version.
 - About: where data goes, where keys are kept, Forget all keys, Clear saved data, providers' privacy and terms.
 
-**Hard constraints:** one self-contained HTML file with nothing loaded from the network; three allowed API hosts;
-keys handled only through `src/storage/secrets.ts`; Chromium targets; UI in English. Details and the full list are
+**Hard constraints:** one self-contained HTML file with nothing loaded from the network; five allowed API hosts, two of
+them wildcards for the user's Microsoft Foundry resource; keys handled only through `src/storage/secrets.ts`; Chromium targets; UI in English. Details and the full list are
 in [AGENTS.md](AGENTS.md).
 
 **Terminology** used in the UI and docs: *Setup*, *Glossary*, *Output* (steps); *turn*; *speaker*; *Run*;

@@ -30,8 +30,9 @@ with WebView2, packed as MSIX. The HTML file stays.
   asked (D50, D55, D56; Phases 33–36), on the processor or a graphics card the user chooses (D58; Phase 37)
 - In the desktop app: translation, session summaries and the project chat with Google's Gemma 4 on the computer's
   graphics card, downloaded from Hugging Face when asked (D63, D64; Phase 40)
-- In the desktop app: transcription with Microsoft's MAI-Transcribe-2.5, and translation, summaries and the chat with
-  Claude, both in the user's own Microsoft Foundry resource (D66; Phase 42)
+- Transcription with Microsoft's MAI-Transcribe-2.5, and translation, summaries and the chat with Claude, both in the
+  user's own Microsoft Foundry resource: in the desktop app (D66; Phase 42) and in the HTML file, which sends a recording
+  as it is (D70; Phase 44)
 - Find and replace names in a transcript (Phase 38)
 - Correct a session summary by hand (Phase 39), as one document with formatting and undo (Phase 46)
 
@@ -48,7 +49,8 @@ with WebView2, packed as MSIX. The HTML file stays.
 │ ElevenLabs API key [remember ☐]  │   │ Paste terms → [Add]         │   │ Uploading 45% → Transcribing 01:12      │
 │ (Translation keys, optional)     │──▶│ term list: edit / delete    │──▶│ File · duration · language · speakers   │
 │ Audio/video file  [Choose…]      │   │ [Clear all]  [Copy list]    │   │ Speakers: Speaker 1 → "Interviewer"…    │
-│ (Desktop: ElevenLabs ◉ This PC ○)│
+│ ElevenLabs ◉ Foundry ○           │
+│ (Desktop: This PC ○)             │
 │ Language: Auto ▾  Speakers: Auto │   │                             │   │ [00:00:03] Interviewer: …  (click=play) │
 │ ☐ Zero retention (Enterprise)    │   │                             │   │ [Translate to English] [Original|English]│
 │                         [Next ▶] │   │ [◀ Back]           [Run ▶]  │   │ [Download .docx]     ▶ audio bar        │
@@ -60,11 +62,11 @@ with WebView2, packed as MSIX. The HTML file stays.
 | Constraint | Consequence |
 |---|---|
 | Shared as one `.html` file, opened from `file://` | `vite-plugin-singlefile`. Everything is inlined. Page origin is `null`, so every API must allow CORS (verified, see reference docs). |
-| Runs locally, apart from AI API calls | No backend. Keys live in the browser, or, in the desktop app, in Windows Credential Manager (D67). A CSP limits `connect-src` to the 3 API hosts, and in the desktop app also to the user's Foundry resource (D66). |
+| Runs locally, apart from AI API calls | No backend. Keys live in the browser, or, in the desktop app, in Windows Credential Manager (D67). A CSP limits `connect-src` to the 3 API hosts and the two Azure wildcards for the user's Foundry resource (D66, D70). |
 | Mostly TypeScript; npm and Vite available | Vue 3 + TS + Vite toolchain |
 | Edge/Chrome on Windows | Target Chromium only. Firefox is best-effort. |
 | Single maintainer | Keep it simple: no router, no UI kit, few dependencies, strong tests |
-| A desktop app from the Store as well (D35) | A second build, `vite build --mode desktop`, embedded by Tauri in `src-tauri/`. Its own CSP in `tauri.conf.json`, with the same three hosts plus the two Azure wildcards for Microsoft Foundry (D66). `__DESKTOP__` is the only switch in `src/`. |
+| A desktop app from the Store as well (D35) | A second build, `vite build --mode desktop`, embedded by Tauri in `src-tauri/`. Its own CSP in `tauri.conf.json`, with the same five hosts. `__DESKTOP__` is the only switch in `src/`. |
 
 ## 5. Architecture
 
@@ -119,7 +121,7 @@ src/
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
     llmRequest.ts               the same for each language model provider
     modelReady.ts               whether a model can be chosen now, for every list of models (D83)
-    foundryCheck.ts             Verify for Microsoft Foundry (desktop): the last check's results
+    foundryCheck.ts             Verify for Microsoft Foundry: the last check's results
     job.ts                      transcription job state machine; the last local run's timings
     transcript.ts               current TranscriptDoc (shallowRef), view version, speaker renames, text edits,
                                 autosave; its project link: saving back to the folder with the change check (D25)
@@ -168,14 +170,17 @@ src/
     index.ts                    getTranscriptionProvider, getLlmProvider(setup), getAgentProvider(setup) (+ test overrides);
                                 EngineSetups and LlmSetups (what each engine or provider alone needs), transcribeWith
     errors.ts                   ProviderError (kind, status, userMessage, retryable), redactSecret, withoutSecret
-    foundry/                    the user's Foundry resource, desktop only (D66): resource.ts (its name and the two
-                                addresses), auth.ts (how both halves sign in), types.ts, errors.ts
+    foundry/                    the user's Foundry resource (D66, D70): resource.ts (its name and the two addresses),
+                                auth.ts (how both halves sign in), types.ts, errors.ts
     transcription/types.ts      TranscriptionEngine, TranscriptionProvider<Setup>, TranscriptionInput, NormalizedTranscription
     transcription/xhr.ts        one request with upload progress, for both services below
     transcription/elevenlabs/   limits.ts, types.ts, request.ts, transport.ts (XHR), mapper.ts, errors.ts, provider.ts
-    transcription/foundry/      MAI-Transcribe, desktop only (D66): bridge.ts (the converted recording), parts.ts and
-                                stitch.ts (long recordings), send.ts, request.ts, transport.ts, mapper.ts, provider.ts,
-                                verify.ts (Settings' Verify)
+    transcription/foundry/      MAI-Transcribe (D66, D70): provider.ts, the same in both builds; route.ts (SpeechRoute, how
+                                a recording gets there); send.ts, request.ts, transport.ts, mapper.ts, wholeFile.ts (one
+                                file in one request), verify.ts (Settings' Verify).
+                                The desktop app's route: convertedRoute.ts, bridge.ts and audio.ts (the converted
+                                recording), parts.ts and stitch.ts (long recordings).
+                                The HTML file's: wholeFileRoute.ts, format.ts (what a file is, from its first bytes)
     packs/                      what the speech models and Gemma share, desktop only (D88): bridge.ts (status schema,
                                 download, removal, PackError), errors.ts (their messages), credits.ts (About)
     transcription/local/        on the computer, desktop only (D53): bridge.ts (the commands, zod schemas), mapper.ts
@@ -183,8 +188,8 @@ src/
                                 errors.ts, wording.ts, provider.ts
     llm/types.ts                LlmProvider.generateStructured; the agent contract (AgentProvider, AgentTool, …)
     llm/models.ts               one record of facts per model: provider, label, prices, chat limits (D83). The lists made
-                                from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Foundry's and Gemma
-                                in the desktop build only), FOUNDRY_CLAUDE_MODELS. LOCAL_MODEL is Gemma's record, with
+                                from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Gemma in the
+                                desktop build only), FOUNDRY_CLAUDE_MODELS. LOCAL_MODEL is Gemma's record, with
                                 its caps. Also projectProviderOf, projectModelLabel, and how much each model thinks
     llm/claude.ts, llm/gemini.ts  both stream generateStructured
     llm/claudeService.ts        what differs between Claude on Anthropic's API and in Foundry: the client, the model's
@@ -193,7 +198,7 @@ src/
                                 re-sends, tools
     llm/claudeAgent.ts          the project agent with Claude: its streamed request and the checks of its reply
     llm/geminiAgent.ts          the same with Gemini: a streamed function-calling request (Phase 20)
-    llm/foundry/                Claude in Foundry, desktop only (D66): client.ts (the only importer of the Foundry SDK),
+    llm/foundry/                Claude in Foundry (D66, D70): client.ts (the only importer of the Foundry SDK),
                                 errors.ts, service.ts
     llm/local/                  Gemma, desktop only (D63, D64): bridge.ts (the llm_* commands, zod schemas),
                                 format.ts (the template's turns as segments), grammar.ts (JSON Schema → GBNF, the
@@ -233,7 +238,7 @@ src/
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
-                                SpeechPackSection, LocalModelSection, FoundrySection (Settings, desktop only);
+                                FoundrySection (Settings); SpeechPackSection, LocalModelSection (Settings, desktop only);
                                 ModelPackSection, RunOnChoice, RunTimings (what the first two share, D88),
                                 AboutSection (Settings),
                                 OpenSettingsButton, ProjectModelSelect;
@@ -291,6 +296,7 @@ scripts/                        postbuild.mjs, verify-single-file.mjs, release.m
                                 make-gemma-fixtures.mjs; notices/ (licence texts; speechModels.mjs, the Speech models
                                 and Language model parts)
   spikes/                       fsa-probe.html, make-probe-files.mjs (Phase 10: the project folder on file://);
+                                foundry-probe.html (Phase 44: Microsoft Foundry from file://);
                                 local-stt/ (Phase 33: the local speech harness, probes and emulation scripts)
 ```
 
@@ -321,8 +327,9 @@ graph TD
    On the computer (desktop app, D53), the local provider calls `stt_start` with the recording's token instead; Rust
    runs the worker, which decodes the file and runs both models, and `local/mapper.ts` joins words and speakers into
    the same tokens.
-   With Microsoft Foundry (desktop app, D66), Rust first converts the recording (`foundry_prepare`). The provider reads
-   the copy, sends it in parts of at most an hour, and `stitch.ts` joins the replies into the same tokens.
+   With Microsoft Foundry (D66, D70), the provider's route differs. In the desktop app, Rust first converts the recording
+   (`foundry_prepare`). The provider reads the copy, sends it in parts of at most an hour, and `stitch.ts` joins the
+   replies into the same tokens. The HTML file checks the file's first bytes and sends it as it is, in one request.
 5. `transcript` store holds the doc (`shallowRef`) and autosaves it to IndexedDB. `OutputView` renders it.
 6. Optional steps: translation adds `doc.translations.en`, the export builds a `.docx` from the doc, and playback
    seeks an `<audio>` element.
@@ -464,7 +471,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 41 | [Gemini 4 Hydrogen and Carbon in place of Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite and Argon](phases/41-gemini-hydrogen.md) | 19, 20, 40 | – | ☑ Done (2026-12-02, D65; live checks HY1 and CB1, and G2, A1–A4, H2 and C1 with Hydrogen and Carbon, open) |
 | 42 | [Microsoft Foundry: transcription with MAI-Transcribe-2.5 and Claude in Foundry (desktop app)](phases/42-foundry.md) | 6, 19, 20, 24, 34, 36, 40, 41 | – | ◐ Built (2026-12-15, D66). Verify passes on a real resource from the app's own origin (FY1 in part). The rest of live checks FY1–FY8 and the manual rows MF1–MF8 open; colleagues get it once FY1–FY4 pass |
 | 43 | [API keys in Windows Credential Manager (desktop app)](phases/43-credential-manager.md) | 24, 34, 42 | – | ◐ In progress (Tasks 1 to 8 done 2026-12-16, D67; live checks left) |
-| 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ☐ Not started (planned 2026-12-17). Its first task, a probe the maintainer runs from `file://`, gates the rest |
+| 44 | [Microsoft Foundry in the HTML file](phases/44-foundry-html.md) | 42 | – | ◐ Built (2026-12-28, D70): the probe passed (FH1 in Chrome and Edge, FH2; 2026-12-28). FH3–FH5 open. The HTML file goes to colleagues with Foundry once FH3, FH4 and Phase 42's FY2 and FY4 pass |
 | 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
 | 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
 | 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |

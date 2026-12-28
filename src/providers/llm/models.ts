@@ -186,7 +186,7 @@ const projectModel = ({ id, provider, label }: ModelFacts): ProjectModel => ({
  * The model for project work: the pipeline's translation, summaries and chat (DECISIONS.md D23, D26). Sonnet 5.5 by
  * default, for cost. Claude models use `CLAUDE_EFFORT`, Gemini models `GEMINI_THINKING`, except in the chat, which
  * uses the effort the user set (D48). The Translate dialog has `TRANSLATION_MODELS`. Claude's models in Foundry
- * (Phase 42) and Gemma (Phase 40, decision 11) come last, in the desktop app only.
+ * (Phase 42) come after the others, and Gemma (Phase 40, decision 11) last, in the desktop app only.
  */
 export const PROJECT_MODELS: {
   readonly default: string;
@@ -195,15 +195,13 @@ export const PROJECT_MODELS: {
   default: SONNET.id,
   options: [
     ...[SONNET, OPUS, HYDROGEN, CARBON].map(projectModel),
+    ...IN_FOUNDRY.map((m): ProjectModel => ({
+      id: foundryModelId(m.id),
+      provider: 'foundry',
+      label: `${m.label} in Foundry`,
+    })),
     ...(__DESKTOP__
-      ? [
-          ...IN_FOUNDRY.map((m): ProjectModel => ({
-            id: foundryModelId(m.id),
-            provider: 'foundry',
-            label: `${m.label} in Foundry`,
-          })),
-          { ...projectModel(LOCAL_MODEL), label: `${LOCAL_MODEL.label} (this computer)` },
-        ]
+      ? [{ ...projectModel(LOCAL_MODEL), label: `${LOCAL_MODEL.label} (this computer)` }]
       : []),
   ],
 };
@@ -239,8 +237,7 @@ export function projectProviderOf(model: string): LlmProviderId {
 
 /**
  * A project model's label ("Sonnet 5.5"), a retired model's (D65), or the id itself for any other model. Gemma is
- * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10). So
- * is the Claude model of a Foundry chat there ("Sonnet 5.5"), which offers no Foundry models.
+ * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
  */
 export function projectModelLabel(id: string): string {
   if (id === LOCAL_MODEL.id) return LOCAL_MODEL.label;
@@ -270,7 +267,7 @@ export const TRANSLATION_MODELS: Readonly<Record<LlmProviderId, TranslationModel
   gemini: { default: HYDROGEN.id, options: [{ id: HYDROGEN.id, label: HYDROGEN.label }] },
   foundry: {
     default: SONNET.id,
-    // Named as in the project's list, so the web build, which offers none of them, doesn't have the words.
+    // Named as in the project's list.
     options: IN_FOUNDRY.map(({ id }) => ({ id, label: projectModelLabel(foundryModelId(id)) })),
   },
   local: { default: LOCAL_MODEL.id, options: [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }] },

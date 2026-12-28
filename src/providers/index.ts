@@ -27,8 +27,10 @@ import {
   type ElevenLabsSetup,
 } from './transcription/elevenlabs/provider';
 import { createTauriFoundryBridge } from './transcription/foundry/bridge';
+import { convertedRoute } from './transcription/foundry/convertedRoute';
 import { createFoundryProvider } from './transcription/foundry/provider';
 import { verifyFoundrySpeech } from './transcription/foundry/verify';
+import { wholeFileRoute } from './transcription/foundry/wholeFileRoute';
 import { createTauriSttBridge, type LocalSttBridge } from './transcription/local/bridge';
 import { createLocalProvider, type LocalSetup } from './transcription/local/provider';
 import type {
@@ -80,26 +82,24 @@ export function setLocalSttBridgeForTests(bridge: LocalSttBridge | null): void {
 }
 
 /**
- * The web build offers neither. There they throw rather than fall back to ElevenLabs: a recording meant for this computer
- * or the user's own resource must not go there.
+ * The web build doesn't offer it. There it throws rather than fall back to ElevenLabs: a recording meant for this computer
+ * must not go there.
  */
 const LOCAL_SPEECH_IS_DESKTOP_ONLY = 'Transcription on this computer is only in the desktop app';
-const FOUNDRY_SPEECH_IS_DESKTOP_ONLY =
-  'Transcription with Microsoft Foundry is only in the desktop app';
 
 /**
- * ElevenLabs, or in the desktop app this computer's speech models (DECISIONS.md D11, D50) or the user's Microsoft
- * Foundry resource (D66). The web build has only ElevenLabs: `__DESKTOP__` is false there, so the other providers and
- * their Tauri code are left out of the bundle.
+ * ElevenLabs, the user's Microsoft Foundry resource (DECISIONS.md D66, D70), or in the desktop app this computer's speech
+ * models (D11, D50). The desktop app converts a recording for Foundry, and the web build sends it as it is. `__DESKTOP__`
+ * is false there, so the local provider, the conversion and their Tauri code are left out of the bundle.
  */
 const transcriptionProviders: {
   [E in TranscriptionProviderId]: () => TranscriptionProviders[E];
 } = {
   elevenlabs: () => (transcription.elevenlabs ??= createElevenLabsProvider()),
-  foundry: () => {
-    if (!__DESKTOP__) throw new Error(FOUNDRY_SPEECH_IS_DESKTOP_ONLY);
-    return (transcription.foundry ??= createFoundryProvider(createTauriFoundryBridge()));
-  },
+  foundry: () =>
+    (transcription.foundry ??= createFoundryProvider(
+      __DESKTOP__ ? convertedRoute(createTauriFoundryBridge()) : wholeFileRoute(),
+    )),
   local: () => {
     const bridge = __DESKTOP__ ? getLocalSttBridge() : null;
     if (!__DESKTOP__ || !bridge) throw new Error(LOCAL_SPEECH_IS_DESKTOP_ONLY);
@@ -156,8 +156,6 @@ export function setLocalLlmBridgeForTests(bridge: LocalLlmBridge | null): void {
  */
 const GEMMA_IS_DESKTOP_ONLY = 'Gemma on this computer is only in the desktop app';
 
-const FOUNDRY_IS_DESKTOP_ONLY = 'Claude in Foundry is only in the desktop app';
-
 /** A provider that needs only the user's key. `model` is the model that work records. */
 export interface KeyedLlmSetup {
   apiKey: string;
@@ -195,12 +193,10 @@ const llmFactories: { [P in LlmProviderId]: LlmFactories<LlmSetups[P]> } = {
   gemini: { provider: createGeminiProvider, agent: createGeminiAgent },
   foundry: {
     provider(setup) {
-      if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
       return claudeProviderOn(foundryService(setup, setup.deployment), setup.deployment.model);
     },
     // Its model says that it runs in Foundry, so a chat started there never goes on at Anthropic, or the other way round.
     agent(setup) {
-      if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
       const { deployment } = setup;
       return claudeAgentOn(foundryService(setup, deployment), foundryModelId(deployment.model));
     },
@@ -298,7 +294,6 @@ export async function verifyFoundry(
   setup: FoundrySetup,
   signal: AbortSignal,
 ): Promise<FoundryCheckResults> {
-  if (!__DESKTOP__) throw new Error(FOUNDRY_IS_DESKTOP_ONLY);
   const deployed = FOUNDRY_CLAUDE_MODELS.flatMap((model) => deploymentOf(setup, model) ?? []);
   const [speech, claude] = await Promise.all([
     withinLimit((s) => verifyFoundrySpeech(setup, s), signal),

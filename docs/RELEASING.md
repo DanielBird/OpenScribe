@@ -15,6 +15,13 @@ MSIX in the Microsoft Store ([below](#the-desktop-app)). This page is for the ma
   `package.json`.
 - Every release has a dated entry in [CHANGELOG.md](../CHANGELOG.md).
 
+## Before a release with Microsoft Foundry
+
+The HTML file has Microsoft Foundry since Phase 44, and nothing switches it off in a build. So there is **no HTML release
+until its live checks pass**: FH3, FH4, FY2 and FY4 ([TESTING.md](TESTING.md#manual-checklist-before-every-release),
+[reference/foundry.md](reference/foundry.md#live-checks)). Publish [PRIVACY.md](PRIVACY.md) with that release, not before:
+it already says that the HTML file can send recordings and text to Foundry.
+
 ## Steps
 
 1. **Prepare a commit on `main`:**
@@ -112,7 +119,7 @@ reads and writes the same saved data:
 
 | What | Where |
 |---|---|
-| API keys | `localStorage` (remembered) or `sessionStorage` (this tab): `describe.v1.key.elevenlabs`, `describe.v1.key.claude`, `describe.v1.key.gemini`. In the desktop app: see below |
+| API keys | `localStorage` (remembered) or `sessionStorage` (this tab): `describe.v1.key.elevenlabs`, `describe.v1.key.claude`, `describe.v1.key.gemini`, `describe.v1.key.foundry`. In the desktop app: see below |
 | Glossary | `localStorage`: `describe.v1.glossary` |
 | Settings | `localStorage`: `describe.v1.prefs` |
 | Last transcript | IndexedDB database `describe-v1`, store `keyval`, key `describe.v1.lastTranscript` |

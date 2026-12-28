@@ -6,10 +6,9 @@ import { useSettingsStore } from './settings';
 
 const FAILED = { ok: false, message: "Microsoft Foundry couldn't be checked. Try again." };
 
-// Settings' Verify for Microsoft Foundry (Phase 42, decision 3). Desktop only. A result belongs to the Foundry it
-// tested, so any change to the resource, the key or the deployments clears it, as a key's check does in settings.ts.
-// Marked pure so that the web build, where nothing uses the store, leaves it out (AGENTS.md rule 1).
-export const useFoundryCheckStore = /* @__PURE__ */ defineStore('foundryCheck', () => {
+// Settings' Verify for Microsoft Foundry (Phase 42, decision 3). A result belongs to the Foundry it tested, so
+// any change to the resource, the key or the deployments clears it, as a key's check does in settings/keys.ts.
+export const useFoundryCheckStore = defineStore('foundryCheck', () => {
   const settings = useSettingsStore();
   const status = ref<'idle' | 'checking' | 'done'>('idle');
   const results = shallowRef<FoundryCheckResults | null>(null);

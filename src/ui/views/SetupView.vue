@@ -21,22 +21,39 @@ const ids = {
   optionsPanel: `${id}-options-panel`,
   engine: `${id}-engine`,
   engineNote: `${id}-engine-note`,
+  resource: `${id}-resource`,
 };
 
 // Whether This computer is offered depends on the speech models (Phase 36, decision 2): ask Rust each time Setup opens,
 // as well as at start (main.ts).
 if (__DESKTOP__) onMounted(() => void useSpeechPackStore().refresh());
 /**
- * Where the desktop app can transcribe. Foundry is listed before it is set up, with the way to Settings (Phase 42,
- * decision 4), and stays chosen without its key. This computer is listed once its speech models are ready.
+ * The Foundry resource saved in Settings, set up or not. Another local HTML file can replace it (D70), so the HTML file
+ * names it. The desktop app has a storage of its own.
+ */
+const resource = computed(() => (__DESKTOP__ ? '' : settings.foundryResource));
+/**
+ * Where a recording can be transcribed. Foundry is listed before it is set up, with the way to Settings (Phase 42,
+ * decision 4), and stays chosen without its key. This computer is listed in the desktop app, once its speech models are
+ * ready. `describedBy` is what a screen reader adds to the choice.
  */
 const engines = computed(() => {
-  if (!__DESKTOP__) return [];
-  const { foundry, localAvailable } = settings;
+  const foundryReady = settings.foundry !== null;
+  const foundryNotes = [
+    ...(foundryReady ? [] : [ids.engineNote]),
+    ...(resource.value ? [ids.resource] : []),
+  ];
   return [
-    { id: 'elevenlabs', label: 'ElevenLabs', ready: true },
-    { id: 'foundry', label: 'Microsoft Foundry', ready: foundry !== null },
-    ...(localAvailable ? [{ id: 'local', label: 'This computer', ready: true } as const] : []),
+    { id: 'elevenlabs', label: 'ElevenLabs', ready: true, describedBy: undefined },
+    {
+      id: 'foundry',
+      label: 'Microsoft Foundry',
+      ready: foundryReady,
+      describedBy: foundryNotes.join(' ') || undefined,
+    },
+    ...(__DESKTOP__ && settings.localAvailable
+      ? [{ id: 'local', label: 'This computer', ready: true, describedBy: undefined } as const]
+      : []),
   ] as const;
 });
 const supports = computed(() => settings.transcription.supports);
@@ -98,7 +115,7 @@ const optionsSummary = computed(() => {
         </div>
       </section>
 
-      <section v-if="engines.length > 0" class="band" aria-labelledby="setup-engine">
+      <section class="band" aria-labelledby="setup-engine">
         <h2 id="setup-engine">Transcribe with</h2>
         <div class="band-content engine-content">
           <fieldset class="engine" aria-labelledby="setup-engine">
@@ -110,7 +127,7 @@ const optionsSummary = computed(() => {
                   :value="engine.id"
                   :checked="settings.transcriptionEngine === engine.id"
                   :disabled="!engine.ready"
-                  :aria-describedby="engine.ready ? undefined : ids.engineNote"
+                  :aria-describedby="engine.describedBy"
                   @change="settings.setTranscriptionEngine(engine.id)"
                 />
                 {{ engine.label }}
@@ -126,6 +143,15 @@ const optionsSummary = computed(() => {
               </button>
             </span>
           </fieldset>
+          <!-- Hidden rather than gone while another engine is chosen: it still describes Foundry's radio. -->
+          <p
+            v-if="resource"
+            v-show="settings.transcriptionEngine === 'foundry'"
+            :id="ids.resource"
+            class="resource"
+          >
+            Resource: <span class="resource-name">{{ resource }}</span>
+          </p>
         </div>
       </section>
 
@@ -302,6 +328,16 @@ const optionsSummary = computed(() => {
 
 .note {
   font-size: var(--font-size-sm);
+}
+
+.resource {
+  color: var(--color-text-muted);
+}
+
+.resource-name {
+  color: var(--color-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .choice input {

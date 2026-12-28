@@ -26,7 +26,7 @@ test('Settings has no Gemma band, and About says nothing of it', async ({ page }
   await expect(page.getByText('Gemma')).toHaveCount(0);
 });
 
-test('the Translate dialog offers Claude and Gemini only', async ({ page }) => {
+test('the Translate dialog has no Gemma', async ({ page }) => {
   await mockElevenLabs(page, () => ok());
   await openApp(page);
   await goToGlossary(page);
@@ -34,7 +34,7 @@ test('the Translate dialog offers Claude and Gemini only', async ({ page }) => {
   await page.getByRole('button', { name: 'Translate to English' }).click();
   const dialog = page.getByRole('dialog', { name: 'Translate to English' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
   await expect(dialog.getByRole('radio', { name: 'This computer' })).toHaveCount(0);
   await expect(dialog).not.toContainText('Gemma');
 });
@@ -51,5 +51,7 @@ test('the project model list has no Gemma', async ({ page }) => {
     'Opus 5.5',
     'Gemini 4 Hydrogen',
     'Gemini 4 Carbon',
+    'Sonnet 5.5 in Foundry',
+    'Opus 5.5 in Foundry',
   ]);
 });

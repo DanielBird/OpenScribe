@@ -11,7 +11,6 @@ import { sendOnce } from './send';
 import { postSpeech } from './transport';
 import { BYTES_PER_SAMPLE, wavHeader } from './wav';
 
-// Functions, so that nothing is worked out at import and the web build can leave this module out (AGENTS.md rule 1).
 export const speechWorks = () => `The key and ${FOUNDRY_SPEECH_MODEL} work.`;
 /** Starts the message for a refused request. A real run's blames the recording, and here there is none. */
 const couldNotRun = () => `Microsoft Foundry couldn't run ${FOUNDRY_SPEECH_MODEL}`;

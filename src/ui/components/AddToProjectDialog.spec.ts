@@ -119,7 +119,6 @@ describe('AddToProjectDialog', () => {
   });
 
   it('with Foundry, starts ticked only once it is set up, and asks for no key', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
     const settings = useSettingsStore();
     settings.projectModel = 'foundry:claude-sonnet-5-5';
     settings.foundryKey = 'test-key'; // not the endpoint or a deployment
@@ -134,7 +133,6 @@ describe('AddToProjectDialog', () => {
   });
 
   it('takes the Claude key’s field away after a switch to Foundry', async () => {
-    vi.stubGlobal('__DESKTOP__', true);
     await open('ready');
     await summariseBox().setValue(true);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
@@ -185,6 +183,8 @@ describe('AddToProjectDialog', () => {
       'Opus 5.5',
       'Gemini 4 Hydrogen',
       'Gemini 4 Carbon',
+      'Sonnet 5.5 in Foundry',
+      'Opus 5.5 in Foundry',
     ]);
   });
 

@@ -3,7 +3,7 @@
 // ../../foundry/errors.ts.
 import { ProviderError, redactSecret, type ProviderErrorKind } from '../../errors';
 import { foundryError, foundryErrorAs, type FoundryFailure } from '../../foundry/errors';
-import type { FoundryAudioError, FoundryAudioErrorKind } from './bridge';
+import type { FoundryAudioError, FoundryAudioErrorKind } from './audio';
 
 const MAX_REASON_CHARS = 300;
 
@@ -14,6 +14,13 @@ export const FOUNDRY_SPEECH_MESSAGES = {
     'Microsoft Foundry refused the recording as DeScribe prepared it. Please report this, with the technical details.',
   oggOpus:
     "Microsoft Foundry couldn't transcribe this file in one piece, and DeScribe can't split Ogg Opus. Use an MP3 or M4A.",
+  /** The HTML file's, which sends a recording as it is (Phase 44, decisions 2 and 5). */
+  wrongFormat:
+    "Microsoft Foundry can't take this format here. Convert the file to MP3, or choose ElevenLabs.",
+  onePiece:
+    "Microsoft Foundry couldn't transcribe this recording in one piece. Try again later, or split it into shorter files.",
+  unreadable: "Microsoft Foundry couldn't read this file. Convert it to MP3 and try again.",
+  gone: "DeScribe can't find this recording any more. Choose it again on Setup.",
   gaveUp: "Microsoft Foundry couldn't transcribe the recording. Try again later.",
   badOutput: "Microsoft Foundry sent a response that DeScribe couldn't read. Try again.",
   aborted: 'Transcription cancelled.',
@@ -79,12 +86,29 @@ export function speechError(
   return foundryError(failure, { notFound: FOUNDRY_SPEECH_MESSAGES.notFound, secret });
 }
 
-/** An Ogg Opus file went whole and can't go in parts. One refused for its size or length needs another format. */
-export function oggOpusError(failure: FoundryFailure, secret: string, now: Date): ProviderError {
-  const refused = failure.status === 413 || failure.code === 'AudioLengthLimitExceeded';
+/** What a route says about a file that went whole. */
+export interface WholeFileWords {
+  /** It may be too long or too large for one request, and can't go in parts. */
+  onePiece: string;
+  /** Microsoft can't read it. Without this, `speechError`'s words. */
+  unreadable?: string;
+}
+
+/** A failed request with a recording that went as it is, in one piece. */
+export function wholeFileError(
+  failure: FoundryFailure,
+  secret: string,
+  now: Date,
+  { onePiece, unreadable }: WholeFileWords,
+): ProviderError {
+  const { status, code } = failure;
+  if (unreadable !== undefined && (status === 415 || code === 'InvalidAudioFormat')) {
+    return foundryErrorAs('validation', unreadable, failure, secret);
+  }
+  const refused = status === 413 || code === 'AudioLengthLimitExceeded';
   if (!refused && !maybeTooLong(failure)) return speechError(failure, secret, now);
   const kind = refused ? 'validation' : 'server';
-  return foundryErrorAs(kind, FOUNDRY_SPEECH_MESSAGES.oggOpus, failure, secret);
+  return foundryErrorAs(kind, onePiece, failure, secret);
 }
 
 /** The shortest part failed as well. `part` says which one, and how long, in Technical details. */
@@ -95,10 +119,7 @@ export function gaveUpError(failure: FoundryFailure, part: string, secret: strin
 
 const AUDIO_MESSAGES: Record<FoundryAudioErrorKind, [ProviderErrorKind, string]> = {
   busy: ['unknown', 'DeScribe is still preparing another recording. Try again in a moment.'],
-  recording: [
-    'validation',
-    "DeScribe can't find this recording any more. Choose it again on Setup.",
-  ],
+  recording: ['validation', FOUNDRY_SPEECH_MESSAGES.gone],
   unreadable: ['validation', "DeScribe can't read the audio in this file. Try an MP3, M4A or WAV."],
   // The provider uploads such a file as it is, so this is only seen if it doesn't.
   'ogg-opus': ['validation', "DeScribe can't convert Ogg Opus files. Use an MP3 or M4A."],

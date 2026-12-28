@@ -248,10 +248,8 @@ describe('translation store', () => {
 
   describe('with Claude in Foundry (Phase 42)', () => {
     beforeEach(() => {
-      vi.stubGlobal('__DESKTOP__', true);
       useSettingsStore().claudeKey = '';
     });
-    afterEach(() => vi.unstubAllGlobals());
 
     it('sends the setup and records the Claude model, never the deployment', async () => {
       const { calls, created, setups } = fakeProviders();

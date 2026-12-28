@@ -28,7 +28,7 @@ import { createUnloadGuard } from './unloadGuard';
 
 export type JobStatus =
   | 'idle'
-  /** Microsoft Foundry: preparing the recording on this computer, before its upload. */
+  /** Microsoft Foundry in the desktop app: preparing the recording on this computer, before its upload. */
   | 'converting'
   | 'uploading'
   | 'processing'
@@ -98,8 +98,9 @@ function loadLastLocalRun(): LocalRunRecord | null {
 //                     ▼                           ▼
 //                   cancelled / error ──retry──▶ uploading
 //
-// On this computer a run is `processing` from the start. With Microsoft Foundry it is `converting` first, and a recording
-// in parts goes from `processing` back to `uploading` for each part after the first (Phase 42, decision 15).
+// On this computer a run is `processing` from the start. With Microsoft Foundry in the desktop app it is `converting`
+// first, and a recording in parts goes from `processing` back to `uploading` for each part after the first (Phase 42,
+// decision 15). The HTML file sends the recording as it is, so there a run with Foundry is as above.
 export const useJobStore = defineStore('job', () => {
   const status = ref<JobStatus>('idle');
   const progress = ref<{ loaded: number; total: number } | null>(null);

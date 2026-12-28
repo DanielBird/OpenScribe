@@ -15,9 +15,9 @@ import { useSettingsStore } from '../../stores/settings';
 // The project model (saved on this computer, DECISIONS.md D23, D26): one flat list, in the order of PROJECT_MODELS.
 // Used by the Analyse header and the Add to project dialog; the parent supplies the label (via `id`) and the styling
 // (via `class`), which go on the select. `chatSettings` adds the chat's effort and budgets per question (D48), for the
-// header, where the chat is. In the desktop app Claude's models in Foundry and Gemma come last, each disabled until it has
-// a deployment (Phase 42, decision 4) or is downloaded (Phase 40, decision 11). A saved one stays chosen while it isn't ready, and is
-// never swapped for another provider's model: what needs it says so.
+// header, where the chat is. Claude's models in Foundry come after the others, each disabled until it has a deployment
+// (Phase 42, decision 4), and Gemma last in the desktop app, until it is downloaded (Phase 40, decision 11). A saved one
+// stays chosen while it isn't ready, and is never swapped for another provider's model: what needs it says so.
 /** Desktop only, so the web build has none of these words. */
 const NOT_READY_LABELS: Partial<Record<LlmProviderId, string>> = __DESKTOP__
   ? { local: 'Gemma 4 (download in Settings)' }

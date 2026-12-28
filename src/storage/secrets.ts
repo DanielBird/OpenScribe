@@ -9,7 +9,7 @@ import { createTauriKeyBridge, type KeyBridge } from '../desktop/keys';
 import { createDesktopKeys, type DesktopKeys } from './desktopKeys';
 import { readJson, removeKey, writeJson } from './local';
 
-/** `foundry` is the key of the user's Microsoft Foundry resource, in the desktop app (D66). */
+/** `foundry` is the key of the user's Microsoft Foundry resource (D66, D70). */
 export type KeyProvider = 'elevenlabs' | 'claude' | 'gemini' | 'foundry';
 
 export const KEY_PROVIDERS: readonly KeyProvider[] = ['elevenlabs', 'claude', 'gemini', 'foundry'];

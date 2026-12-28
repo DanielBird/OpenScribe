@@ -494,11 +494,11 @@ and the engine to the page's provider, is [local-llm.md](local-llm.md).
 
 ## Claude in Foundry (Phase 42)
 
-In the desktop app, the provider `foundry` is Claude deployed in the user's own Microsoft Foundry resource (DECISIONS.md
-D66). It is the same Messages API, so `claude.ts` and `claudeAgent.ts` make its requests as they do Anthropic's, and the
+In both builds, the provider `foundry` is Claude deployed in the user's own Microsoft Foundry resource (DECISIONS.md
+D66; the HTML file since Phase 44, D70). It is the same Messages API, so `claude.ts` and `claudeAgent.ts` make its requests as they do Anthropic's, and the
 prompts, schemas, thinking and caching above apply. Facts about the service are in
 [foundry.md](foundry.md#claude-in-foundry). Verify's `countTokens` works on a real resource (2026-12-15); the rest is
-in its live checks FY1 and FY4.
+in its live checks FY1 and FY4, and FH4 for the HTML file.
 
 - **What differs** is in a `ClaudeService` (`llm/claudeService.ts`; Foundry's is `llm/foundry/service.ts`):
   - the client, from `@anthropic-ai/foundry-sdk`;
@@ -510,43 +510,47 @@ in its live checks FY1 and FY4.
   deployment's name. The project model's id is `foundry:<model>` (`foundryModelId`), which a chat keeps from its start.
   `recordedModel` gives the Claude model that work records.
 - **Prices** are those of that model in `models.ts`. A US Data Zone deployment costs 1.1 times as much.
-- **The factories** take `{ foundry: settings.foundry }` in their fourth argument, and throw in the web build.
+- **The factories** take `{ foundry: settings.foundry }` in their fourth argument.
 
 ## Data-flow statement (shown to users)
 
-> DeScribe runs in your browser. Nothing is sent anywhere except as described below.
->
-> **Transcribe.** Your recording and glossary are sent to ElevenLabs for transcription. If you choose **Translate
-> to English**, the transcript text and glossary (not the audio) are sent to the provider you pick, Anthropic
-> (Claude) or Google (Gemini).
->
-> **Analyse.** If you add a session to a project, its transcript is saved in the project folder you chose. To
-> translate and summarise a session, its text and the project brief are sent to the provider chosen for the
-> project, Anthropic (Claude) or Google (Gemini). When you ask about a project, your question, the brief, the
-> summaries and the transcript passages the model reads are sent to the same provider. Chats are saved in the
-> project folder, where everyone who can open it can read them.
->
-> **In this browser.** Your API keys, glossary, settings and last transcript, links to your recent project folders,
-> and a copy of the projects' transcript text so they open quickly.
+*Brought up to date on 2026-12-28 (Phase 44). The text itself is in `src/ui/components/AboutSection.vue`, in Settings' **About**.*
+The HTML file says:
 
-**The desktop app** says more, and calls the last part **On this computer**. What it adds on Foundry and Gemma is in
-`__DESKTOP__` constants in `SettingsView.vue`, so the HTML file has none of it:
-- Transcribe starts: "Your recording and glossary are sent to the service you choose on Setup, ElevenLabs or Microsoft
-  (your own Foundry resource). With **This computer**, the recording is transcribed here and isn't sent anywhere. For
-  Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the transcription ends."
+> **What is sent**
+>
+> **Transcribe.** Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your
+> own Foundry resource).
+>
+> **Translate.** The transcript text and glossary (not the audio) are sent to the provider you pick: Anthropic (Claude),
+> Google (Gemini) or Microsoft (Claude in Foundry).
+>
+> **Analyse.** To translate and summarise a session, its text and the project brief are sent to the provider chosen for
+> the project: Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry). When you ask about a project, your
+> question, the brief, the summaries and the transcript passages the model reads are sent to the same provider.
+>
+> **What is saved**
+>
+> **In this browser.** Your API keys (when remember keys is selected), glossary, settings and last transcript, links to
+> your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's
+> storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop app.
+>
+> **In the project folder.** The transcripts you add to a project, and its brief, summaries and chats. Everyone who can
+> open the folder can read them.
+
+Above it, **Services and API keys** lists ElevenLabs, Anthropic (Claude), Google (Gemini) and Microsoft (Foundry), each with where
+to get its key, its privacy policy and its terms. Microsoft's says that Claude in Foundry is a service that Anthropic operates
+under its own data terms.
+
+**The desktop app** says more. What it adds is in `__DESKTOP__` constants in the same file, so the HTML file has none of it:
+- Transcribe: "For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the
+  transcription ends. With **This computer**, the recording is transcribed on this device and isn't sent anywhere."
   (Phases 36 and 42);
-- the providers for text are "Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry)" (Phase 42);
-- after the provider for translation: "or, with **This computer**, translated here by Gemma and not sent anywhere"
-  (Phase 40);
-- in Analyse: "Claude in Foundry runs through your own Microsoft Foundry resource, on a service that Anthropic operates
-  under its own data terms." (Phase 42);
-- in Analyse, before the sentence on chats: "With Gemma (this computer) as the project's model, nothing is sent: it
-  all happens here." (Phase 40);
-- in the last part, where the keys are: "Remembered API keys are in Windows Credential Manager, or unencrypted in that
-  storage if your organisation blocks it." (Phase 43).
-
-Its links also list "Microsoft (Foundry)" and "Hugging Face (speech models and Gemma)", and **Getting API keys** says where
-the Foundry endpoint and key are.
+- Translate: "With **This computer**, Gemma translates the text on this device and it isn't sent anywhere." (Phase 40);
+- Analyse: "With Gemma (this computer) as the project's model, nothing is sent: it all happens here." (Phase 40);
+- what is saved is **On this computer**, in DeScribe's own storage: "Remembered API keys are in Windows Credential Manager,
+  or unencrypted in that storage if your organisation blocks it." (Phase 43);
+- the services also list Hugging Face, and **Models on this computer** credits the speech models and Gemma.
 
 The chat's sentence (PROJECTS.md §5.8) came with the chat, in Phase 17. The project sentence names either provider
 from Phase 19 (D26), and the chat's sentence refers to it from Phase 20, when the chat works with either. On

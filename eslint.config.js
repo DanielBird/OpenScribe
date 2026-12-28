@@ -15,7 +15,7 @@ const PACKAGES = {
   },
   // Only src/desktop/ipc.ts talks to the desktop app's Rust side (DECISIONS.md D53).
   tauri: { regex: '^@tauri-apps/', message: DESKTOP_IPC },
-  // Only the Foundry client, so the web build can leave the SDK out (Phase 42, decision 11).
+  // Only the Foundry client (Phase 42, decision 11).
   foundrySdk: {
     regex: '^@anthropic-ai/foundry-sdk(?:/|$)',
     message: 'Use src/providers/llm/foundry/client.ts (DECISIONS.md D66).',

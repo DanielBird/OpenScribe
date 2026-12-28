@@ -369,21 +369,29 @@ describe('a provider that can’t be asked', () => {
     },
   );
 
-  it('the web build never sends work meant for Foundry or Gemma anywhere else', async () => {
+  it('the web build never sends work meant for Gemma anywhere else', async () => {
     setUpAll();
     vi.stubGlobal('__DESKTOP__', false);
     const sent = fakeNetwork(() => '');
     await useTranscriptStore().setDoc(makeDoc());
     const store = useTranslationStore();
-    for (const [id, model] of [
-      ['foundry', 'claude-opus-5-5'],
-      ['local', LOCAL_MODEL.id],
-    ] as const) {
-      await store.start(id, model);
-      expect(store.status).toBe('error');
-    }
+    await store.start('local', LOCAL_MODEL.id);
+    expect(store.status).toBe('error');
     expect(sent).toEqual([]);
     expect(bridge.requests).toEqual([]);
+  });
+
+  it('the web build sends work meant for Foundry only there', async () => {
+    vi.stubGlobal('__DESKTOP__', false);
+    setUpAll();
+    const c = CASES.find((one) => one.id === 'foundry')!;
+    const doc = makeDoc();
+    await useTranscriptStore().setDoc(doc);
+    const sent = fakeNetwork(() => translationOf(doc));
+    const store = useTranslationStore();
+    await store.start(c.id, c.model);
+    expect(store.error).toBeNull();
+    expectSent(c, sent);
   });
 
   it.each(UNREADY)(

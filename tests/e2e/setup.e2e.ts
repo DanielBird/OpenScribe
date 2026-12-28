@@ -92,15 +92,16 @@ test('every control is labelled and the form works from the keyboard', async ({ 
   await openApp(page);
 
   const controls = page.locator('main').locator('input:not([type="file"]), select');
-  await expect(controls.locator('visible=true')).toHaveCount(0);
+  const shown = controls.locator('visible=true');
+  await expect(shown).toHaveCount(2); // the engines
+  await expect(page.getByRole('radio', { name: 'ElevenLabs' })).toBeChecked();
 
   // Options opens with the keyboard.
   await optionsToggle(page).focus();
   await page.keyboard.press('Enter');
   await expect(optionsToggle(page)).toHaveAttribute('aria-expanded', 'true');
-  const shown = controls.locator('visible=true');
-  await expect(shown).toHaveCount(2); // language + speakers
-  for (let i = 0; i < 2; i++) await expect(shown.nth(i)).toHaveAccessibleName(/\S/);
+  await expect(shown).toHaveCount(4); // and language + speakers
+  for (let i = 0; i < 4; i++) await expect(shown.nth(i)).toHaveAccessibleName(/\S/);
   await expect(page.getByRole('switch', { name: /Zero retention/ })).toBeVisible();
 
   // Tab from the top of the view reaches "Choose file…", and Enter opens the file chooser.

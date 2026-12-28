@@ -1,6 +1,7 @@
 // The transcription request (Phase 42, decision 5; docs/reference/foundry.md, "Request"). The key isn't part of it: it
 // goes in a header.
 import type { TranscriptionInput } from '../types';
+import type { SpeechFormat } from './format';
 import { toFoundryLanguage } from './languages';
 import { FOUNDRY_SPEECH_MODEL } from './limits';
 
@@ -23,10 +24,13 @@ export function buildDefinition({ languageHint, keyterms }: RequestOptions) {
   };
 }
 
+/** What the file is called in the request. */
+export type UploadName = `audio.${SpeechFormat}`;
+
 /** `fileName` is a fixed name, never the recording's own, which can contain a participant's. */
 export function buildFormData(
   audio: Blob,
-  fileName: 'audio.wav' | 'audio.ogg',
+  fileName: UploadName,
   options: RequestOptions,
 ): FormData {
   const form = new FormData();

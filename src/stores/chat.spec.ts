@@ -688,7 +688,6 @@ describe('chat store', () => {
     const SONNET = 'foundry:claude-sonnet-5-5';
 
     beforeEach(() => {
-      vi.stubGlobal('__DESKTOP__', true);
       const settings = useSettingsStore();
       settings.claudeKey = '';
       settings.projectModel = 'foundry:claude-sonnet-5-5';

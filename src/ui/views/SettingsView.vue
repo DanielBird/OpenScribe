@@ -9,7 +9,7 @@ import AccordionBand from '../components/AccordionBand.vue';
 import AboutSection from '../components/AboutSection.vue';
 import ApiKeyField from '../components/ApiKeyField.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
-import FoundrySectionImpl from '../components/FoundrySection.vue';
+import FoundrySection from '../components/FoundrySection.vue';
 import LocalModelSectionImpl from '../components/LocalModelSection.vue';
 import SpeechPackSectionImpl from '../components/SpeechPackSection.vue';
 import StepFooter from '../components/StepFooter.vue';
@@ -38,8 +38,6 @@ const keysOpen = ref(false);
 const firstKey = useTemplateRef<InstanceType<typeof ApiKeyField>>('firstKey');
 const rememberEl = useTemplateRef<HTMLInputElement>('remember');
 const forgetEl = useTemplateRef<HTMLElement>('forget');
-/** Microsoft Foundry's band (D66): desktop only, in the same way as the bands below. */
-const FoundrySection = __DESKTOP__ ? FoundrySectionImpl : null;
 /** The speech models' band (D54): only in the desktop app. A literal `false` in the web build, which drops it. */
 const SpeechPackSection = __DESKTOP__ ? SpeechPackSectionImpl : null;
 /** Gemma's band (Phase 40, decision 12), desktop only in the same way. */
@@ -197,7 +195,7 @@ async function clearSavedData(): Promise<void> {
         <ApiKeyField provider="gemini" label="Gemini (Google) API key" verifiable />
       </AccordionBand>
 
-      <component :is="FoundrySection" v-if="FoundrySection" />
+      <FoundrySection />
       <component :is="SpeechPackSection" v-if="SpeechPackSection" />
       <component :is="LocalModelSection" v-if="LocalModelSection" />
 

@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalLlmBridgeForTests } from '../../providers';
 import { ProviderError } from '../../providers/errors';
 import { resetKeysForTests } from '../../storage/secrets';
@@ -17,13 +17,6 @@ vi.mock('../../storage/idb', () => ({
   saveLastTranscript: vi.fn(() => Promise.resolve(true)),
   loadLastTranscript: vi.fn(() => Promise.resolve(null)),
 }));
-
-// The model list is made when its module loads, and only the desktop build's names Foundry's models. Everything else asks
-// for the build when the dialog is mounted: the HTML file's, unless a test says otherwise.
-vi.hoisted(() => vi.stubGlobal('__DESKTOP__', true));
-beforeAll(() => {
-  vi.unstubAllGlobals();
-});
 
 describe('TranslateDialog', () => {
   let wrapper: VueWrapper | null = null;
@@ -181,12 +174,12 @@ describe('TranslateDialog', () => {
     expect(dialog().text()).toContain('Translates only the turn that changed.');
   });
 
-  it('offers only Claude and Gemini in the web build', async () => {
+  it('offers Claude, Gemini and Claude in Foundry in the web build, not This computer', async () => {
     useSettingsStore().claudeKey = 'test-key';
     await open();
-    expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(2);
+    expect(wrapper!.findAll('input[type="radio"]')).toHaveLength(3);
+    expect(radio('Claude in Foundry').element.disabled).toBe(true);
     expect(dialog().text()).not.toContain('This computer');
-    expect(dialog().text()).not.toContain('Foundry');
   });
 
   describe('in the desktop app: This computer (Phase 40)', () => {
@@ -299,15 +292,12 @@ describe('TranslateDialog', () => {
     });
   });
 
-  describe('in the desktop app: Claude in Foundry (Phase 42)', () => {
+  describe('Claude in Foundry (Phase 42)', () => {
     const NAME = 'Claude in Foundry';
 
     beforeEach(() => {
-      vi.stubGlobal('__DESKTOP__', true);
       useSettingsStore().claudeKey = 'test-key';
     });
-
-    afterEach(() => vi.unstubAllGlobals());
 
     it('is disabled with a way to Settings until it is set up', async () => {
       await open();
@@ -372,6 +362,9 @@ describe('TranslateDialog', () => {
       expect(wrapper!.find('select').exists()).toBe(false);
       expect(keyField().exists()).toBe(false);
       expect(confirm().attributes('disabled')).toBeDefined();
+      expect(wrapper!.get(`#${radio(NAME).attributes('aria-describedby')}`).text()).toBe(
+        'Set up in Settings',
+      );
 
       await radio('Claude').setValue(true);
       expect(modelSelect().element.value).toBe('claude-opus-5-5');

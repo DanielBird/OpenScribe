@@ -44,20 +44,20 @@ const SERVICES: readonly Service[] = [
     privacy: 'https://policies.google.com/privacy',
     terms: 'https://ai.google.dev/gemini-api/terms',
   },
+  {
+    name: 'Microsoft (Foundry)',
+    about:
+      'Cloud transcription, translation and analysis through your own Microsoft Foundry resource. ' +
+      "Copy the endpoint and a key from the resource's Keys and Endpoint page. " +
+      'Claude in Foundry is a service that Anthropic operates under its own data terms.',
+    key: { label: 'Azure portal', href: 'https://portal.azure.com' },
+    privacy: 'https://privacy.microsoft.com/privacystatement',
+    // Leads to the terms and the data protection addendum, whichever agreement the user has.
+    terms: 'https://azure.microsoft.com/support/legal/',
+  },
 ];
 const DESKTOP_SERVICES: readonly Service[] = __DESKTOP__
   ? [
-      {
-        name: 'Microsoft (Foundry)',
-        about:
-          'Cloud transcription, translation and analysis through your own Microsoft Foundry resource. ' +
-          "Copy the endpoint and a key from the resource's Keys and Endpoint page. " +
-          'Claude in Foundry is a service that Anthropic operates under its own data terms.',
-        key: { label: 'Azure portal', href: 'https://portal.azure.com' },
-        privacy: 'https://privacy.microsoft.com/privacystatement',
-        // Leads to the terms and the data protection addendum, whichever agreement the user has.
-        terms: 'https://azure.microsoft.com/support/legal/',
-      },
       {
         name: 'Hugging Face',
         about:
@@ -70,18 +70,20 @@ const DESKTOP_SERVICES: readonly Service[] = __DESKTOP__
   : [];
 const services = [...SERVICES, ...DESKTOP_SERVICES];
 
-/** Who can receive text. Claude in Foundry is only in the desktop app (D66). */
-const LLM_PROVIDERS = __DESKTOP__
-  ? 'Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry)'
-  : 'Anthropic (Claude) or Google (Gemini)';
+/** Who can receive text. */
+const LLM_PROVIDERS = 'Anthropic (Claude), Google (Gemini) or Microsoft (Claude in Foundry)';
 
-/** What is sent, and what isn't with the models on this computer. */
+/** Who receives a recording. */
+const TRANSCRIBE_SENT =
+  'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own ' +
+  'Foundry resource).';
+
+/** What only the desktop app does with a recording or text, and what isn't sent with the models on this computer. */
 const SENT = __DESKTOP__
   ? {
-      transcribe:
-        'Your recording and glossary are sent to the service you choose on Setup: ElevenLabs or Microsoft ' +
-        '(your own Foundry resource). For Microsoft, DeScribe makes a temporary copy of the audio on this ' +
-        'computer and deletes it when the transcription ends.',
+      temporaryCopy:
+        ' For Microsoft, DeScribe makes a temporary copy of the audio on this computer and deletes it when the ' +
+        'transcription ends.',
       transcribeHere: "the recording is transcribed on this device and isn't sent anywhere.",
       translateHere: "Gemma translates the text on this device and it isn't sent anywhere.",
       analyseHere:
@@ -159,11 +161,8 @@ const licencesOpen = ref(false);
         <div>
           <dt>Transcribe</dt>
           <dd>
-            <template v-if="SENT">
-              <p>{{ SENT.transcribe }}</p>
-              <p>With <strong>This computer</strong>, {{ SENT.transcribeHere }}</p>
-            </template>
-            <p v-else>Your recording and glossary are sent to ElevenLabs.</p>
+            <p>{{ TRANSCRIBE_SENT }}{{ SENT?.temporaryCopy }}</p>
+            <p v-if="SENT">With <strong>This computer</strong>, {{ SENT.transcribeHere }}</p>
           </dd>
         </div>
         <div>

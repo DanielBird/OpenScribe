@@ -1,6 +1,9 @@
 DeScribe includes the open-source software below. Each is followed by its licence.
 
 ================================================================================
+@anthropic-ai/foundry-sdk 0.6.0 (MIT)
+https://github.com/anthropics/anthropic-sdk-typescript
+
 @anthropic-ai/sdk 0.133.0 (MIT)
 https://github.com/anthropics/anthropic-sdk-typescript
 --------------------------------------------------------------------------------

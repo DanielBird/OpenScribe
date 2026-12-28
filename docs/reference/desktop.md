@@ -164,9 +164,9 @@ base-uri 'none'; form-action 'none'
 
 As the web view received it (W13): the same directives, with three `'sha256-…'` sources added to `script-src` for
 Tauri's own scripts. The hashes change with each build. `npm run verify:single-file` fails if `connect-src` here
-(without `ipc:`, `http://ipc.localhost` and the two Azure wildcards), `API_HOSTS` in `vite.config.ts` and its own
-`ALLOWED_HOSTS` aren't the same three hosts, or if this CSP loses `default-src 'none'` or gains `'unsafe-eval'`. The
-wildcards are for the user's own Microsoft Foundry resource (D66, Phase 42) and aren't in the HTML file's CSP. The CSP
+(without `ipc:` and `http://ipc.localhost`), `API_HOSTS` in `vite.config.ts` and its own `ALLOWED_HOSTS` aren't the same
+five hosts, or if this CSP loses `default-src 'none'` or gains `'unsafe-eval'`. The two Azure wildcards are for the
+user's own Microsoft Foundry resource (D66, Phase 42), and are in the HTML file's CSP too (D70, Phase 44). The CSP
 above is the one in the repository; W13 read the web view's before they were added.
 
 ## The Store

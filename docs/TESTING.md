@@ -13,8 +13,8 @@ The e2e specs in `tests/e2e/`:
 
 | Spec | Covers |
 |---|---|
-| `shell` | Loads from `file://` with no network requests; the CSP is first in `<head>` and blocks other hosts and other inline scripts. Opens on Home; **Transcribe** returns to the step left, and **Home** leads back. |
-| `setup`, `glossary` | The Setup and Glossary steps, including keyboard use. A language chosen from the list goes to ElevenLabs as its ISO 639-3 code (Phase 26). |
+| `shell` | Loads from `file://` with no network requests; the CSP is first in `<head>`, allows exactly the five API hosts, and blocks other hosts and other inline scripts. Opens on Home; **Transcribe** returns to the step left, and **Home** leads back. |
+| `setup`, `glossary` | The Setup and Glossary steps, including keyboard use. A language chosen from the list goes to ElevenLabs as its ISO 639-3 code (Phase 26). Both engines are offered (Phase 44). |
 | `transcribe` | Run, progress, errors (401, 429), Cancel, rename, reload and autosave. A run carries on while Home is shown. |
 | `export` | `.docx` downloads (Original, English, renamed speakers). |
 | `edit` | Edit text: nothing moves when it turns on or off (1280 and 375 px), saved across a reload, Enter then Tab, Escape, a multi-line paste and Ctrl+Z, the `.docx`, and an English translation left unchanged. |
@@ -28,24 +28,19 @@ The e2e specs in `tests/e2e/`:
 | `project-add` | Phase 15: **Add to project** on a new transcript (New project, the Brief, the key; saved, translated, summarised; the list shows the summary; Copy a quote); an interview in English and German with German chosen and English reported, translated before its summary (D68); **Summarise** a German session that is only in the folder; an edit on Output reaching the file, the summary going out of date and **Regenerate**; **Dismiss** hiding the out-of-date notice across a reload until the next edit (D73); a file changed behind DeScribe's back and **Keep mine**; **Summarise all** past a failure; the link kept across a reload, with **Reconnect** and no false conflict; a session whose files are deleted offered **Add to project…** again on focus, and added again. Phase 19: a German session summarised with Gemini 4 Carbon (the Gemini key, the data line naming Google, both requests streamed to Gemini and none to Claude, `provider: 'gemini'` in both files, the model in the details, Copy a quote); from Output, a switch to Gemini 4 Hydrogen in the Add to project dialog (the Gemini key, no Claude request, the same setting in the Analyse header).; after it, **Open summary** (focused when the work ends) showing the summary in Analyse mode, and Escape back to the chat. |
 | `chat` | Phase 17: a question streamed through a tool call to an answer, its details (activity and cost) and a checked quote with **Copy**; an invented quote marked, and a quote whose omission could change it (D44), HTML-like text shown as text; a follow-up carrying the earlier turns, and **New chat**; **Stop** mid-answer and the next question; a session added during the chat (the notice and its **New chat**); a 429 and **Try again**; a missing key and the key dialog. Phase 20: the same question with Gemini 4 Hydrogen (the Gemini key, a function call whose thought signature goes back with the next request, the details and cost, a checked quote and **Copy**, nothing sent to Claude). |
 | `settings` | Settings from Home and the footer, and Back to Home, a Transcribe step and Analyse; Setup's **Open Settings** while the key is missing; keys kept across a reload or a new tab (remembered or not); a key planted by another local file, in either storage, which is neither used nor exposes an unticked one (SEC-1); remembered keys that a tab doesn't show, kept when the box is ticked and deleted by Forget all keys; Verify key; Forget all keys; Clear saved data (including the project and its text cache, never the folder's files). |
-| `a11y` | axe-core (WCAG 2.2 A/AA rules) on Home (idle, transcribing, with a project), every step, every dialog, Output with Edit text on, selecting turns to delete and its confirmation (D77), the Find and replace dialog and its Replace all confirmation (Phase 38), every Analyse state (unsupported, none, loading, ready, Search empty and with results, a bad query, Change, error, reconnect), the Brief dialog, and Phase 15's: the Add to project dialog (no project; open, key missing), the actions row adding and failed, the folder notice, a summary with its details open, the same summary being edited, as one document, with a quote's line open (Phases 39 and 46), Find and replace in it (D74), and the Summarise all confirmation; and the chat: empty, the key dialog, answering, an answer with quotes, an error, and the notices; with a Gemini model (Phases 19 and 20), the grouped select, the chat's key dialog and the Summarise dialog asking for the Gemini key. Serious or critical violations fail. |
-| `keyboard` | The whole flow with the keyboard only, with a visible focus indicator at every Tab stop, and focus returning to dialog triggers and moving to the view heading on a step or mode change. Home's two buttons and **Home**. Analyse: open, the Brief, the model (the arrow keys across its Claude and Gemini groups), **Search** under the chat's box (focus moves into its box), Copy and Change; the sessions list (one Tab stop, arrow keys, Enter), a summary, Summarise all and Open transcript. Add to project: the dialog (Escape returns focus), and focus kept in the actions row while it works and after. The chat: Enter and Shift+Enter, **Stop** (focus stays on it as it turns back into **Send**), the details, **Copy**, and Escape from a summary back to the question box. |
+| `a11y` | axe-core (WCAG 2.2 A/AA rules) on Home (idle, transcribing, with a project), every step, Setup with Microsoft Foundry (not set up, set up, and a file it can't take; Phase 44), every dialog, Output with Edit text on, selecting turns to delete and its confirmation (D77), the Find and replace dialog and its Replace all confirmation (Phase 38), every Analyse state (unsupported, none, loading, ready, Search empty and with results, a bad query, Change, error, reconnect), the Brief dialog, and Phase 15's: the Add to project dialog (no project; open, key missing), the actions row adding and failed, the folder notice, a summary with its details open, the same summary being edited, as one document, with a quote's line open (Phases 39 and 46), Find and replace in it (D74), and the Summarise all confirmation; and the chat: empty, the key dialog, answering, an answer with quotes, an error, and the notices; with a Gemini model (Phases 19 and 20), the grouped select, the chat's key dialog and the Summarise dialog asking for the Gemini key. Serious or critical violations fail. |
+| `keyboard` | The whole flow with the keyboard only, with a visible focus indicator at every Tab stop, and focus returning to dialog triggers and moving to the view heading on a step or mode change. Home's two buttons and **Home**. The engine on Setup, also while Foundry is chosen and not set up (Phase 44). Analyse: open, the Brief, the model (the arrow keys across its Claude and Gemini groups), **Search** under the chat's box (focus moves into its box), Copy and Change; the sessions list (one Tab stop, arrow keys, Enter), a summary, Summarise all and Open transcript. Add to project: the dialog (Escape returns focus), and focus kept in the actions row while it works and after. The chat: Enter and Shift+Enter, **Stop** (focus stays on it as it turns back into **Send**), the details, **Copy**, and Escape from a summary back to the question box. |
 | `robustness` | A 50 ms recording, silence, one speaker, 32 speakers, a long unicode file name, blocked `localStorage`/`sessionStorage`, IndexedDB full, offline (ElevenLabs and Claude). |
 
-**A known intermittent failure (recorded 19 November 2026).** A full `npm run test:e2e` sometimes fails one test:
-`a11y` › *Project: every state, search results and the Brief dialog*.
+**Slow `a11y` tests (diagnosed 28 December 2026).** Three long tests went over Playwright's 30-second limit, or near it, now
+and then: *Project: every state…*, *Output with a playing transcript…* and *Add to project, its progress…*.
 
-- **What happens:** it goes over Playwright's 30-second test timeout. The other tests pass.
-- **On 19 November:** it took 10.5 s run alone, but failed in all three full runs that day.
-  - Two runs were with the BUG-2 fix (AUDIT-2026-11-19). They timed out in `expectAccessible`'s wait for animations
-    to stop, with the Brief dialog open.
-  - One run was at `7466a65`, without the fix. It timed out later in the test, at Reconnect.
-- **On 21 November (Phase 38):** it failed in some full runs, and in 12 of 12 when run as 12 copies at once, with
-  and without Phase 38's change to Output, at the Analyse click after a reload.
-- **Likely cause:** it is the longest test (an 8-hour corpus and a dozen axe checks), so it probably runs out of
-  time while the other workers load the machine, rather than hanging on one step. This hasn't been diagnosed.
-- **What to do:** run it alone to check it passes:
-  `npx playwright test tests/e2e/a11y.e2e.ts --project=chromium -g "Project: every state"`.
+- **Cause:** nothing hung. Each has 9 to 13 axe checks, 12 workers share the CPU, and a build, `cargo test` or another
+  agent session beside them slows them further. Axe also opened a second page for every check.
+- **Fix:** all three have `test.slow()` (90 s), and `expectAccessible` uses axe's legacy mode, which stays in the page.
+  Legacy mode can't check cross-origin iframes: if the app ever gets one, take it out.
+- **Don't run e2e tests while something else builds in the same folder:** `dist/describe.html` is missing for a moment, and
+  the specs may not match the build.
 
 **The project folder in e2e specs** (`tests/e2e/projectFolder.ts`, re-exported by `helpers.ts`):
 `useProjectFolder(page, { '<folder name>': files }, { permission })` replaces `showDirectoryPicker` with in-memory
@@ -140,9 +135,11 @@ n, each request kept, and builders for model turns, text, thought and function-c
 | `providers/llm/gemini`, `providers/llm/models` | The exclusive bounds of the agent's tool schemas written as inclusive ones; the Gemini prices. |
 | `stores/chat`, `ChatPane` | A Gemini model asks Gemini with the Gemini key; a chat keeps its provider when the model changes, until **New chat**; `needsKey` follows the provider; the key dialog with the Gemini label and naming Google. |
 
-### Claude in Foundry
+### Microsoft Foundry
 
-Phase 42, task 5: the desktop app's screens for it (`src/testing/foundry.ts` sets Foundry up). Every reply is faked.
+In both builds (D66, D70). Every reply is faked.
+
+Phase 42, task 5: the screens for Claude in Foundry (`src/testing/foundry.ts` sets Foundry up).
 
 | Spec | Covers |
 |---|---|
@@ -150,7 +147,7 @@ Phase 42, task 5: the desktop app's screens for it (`src/testing/foundry.ts` set
 | `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or a deployment's name is never saved; a name box for each ticked model; nothing ticked at first; when Verify is offered and what it shows. |
 | `TranslateDialog`, `ProjectModelSelect` | Both models listed, each greyed out until it has a deployment; in the dialog, the way to Settings until Foundry is set up, no key field (also after a refusal) and Microsoft named; a saved Foundry that isn't set up stays chosen. |
 | `SettingsView` | The band's place, and About's words and links in both builds: what goes to Microsoft, the temporary copy, where the key is. |
-| `foundry-web` (e2e) | The HTML file offers Foundry nowhere, also with one saved in its storage. It opens a transcript and a summary made with Foundry, and names them. |
+| `foundry-web` (e2e, Phase 44) | The built HTML file, on a made-up resource. It fails if a page asks any host but the resource's two and ElevenLabs. Settings and Verify; a WAV transcribed, with the form that was sent; an M4A and a video refused on Setup and taken with ElevenLabs, and a renamed M4A refused before anything is sent; a 403, then **Try again** with another key; translation, **Add to project** and the chat; a Foundry that isn't set up stays chosen and leads to Settings; the key with and without **Remember keys**, across a reload and in a new tab; the resource's name on Setup at 375 and 320 px; a summary made with Foundry opens. |
 
 Task 6, the recording converted for it, is all in `npm run desktop:test` (`src-tauri/src/foundry/`): the WAV and its header, reading a
 range of it, a stereo recording at another rate, Ogg Opus, a full disk, releasing, the start-up sweep, cancelling, an unknown
@@ -167,16 +164,19 @@ Task 7, the transcription provider (`src/providers/transcription/foundry/`). Not
 | `mapper` | Words with and without punctuation, Japanese, a reply without speakers or phrases, the main language. |
 | `parts`, `stitch` | Equal parts inside 1 h and 250 MB, clips of quiet speakers, the WAV's bytes; the cut, matching speakers, doubt giving a new speaker; a 3-hour conversation cut, relabelled, shifted and joined again. |
 | `bridge`, `transport`, `send`, `errors` | Reading in 16 MiB pieces, a cancel at each moment, releasing; progress; which failures are sent again and when; each error's words, without the key. |
-| `provider` | The phases in order, the copy released after success, failure and cancel, halving down to 10 min, Ogg Opus sent whole. |
+| `provider` | What both builds share: the route's limits, its words as a transcript, progress, errors and a cancel. |
+| `convertedRoute` | The desktop app's route: the phases in order, the copy released after success, failure and cancel, halving down to 10 min, Ogg Opus sent whole. |
+| `wholeFileRoute` (Phase 44) | The HTML file's route: each format's name, type and bytes; the file never read past its first 4 kB; a wrong format, an empty file and one that is gone refused with no request; a 503 sent again twice; a cancel; no key in an error. |
+| `format` (Phase 44) | What a file is, from its first bytes: the four formats, and what isn't one of them (M4A, MP4, WebM, AAC, Vorbis, a RIFF that isn't WAVE, a file that is too short). |
 
 Task 8, the run from Setup to the transcript, with a fake provider:
 
 | Spec | Covers |
 |---|---|
 | `ui/transcriptionRun` | Every engine from Settings to what leaves the page, with the real stores and providers and fakes only for XHR and the Tauri commands: each engine gets its own key, resource or card and no other's; **Try again** and **Try on the processor**; the buttons after each refusal. It names nothing of the provider contract, so it should pass unchanged when that is refactored. |
-| `stores/transcriptionRequest`, `stores/recording` | What each engine needs before it can run, and its setup made from Settings; Next waits for Foundry's setup and never asks for the ElevenLabs key. |
+| `stores/transcriptionRequest`, `stores/recording` | What each engine needs before it can run, and its setup made from Settings; Next waits for Foundry's setup and never asks for the ElevenLabs key. The file is checked again when the engine changes, with that build's limits. |
 | `stores/job` | The connection sent and never saved; converting, then each part uploaded and processed, with its own timer; cancelling and the leave-page question in each phase; **Try again** with the key and resource as they are now. |
-| `JobStatus`, `SetupView` | The line of each phase, with its part, in one live region; **Try again** after a 403, and after an error fixed in Settings once Foundry is set up; Foundry disabled, offered, and chosen without its key; the options it takes. |
+| `JobStatus`, `SetupView` | The line of each phase, with its part, in one live region; **Try again** after a 403, and after an error fixed in Settings once Foundry is set up; Foundry disabled, offered, and chosen without its key, in both builds; the options it takes; in the HTML file, the resource's name and an M4A refused. |
 | `stores/glossary`, `GlossaryEditor` | Limits that follow the engine, and the limit on the list's words. |
 
 Task 9, Verify's speech half, with fake replies:
@@ -186,8 +186,8 @@ Task 9, Verify's speech half, with fake replies:
 | `verify` | The request and its second of silence; any 200 passes; each failure's words, after one request and without the key; a cancel. |
 | `providers/index` | Both halves checked, whatever the other one finds, and each ended after 30 s without an answer. `stores/foundryCheck` and `FoundrySection` (above) show the two. |
 
-`npm run verify:single-file` fails if the HTML file contains Foundry's hosts, SDK, transcription, Settings band or Verify, or if the
-desktop CSP isn't the web list plus the two Azure wildcards.
+`npm run verify:single-file` fails if the HTML file contains the desktop app's conversion for Foundry (`foundry_prepare`), or if the
+HTML file's CSP, the desktop app's CSP and its own list aren't the same five hosts.
 
 ### API keys in Windows Credential Manager
 
@@ -410,8 +410,11 @@ below the table.
 | 28 | Select from the overview into a finding → type over it with the Windows emoji panel (Win+.), then with a Japanese IME → the questions stay, the text goes in, one **Ctrl+Z** takes it back | ☐ | ☐ |
 | 29 | A researcher edits a real summary for 30 minutes and notes anything that surprises them | ☐ | ☐ |
 | 30 | A translated session in a OneDrive project → **Open transcript** → **Delete turns…** → tick a turn, play it from its time, Shift+click a later one → **Delete** → confirm → reload → the turns are gone from both versions → open the session's `.transcript.json` in a text editor: none of their text is there → the summary is out of date (D77) | ☐ | ☐ |
+| 31 | Phase 44, with a real Microsoft Foundry resource: set it up in Settings and **Verify** → on Setup, **Resource** names it → transcribe a WAV or MP3 interview of 30 min, one of 1 h and one of just under 2 h with **Microsoft Foundry**: the speakers are right (FH3) → translate it, **Add to project** with a summary, and ask a question and a follow-up with Claude in Foundry (FH4) → choose an M4A: Setup refuses it | ☐ | ☐ |
 
 Where results go:
+- **Scenario 31:** how long each length took, and whether it worked, go into the FH3 and FH4 rows of
+  [reference/foundry.md](reference/foundry.md#from-file).
 - **Scenario 5:** processing time ÷ audio length (shown on Output) goes into the V4 row of
   [reference/elevenlabs-stt.md](reference/elevenlabs-stt.md).
 - **Scenario 7:** rough tokens, cost, duration and quality notes for each provider go into the L3 row of
@@ -442,6 +445,9 @@ and W1–W15 in [reference/desktop.md](reference/desktop.md#checklist), on the m
 
 **Before the first desktop release with Microsoft Foundry,** live checks FY1–FY4 must pass with a real resource
 ([reference/foundry.md](reference/foundry.md#live-checks)).
+
+**Before the first HTML release with Microsoft Foundry,** FH3, FH4, FY2 and FY4 must pass (FH1 and FH2 have). Nothing switches
+Foundry off in a build, so there is no HTML release until then.
 
 ### Results for 1.0.0
 

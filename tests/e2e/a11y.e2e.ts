@@ -53,7 +53,12 @@ async function expectAccessible(page: Page, testInfo: TestInfo, state: string) {
         (a) => a.playState !== 'running' || !Number.isFinite(a.effect?.getComputedTiming().endTime),
       ),
   );
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  // Legacy mode runs axe in the page alone. The default opens a second page for every check, which took up to
+  // half of the longest tests' time; it is only needed for cross-origin iframes, and the app has none.
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(WCAG_TAGS)
+    .setLegacyMode()
+    .analyze();
   const describe = (v: (typeof violations)[number]) =>
     `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`;
   const minor = violations.filter((v) => v.impact !== 'serious' && v.impact !== 'critical');
@@ -131,6 +136,33 @@ test('Setup, empty and filled in, with Options open', async ({ page }, testInfo)
   await expectAccessible(page, testInfo, 'Setup, options open');
 });
 
+test('Setup with Microsoft Foundry: not set up, set up, and a file it can’t take', async ({
+  page,
+}, testInfo) => {
+  const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
+  await page.addInitScript(
+    (prefs) => localStorage.setItem('describe.v1.prefs', prefs),
+    JSON.stringify({ transcriptionEngine: 'foundry', foundry }),
+  );
+  await openApp(page);
+  await expect(page.getByText('Set up Microsoft Foundry in Settings.')).toBeVisible();
+  await expectAccessible(page, testInfo, 'Setup, Foundry not set up');
+
+  await openSettings(page);
+  await openBand(page, 'Microsoft Foundry');
+  await page.getByLabel('API key', { exact: true }).fill('test-key');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('radio', { name: 'Microsoft Foundry' })).toBeEnabled();
+  await expectAccessible(page, testInfo, 'Setup, Foundry set up');
+
+  const buffer = Buffer.from('not audio');
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'interview.m4a', mimeType: 'audio/mp4', buffer });
+  await expect(page.getByText("Microsoft Foundry can't take this format here.")).toBeVisible();
+  await expectAccessible(page, testInfo, 'Setup, a file Foundry refuses');
+});
+
 test('Glossary with valid and invalid terms', async ({ page }, testInfo) => {
   await openApp(page);
   await goToGlossary(page);
@@ -143,6 +175,8 @@ test('Glossary with valid and invalid terms', async ({ page }, testInfo) => {
 test('Output with a playing transcript and a translation, and its dialogs', async ({
   page,
 }, testInfo) => {
+  // 13 checks: over the usual 30 s when the machine is busy.
+  test.slow();
   await mockAnthropic(page);
   await transcribe(page);
   await page.getByRole('button', { name: 'Play from 00:00:03' }).click();
@@ -409,6 +443,8 @@ test('Add to project, its progress and error, the folder notice, and a summary',
   page,
   consoleErrors,
 }, testInfo) => {
+  // 9 checks and a whole Add to project: close to the usual 30 s when the machine is busy.
+  test.slow();
   const seeded = translated(germanSession(7));
   const folder = await useProjectFolder(page, {
     'Hearing at home': {

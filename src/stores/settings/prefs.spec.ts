@@ -83,7 +83,6 @@ describe('preferences', () => {
     ['foundry', 'claude-opus-5-5'],
     ['foundry', 'claude-sonnet-5-5'],
   ] as const)('keeps a first translation with %s and %s', (provider, model) => {
-    vi.stubGlobal('__DESKTOP__', true);
     const { refs } = open();
     refs.translationProvider.value = provider;
     refs.translationModel.value = model;
@@ -92,8 +91,21 @@ describe('preferences', () => {
     expect(loaded.translationModel.value).toBe(model);
   });
 
+  it.each([
+    ['the web build reads it as Claude', false, 'claude', 'claude-opus-5-5'],
+    ['the desktop app keeps it', true, 'local', 'gemma-4-26b-a4b'],
+  ])('a saved Gemma: %s', (_, desktop, provider, model) => {
+    vi.stubGlobal('__DESKTOP__', desktop);
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ translationProvider: 'local', translationModel: 'gemma-4-26b-a4b' }),
+    );
+    const { refs } = open();
+    expect(refs.translationProvider.value).toBe(provider);
+    expect(refs.translationModel.value).toBe(model);
+  });
+
   it('keeps the model when only the provider changes', () => {
-    vi.stubGlobal('__DESKTOP__', true);
     localStorage.setItem(KEY, JSON.stringify({ translationProvider: 'foundry' }));
     const { refs } = open();
     expect(refs.translationModel.value).toBe('claude-sonnet-5-5');

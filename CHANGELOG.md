@@ -24,6 +24,14 @@ All notable changes to DeScribe are recorded here. The format follows
 - **Go straight between Transcribe and Analyse:** the path at the top is now the same in both, from **Home** through
   **Setup**, **Glossary** and **Output** to **Analyse**. In a project it says **Analyse** instead of the project's name,
   which is on Home and in the **Brief**.
+- **HTML file: Microsoft Foundry.** Like the desktop app, the HTML file can use your organisation's Microsoft Foundry
+  resource. Set it up under **Microsoft Foundry** in Settings. You can then choose **Microsoft Foundry** under
+  **Transcribe with**, which Setup now always shows, **Claude in Foundry** in the Translate dialog, and **Sonnet 5.5 in
+  Foundry** or **Opus 5.5 in Foundry** as a project's model.
+  - **Recordings are sent as they are:** WAV, MP3, FLAC or Ogg Opus, up to 2 hours and 237.5 MB. Convert an M4A or a video
+    to MP3 first, or use ElevenLabs or the desktop app.
+  - **Setup shows the resource's name** while Microsoft Foundry is chosen. Another web page opened from a file on your
+    computer could change it, so check that it's yours.
 
 ### Changed
 

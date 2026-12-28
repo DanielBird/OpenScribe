@@ -106,6 +106,33 @@ describe('checkFile', () => {
     expect(checkFile(file({ name: 'book.m4b', type: 'audio/mp4' }), LIMITS).warnings).toEqual([]);
   });
 
+  describe('for an engine that takes only some formats', () => {
+    const accepts = { extensions: ['mp3', 'wav'], error: 'Convert it.' };
+    const check = (name: string, type = '') =>
+      checkFile(file({ name, type }), { ...LIMITS, accepts });
+
+    it.each(['a.mp3', 'a.WAV', 'a.m4a.mp3'])('accepts %s', (name) => {
+      expect(check(name)).toEqual({ ok: true, errors: [], warnings: [] });
+    });
+
+    it.each([
+      ['a.m4a', 'audio/mp4'],
+      ['a.MP4', 'video/mp4'],
+      ['a.mp3.webm', ''],
+      ['notes.txt', 'text/plain'],
+    ])('refuses %s in the engine’s words, and says nothing else', (name, type) => {
+      expect(check(name, type)).toEqual({ ok: false, errors: ['Convert it.'], warnings: [] });
+    });
+
+    it.each(['recording', '.mp3', 'recording.'])('only warns about %s, without one', (name) => {
+      expect(check(name)).toEqual({
+        ok: true,
+        errors: [],
+        warnings: ['The file has no extension, so it may not be an audio or video file.'],
+      });
+    });
+  });
+
   it('can report several problems at once', () => {
     const result = checkFile(
       file({ name: 'huge.bin', type: '', size: 4 * 1024 ** 3, durationSec: 11 * 3600 }),

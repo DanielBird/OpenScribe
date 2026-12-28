@@ -1,3 +1,4 @@
+import type { AcceptedFormats } from '../../domain/filecheck';
 import type { KeytermLimits } from '../../domain/glossary';
 import type { GpuChoice } from '../../domain/gpuCard';
 import type { NormalizedToken, NormalizedTranscription } from '../../domain/tokens';
@@ -73,6 +74,8 @@ export interface TranscriptionEngine {
     maxFileBytes: number;
     maxDurationSec: number;
     minDurationSec: number;
+    /** Only for an engine that can't take every usual format. */
+    accepts?: AcceptedFormats;
     maxSpeakers: number;
     keyterms?: KeytermLimits;
   };

@@ -1123,9 +1123,6 @@ describe('Summarise in Project mode', () => {
   });
 
   describe('with Claude in Foundry (Phase 42)', () => {
-    beforeEach(() => vi.stubGlobal('__DESKTOP__', true));
-    afterEach(() => vi.unstubAllGlobals());
-
     /** The project on Foundry, with no Claude key. */
     function useFoundry(model = 'claude-sonnet-5-5') {
       const settings = useSettingsStore();

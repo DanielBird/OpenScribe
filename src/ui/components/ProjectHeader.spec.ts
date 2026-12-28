@@ -34,6 +34,8 @@ describe('ProjectHeader', () => {
       'Opus 5.5',
       'Gemini 4 Hydrogen',
       'Gemini 4 Carbon',
+      'Sonnet 5.5 in Foundry',
+      'Opus 5.5 in Foundry',
     ]);
   });
 

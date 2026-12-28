@@ -28,8 +28,12 @@ speaker misattributions). The user accepts or rejects each suggestion.
 
 *Partly delivered by Phases 33–36 (DECISIONS D50, D56): the desktop app has a second provider, `local`, and Setup's
 choice between it and ElevenLabs (`supports` hides what a provider can't take). Phase 42 (D66) added the third, `foundry`:
-MAI-Transcribe-2.5 in the user's own Microsoft Foundry resource, with its own glossary limits. A fourth would add its id
-and its place in that choice.*
+MAI-Transcribe-2.5 in the user's own Microsoft Foundry resource, with its own glossary limits. Since Phase 44 (D70) it is in
+both builds, and the HTML file sends a recording as it is. A fourth would add its id and its place in that choice.*
+
+*Converting for Foundry in the browser, so that the HTML file takes M4A, video and long recordings, would be a third
+`SpeechRoute` (`providers/transcription/foundry/route.ts`): WebCodecs plus a library for the containers. What was measured is in
+[Phase 44](44-foundry-html.md#audio-in-the-browser).*
 
 **Hooks:** the `TranscriptionProvider` interface, the `NormalizedTranscription` tokens, provider-agnostic
 segmentation (T3), and `getTranscriptionProvider()`.

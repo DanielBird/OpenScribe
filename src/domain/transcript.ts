@@ -8,7 +8,7 @@ export type LanguageHint = string;
 export type TranscriptVersion = 'original' | 'en';
 /**
  * The language models in the cloud, each used with the user's key. `foundry` is Claude in the user's own Microsoft
- * Foundry resource, in the desktop app (DECISIONS.md D66).
+ * Foundry resource (DECISIONS.md D66, D70).
  */
 export type CloudLlmProviderId = 'claude' | 'gemini' | 'foundry';
 /** A cloud model, or Gemma on this computer in the desktop app (DECISIONS.md D63). */
