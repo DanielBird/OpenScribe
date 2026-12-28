@@ -13,24 +13,31 @@ The desktop app doesn't change.
 
 **Status of the plan:** planned on 2026-12-17 from the maintainer's request ("add support for this in the html file version
 of the app - for all the AI workflows") and their answers to four questions (below). Nothing is built. The decisions after
-those answers are the planner's, and the maintainer can change them. They become DECISIONS.md **D70** (uncommitted
-work on giving a turn to another speaker already uses D69). All UI text here is a draft (D13).
+those answers are the planner's, and the maintainer can change them. They become DECISIONS.md **D70**, which is still free:
+D69 and D71 to D91 are taken. All UI text here is a draft (D13).
+
+**Updated on 2026-12-27** for the refactors and security fixes since (D80 to D88, and D3 and T1 as amended on 2026-12-26). The
+maintainer's answers and the approach are the same, and `src/providers/transcription/foundry/` hasn't changed. What did is in
+the *Handoff*.
 
 **Depends on:** Phase 42 (everything Foundry), including its refactor of 2026-12-16 (`EngineSetups`, `LlmSetups`). Branch
-`phase-44-foundry-html` from `main`.
+`phase-44-foundry-html` from `main`, once `Refactoring` is merged into it: on 2026-12-27 `main` is 25 commits behind, and has none
+of the modules named below that D80 to D88 brought.
 
 **Size:** small beside Phase 42. Most of it removes `__DESKTOP__` from code that works already. The new code is one way to
 send a recording (task 3). **Task 1 gates the rest:** if a Foundry host refuses a page from `file://`, stop there.
 
 **Read first:**
 - AGENTS.md, rules 1 (single file), 2 (hosts), 3 (secrets) and 4 (layering);
-- DECISIONS.md D2, D3, D13, D66, D67;
+- DECISIONS.md D2, D3 and T1 (both amended on 2026-12-26), D13, D66, D67, D83 (models), D85 (layering), D87 (preferences and the
+  recording's store);
 - [42-foundry.md](42-foundry.md): its decisions 2–5, 8, 9, 12 and 13, and the two last Handoff entries;
 - [reference/foundry.md](../reference/foundry.md), above all *Limits*, *Audio*, *CORS* and *Live checks*;
 - the `claude-api` skill, if anything under `src/providers/llm/` has to change beyond the gates (AGENTS.md);
 - `src/providers/index.ts`, `src/providers/transcription/foundry/` (`provider.ts`, `bridge.ts`, `errors.ts`, `request.ts`),
-  `src/domain/filecheck.ts`, `src/stores/settings.ts`, `src/ui/views/SetupView.vue`,
-  `src/ui/components/TranslateDialog.vue`, `scripts/verify-single-file.mjs`, `tests/e2e/foundry-web.e2e.ts`.
+  `src/domain/filecheck.ts`, `src/providers/llm/models.ts`, `src/stores/settings.ts` with `settings/prefs.ts` and
+  `settings/keys.ts`, `src/stores/recording.ts`, `src/ui/views/SetupView.vue`, `src/ui/components/TranslateDialog.vue`,
+  `scripts/verify-single-file.mjs`, `tests/e2e/foundry-web.e2e.ts`.
 
 ## What the maintainer decided (2026-12-17)
 
@@ -39,7 +46,8 @@ send a recording (task 3). **Task 1 gates the rest:** if a Foundry host refuses 
    no cutting into parts. The planner had recommended converting in the browser (*Not chosen* below).
 3. **Any Foundry resource:** the HTML file's CSP gains the desktop app's two wildcards.
 4. **The Foundry key is kept like the other keys:** remembered only while **Remember keys on this computer** is ticked, which
-   it isn't at first in the HTML file (D3).
+   it isn't at first in the HTML file (D3). *Since 2026-12-26, D3 also says that an unticked key survives only a reload, and that a
+   tab with any key of its own shows no remembered ones. `storage/secrets.ts` already does both for the Foundry key.*
 5. **As visible as in the desktop app:** Setup, the Translate dialog and the model menus always list Foundry, greyed out
    until it is set up, with the way to Settings.
 
@@ -75,6 +83,8 @@ stereo AAC (58 MB). For whoever picks conversion up later:
 
 - The whole of Claude in Foundry (`llm/foundry/`), the settings, the stores, Verify and `FoundrySection.vue` use nothing from
   Tauri. `__DESKTOP__` alone keeps them out of the HTML file.
+- The Foundry key is one of `KEY_PROVIDERS` in both builds, and the preferences keep a saved `foundry` in both.
+- `useModelReady` (D83) is the one rule for greying a model out. It asks `settings.foundryRuns`, so it needs no change.
 - `provider.ts` already sends one kind of file whole: Ogg Opus, which Windows can't read (`inOnePiece`).
 - Only `bridge.ts` reaches Rust, but `provider.ts` imports `FoundryAudioError` from it as a value.
 
@@ -92,8 +102,8 @@ stereo AAC (58 MB). For whoever picks conversion up later:
 2. **What the HTML file accepts.** WAV, MP3, FLAC and Ogg Opus.
    - **On Setup, by the file's extension** (`wav`, `mp3`, `flac`, `ogg`, `opus`): another one is an error under the file, as a file
      that is too large is, and **Next** waits: "Microsoft Foundry can't take this format here. Convert the file to MP3, or choose
-     ElevenLabs." Changing the engine checks the file again, since `fileCheck` is computed from the engine's limits. A file
-     without an extension gets today's warning.
+     ElevenLabs." Changing the engine checks the file again, since `fileCheck` (`stores/recording.ts`) is computed from the
+     engine's limits. A file without an extension gets today's warning.
    - **When it runs, by its first bytes,** since an extension can be wrong: an M4A renamed `.mp3`, or Vorbis in an `.ogg`. A
      mismatch fails before anything is sent, with the same words. The bytes also give the upload's name and type.
    - **The upload is called `audio.wav`, `.mp3`, `.flac` or `.ogg`,** never the recording's own name (Phase 42).
@@ -117,14 +127,16 @@ stereo AAC (58 MB). For whoever picks conversion up later:
 7. **Hosts.** `API_HOSTS` in `vite.config.ts` gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. Both
    builds then have the same five hosts, so `verify-single-file.mjs` has one list and no `DESKTOP_ONLY_HOSTS`.
    - **What this costs:** until now the CSP stopped injected code from sending anything anywhere but to three services.
-     Anyone can make an Azure resource, so it no longer does. D70 records it. What protects the user is that nothing is loaded
-     from the network, and that the page builds these addresses only from a checked resource name (`resource.ts`).
+     Anyone can make an Azure resource, so it no longer does. D70 records it. It costs less than when this was planned: since
+     2026-12-26 `script-src` has only the hash of the app's own script (T1), so injected code doesn't run at all. The page also
+     builds these addresses only from a checked resource name (`resource.ts`).
+   - **What it doesn't cover:** the saved resource name can be planted, as a key can (*Risks*).
 8. **`@anthropic-ai/foundry-sdk` is in both builds.** Still 0.6.x, for Phase 42's reason (its decision 11), and still imported only by
    `llm/foundry/client.ts`.
 9. **`verify-single-file.mjs` still guards the desktop code.** `FOUNDRY_MARKERS` goes, and `foundry_prepare` moves to
    `DESKTOP_MARKERS`: the HTML file may now contain Foundry, but not the conversion.
 10. **What was saved before.** The HTML file has never offered Foundry, so there is nothing to migrate. A saved `local` still reads
-    as ElevenLabs or Claude there.
+    as ElevenLabs (`settings.ts`) or Claude (`usable` in `settings/prefs.ts`) there.
 11. **A chat made with Foundry** in a shared project shows as "Sonnet 5.5" in the HTML file today, and going on with it needs a
     Foundry that can't be set up there. It will read "Sonnet 5.5 in Foundry", and can go on once the colleague's own
     Foundry has that model.
@@ -162,25 +174,30 @@ stereo AAC (58 MB). For whoever picks conversion up later:
    - **Why:** colleagues who use the HTML file have the same Azure agreements. Microsoft's model takes only those formats, and
      converting others in the browser needs a new library, which the maintainer didn't want.
    - **Consequences:**
-     - The HTML file's CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. It no longer stops
-       injected code from sending data to somebody else's Azure resource.
+     - The HTML file's CSP gains `https://*.cognitiveservices.azure.com` and `https://*.services.ai.azure.com`. `connect-src` no
+       longer stops data from going to somebody else's Azure resource. `script-src` still stops injected code from running (T1).
+     - The resource's name is saved in `localStorage` with the other settings. Another local HTML file can replace it, as it can a
+       key (D3), and recordings and text would then go to that resource.
      - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of both builds.
      - M4A and video are refused with Foundry in the HTML file. ElevenLabs and the desktop app take them.
      - No cutting into parts there, so a long recording that MAI can't do in one request fails. The desktop app cuts it.
-     - A remembered Foundry key is unencrypted in the browser's storage, as the other keys are (D3).
+     - A remembered Foundry key is unencrypted in the browser's storage, as the other keys are, and all of D3 applies to it.
      - Live checks FH1–FH5 (reference/foundry.md), besides Phase 42's.
    ```
 
 2. **The hosts and the gates of Claude in Foundry**
    - `vite.config.ts`, `scripts/verify-single-file.mjs` (decisions 7 and 9) and AGENTS.md rule 2 together. Show the host check
      failing on a scratch copy with a sixth host, as Phase 42 did.
-   - `providers/index.ts`: the `foundry` factories and `verifyFoundry` without their `__DESKTOP__` checks, and without
-     `FOUNDRY_IS_DESKTOP_ONLY`.
-   - `models.ts`: the two Foundry models in both builds, after Gemini's. Gemma stays behind `__DESKTOP__`, last.
-   - `settings.ts`: `setFoundryEndpoint` and `foundry` in both builds. `savedTranslationProvider` falls back to Claude only for a
-     `local` in the HTML file. The comments on `PrefsSchema` follow.
+   - `providers/index.ts`: the `foundry` entry of `llmFactories` and `verifyFoundry` without their `__DESKTOP__` checks, and without
+     `FOUNDRY_IS_DESKTOP_ONLY`. `FOUNDRY_SPEECH_IS_DESKTOP_ONLY` stays until task 3.
+   - `models.ts`: `PROJECT_MODELS` spreads Foundry's two models and Gemma in one `__DESKTOP__` block. Foundry's move out of it, after
+     Gemini's, and Gemma stays in it, last. `projectModelLabel` then gives decision 11's words by itself. The models have no records
+     of their own to add (D83).
+   - `settings.ts`: `setFoundryEndpoint` and `foundry` in both builds.
+   - `settings/prefs.ts`: `usable` falls back to Claude only for a `local` in the HTML file. Not by `isCatalogProvider` any more, which
+     is false for Foundry too. The comments on `PrefsSchema` and `usable` follow.
    - `TranslateDialog.vue`: `DESKTOP_PROVIDERS` becomes the providers that need setting up, with `local` in the desktop app only.
-     `ProjectModelSelect.vue` follows `PROJECT_MODELS` by itself.
+     `ProjectModelSelect.vue` follows `PROJECT_MODELS` by itself, and both take what is greyed out from `useModelReady`.
    - `SettingsView.vue`: `FoundrySection` in both builds. `foundryCheck.ts` needs no `/* @__PURE__ */` any more.
    - **Leave Setup's engine for task 4:** until then the HTML file would offer a transcription that can't run.
 3. **The recording** (`src/providers/transcription/foundry/`)
@@ -196,30 +213,39 @@ stereo AAC (58 MB). For whoever picks conversion up later:
    - `request.ts`: `buildFormData` takes the four names. `errors.ts`: decision 5. `oggOpusError` becomes one function for a whole
      file, with the words passed in.
    - `domain/filecheck.ts`: `FileLimits` gains `accepts?`. `checkFile` knows the rule, and the route has the words: the domain never
-     names Microsoft. `TranscriptionEngine.limits` gains the same field.
-   - `providers/index.ts`: `createFoundryProvider(__DESKTOP__ ? convertedRoute(createTauriFoundryBridge()) : wholeFileRoute())`.
+     names Microsoft. `TranscriptionEngine.limits` gains the same field. `stores/recording.ts` passes `settings.limits` on, so it
+     needs no change.
+   - `providers/index.ts`: `createFoundryProvider(__DESKTOP__ ? convertedRoute(createTauriFoundryBridge()) : wholeFileRoute())`, without
+     `FOUNDRY_SPEECH_IS_DESKTOP_ONLY`. `LOCAL_SPEECH_IS_DESKTOP_ONLY` stays.
+   - No new layering rule (D85): every new file is in a folder that `eslint.config.js` already covers.
 4. **Setup**
    - `SetupView.vue`: the band **Transcribe with** in both builds: ElevenLabs, Microsoft Foundry and, in the desktop app, This
      computer. `settings.transcriptionEngine` returns a chosen `foundry` in both builds, also while it isn't set up (D66: the
      recording must not go to ElevenLabs instead).
    - With Foundry chosen, the HTML file asks for no ElevenLabs key, and Setup hides the number of speakers and zero retention, as the
      desktop app does (`supports`).
-   - `JobStatus.vue` and `job.ts` need no change: check that `uploading` as the first phase shows well.
+   - `JobStatus.vue` and `job.ts` need no change but a comment: `job.ts` already starts every run as `uploading`. Its comment that a
+     Foundry run is `converting` first becomes the desktop app's only.
 5. **Words, docs and the notices**
    - `AboutSection.vue`: Microsoft (Foundry) among the services of both builds. **What is sent:** "Your recording and glossary
      are sent to the service you choose on Setup: ElevenLabs or Microsoft (your own Foundry resource)." The sentence on the
      temporary copy stays in the desktop app. `LLM_PROVIDERS` is one constant now.
    - `AGENTS.md`: the stack row, the allowed dependencies, rule 2 (one list of hosts for the page), and rule 4's bridge.
+   - `DECISIONS.md`: T1 quotes the HTML file's CSP, so it gains the two hosts. D3 names the keys that the checkbox covers, so it gains
+     Foundry's.
    - `docs/PRIVACY.md`: Foundry is in both versions; a file goes as it is from the HTML file, so it may hold more than the sound, such
      as an MP3's tags; the temporary copy is the desktop app's; *Security* has the two domains in both policies.
-   - `docs/USER_GUIDE.md`: the section headings lose "(Windows app)", and every link to them changes. What the HTML file accepts, how to
+   - `docs/USER_GUIDE.md`: Foundry's two section headings lose "(Windows app)", and every link to them changes. This computer's and
+     Gemma's keep it. What the HTML file accepts, how to
      convert an M4A or a video, and that the desktop app does it by itself. The table of errors.
    - `docs/reference/foundry.md` (both builds, *CORS* for `null`, FH1–FH5), `llm-providers.md`, `desktop.md` (the CSP paragraph),
      `TESTING.md`, `ROADMAP.md` (scope, constraints, the folder layout), `README.md`, `PRODUCT.md`, `CHANGELOG.md`, and
      `phases/future.md` (F2: converting in the browser).
    - `scripts/make-notices.mjs`: `@anthropic-ai/foundry-sdk` leaves `DESKTOP_ONLY_NPM`. `npm run notices`, both files.
-   - Search `src/` for comments that say Foundry is desktop only (`resource.ts`, `provider.ts`, `verify.ts`, `types.ts`,
-     `FoundrySection.vue`, `providerNames.ts`, `secrets.ts`, `eslint.config.js`).
+   - Search for comments that say Foundry is desktop only: `domain/transcript.ts`, `resource.ts`, `providers/index.ts`, `provider.ts`,
+     `verify.ts`, `models.ts`, `secrets.ts`, `settings.ts`, `settings/prefs.ts`, `foundryCheck.ts`, `testing/foundry.ts`,
+     `FoundrySection.vue`, `ProjectModelSelect.vue`, `TranslateDialog.vue`, `SettingsView.vue`, `SetupView.vue`, `AboutSection.vue`,
+     `providerNames.ts`, `transcriptionRun.spec.ts`, and in the root `vite.config.ts` and `eslint.config.js`.
 
 ## Contracts introduced
 
@@ -287,11 +313,13 @@ export function createFoundryProvider(
 - [ ] Until Foundry is set up, every Foundry choice is greyed out, and Setup and the Translate dialog lead to Settings. A chosen
       Foundry stays chosen after the key is gone, and nothing goes to another provider instead.
 - [ ] The Foundry key is remembered only with the box ticked, **Forget all keys** removes it, and no error or Technical details
-      contain it.
+      contain it. Unticked, it survives a reload but not a new tab, where the endpoint and the deployments are still there and
+      Setup asks for Foundry's setup.
 - [ ] The HTML file's CSP has exactly the five hosts, and so has the desktop app's. `verify:single-file` passes, and fails for a
       sixth host and for `foundry_prepare`.
 - [ ] The desktop app behaves as before: the same formats, limits, words and requests.
-- [ ] The HTML file's size before and after is in the Handoff (1,727 kB on 2026-12-17).
+- [ ] The HTML file's size before and after is in the Handoff (2,167 kB on 2026-12-27, as Vite prints it; it
+      was 1,727 kB when this was planned).
 - [ ] Task 5's documents, About and the notices are updated.
 - [ ] The Definition of Done, `cargo test` included.
 
@@ -309,15 +337,21 @@ export function createFoundryProvider(
     build" stays for Gemma and This computer only.
   - `models.spec.ts`, `settings.spec.ts`, `llmProviders.spec.ts`: Phase 42's "nowhere in the web build" cases turned round; a saved
     `local` still falls back; the key in session storage, or local storage with the box ticked.
+  - `settings/prefs.spec.ts`: a saved `foundry` translation provider is kept in the HTML file, with its model.
+  - `recording.spec.ts`: the file is checked again when the engine changes, with the HTML file's route.
 - **Components:** `SetupView.spec.ts` (two engines in the HTML file, three in the desktop app; the file's error when the engine
-  changes), `TranslateDialog.spec.ts`, `ProjectModelSelect.spec.ts`, `SettingsView.spec.ts`, `AboutSection` in both builds.
+  changes), `TranslateDialog.spec.ts`, `ProjectModelSelect.spec.ts`, `ProjectHeader.spec.ts` and `AddToProjectDialog.spec.ts` (both
+  list the web build's models), `SettingsView.spec.ts` (About in both builds too: `AboutSection` has no spec of its own).
 - **E2E** (the built file over `file://`, every reply mocked, on a made-up resource):
   - `foundry-web.e2e.ts` is rewritten. Set up in Settings and Verify; transcribe a WAV, and read the form that was sent; an M4A
     refused on Setup, then accepted with ElevenLabs; translate, summarise and ask; a reload with and without **Remember keys**; a
     403 and then **Try again**. The saved transcript and summary still open.
+  - A key seeded for a page that is opened, not reloaded, goes in `localStorage`: the app deletes the keys it finds in
+    `sessionStorage` then (D3).
   - The mocks answer the preflight for `Origin: null` with `*`, as the regional speech hosts do. A request to any other host fails
     the spec.
-  - `setup`, `transcribe`, `keyboard` and `a11y` meet the new band and radios. `gemma-web` still finds no Gemma.
+  - `setup`, `transcribe`, `keyboard` and `a11y` meet the new band and radios. `shell` checks `connect-src` only as far as
+    today's three hosts and would still pass, so it gains the two new ones. `gemma-web` still finds no Gemma, but its list of models gains Foundry's two.
 - **`verify-single-file.mjs`:** shown failing for a sixth host and for a planted `foundry_prepare`.
 
 ## Live checks
@@ -341,7 +375,7 @@ Foundry off in a build, so don't merge the branch while an HTML release without 
 - Converting or cutting a recording in the browser (*Not chosen*). Phase 42's parts stay in the desktop app.
 - Any change to the desktop app, its conversion included.
 - Signing in with Microsoft Entra ID or the Azure CLI (decision 12).
-- Encrypting remembered keys in the HTML file.
+- Encrypting remembered keys in the HTML file: the maintainer declined it on 2026-12-26 (D3).
 - Gemma and This computer in the HTML file.
 - What Phase 42 left out: other models, two resources, sovereign clouds, custom domains.
 
@@ -356,6 +390,10 @@ Foundry off in a build, so don't merge the branch while an HTML release without 
   app answers by making its parts shorter. The HTML file can only say so, after the whole upload.
 - **Repeats cost.** A 5xx after the upload sends up to 249 MB again, twice, as Ogg Opus does today.
 - **The wildcard hosts** (decision 7).
+- **A planted resource.** Another local HTML file can write to `localStorage` (security audit SEC-1), where the endpoint is saved with
+  the settings. It could name its own resource there, and choose Foundry as the engine. The recording, the text and the user's key
+  would go to that resource. D3 accepts the same risk for a planted key, but the maintainer hasn't been asked about the endpoint: ask
+  before task 2. This follows from the code and the audit, and wasn't tried.
 - **The refactor of `provider.ts`** touches the desktop app's transcription, whose own live checks aren't finished. Keep it a move: no
   change to `parts.ts`, `stitch.ts`, `send.ts` or `mapper.ts`.
 
@@ -368,3 +406,18 @@ planner recommended converting in the browser, and the maintainer chose the form
 - **Run:** `OPTIONS` requests without a key to two of Microsoft's regional speech hosts, and the audio measurements in Edge, with a
   throwaway page that isn't in the repository. No Foundry resource was contacted, and no code was changed.
 - **Read:** the code and the documents named above. Microsoft's pages weren't read again: the facts are Phase 42's, of 2026-12-15.
+
+**2026-12-27, the plan brought up to date** with the code at `77b2737`. Nothing is built, and no decision has changed.
+- **Still right, checked in the code:** `transcription/foundry/` is as it was on 2026-12-17, so task 3 and the contracts stand. So do
+  `verify-single-file.mjs`'s `DESKTOP_ONLY_HOSTS` and `FOUNDRY_MARKERS`, `DESKTOP_PROVIDERS` in `TranslateDialog.vue`, and
+  `DESKTOP_ONLY_NPM` in `make-notices.mjs`.
+- **Moved:**
+  - the preferences, with the fallback for a saved provider (`savedTranslationProvider`, now `usable`), to `settings/prefs.ts`, and the
+    keys to `settings/keys.ts` (D87);
+  - the chosen file and its check, to `stores/recording.ts` (D87);
+  - the rule for what is greyed out, to `stores/modelReady.ts`, and `FOUNDRY_CLAUDE_MODELS`, to `models.ts` (D83).
+- **New since the plan:** `script-src` is a hash (T1), which makes decision 7 cost less. D3's rules for keys changed, which the e2e
+  specs have to follow. The planted resource under *Risks* is new, and is a question for the maintainer.
+- **Added to the tasks:** T1 and D3 in DECISIONS.md, more comments to correct, and the specs `shell`, `gemma-web`, `ProjectHeader`,
+  `AddToProjectDialog`, `prefs` and `recording`.
+- **Run:** a web build, for its size. No spec was run, no Foundry host was contacted, and Microsoft's pages weren't read again.
