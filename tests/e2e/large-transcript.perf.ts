@@ -1,10 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page, TestInfo } from '@playwright/test';
-import { expect, goToGlossary, mockElevenLabs, openApp, reloadApp, run, test } from './helpers';
+import {
+  expect,
+  goToGlossary,
+  goToGlossaryWithFiles,
+  mockElevenLabs,
+  openApp,
+  reloadApp,
+  run,
+  runAndSkipMatching,
+  test,
+  TONE_WAV,
+} from './helpers';
 
 // Performance on a 3-hour, 4-speaker transcript (Phase 8; Edit text in Phase 9; Find and replace in Phase 38; merging
-// speakers in Phase 45; deleting turns in Phase 47). Run with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets:
+// speakers in Phase 45; deleting turns in Phase 47; the same in three files in Phase 48). Run with `npm run test:perf`, which generates fixtures/large/large-3h.json first. Targets:
 // render, Edit text on, Delete turns on, deleting 200 turns and Replace all < 1 s; a merge < 300 ms; rename and edit
 // keystrokes, a tick and Find's list, < 100 ms; export < 5 s; asserted at normal speed. The same run at 4× CPU throttling (a slow laptop) is reported only.
 
@@ -98,17 +109,73 @@ const probe = (page: Page, name: string) =>
 
 const round = (ms: number) => Math.round(ms);
 
-async function measure(page: Page): Promise<Metrics> {
-  const body = readFileSync(LARGE_FIXTURE, 'utf8');
+interface LargeReply {
+  audio_duration_secs: number;
+  words: { start: number; end: number; speaker_id: string }[];
+}
+
+/** The fixture as the replies for `count` files of the same length, cut where the speaker changes. */
+function replies(count: number): string[] {
+  const whole = JSON.parse(readFileSync(LARGE_FIXTURE, 'utf8')) as LargeReply;
+  const { words, audio_duration_secs: length } = whole;
+  const cuts = Array.from({ length: count + 1 }, (_, i) => {
+    if (i === 0) return 0;
+    const cut = words.findIndex(
+      (word, w) =>
+        word.start >= (length * i) / count && word.speaker_id !== words[w - 1]?.speaker_id,
+    );
+    return cut < 0 ? words.length : cut;
+  });
+  return cuts.slice(1).map((to, i) => {
+    const from = words[cuts[i]!]!.start;
+    const own = words
+      .slice(cuts[i], to)
+      .map((word) => ({ ...word, start: word.start - from, end: word.end - from }));
+    return JSON.stringify({
+      ...whole,
+      audio_duration_secs: (words[to]?.start ?? length) - from,
+      words: own,
+    });
+  });
+}
+
+async function measure(page: Page, fileCount = 1): Promise<Metrics> {
+  const bodies = replies(fileCount);
   await installProbes(page);
-  await mockElevenLabs(page, async () => ({ status: 200, body }));
+  await mockElevenLabs(page, async (n) => ({ status: 200, body: bodies[n]! }));
 
   // 1. Transcribe: the response arrives, the doc is built and saved, and the list is painted.
   await openApp(page);
-  await goToGlossary(page);
-  await run(page);
+  if (fileCount === 1) await goToGlossary(page);
+  else {
+    const buffer = readFileSync(TONE_WAV);
+    const files = bodies.map((_, i) => ({
+      name: `part${i + 1}.wav`,
+      mimeType: 'audio/wav',
+      buffer,
+    }));
+    await goToGlossaryWithFiles(page, files);
+  }
+  if (fileCount === 1) await run(page);
+  else await runAndSkipMatching(page);
   const renderAfterRunMs = (await probe(page, 'listPainted')) - (await probe(page, 'responseAt'));
   const turns = await page.locator('li.turn').count();
+  await expect(page.locator('.file-break')).toHaveCount(fileCount === 1 ? 0 : fileCount);
+
+  // Speakers of different files start apart. Speaker 1 is one person in all of them, so that a rename is as much work as in
+  // one file. A file has 4 speakers.
+  await page.locator('.speaker-panel').evaluate((panel: HTMLDetailsElement) => (panel.open = true));
+  for (let n = 5; n <= 4 * fileCount; n += 4) {
+    await page
+      .getByRole('textbox', { name: `Name for Speaker ${n}`, exact: true })
+      .fill('Speaker 1');
+    await page.getByRole('button', { name: /^Merge / }).click(); // not Undo merging
+    await expect(
+      page.getByRole('textbox', { name: `Name for Speaker ${n}`, exact: true }),
+    ).toHaveCount(0);
+  }
+  const speakers = await page.locator('.speaker-panel input').count();
+  expect(speakers).toBe(3 * fileCount + 1);
 
   // 2. Scroll through the whole transcript, one step per frame.
   const scroll = await page.evaluate(async () => {
@@ -310,8 +377,10 @@ async function measure(page: Page): Promise<Metrics> {
   // Last, as it would slow the next measure: merge Speaker 2 into Speaker 1, who was named above.
   await page.locator('.speaker-panel summary').click();
   await page
-    .getByRole('textbox', { name: 'Name for Speaker 2' })
-    .fill(await page.getByRole('textbox', { name: 'Name for Speaker 1' }).inputValue());
+    .getByRole('textbox', { name: 'Name for Speaker 2', exact: true })
+    .fill(
+      await page.getByRole('textbox', { name: 'Name for Speaker 1', exact: true }).inputValue(),
+    );
   await expect(page.locator('button.merge')).toBeVisible();
   const mergeMs = await page.evaluate(async () => {
     const start = performance.now();
@@ -319,7 +388,7 @@ async function measure(page: Page): Promise<Metrics> {
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     return performance.now() - start;
   });
-  await expect(page.locator('.speaker-panel input')).toHaveCount(3);
+  await expect(page.locator('.speaker-panel input')).toHaveCount(speakers - 1);
 
   // Then delete 200 turns from the middle.
   const { selectOnMs, oneMs, rangeMs } = await page.evaluate(async () => {
@@ -414,7 +483,8 @@ function report(testInfo: TestInfo, label: string, m: Metrics) {
   testInfo.annotations.push({ type: 'perf', description: lines.join('\n') });
 }
 
-test.describe.configure({ mode: 'serial' });
+// In order, and a target missed by one doesn't keep the others from running.
+test.describe.configure({ mode: 'default' });
 
 test.beforeAll(() => {
   if (!existsSync(LARGE_FIXTURE)) {
@@ -424,10 +494,7 @@ test.beforeAll(() => {
   }
 });
 
-test('a 3-hour transcript meets the targets', async ({ page }, testInfo) => {
-  test.setTimeout(300_000);
-  const m = await measure(page);
-  report(testInfo, '1× CPU', m);
+function expectTargets(m: Metrics) {
   expect(m.turns).toBeGreaterThan(2000);
   expect(m.renderAfterRunMs).toBeLessThan(TARGETS.renderMs);
   expect(m.renderOnOpenMs).toBeLessThan(TARGETS.renderMs);
@@ -443,6 +510,20 @@ test('a 3-hour transcript meets the targets', async ({ page }, testInfo) => {
   expect(m.replace.findMs).toBeLessThan(TARGETS.findMs);
   expect(m.replace.replaceAllMs).toBeLessThan(TARGETS.replaceAllMs);
   expect(m.exportMs).toBeLessThan(TARGETS.exportMs);
+}
+
+test('a 3-hour transcript meets the targets', async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const m = await measure(page);
+  report(testInfo, '1× CPU', m);
+  expectTargets(m);
+});
+
+test('a 3-hour transcript of three files meets the targets', async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const m = await measure(page, 3);
+  report(testInfo, '1× CPU, three files', m);
+  expectTargets(m);
 });
 
 test('a 3-hour transcript on a 4× slower CPU (reported only)', async ({ page }, testInfo) => {

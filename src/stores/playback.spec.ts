@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { makeDoc, TEST_SOURCE, withTranslation } from '../testing/transcriptDoc';
+import { makeDoc, makeJoinedDoc, TEST_SOURCE, withTranslation } from '../testing/transcriptDoc';
 import { FRAME_INTERVAL_MS, PLAYBACK_MESSAGES, usePlaybackStore } from './playback';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
@@ -12,11 +12,28 @@ vi.mock('../storage/idb', () => ({
   clearLastTranscript: vi.fn(() => Promise.resolve()),
 }));
 
-/** Just enough of an <audio> element: events, time, play/pause. */
+/** Just enough of an <audio> element: a source, events, time, play/pause. */
 class FakeAudio extends EventTarget {
   currentTime = 0;
+  duration = NaN;
   paused = true;
+  ended = false;
   error: { code: number } | null = null;
+  private source = '';
+
+  get src(): string {
+    return this.source;
+  }
+
+  /** As in Chromium: the old file stops without a `pause` event, and none of its events follow. */
+  set src(url: string) {
+    this.source = url;
+    this.currentTime = 0;
+    this.duration = NaN;
+    this.paused = true;
+    this.ended = false;
+    this.error = null;
+  }
 
   play = vi.fn(() => {
     this.paused = false;
@@ -31,6 +48,20 @@ class FakeAudio extends EventTarget {
 
   fire(type: string): void {
     this.dispatchEvent(new Event(type));
+  }
+
+  /** Plays to the end of a file of `duration` seconds. */
+  finish(duration: number): void {
+    this.currentTime = this.duration = duration;
+    this.paused = this.ended = true;
+    this.fire('pause');
+    this.fire('ended');
+  }
+
+  fail(): void {
+    this.paused = true;
+    this.error = { code: 4 }; // MEDIA_ERR_SRC_NOT_SUPPORTED
+    this.fire('error');
   }
 }
 
@@ -69,7 +100,7 @@ describe('playback store', () => {
   /** The store with the run's file attached and a fake element registered. */
   function withAudio() {
     const playback = usePlaybackStore();
-    playback.attachFromRunFile(SOURCE_FILE());
+    playback.attachFromRun([SOURCE_FILE()]);
     const el = new FakeAudio();
     playback.registerAudioElement(asAudio(el));
     return { playback, el };
@@ -87,7 +118,7 @@ describe('playback store', () => {
     it("attaches the run's file", () => {
       const playback = usePlaybackStore();
       const file = SOURCE_FILE();
-      playback.attachFromRunFile(file);
+      playback.attachFromRun([file]);
       expect(createUrl).toHaveBeenCalledExactlyOnceWith(file);
       expect(playback.audioUrl).toBe('blob:1');
       expect(playback.sourceMatch).toBe('same-run');
@@ -150,8 +181,8 @@ describe('playback store', () => {
   describe('object URLs', () => {
     it('revokes the previous URL when the file is replaced', async () => {
       const playback = usePlaybackStore();
-      playback.attachFromRunFile(SOURCE_FILE());
-      playback.attachFromRunFile(SOURCE_FILE());
+      playback.attachFromRun([SOURCE_FILE()]);
+      playback.attachFromRun([SOURCE_FILE()]);
       expect(playback.audioUrl).toBe('blob:2');
       // Not before the <audio> element has been given the new URL.
       expect(revokeUrl).not.toHaveBeenCalled();
@@ -184,7 +215,7 @@ describe('playback store', () => {
     it("keeps a new run's file: the new doc arrives first, then its file", async () => {
       const { playback } = withAudio();
       await useTranscriptStore().setDoc(makeDoc({ id: 'run-2' }));
-      playback.attachFromRunFile(SOURCE_FILE());
+      playback.attachFromRun([SOURCE_FILE()]);
       await nextTick();
       expect(playback.audioUrl).toBe('blob:2');
       expect(revokeUrl).toHaveBeenCalledExactlyOnceWith('blob:1');
@@ -216,7 +247,7 @@ describe('playback store', () => {
 
     it('does nothing without an element', () => {
       const playback = usePlaybackStore();
-      playback.attachFromRunFile(SOURCE_FILE());
+      playback.attachFromRun([SOURCE_FILE()]);
       expect(() => playback.seekTo(3)).not.toThrow();
       expect(() => playback.togglePlay()).not.toThrow();
     });
@@ -414,6 +445,455 @@ describe('playback store', () => {
       const { playback } = withAudio();
       window.dispatchEvent(new Event('wheel'));
       expect(playback.followPaused).toBe(false);
+    });
+  });
+
+  describe('several recordings (D92)', () => {
+    const joined = makeJoinedDoc();
+    // 16.6 s each: the second starts there, and its turns are t6 to t10.
+    const [part1, part2] = joined.source.files!;
+    const START_2 = part2!.start;
+    const third = { ...part2!, fileName: 'part3.mp3', start: START_2 * 2 };
+    const three = {
+      ...joined,
+      source: { ...joined.source, files: [part1!, part2!, third] },
+    };
+    const partFile = (n: number) => fileOf(`part${n}.mp3`, TEST_SOURCE.fileSize);
+    /** The files that were given a URL, by name, in turn. */
+    const opened = () => createUrl.mock.calls.map(([file]) => (file as File).name);
+
+    /** The store with the first `count` of the session's files attached, and an element. */
+    async function withParts(count = 2, doc = joined) {
+      await useTranscriptStore().setDoc(doc);
+      const playback = usePlaybackStore();
+      playback.attachFromRun(Array.from({ length: count }, (_, i) => partFile(i + 1)));
+      const el = new FakeAudio();
+      playback.registerAudioElement(asAudio(el));
+      return { playback, el };
+    }
+
+    /** URLs made and not revoked. */
+    async function liveUrls() {
+      await nextTick();
+      const revoked = revokeUrl.mock.calls.map(([url]) => url);
+      return Array.from({ length: urls }, (_, i) => `blob:${i + 1}`).filter(
+        (url) => !revoked.includes(url),
+      );
+    }
+
+    it('opens only the first file at first', async () => {
+      const { playback, el } = await withParts();
+      expect(opened()).toEqual(['part1.mp3']);
+      expect(el.src).toBe('blob:1');
+      expect(playback.fileIndex).toBe(0);
+      expect([...playback.playableFiles]).toEqual([0, 1]);
+    });
+
+    it('seeks within the second file on the running clock', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 3);
+      playback.seekTo(START_2 + 6);
+      expect(opened()).toEqual(['part1.mp3', 'part2.mp3']);
+      expect(el.currentTime).toBeCloseTo(6);
+      expect(playback.currentTime).toBe(START_2 + 6);
+      el.currentTime = 7;
+      el.fire('timeupdate');
+      expect(playback.currentTime).toBeCloseTo(START_2 + 7);
+    });
+
+    it('seeks into another file and plays from there', async () => {
+      const { playback, el } = await withParts();
+      const turn = joined.turns[6]!;
+      playback.seekTo(turn.start);
+      expect(el.src).toBe('blob:2');
+      expect(el.currentTime).toBeCloseTo(turn.start - START_2);
+      expect(el.play).toHaveBeenCalledOnce();
+      expect(playback.playing).toBe(true);
+      expect(playback.activeTurnId).toBe(turn.id);
+      expect(await liveUrls()).toEqual(['blob:2']);
+    });
+
+    it('takes the last of two quick seeks, before anything has loaded', async () => {
+      const { playback, el } = await withParts(3, three);
+      playback.seekTo(START_2 + 1);
+      playback.seekTo(third.start + 2);
+      playback.seekTo(third.start + 4);
+      expect(el.src).toBe('blob:3');
+      expect(el.currentTime).toBeCloseTo(4);
+      expect(playback.currentTime).toBe(third.start + 4);
+      expect(await liveUrls()).toEqual(['blob:3']);
+    });
+
+    it('goes on playing, or stays paused, when it seeks into another file without autoplay', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 1, false);
+      expect(el.play).not.toHaveBeenCalled();
+      expect(playback.playing).toBe(false);
+      playback.togglePlay();
+      playback.openFile(0);
+      expect(el.play).toHaveBeenCalledTimes(2);
+      expect(playback.playing).toBe(true);
+      expect(playback.currentTime).toBe(0);
+    });
+
+    it('pauses a file that is still loading', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 1);
+      playback.togglePlay();
+      expect(el.paused).toBe(true);
+      expect(playback.playing).toBe(false);
+    });
+
+    it('takes a time on a break as the start of the later file', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2);
+      expect(playback.fileIndex).toBe(1);
+      expect(el.currentTime).toBe(0);
+    });
+
+    it('keeps the turn sought when the player rounds the time down', async () => {
+      const { playback, el } = await withParts();
+      const turn = joined.turns[6]!;
+      playback.seekTo(turn.start, false);
+      el.currentTime -= 0.000001;
+      el.fire('seeked');
+      expect(playback.activeTurnId).toBe(turn.id);
+    });
+
+    it('runs on into the next file, and stops after the last', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(12);
+      el.finish(16.6);
+      expect(opened()).toEqual(['part1.mp3', 'part2.mp3']);
+      expect(el.currentTime).toBe(0);
+      expect(el.paused).toBe(false);
+      expect(playback.playing).toBe(true);
+      expect(playback.currentTime).toBe(START_2);
+      el.finish(16.6);
+      expect(playback.playing).toBe(false);
+      expect(playback.currentTime).toBeCloseTo(joined.source.durationSec!);
+      expect(opened()).toHaveLength(2);
+    });
+
+    it('does not follow again by itself when it runs on', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(12);
+      playback.pauseFollowing();
+      el.finish(16.6);
+      expect(playback.followPaused).toBe(true);
+      playback.seekTo(START_2 + 3);
+      expect(playback.followPaused).toBe(false);
+    });
+
+    it('stops at the end of a file when the next one is missing', async () => {
+      const { playback, el } = await withParts(1);
+      playback.seekTo(12);
+      el.finish(16.6);
+      expect(playback.playing).toBe(false);
+      expect(playback.fileIndex).toBe(0);
+      expect(playback.currentTime).toBeLessThan(START_2);
+      playback.seekTo(START_2 + 3);
+      expect(playback.fileIndex).toBe(0);
+      expect(el.play).toHaveBeenCalledOnce();
+    });
+
+    it('stops the clock before the next file when one is longer than its length on it', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(12);
+      el.currentTime = 25;
+      el.fire('timeupdate');
+      expect(playback.currentTime).toBeLessThan(START_2);
+      expect(playback.currentTime).toBeGreaterThanOrEqual(START_2 - 0.001);
+      expect(playback.activeTurnId).toBe('t5');
+    });
+
+    it('runs on early when a file is shorter than its length on the clock', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(2);
+      el.finish(5);
+      expect(playback.currentTime).toBe(START_2);
+      expect(playback.playing).toBe(true);
+    });
+
+    it('runs on from a turn past the end of a file that has ended, and does not start it again', async () => {
+      const { playback, el } = await withParts(1);
+      playback.seekTo(2);
+      el.finish(5);
+      playback.attachMatching([partFile(2)]);
+      el.play.mockClear();
+      playback.seekTo(9);
+      expect(playback.fileIndex).toBe(1);
+      expect(el.play).toHaveBeenCalledOnce();
+    });
+
+    it('highlights nothing before the first turn of a file', async () => {
+      const turns = joined.turns.map((t) => (t.id === 't6' ? { ...t, start: t.start + 2 } : t));
+      const { playback, el } = await withParts(2, { ...joined, turns });
+      playback.seekTo(START_2);
+      expect(playback.activeTurnId).toBeNull();
+      el.currentTime = 2.5;
+      el.fire('timeupdate');
+      expect(playback.activeTurnId).toBe('t6');
+    });
+
+    it('stops at a file that cannot be played, and plays the others', async () => {
+      const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame');
+      const { playback, el } = await withParts(3, three);
+      playback.seekTo(12);
+      el.finish(16.6);
+      cancelFrame.mockClear();
+      el.fail();
+      expect(playback.playing).toBe(false);
+      expect(cancelFrame).toHaveBeenCalledOnce();
+      expect(playback.playbackError).toBe(PLAYBACK_MESSAGES.unplayable);
+      expect(playback.playable).toBe(false);
+      expect([...playback.playableFiles]).toEqual([0, 2]);
+
+      playback.seekTo(third.start + 1);
+      expect(playback.playing).toBe(true);
+      expect(playback.playbackError).toBeNull();
+      playback.seekTo(START_2 + 1); // known by now: nothing happens
+      expect(playback.fileIndex).toBe(2);
+
+      // Running into it once more shows the message, without playing.
+      playback.seekTo(12);
+      const { playableFiles } = playback;
+      el.play.mockClear();
+      el.finish(16.6);
+      el.fail();
+      expect(playback.playbackError).toBe(PLAYBACK_MESSAGES.unplayable);
+      expect(playback.playing).toBe(false);
+      expect(el.play).not.toHaveBeenCalled();
+      expect(playback.playableFiles).toBe(playableFiles);
+      expect(await liveUrls()).toHaveLength(1);
+    });
+
+    it('takes no error from a file that has left the player', async () => {
+      const { playback, el } = await withParts();
+      let reject!: (reason: unknown) => void;
+      el.play.mockImplementationOnce(() => new Promise((_, no) => (reject = no)));
+      playback.seekTo(3);
+      playback.seekTo(START_2 + 3);
+      reject(new DOMException('no supported source', 'NotSupportedError'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([...playback.playableFiles]).toEqual([0, 1]);
+      expect(playback.playing).toBe(true);
+    });
+
+    it('is not playing when the browser blocks play() in the next file', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(12);
+      el.play.mockImplementationOnce(() =>
+        Promise.reject(new DOMException('blocked', 'NotAllowedError')),
+      );
+      el.finish(16.6);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(playback.playing).toBe(false);
+      expect(playback.playbackError).toBeNull();
+    });
+
+    it('fills a new element with the current file, where it was left', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 5);
+      playback.registerAudioElement(null);
+      expect(playback.playing).toBe(false);
+      const again = new FakeAudio();
+      playback.registerAudioElement(asAudio(again));
+      expect(again.src).toBe('blob:2');
+      expect(again.currentTime).toBeCloseTo(5);
+      expect(await liveUrls()).toEqual(['blob:2']);
+
+      // The same element again changes nothing.
+      again.play();
+      playback.registerAudioElement(asAudio(again));
+      expect(again.paused).toBe(false);
+      expect(playback.playing).toBe(true);
+      el.fire('pause');
+      expect(playback.playing).toBe(true);
+    });
+
+    it('drops them all when another transcript replaces this one while playing', async () => {
+      const { playback } = await withParts();
+      playback.seekTo(START_2 + 5);
+      await useTranscriptStore().setDoc(makeDoc());
+      expect(playback.playing).toBe(false);
+      expect(playback.attachedFiles.size).toBe(0);
+      expect(playback.fileIndex).toBe(0);
+      expect(playback.currentTime).toBe(0);
+      expect(await liveUrls()).toEqual([]);
+    });
+
+    it('attaches them in any order, and opens the first there is until one is played', async () => {
+      await useTranscriptStore().setDoc(three);
+      const playback = usePlaybackStore();
+      const stranger = fileOf('notes.mp3', 10);
+      expect(playback.attachMatching([partFile(3), stranger])).toEqual({
+        filled: 1,
+        unknown: [stranger],
+      });
+      expect(playback.fileIndex).toBe(2);
+      expect(playback.currentTime).toBe(third.start);
+      playback.registerAudioElement(asAudio(new FakeAudio()));
+      playback.attachMatching([partFile(2)]);
+      expect(playback.fileIndex).toBe(1);
+      playback.seekTo(START_2 + 3);
+      playback.attachMatching([partFile(1)]);
+      expect(playback.playing).toBe(true);
+      expect(playback.currentTime).toBe(START_2 + 3);
+      expect([...playback.playableFiles].sort()).toEqual([0, 1, 2]);
+      expect(playback.attachMatching([partFile(1)])).toEqual({ filled: 0, unknown: [] });
+      expect(await liveUrls()).toHaveLength(1);
+    });
+
+    it('tries a file again that could not be played, when it is chosen again', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 3);
+      el.fail();
+      expect(playback.attachMatching([partFile(2)]).filled).toBe(1);
+      expect(playback.playbackError).toBeNull();
+      expect(el.src).toBe('blob:3');
+      expect([...playback.playableFiles]).toEqual([0, 1]);
+      el.fail();
+      expect(playback.playbackError).toBe(PLAYBACK_MESSAGES.unplayable);
+    });
+
+    it('replaces the file in the player, and only that', async () => {
+      const { playback } = await withParts();
+      playback.openFile(1);
+      const confirm = vi.fn(() => Promise.resolve(true));
+      await playback.attachManual(partFile(2), confirm);
+      expect(confirm).not.toHaveBeenCalled();
+      await playback.attachManual(fileOf('part2.wav', 10), confirm);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(playback.fileIndex).toBe(1);
+      expect(playback.sourceMatch).toBe('mismatch');
+      expect(playback.currentTime).toBe(START_2);
+      playback.openFile(0);
+      expect(playback.sourceMatch).toBe('same-run');
+      expect(await liveUrls()).toHaveLength(1);
+    });
+
+    describe('a stretch of it (a sample in Who is who)', () => {
+      const at = (el: FakeAudio, sec: number) => {
+        el.currentTime = sec;
+        el.fire('timeupdate');
+      };
+
+      it('plays from a file that is not in the player, and stops at the end', async () => {
+        const { playback, el } = await withParts();
+        playback.playStretch(START_2 + 3, START_2 + 6);
+        expect(playback.fileIndex).toBe(1);
+        at(el, 5.9);
+        expect(playback.playing).toBe(true);
+        at(el, 6.05);
+        expect(el.paused).toBe(true);
+        expect(playback.playing).toBe(false);
+      });
+
+      it('leaves what the user plays or seeks afterwards alone', async () => {
+        const { playback, el } = await withParts();
+        const goOn = () => {
+          at(el, 9);
+          at(el, 14);
+          expect(playback.playing).toBe(true);
+        };
+        playback.playStretch(3, 6);
+        at(el, 6.1);
+        void el.play(); // the player's own button
+        goOn();
+        playback.playStretch(3, 6);
+        playback.pause();
+        void el.play();
+        goOn();
+        playback.playStretch(3, 6);
+        playback.seekTo(4);
+        goOn();
+        playback.playStretch(3, 6);
+        playback.togglePlay();
+        playback.togglePlay();
+        goOn();
+        playback.playStretch(3, 6);
+        playback.openFile(1);
+        at(el, 9);
+        expect(playback.playing).toBe(true);
+      });
+
+      it('gives way to the next one', async () => {
+        const { playback, el } = await withParts();
+        playback.playStretch(3, 6);
+        playback.playStretch(8, 12);
+        at(el, 8.1);
+        at(el, 11);
+        expect(playback.playing).toBe(true);
+        at(el, 12);
+        expect(playback.playing).toBe(false);
+      });
+
+      it('does not run on into the next file at the end of its own', async () => {
+        const { playback, el } = await withParts();
+        playback.playStretch(12, START_2);
+        el.finish(16.6);
+        expect([playback.playing, playback.fileIndex]).toEqual([false, 0]);
+        // Also when the clock got there just before the file ended.
+        playback.playStretch(12, 16);
+        el.currentTime = el.duration = 16.6;
+        el.ended = true;
+        el.fire('timeupdate');
+        el.fire('ended');
+        expect([playback.playing, playback.fileIndex]).toEqual([false, 0]);
+        expect(opened()).toEqual(['part1.mp3']);
+      });
+
+      it('forgets its end when play() is refused or the element goes', async () => {
+        const { playback, el } = await withParts();
+        el.play.mockImplementationOnce(() =>
+          Promise.reject(new DOMException('', 'NotAllowedError')),
+        );
+        playback.playStretch(3, 6);
+        await nextTick();
+        await nextTick();
+        void el.play();
+        at(el, 9);
+        expect(playback.playing).toBe(true);
+
+        playback.playStretch(3, 6);
+        const next = new FakeAudio();
+        playback.registerAudioElement(asAudio(next));
+        void next.play();
+        at(next, 9);
+        expect(playback.playing).toBe(true);
+      });
+
+      it('is not followed, and the next turn clicked is', async () => {
+        const { playback } = await withParts();
+        playback.playStretch(3, 6);
+        expect(playback.followPaused).toBe(true);
+        playback.playStretch(START_2 + 3, START_2 + 6);
+        expect(playback.followPaused).toBe(true);
+        playback.seekTo(3);
+        expect(playback.followPaused).toBe(false);
+      });
+
+      it('is stopped before the player says it plays', async () => {
+        const { playback, el } = await withParts();
+        el.play.mockImplementationOnce(() => {
+          el.paused = false; // its event comes later
+          return Promise.resolve();
+        });
+        playback.playStretch(3, 6);
+        playback.pause();
+        expect(el.paused).toBe(true);
+      });
+
+      it('does nothing in a file that is not attached, and shows why for one that cannot be played', async () => {
+        const { playback, el } = await withParts(1);
+        playback.playStretch(START_2 + 3, START_2 + 6);
+        expect(el.play).not.toHaveBeenCalled();
+        el.fail();
+        playback.playStretch(3, 6);
+        expect(el.play).not.toHaveBeenCalled();
+        expect(playback.playbackError).toBe(PLAYBACK_MESSAGES.unplayable);
+      });
     });
   });
 });

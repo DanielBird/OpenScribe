@@ -379,8 +379,10 @@ test('a chosen Foundry that isn’t set up stays chosen, whatever else has a key
   await expect(page.getByTestId('step-footer')).toContainText(
     'Set up Microsoft Foundry in Settings.',
   );
-  await page.getByRole('button', { name: 'Set up in Settings' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
+  const tooltip = page.getByText('Set up in Settings', { exact: true });
+  await expect(tooltip).toBeHidden();
+  await page.getByText('Microsoft Foundry', { exact: true }).hover();
+  await expect(tooltip).toBeVisible();
   expect([...hosts]).toEqual([]);
 });
 

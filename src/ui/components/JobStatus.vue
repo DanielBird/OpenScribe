@@ -6,8 +6,8 @@ import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
 import ErrorDetails from './ErrorDetails.vue';
 
-// Progress, error and cancelled states of a transcription run. Only the phase and part are announced (the
-// status line); the changing percentage and the timer are not, so screen readers aren't flooded.
+// Progress, error and cancelled states of a transcription run. Only the phase, the file (of several, D92) and the part are
+// announced (the status line); the changing percentage and the timer are not, so screen readers aren't flooded.
 const job = useJobStore();
 const nav = useNavStore();
 const desktop = __DESKTOP__;
@@ -18,19 +18,33 @@ const NEEDS_SETUP_CHANGE = new Set(['auth', 'validation']);
 /** A run on this computer: nothing is uploaded, and the engine reports the seconds of audio done (Phase 36). */
 const local = computed(() => job.runEngine === 'local');
 
-/** " part 2 of 4" for a recording that goes in parts (Phase 42, decision 15). */
-const partText = computed(() => (job.part ? ` part ${job.part.index} of ${job.part.of}` : ''));
+/** "file 2 of 3" in a session of several (D92). */
+const fileText = computed(() => (job.file ? `file ${job.file.index} of ${job.file.of}` : ''));
+/** " file 2 of 3, part 1 of 4", or either alone: a recording can go in parts (Phase 42, decision 15). */
+const place = computed(() => {
+  const partText = job.part ? `part ${job.part.index} of ${job.part.of}` : '';
+  const text = [fileText.value, partText].filter(Boolean).join(', ');
+  return text && ` ${text}`;
+});
+
+/** After a failure, `job.file` is the file it is about. The number tells apart two with the same name. */
+const errorText = computed(() => {
+  const message = job.error?.userMessage ?? 'The transcription failed.';
+  return job.file
+    ? `File ${job.file.index} of ${job.file.of}, ${job.file.name}: ${message}`
+    : message;
+});
 
 const phaseText = computed(() => {
   switch (job.status) {
     case 'converting':
-      return 'Preparing the recording…';
+      return `Preparing ${fileText.value || 'the recording'}…`;
     case 'uploading':
-      return `Uploading${partText.value}`;
+      return `Uploading${place.value}`;
     case 'processing':
-      return local.value && !job.audioProgress ? 'Preparing…' : `Transcribing${partText.value}…`;
+      return `${local.value && !job.audioProgress ? 'Preparing' : 'Transcribing'}${place.value}…`;
     case 'error':
-      return job.error?.userMessage ?? 'The transcription failed.';
+      return errorText.value;
     case 'cancelled':
       return 'Transcription cancelled.';
     default:
@@ -47,7 +61,7 @@ const upload = computed(() => {
     loaded,
     total: p.total,
     // "Uploading 44% (…)", but "Uploading part 2 of 4: 44% (…)".
-    text: `${job.part ? ':' : ''} ${percent}% (${formatBytes(loaded)} of ${formatBytes(p.total)})`,
+    text: `${place.value ? ':' : ''} ${percent}% (${formatBytes(loaded)} of ${formatBytes(p.total)})`,
   };
 });
 
@@ -181,7 +195,7 @@ const canRetry = computed(
         class="button button-primary"
         @click="job.retry()"
       >
-        Start again
+        {{ job.canContinue ? 'Continue' : 'Start again' }}
       </button>
     </div>
   </div>
@@ -190,6 +204,7 @@ const canRetry = computed(
 <style scoped>
 .job-status {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: var(--space-3);
   padding: var(--space-4);
@@ -210,7 +225,9 @@ const canRetry = computed(
 }
 
 .text {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .is-error .text {

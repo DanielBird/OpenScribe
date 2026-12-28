@@ -65,6 +65,11 @@ export function onProcessor(previous: EngineSetup): EngineSetup | null {
   return { id: previous.id, setup: { ...previous.setup, device: null } };
 }
 
+/** Whether this run drops fillers and doubled words, or `null` for an engine without the choice. */
+export function cleanUpOf(engine: EngineSetup): boolean | null {
+  return engine.id === 'local' ? engine.setup.cleanUp : null;
+}
+
 /** Why a run can't start. Foundry needs more than a key, so its error offers Settings, then Try again. */
 export function transcriptionMissingError(missing: MissingSetup): ProviderError {
   return new ProviderError(

@@ -6,10 +6,11 @@ import { createFoundryProvider } from '../../providers/transcription/foundry/pro
 import { wholeFileRoute } from '../../providers/transcription/foundry/wholeFileRoute';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useNavStore } from '../../stores/nav';
-import { useRecordingStore } from '../../stores/recording';
+import { newRecording, useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry } from '../../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../../testing/localBridge';
+import { probedRecording } from '../../testing/recording';
 import SetupView from './SetupView.vue';
 
 const probeDuration = vi.hoisted(() => vi.fn<() => Promise<number | null>>());
@@ -121,7 +122,10 @@ describe('SetupView', () => {
 
     settings.elevenLabsKey = 'test-key';
     probeDuration.mockResolvedValueOnce(5);
-    await useRecordingStore().setFile(new File(['RIFF'], 'a.wav', { type: 'audio/wav' }));
+    useRecordingStore().setRecordings(
+      [newRecording(new File(['RIFF'], 'a.wav', { type: 'audio/wav' }))],
+      '',
+    );
     await flushPromises();
     expect(nextButton().attributes('disabled')).toBeUndefined();
     expect(nextButton().attributes('aria-describedby')).toBeUndefined();
@@ -139,6 +143,30 @@ describe('SetupView', () => {
     await speakersInput().setValue('40');
     expect(useRecordingStore().numSpeakers).toBe(40);
     expect(wrapper.text()).toContain('Number of speakers must be a whole number from 1 to 32.');
+  });
+
+  it('hides the number of speakers with several recordings, and keeps what was typed', async () => {
+    const recording = useRecordingStore();
+    const settings = useSettingsStore();
+    settings.elevenLabsKey = 'test-key';
+    const part = (name: string) => probedRecording(new File(['x'], name), 5);
+    recording.setRecordings([part('a.wav')], '');
+    wrapper = mount(SetupView, { attachTo: document.body });
+    await speakersInput().setValue('40');
+    expect(wrapper.get('.band-summary').text()).toContain('Speakers: 40');
+    expect(nextButton().attributes('disabled')).toBeDefined();
+
+    recording.setRecordings([part('a.wav'), part('b.wav')], '');
+    await flushPromises();
+    expect(speakersInput().element.closest<HTMLElement>('.field')?.style.display).toBe('none');
+    expect(wrapper.get('.band-summary').text()).not.toContain('Speakers');
+    expect(nextButton().attributes('disabled')).toBeUndefined();
+
+    recording.setRecordings([part('a.wav')], '');
+    await flushPromises();
+    expect(speakersInput().element.closest<HTMLElement>('.field')?.style.display).toBe('');
+    expect(speakersInput().element.value).toBe('40');
+    expect(nextButton().attributes('disabled')).toBeDefined();
   });
 
   it('offers Auto-detect, then the languages A–Z, and names the choice in the closed Options', async () => {
@@ -309,18 +337,20 @@ describe('SetupView', () => {
     beforeEach(() => vi.stubGlobal('__DESKTOP__', desktop));
     afterEach(() => vi.unstubAllGlobals());
 
-    const settingsLink = () =>
-      wrapper!.findAll('button').find((b) => b.text() === 'Set up in Settings');
+    const tooltip = () => wrapper!.find('[role="tooltip"]');
 
-    it('is disabled until it is set up, with the way to Settings', async () => {
+    it('is disabled until it is set up, with a tooltip that names Settings', () => {
       wrapper = mount(SetupView);
       const { element } = radio('Microsoft Foundry');
       expect([element.disabled, element.checked]).toEqual([true, false]);
+      expect(tooltip().text()).toBe('Set up in Settings');
       expect(radio('Microsoft Foundry').attributes('aria-describedby')).toBe(
-        settingsLink()!.attributes('id'),
+        tooltip().attributes('id'),
       );
-      await settingsLink()!.trigger('click');
-      expect(useNavStore().mode).toBe('settings');
+      // The disabled radio takes no focus: its option does.
+      expect(wrapper.findAll('[tabindex="0"]').map((o) => o.attributes('aria-label'))).toEqual([
+        'Microsoft Foundry',
+      ]);
     });
 
     it('can be chosen once it is set up, with the options it takes', async () => {
@@ -328,7 +358,8 @@ describe('SetupView', () => {
       const settings = useSettingsStore();
       setUpFoundry(settings);
       await flushPromises();
-      expect(settingsLink()).toBeUndefined();
+      expect(tooltip().exists()).toBe(false);
+      expect(wrapper.find('[tabindex="0"]').exists()).toBe(false);
       await radio('Microsoft Foundry').setValue(true);
       expect(settings.transcriptionEngine).toBe('foundry');
       expect(wrapper!.findAll('h2').map((h) => h.text())).toEqual([
@@ -393,7 +424,7 @@ describe('SetupView', () => {
       expect(wrapper.html()).not.toContain('test-key');
     });
 
-    it('is named without the key too, after the way to Settings', () => {
+    it('is named without the key too, after the tooltip', () => {
       save(PREFS);
       wrapper = mount(SetupView);
       expect(resource().element.style.display).toBe('');
@@ -436,7 +467,11 @@ describe('SetupView', () => {
       setUpFoundry(settings);
       wrapper = mount(SetupView);
       probeDuration.mockResolvedValueOnce(5);
-      await useRecordingStore().setFile(new File(['x'], 'a.m4a', { type: 'audio/mp4' }));
+      useRecordingStore().setRecordings(
+        [newRecording(new File(['x'], 'a.m4a', { type: 'audio/mp4' }))],
+        '',
+      );
+      await flushPromises();
       await radio('Microsoft Foundry').setValue(true);
       expect(wrapper.get('.issues').text()).toBe(
         "Error: Microsoft Foundry can't take this format here. Convert the file to MP3, or choose ElevenLabs.",

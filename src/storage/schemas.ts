@@ -20,6 +20,17 @@ const WordSchema = z.looseObject({
   logprob: z.number().nullable(),
 });
 
+/** One recording of several (DECISIONS.md D92). */
+const SourceFileSchema = z.looseObject({
+  fileName: z.string(),
+  fileSize: z.number(),
+  mimeType: z.string(),
+  lastModified: z.number(),
+  start: z.number(),
+  durationSec: z.number(),
+  providerTranscriptId: z.string().nullable(),
+});
+
 const TurnSchema = z.looseObject({
   id: z.string(),
   speakerId: z.string(),
@@ -48,6 +59,7 @@ export const TranscriptDocSchema = z.looseObject({
     mimeType: z.string(),
     lastModified: z.number(),
     durationSec: z.number().nullable(),
+    files: z.array(SourceFileSchema).optional(),
   }),
   request: z.looseObject({
     provider: z.string().min(1), // 'elevenlabs', 'local' or an engine a newer build knows (DECISIONS.md D52)

@@ -17,6 +17,7 @@ import FolderNotice from '../components/FolderNotice.vue';
 import IconDelete from '../icons/IconDelete.vue';
 import IconEdit from '../icons/IconEdit.vue';
 import JobStatus from '../components/JobStatus.vue';
+import MatchSpeakersDialog from '../components/MatchSpeakersDialog.vue';
 import SpeakerPanel from '../components/SpeakerPanel.vue';
 import StepFooter from '../components/StepFooter.vue';
 import TranscriptHeader from '../components/TranscriptHeader.vue';
@@ -143,6 +144,31 @@ async function deleteSelected(): Promise<void> {
   stopSelecting(`${turnsText(turnIds.size)} deleted`);
 }
 
+// Who is who, in a session of several recordings (D92). The dialog opens once by itself after the run, when Output shows the
+// transcript, and from the Speakers panel. It is about one transcript, so another one closes it.
+const matching = ref(false);
+const speakerPanel = useTemplateRef<InstanceType<typeof SpeakerPanel>>('speakerPanel');
+watch(
+  () => transcript.doc?.id,
+  () => (matching.value = false),
+  { flush: 'sync' },
+);
+watch(
+  () => !showJob.value && job.askToMatch !== null && job.askToMatch === transcript.doc?.id,
+  (ask) => {
+    if (ask) matching.value = true;
+  },
+  { immediate: true },
+);
+
+async function closeMatching(matches?: ReadonlyMap<string, string>): Promise<void> {
+  matching.value = false;
+  // The focus goes to Undo matching, or back to the panel's button. If the dialog opened by itself, there is none.
+  if (matches && transcript.matchSpeakers(matches)) await speakerPanel.value?.afterMatching();
+  else await nextTick();
+  if (document.activeElement === document.body) heading.value?.focus();
+}
+
 // Find and replace (DECISIONS.md D59) works on the version on screen. Offered when Edit text is, and not while editing.
 const replaceSource = transcriptReplaceSource(() => transcript.view);
 
@@ -172,6 +198,24 @@ watch(
   { immediate: true, flush: 'post' },
 );
 onBeforeUnmount(() => titleObserver?.disconnect());
+
+// Following playback keeps the turn clear of the player (TurnItem). With several recordings the player's bar can be
+// taller than the room a turn keeps by itself, so that takes its height.
+const audioBar = useTemplateRef<InstanceType<typeof AudioBar>>('audioBar');
+const barHeight = ref(0);
+let barObserver: ResizeObserver | undefined;
+watch(
+  () => (transcript.doc?.source.files?.length ? audioBar.value?.$el : null) as HTMLElement | null,
+  (bar) => {
+    barObserver?.disconnect();
+    barHeight.value = 0;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    barObserver = new ResizeObserver(() => (barHeight.value = bar.offsetHeight));
+    barObserver.observe(bar);
+  },
+  { flush: 'post' },
+);
+onBeforeUnmount(() => barObserver?.disconnect());
 
 // The focused button (Cancel, Try again) can disappear with a status change. Keep keyboard and
 // screen-reader users in the view instead of at the top of the page.
@@ -263,13 +307,15 @@ watch(
         This browser isn't saving transcripts, so this one will be lost when you close the tab.
       </p>
       <template v-if="hasTurns">
-        <SpeakerPanel />
+        <SpeakerPanel ref="speakerPanel" @match="matching = true" />
         <TurnList
+          :style="{ '--player-height': `${barHeight}px` }"
           :turns="transcript.doc.turns"
           :speakers="transcript.doc.speakers"
+          :files="transcript.doc.source.files"
           :texts="english"
           :lang="shownLanguage || undefined"
-          :playable="playback.playable"
+          :playable-files="playback.playableFiles"
           :active-id="playback.activeTurnId"
           :follow="playback.followPlayback && !playback.followPaused"
           :editable="editing"
@@ -285,9 +331,20 @@ watch(
           @mark="selection.toggle"
         />
         <ConfirmDialog v-bind="deleteDialog" />
-        <AudioBar />
+        <MatchSpeakersDialog
+          v-if="matching"
+          :doc="transcript.doc"
+          :english="english"
+          @opened="job.matchAsked"
+          @done="closeMatching"
+          @skip="closeMatching()"
+        />
+        <AudioBar ref="audioBar" />
       </template>
-      <p v-else class="empty">No speech was detected in this recording.</p>
+      <p v-else class="empty">
+        No speech was detected in
+        {{ transcript.doc.source.files?.length ? 'these recordings' : 'this recording' }}.
+      </p>
     </template>
 
     <p v-else class="empty">No transcript yet. Start on the Setup tab.</p>

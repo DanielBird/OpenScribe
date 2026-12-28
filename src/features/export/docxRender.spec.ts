@@ -62,6 +62,15 @@ describe('renderDocx', () => {
     expect(runWithText(document, 'Danke, ich freue mich sehr.')).not.toContain('<w:b/>');
   });
 
+  it('gives each value of a list its own line, in one paragraph', async () => {
+    const files = { label: 'Source files', value: ['part 1, a.mp3', 'part 2.mp3', 'part 3.mp3'] };
+    const { document } = await unzip({ ...MODEL, meta: [files, ...MODEL.meta] });
+    const paragraph = paragraphsOf(document)[1]!;
+    for (const name of files.value) expect(paragraph).toContain(`>${name}</w:t>`);
+    expect(paragraph.match(/<w:br\/>/g)).toHaveLength(2);
+    expect(runWithText(paragraph, 'part 1, a.mp3')).not.toContain('<w:br/>');
+  });
+
   it('rules off the details and spaces the turns', async () => {
     const paragraphs = paragraphsOf((await unzip(MODEL)).document);
     const lastMeta = paragraphs[MODEL.meta.length]!;

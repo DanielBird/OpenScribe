@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
+import { canMatchSpeakers } from '../../domain/speakerMatching';
 import { defaultNameOf, sharedNames } from '../../domain/speakers';
 import type { Speaker } from '../../domain/transcript';
 import { usePlaybackStore } from '../../stores/playback';
@@ -12,6 +13,8 @@ import { colorOfSpeaker } from '../speakerColor';
 // the user types. A field showing the default name is left empty, with the default as placeholder.
 // A speaker's circle goes to their first turn (D71).
 // Speakers with the same name can be merged, with an icon beside the last of them, and that undone (D72).
+// In a session of several recordings the user can say who is who (D92): `match` asks Output for the dialog.
+const emit = defineEmits<{ match: [] }>();
 const transcript = useTranscriptStore();
 const playback = usePlaybackStore();
 const id = useId();
@@ -68,8 +71,12 @@ function goToFirstTurn(speaker: Speaker): void {
 const merges = computed(
   () => new Map(sharedNames(speakers.value).map((group) => [group.at(-1)!.id, group])),
 );
+/** The speakers who got others' turns in a merge that can be undone. Matching has a button of its own. */
+const mergedInto = computed(
+  () => new Set(transcript.mergeUndo?.by === 'name' ? transcript.mergeUndo.into.values() : []),
+);
 const canUndo = (speaker: Speaker) =>
-  transcript.mergeUndo?.keptId === speaker.id && !merges.value.has(speaker.id);
+  mergedInto.value.has(speaker.id) && !merges.value.has(speaker.id);
 
 /** For screen readers: the icon may be in another row than the name being typed. */
 const status = ref('');
@@ -101,6 +108,26 @@ function merge(group: Speaker[]): void {
 function undoMerge(speaker: Speaker): void {
   transcript.undoMergeSpeakers();
   void afterMerge(speaker.id, 'Merge undone');
+}
+
+// --- Matching across recordings -------------------------------------------------------------------
+
+const canMatch = computed(() => transcript.doc !== null && canMatchSpeakers(transcript.doc));
+const canUndoMatching = computed(() => transcript.mergeUndo?.by === 'match');
+const undoButton = useTemplateRef<HTMLButtonElement>('undoButton');
+
+/** Output has matched speakers. The button that opened the dialog may be gone, so this goes to the one that undoes it. */
+async function afterMatching(): Promise<void> {
+  await nextTick();
+  undoButton.value?.focus();
+  status.value = 'Matched';
+}
+defineExpose({ afterMatching });
+
+function undoMatching(): void {
+  const [first] = transcript.mergeUndo?.into.values() ?? [];
+  transcript.undoMergeSpeakers();
+  if (first !== undefined) void afterMerge(first, 'Matching undone');
 }
 
 onBeforeUnmount(() => transcript.forgetMerge());
@@ -167,6 +194,20 @@ const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
         </button>
       </li>
     </ul>
+    <div v-if="canMatch || canUndoMatching" class="matching">
+      <button v-if="canMatch" type="button" class="link-button" @click="emit('match')">
+        Match speakers…
+      </button>
+      <button
+        v-if="canUndoMatching"
+        ref="undoButton"
+        type="button"
+        class="link-button"
+        @click="undoMatching"
+      >
+        Undo matching
+      </button>
+    </div>
     <span class="visually-hidden" role="status" aria-live="polite">{{ status }}</span>
   </details>
 </template>
@@ -302,6 +343,14 @@ summary::after {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.matching {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

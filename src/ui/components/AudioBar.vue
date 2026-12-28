@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { formatTimestamp } from '../../domain/transcript';
 import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useConfirm } from '../composables/useConfirm';
+import { isDialogOpen } from '../composables/useModalDialog';
 import { colorOfSpeaker } from '../speakerColor';
 import ConfirmDialog from './ConfirmDialog.vue';
 import FileDrop from './FileDrop.vue';
 
 // The player at the bottom of the Output tab. The audio isn't stored (D10): after a reload it offers
 // to attach the recording again. Space or K plays and pauses, except while typing or on a control.
+// The player shows one file. For a session of several (D92) a menu says which, and the session's time is beside it.
+// The store gives the <audio> its `src`.
 const playback = usePlaybackStore();
 const transcript = useTranscriptStore();
 const { confirm, dialog } = useConfirm();
@@ -34,8 +38,22 @@ const offerReplace = computed(
   () => playback.playbackError !== null || playback.sourceMatch === 'mismatch',
 );
 
-function attach(file: File): void {
-  const source = transcript.doc?.source.fileName ?? '';
+/** A session's recordings; empty for a single one. */
+const files = computed(() => transcript.doc?.source.files ?? []);
+const several = computed(() => files.value.length > 0);
+const sessionTime = computed(
+  () =>
+    `${formatTimestamp(playback.currentTime)} of ${formatTimestamp(transcript.doc?.source.durationSec ?? 0)}`,
+);
+
+function openFile(event: Event): void {
+  playback.openFile(Number((event.target as HTMLSelectElement).value));
+}
+
+/** Attaches the only recording, or replaces the one in the player. */
+function attach([file]: File[]): void {
+  if (!file) return;
+  const source = files.value[playback.fileIndex]?.fileName ?? transcript.doc?.source.fileName ?? '';
   void playback.attachManual(file, () =>
     confirm({
       title: 'Use this recording?',
@@ -43,6 +61,44 @@ function attach(file: File): void {
       confirmLabel: 'Use it',
     }),
   );
+}
+
+const offerSeveral = computed(
+  () => several.value && playback.attachedFiles.size < files.value.length,
+);
+const attachedText = computed(
+  () => `${playback.attachedFiles.size} of ${files.value.length} attached`,
+);
+const attachPrompt = computed(() =>
+  playback.attachedFiles.size === 0
+    ? 'Attach the recordings to listen along.'
+    : `${attachedText.value}.`,
+);
+/** Why files just chosen for a session weren't attached. */
+const notAttached = ref('');
+/** For screen readers: how many are attached now. */
+const status = ref('');
+watch(
+  () => transcript.doc?.id,
+  () => (notAttached.value = status.value = ''),
+);
+
+const listOfNames = new Intl.ListFormat('en', { type: 'conjunction' });
+
+/** Attaches the recordings of a session, in any order and as many at a time as the user likes. */
+async function attachSeveral(chosen: File[]): Promise<void> {
+  const { filled, unknown } = playback.attachMatching(chosen);
+  if (unknown.length > 0) {
+    const names = listOfNames.format(unknown.map(({ name }) => name));
+    notAttached.value = `${names} ${unknown.length === 1 ? "isn't" : "aren't"} part of this transcript.`;
+  } else {
+    notAttached.value = filled === 0 ? 'Already attached.' : '';
+  }
+  if (filled > 0) status.value = attachedText.value;
+  if (offerSeveral.value) return;
+  await nextTick();
+  // The button has gone with the last file.
+  if (document.activeElement === document.body) audio.value?.focus();
 }
 
 // --- Keyboard -------------------------------------------------------------------------------------
@@ -55,7 +111,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (event.key !== ' ' && event.key.toLowerCase() !== 'k') return;
   if (event.target instanceof Element && event.target.closest(KEEP_KEYS_IN)) return;
-  if (document.querySelector('dialog[open]')) return;
+  if (isDialogOpen()) return;
   event.preventDefault(); // Space would scroll the page
   playback.togglePlay();
 }
@@ -68,6 +124,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   <section class="audio-bar" aria-label="Playback" data-testid="audio-bar">
     <template v-if="playback.audioUrl">
       <div class="player">
+        <select
+          v-if="several"
+          class="control list-select files"
+          aria-label="Recording"
+          :value="playback.fileIndex"
+          @change="openFile"
+        >
+          <option
+            v-for="(file, index) in files"
+            :key="index"
+            :value="index"
+            :disabled="!playback.attachedFiles.has(index)"
+          >
+            {{ index + 1 }} · {{ file.fileName
+            }}{{ playback.attachedFiles.has(index) ? '' : ' (not attached)' }}
+          </option>
+        </select>
+        <span v-if="several" class="session-time">
+          <span class="visually-hidden">Session time: </span>{{ sessionTime }}
+        </span>
         <span
           v-if="activeSpeaker && !playback.playbackError"
           class="speaker"
@@ -75,13 +151,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         >
           {{ activeSpeaker.label }}
         </span>
-        <audio ref="audio" controls preload="metadata" :src="playback.audioUrl" />
+        <audio ref="audio" controls preload="metadata" />
       </div>
       <p v-if="playback.playbackError" class="error" role="alert">{{ playback.playbackError }}</p>
       <p v-else-if="playback.sourceMatch === 'mismatch'" class="hint">
         Not the transcript's recording.
       </p>
-      <div class="options">
+    </template>
+    <div v-if="playback.audioUrl || offerSeveral" class="options">
+      <template v-if="playback.audioUrl">
         <label class="follow">
           <input v-model="playback.followPlayback" type="checkbox" />
           Follow playback
@@ -95,9 +173,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           choose-label="Choose another file…"
           @select="attach"
         />
-      </div>
-    </template>
+      </template>
+      <!-- One picker for all of a session's files, so focus stays on it from the first to the last. -->
+      <FileDrop
+        v-if="offerSeveral"
+        class="attach"
+        multiple
+        compact
+        :prompt="attachPrompt"
+        choose-label="Choose files…"
+        @select="attachSeveral"
+      />
+    </div>
     <FileDrop v-else compact prompt="Attach the recording to listen along." @select="attach" />
+    <p v-if="notAttached" class="error" role="alert">{{ notAttached }}</p>
+    <span class="visually-hidden" role="status" aria-live="polite">{{ status }}</span>
     <ConfirmDialog v-bind="dialog" />
   </section>
 </template>
@@ -143,6 +233,44 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   content: '';
 }
 
+/* One line: a long name fades out before the arrow here, and is whole in the list. */
+.files {
+  display: inline-block;
+  position: relative;
+  max-width: min(14rem, 40vw);
+  padding-inline-end: calc(2 * var(--space-4));
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.files::picker-icon {
+  display: block;
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  background: linear-gradient(to right, transparent, var(--color-bg) var(--space-4));
+}
+
+.files::picker(select) {
+  max-width: calc(100vw - 2 * var(--space-4));
+}
+
+.files option {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.files option:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.session-time {
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 audio {
   flex: 1;
   min-width: min(100%, 16rem);
@@ -155,6 +283,11 @@ audio {
   align-items: center;
   gap: var(--space-2) var(--space-4);
   font-size: var(--font-size-sm);
+}
+
+/* Alone in the bar, it is as wide as the bar. */
+.attach:only-child {
+  flex: 1;
 }
 
 .follow {
@@ -177,6 +310,7 @@ kbd {
 
 .error {
   color: var(--color-danger);
+  overflow-wrap: anywhere;
 }
 
 .hint {

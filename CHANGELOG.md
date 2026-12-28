@@ -8,6 +8,14 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Added
 
+- **One transcript from several recordings:** if an interview was recorded in several files, choose or drop them together on Setup,
+  up to 20. Put them in order and give the session a name. DeScribe transcribes them one after another and joins the results.
+  - **Who is who?** opens afterwards, to say which speakers of the later files are the same people as before. **Match
+    speakers…** under **Speakers** opens it again, and **Undo matching** takes it back.
+  - If a file fails, the finished ones are kept, and **Try again** goes on from the one that failed.
+  - Playback runs on from one file to the next. Output shows where each file starts, and the Word file lists the files.
+  - An older version of DeScribe opens such a transcript, but doesn't show the files, and plays only one of them. Versions 1.0.0 and
+    1.1.0 also drop the files' names when they save it.
 - **Give a turn to another speaker:** on Output, click the speaker's name beside a turn and choose from the list. Only that
   turn changes.
 - **Go to a speaker's first turn:** on Output, click the coloured circle beside their name under **Speakers**.

@@ -5,7 +5,7 @@
 use describe_lib::foundry::commands::{Place, Prepared, Progress, prepare};
 use describe_lib::foundry::error::{FoundryError, FoundryErrorKind};
 use describe_lib::foundry::Foundry;
-use describe_lib::shared::recording::Recordings;
+use describe_lib::shared::recording::{Chosen, Recordings};
 use std::path::{Path, PathBuf};
 
 /// A folder of its own under the temp folder, removed at the end even when the test panics.
@@ -41,7 +41,9 @@ fn convert(
   on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Prepared, FoundryError> {
   let recordings = Recordings::default();
-  let token = recordings.add(recording);
+  let chosen = Chosen::new(recording);
+  let token = chosen.token.clone();
+  recordings.remember(vec![chosen]);
   let place = Place { exe: Path::new(env!("CARGO_BIN_EXE_describe")), folder };
   prepare(foundry, &recordings, &place, (&token, "run"), on_progress)
 }

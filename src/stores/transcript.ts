@@ -9,7 +9,13 @@ import {
   type TranscriptVersion,
 } from '../domain/transcript';
 import type { TextMatch } from '../domain/replace';
-import { defaultNameOf, mergeSameName, undoMerge, type MergeUndo } from '../domain/speakers';
+import {
+  defaultNameOf,
+  mergeMatched,
+  mergeSameName,
+  undoMerge,
+  type MergeUndo,
+} from '../domain/speakers';
 import { replaceInTranscript } from '../domain/transcriptReplace';
 import { staleTurnIds as staleTurnIdsOf } from '../domain/translation';
 import { withTurnText } from '../domain/turnText';
@@ -255,6 +261,18 @@ export const useTranscriptStore = defineStore('transcript', () => {
     if (!merged) return;
     mergeUndo.value = merged.undo;
     commit(merged.doc);
+  }
+
+  /**
+   * Merges the speakers the user says are one person (DECISIONS.md D92): a speaker's id → the earlier speaker they are. It can
+   * be undone as `mergeSpeakers` can, whichever of the two came last. Returns whether anyone was merged.
+   */
+  function matchSpeakers(matches: ReadonlyMap<string, string>): boolean {
+    const merged = doc.value && mergeMatched(doc.value, matches);
+    if (!merged) return false;
+    mergeUndo.value = merged.undo;
+    commit(merged.doc);
+    return true;
   }
 
   /** Takes the last merge back, keeping what has changed since. The save is debounced. */
@@ -527,6 +545,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     renameSpeaker,
     setTurnSpeaker,
     mergeSpeakers,
+    matchSpeakers,
     undoMergeSpeakers,
     forgetMerge,
     editTurnText,

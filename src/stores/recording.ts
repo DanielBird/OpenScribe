@@ -1,81 +1,74 @@
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
-import { checkFile, type FileCheck } from '../domain/filecheck';
-import { probeDuration } from '../media/probeDuration';
+import { computed, ref } from 'vue';
+import { sessionNameFor } from '../domain/sessionSource';
+import {
+  createProbedRecordings,
+  newRecording,
+  type ChosenRecording,
+} from './recording/probedRecordings';
 import { useSettingsStore } from './settings';
 import { TRANSCRIPTION_MISSING_MESSAGES } from './transcriptionRequest';
 
-// The recording chosen on Setup, its number of speakers, and what is still missing before it can be transcribed. All of
-// it belongs to one run and none is saved: what is saved is in settings.ts, which never uses this store (DECISIONS.md D87).
+export { newRecording, type ChosenRecording };
+
+// The recordings chosen on Setup, in order (DECISIONS.md D92), their number of speakers, and what is still missing before
+// they can be transcribed. All of it belongs to one run and none is saved: what is saved is in settings.ts, which never
+// uses this store (D87).
 export const useRecordingStore = defineStore('recording', () => {
   const settings = useSettingsStore();
 
   /** Per run, not persisted. `null` = Auto. An entry that isn't a number is stored as `NaN`. */
   const numSpeakers = ref<number | null>(null);
 
-  // --- Recording ----------------------------------------------------------------------------------
+  // --- Recordings ---------------------------------------------------------------------------------
 
-  const file = shallowRef<File | null>(null);
-  const fileDurationSec = ref<number | null>(null);
-  const fileProbing = ref(false);
-  let probeSeq = 0;
-  let probeController: AbortController | null = null;
+  const { recordings, checks, set } = createProbedRecordings();
+  /** Empty unless there are several. */
+  const sessionName = ref('');
 
-  function cancelProbe(): void {
-    probeSeq++;
-    probeController?.abort();
-    probeController = null;
+  /** Puts these on Setup, in this order. `name` is the session's, and only several files have one. */
+  function setRecordings(next: readonly ChosenRecording[], name: string): void {
+    set(next);
+    sessionName.value =
+      next.length > 1
+        ? sessionNameFor(
+            name,
+            next.map((entry) => entry.file),
+          )
+        : '';
   }
 
-  /** Selects a file and reads its duration. A newer selection cancels this probe and wins. */
-  async function setFile(next: File): Promise<void> {
-    cancelProbe();
-    const seq = probeSeq;
-    const controller = new AbortController();
-    probeController = controller;
-    file.value = next;
-    fileDurationSec.value = null;
-    fileProbing.value = true;
-
-    const duration = await probeDuration(next, undefined, controller.signal);
-    if (seq !== probeSeq) return;
-    probeController = null;
-    fileDurationSec.value = duration;
-    fileProbing.value = false;
+  function clear(): void {
+    setRecordings([], '');
   }
-
-  function clearFile(): void {
-    cancelProbe();
-    file.value = null;
-    fileDurationSec.value = null;
-    fileProbing.value = false;
-  }
-
-  /** `null` while there is no file or its duration is still being read. */
-  const fileCheck = computed<FileCheck | null>(() => {
-    const f = file.value;
-    if (!f || fileProbing.value) return null;
-    return checkFile(
-      { name: f.name, size: f.size, type: f.type, durationSec: fileDurationSec.value },
-      settings.limits,
-    );
-  });
 
   // --- Readiness ----------------------------------------------------------------------------------
 
+  /** Whether the number of speakers is asked for and sent. Each of several files can have another (D92). */
+  const takesNumSpeakers = computed(
+    () => settings.transcription.supports.numSpeakers && recordings.value.length < 2,
+  );
+
   const speakersValid = computed(() => {
     const n = numSpeakers.value;
-    if (!settings.transcription.supports.numSpeakers) return true; // not asked for (Phase 33)
+    if (!takesNumSpeakers.value) return true;
     return n === null || (Number.isInteger(n) && n >= 1 && n <= settings.limits.maxSpeakers);
   });
 
   /** Why Next is disabled, in the order of the form. Empty when ready. */
   const missingRequirements = computed(() => {
     const missing: string[] = [];
-    if (!file.value) missing.push('Choose a recording.');
-    else if (fileProbing.value) missing.push('Wait while the recording is checked.');
-    else if (!fileCheck.value?.ok) {
-      missing.push('Choose a recording that meets the limits shown above.');
+    const several = recordings.value.length > 1;
+    if (recordings.value.length === 0) missing.push('Choose a recording.');
+    // Before the wait: with many files, one that can't be sent is known long before the last is checked.
+    else if ([...checks.value.values()].some((check) => !check.ok)) {
+      missing.push(
+        several
+          ? "Remove the recordings that don't meet the limits shown above."
+          : 'Choose a recording that meets the limits shown above.',
+      );
+    } else if (recordings.value.some((entry) => entry.probing)) {
+      missing.push(`Wait while the ${several ? 'recordings are' : 'recording is'} checked.`);
     }
     if (settings.engineChecking) missing.push('Wait while the speech models are checked.');
     else {
@@ -93,14 +86,14 @@ export const useRecordingStore = defineStore('recording', () => {
   const isReady = computed(() => missingRequirements.value.length === 0);
 
   return {
-    file,
-    fileDurationSec,
-    fileProbing,
-    fileCheck,
+    recordings,
+    checks,
+    sessionName: computed(() => sessionName.value),
+    setRecordings,
+    clear,
     numSpeakers,
+    takesNumSpeakers,
     missingRequirements,
     isReady,
-    setFile,
-    clearFile,
   };
 });

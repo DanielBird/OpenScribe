@@ -322,8 +322,8 @@ function onBlur(): void {
   isolation: isolate;
   gap: var(--space-1) var(--space-4);
   align-items: baseline;
-  /* Following playback scrolls a turn into view; keep it clear of the sticky AudioBar. */
-  scroll-margin-block: var(--space-4) 8rem;
+  /* Following playback scrolls a turn into view; keep it clear of the sticky AudioBar (OutputView measures a tall one). */
+  scroll-margin-block: var(--space-4) max(8rem, var(--player-height, 0px) + var(--space-4));
 }
 
 /* The turn being played: a bar in the speaker's colour and a light tint, drawn just outside the

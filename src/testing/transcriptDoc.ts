@@ -1,6 +1,7 @@
 // Test-only helpers: realistic TranscriptDocs built from the ElevenLabs fixtures. Not imported by the app.
 import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
 import { buildTranscriptDoc } from '../domain/buildTranscriptDoc';
+import { buildJoinedTranscriptDoc } from '../domain/joinTranscripts';
 import type {
   SourceInfo,
   Speaker,
@@ -36,6 +37,18 @@ export function makeDoc(overrides: Partial<TranscriptDoc> = {}): TranscriptDoc {
     uuid: () => '00000000-0000-4000-8000-000000000001',
   });
   return { ...doc, ...overrides };
+}
+
+/** The fixture twice, as `part1.mp3` and `part2.mp3` of one session: four speakers, ten turns (DECISIONS.md D92). */
+export function makeJoinedDoc(name = 'Two parts'): TranscriptDoc {
+  const file = (n: number) => ({
+    source: { ...TEST_SOURCE, fileName: `part${n}.mp3` },
+    result: toNormalized(twoSpeakers),
+  });
+  return buildJoinedTranscriptDoc(name, [file(1), file(2)], TEST_REQUEST, {
+    now: () => new Date('2026-10-13T12:05:00Z'),
+    uuid: () => '00000000-0000-4000-8000-000000000002',
+  });
 }
 
 /** A doc from the fixture with its own id, recording name and date. */
@@ -101,7 +114,13 @@ export function withFutureFields(doc: TranscriptDoc): TranscriptDoc {
   return {
     ...doc,
     ...FUTURE_FIELD,
-    source: { ...doc.source, ...FUTURE_FIELD },
+    source: {
+      ...doc.source,
+      ...FUTURE_FIELD,
+      ...(doc.source.files && {
+        files: doc.source.files.map((file) => ({ ...file, ...FUTURE_FIELD })),
+      }),
+    },
     request: { ...doc.request, ...FUTURE_FIELD },
     result: { ...doc.result, ...FUTURE_FIELD },
     speakers: doc.speakers.map((s) => ({ ...s, ...FUTURE_FIELD })),

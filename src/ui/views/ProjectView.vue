@@ -354,7 +354,7 @@ onMounted(() => {
   display: grid;
   flex: 1 1 0;
   grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(15rem, 17rem) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   gap: var(--space-6);
   min-height: 24rem;
   contain: size;
@@ -387,11 +387,12 @@ onMounted(() => {
 
 /*
  * With the chat shown, the pane reaches below the sidebar by the height of ChatPane's Chat | Search toggle and the
- * space above it, so the question box ends level with the sidebar and the toggle sits beside the footer's link.
+ * space above it, so the question box ends level with the sidebar and the toggle sits beside the footer's Settings
+ * button.
  */
 .panes:not(.has-selection) .detail-pane {
   margin-bottom: calc(
-    -1 * (var(--space-1) + var(--font-size-sm) * var(--line-height) + 0.25rem + 4px)
+    -1 * (var(--space-3) + var(--font-size-sm) * var(--line-height) + 0.25rem + 4px)
   );
 }
 
@@ -417,17 +418,23 @@ onMounted(() => {
   --color-button: var(--color-bg);
 }
 
+/* Reaches across the pane's padding to its edges, so SessionList's foot can too; its own padding keeps the rows in place. */
 .tab-panel {
   flex: 1;
+  margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
+/* Across the pane's padding to its top and side edges, as SessionList's foot is at the bottom. */
 .tabs {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   gap: 2px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
   padding: 3px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
 }
 

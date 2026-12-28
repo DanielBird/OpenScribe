@@ -11,35 +11,34 @@ import {
 const ID = '3f9a1c2e-1111-4222-8333-444455556666';
 
 describe('sessionBaseName', () => {
-  it('drops the extension, turns spaces into dashes and adds the id', () => {
-    expect(sessionBaseName('P07 Hamburg home visit.wav', ID)).toBe(
-      'P07-Hamburg-home-visit--3f9a1c2e',
-    );
+  it('turns spaces into dashes and adds the id', () => {
+    expect(sessionBaseName('P07 Hamburg home visit', ID)).toBe('P07-Hamburg-home-visit--3f9a1c2e');
   });
 
   it('removes accents and spells ß as ss', () => {
-    expect(sessionBaseName('Zoë Müller – Straße, Café.m4a', ID)).toBe(
+    expect(sessionBaseName('Zoë Müller – Straße, Café', ID)).toBe(
       'Zoe-Muller-Strasse-Cafe--3f9a1c2e',
     );
   });
 
   it('keeps letters in other scripts, digits, dashes and underscores', () => {
-    expect(sessionBaseName('Интервью_02 東京-a.mp3', ID)).toBe('Интервью_02-東京-a--3f9a1c2e');
+    expect(sessionBaseName('Интервью_02 東京-a', ID)).toBe('Интервью_02-東京-a--3f9a1c2e');
   });
 
   it('collapses runs of other characters and trims dashes at the ends', () => {
-    expect(sessionBaseName('  (P07)  ...  notes!!.wav', ID)).toBe('P07-notes--3f9a1c2e');
-    expect(sessionBaseName('a -- b.wav', ID)).toBe('a-b--3f9a1c2e');
+    expect(sessionBaseName('  (P07)  ...  notes!!', ID)).toBe('P07-notes--3f9a1c2e');
+    expect(sessionBaseName('a -- b', ID)).toBe('a-b--3f9a1c2e');
   });
 
   it('never keeps a dot, so the kind can be found after the base', () => {
-    const base = sessionBaseName('v1.2 final.take.wav', ID);
+    const base = sessionBaseName('v1.2 final.take', ID);
     expect(base).toBe('v1-2-final-take--3f9a1c2e');
     expect(base).not.toContain('.');
+    expect(sessionBaseName('Interview 12.3', ID)).toBe('Interview-12-3--3f9a1c2e');
   });
 
   it('cuts the recording part at 60 characters, without a trailing dash', () => {
-    const long = `${'abcdefghi '.repeat(10)}.wav`;
+    const long = `${'abcdefghi '.repeat(10)}`;
     const base = sessionBaseName(long, ID);
     const part = base.slice(0, base.indexOf('--'));
     expect([...part].length).toBeLessThanOrEqual(BASE_NAME_MAX);
@@ -48,21 +47,21 @@ describe('sessionBaseName', () => {
   });
 
   it('cuts by characters, never inside a surrogate pair', () => {
-    const base = sessionBaseName(`${'𠮷'.repeat(70)}.wav`, ID);
+    const base = sessionBaseName(`${'𠮷'.repeat(70)}`, ID);
     expect([...base.slice(0, base.indexOf('--'))]).toHaveLength(BASE_NAME_MAX);
     expect(base).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   it('falls back to "session" when nothing is left', () => {
     expect(sessionBaseName('', ID)).toBe('session--3f9a1c2e');
-    expect(sessionBaseName('!!! ???.wav', ID)).toBe('session--3f9a1c2e');
+    expect(sessionBaseName('!!! ???', ID)).toBe('session--3f9a1c2e');
     expect(sessionBaseName('.wav', ID)).toBe('wav--3f9a1c2e');
   });
 });
 
 describe('classifySessionFile', () => {
   it('reads transcripts and summaries', () => {
-    const base = sessionBaseName('P07 Hamburg.wav', ID);
+    const base = sessionBaseName('P07 Hamburg', ID);
     expect(classifySessionFile(sessionFileName(base, 'transcript'))).toEqual({
       kind: 'transcript',
       base,

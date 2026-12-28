@@ -30,6 +30,23 @@ export interface SourceInfo {
   mimeType: string; // '' if the browser does not know
   lastModified: number; // File.lastModified (ms epoch)
   durationSec: number | null; // probed in the browser; null if unknown
+  /**
+   * The recordings of a session made from several, in order, two or more. Absent for a single one. `fileName` is then
+   * the session's name, and `durationSec` the length of them all (DECISIONS.md D92).
+   */
+  files?: SourceFile[];
+}
+
+/** One recording of a session made from several (DECISIONS.md D92). */
+export interface SourceFile {
+  fileName: string;
+  fileSize: number; // bytes
+  mimeType: string; // '' if the browser does not know
+  lastModified: number; // File.lastModified (ms epoch)
+  /** Where it starts on the transcript's clock, and how much of it it takes, in seconds. */
+  start: number;
+  durationSec: number;
+  providerTranscriptId: string | null;
 }
 
 export interface TranscriptionRequestInfo {

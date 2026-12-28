@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineSetup } from '../providers/index';
 import {
+  cleanUpOf,
   onProcessor,
   setupAgain,
   setupFor,
@@ -77,6 +78,16 @@ describe('running again', () => {
     expect(onProcessor(local)).toEqual({ id: 'local', setup: { device: null, cleanUp: false } });
     expect(onProcessor({ id: 'elevenlabs', setup: { apiKey: 'test-key' } })).toBeNull();
     expect(onProcessor({ id: 'foundry', setup: FOUNDRY })).toBeNull();
+  });
+});
+
+describe('cleanUpOf', () => {
+  it('is the choice of a run on this computer, and null for the other engines', () => {
+    for (const cleanUp of [true, false]) {
+      expect(cleanUpOf({ id: 'local', setup: { device: CARD, cleanUp } })).toBe(cleanUp);
+    }
+    expect(cleanUpOf({ id: 'elevenlabs', setup: { apiKey: 'test-key' } })).toBeNull();
+    expect(cleanUpOf({ id: 'foundry', setup: FOUNDRY })).toBeNull();
   });
 });
 

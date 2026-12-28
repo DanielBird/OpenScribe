@@ -32,7 +32,8 @@ Your keys are on **Settings**: the button on Home, or the link at the bottom of 
 4. Paste the key into **ElevenLabs API key** on Settings. **Verify key** checks it without transcribing
    anything. Until it's there, Setup shows **Open Settings**.
 
-ElevenLabs bills per hour of audio. A glossary adds about 20% to the cost.
+ElevenLabs bills per hour of audio. A glossary adds about 20% to the cost. With more than 100 terms, each file is billed
+as at least 20 seconds.
 
 ### Claude or Gemini (optional, for translation and projects)
 
@@ -118,7 +119,8 @@ move between pages.
 1. Choose who transcribes under **Transcribe with**: ElevenLabs, [Microsoft Foundry](#transcribe-with-microsoft-foundry)
    or, in the Windows app once its models are downloaded, [this computer](#transcribe-on-this-computer-windows-app). For
    ElevenLabs, add your key on Settings if you haven't yet.
-2. Choose the recording, or drop it on the page. Audio and video files work, up to 3 GB and 10 hours. With Microsoft
+2. Choose the recording, or drop it on the page. If a session was recorded in several files, choose them together: see
+   [A session in several files](#a-session-in-several-files). Audio and video files work, up to 3 GB and 10 hours each. With Microsoft
    Foundry, the HTML file takes [fewer formats, and shorter recordings](#transcribe-with-microsoft-foundry).
 3. Options:
    - **Language:** pick it if you know it. Auto-detect works for most recordings. With an interpreter, pick the language
@@ -126,6 +128,7 @@ move between pages.
      ElevenLabs transcribes most accurately. Recordings in other languages work with Auto-detect, but expect more
      mistakes in the text.
    - **Number of speakers:** set it if you know it (for example 2 for an interview). It improves speaker separation.
+     Not offered with several files.
    - **Zero retention:** see [Privacy](#9-privacy).
 4. Click **Next**.
 
@@ -144,10 +147,34 @@ move between pages.
 DeScribe keeps your **latest** transcript in the browser. After a reload, Setup offers it under **Last transcript**:
 click **Open**. A new run replaces it, and DeScribe asks first.
 
+### A session in several files
+
+If an interview was recorded in several files, choose or drop them together, up to 20. DeScribe makes one transcript of them.
+
+1. **Order the recordings** opens, with the files sorted by name. Drag them into order, or use the arrows. **Name** becomes the
+   transcript's title. Click **Done**. To change it later, click **Edit order…** on Setup.
+2. Click **Next**, then **Run**. The files are sent one after another, with the same options. The limits on size and length
+   apply to each file, not to the whole session.
+3. **Who is who?** opens. Each file's speakers are recognised separately, and DeScribe doesn't guess who is the same person. For each
+   speaker in a later file, choose who they are, or leave **Someone new**. The play button lets you hear a line, while that recording
+   is attached. Click **Done**, or **Skip** to keep the speakers apart.
+
+**Match speakers…** under **Speakers** asks again, while there is someone left to match. **Undo matching** is there until you
+merge or match again, delete turns or leave the page.
+
+The times run on from one file to the next. Output shows where each file starts. The Word file doesn't, but lists the files.
+
+**If a file fails,** the finished ones are kept, and **Try again** goes on from the one that failed. After **Cancel**,
+**Continue** does the same. If a file can't be transcribed at all, click **Back to setup**, remove it under **Edit order…**, and run
+again. Only the missing files are sent, also if you change the order. If you change the language, the glossary or another option,
+all of them are sent again.
+
+**Keep DeScribe open until the transcript appears:** the finished files are lost if you close or reload it.
+
 ### Transcribe with Microsoft Foundry
 
 Once [Microsoft Foundry is set up](#microsoft-foundry), choose **Microsoft Foundry** under **Transcribe with** on
-Setup. Until then it's greyed out, with **Set up in Settings** beside it. DeScribe remembers your choice.
+Setup. Until then it's greyed out, and pointing at it shows **Set up in Settings**. DeScribe remembers your choice.
 
 In the HTML file, **Resource** under the choice names the resource that your recording goes to. If it isn't yours, don't
 click **Run**: enter your own endpoint again in Settings.
@@ -164,7 +191,8 @@ What's different from ElevenLabs:
   anything else, such as an M4A or a video. Convert it to MP3 first, choose ElevenLabs, or use the Windows app, which
   converts it for you.
 - **Up to 2 hours and 237.5 MB.** A WAV in CD quality reaches that in under half an hour. An MP3 is much smaller.
-- **A long recording can still fail,** after the whole upload. Split it into shorter files.
+- **A long recording can still fail,** after the whole upload. Split it into shorter files, and
+  [choose them together](#a-session-in-several-files).
 - **To convert to MP3,** you can use VLC media player:
   1. Choose **Media → Convert / Save…**, add the file, and click **Convert / Save**.
   2. Choose the profile **Audio - MP3**.
@@ -333,6 +361,10 @@ To free the space, click **Remove Gemma** on Settings. Uninstalling DeScribe rem
 - **Space** plays and pauses, unless you are typing.
 
 The recording isn't saved. After a reload, attach it again in the player at the bottom of the Output step.
+
+With [several files](#a-session-in-several-files), playback goes on from one to the next, and the menu beside the player goes to
+another file. The time beside the menu is the session's; the player's own is the file's. After a reload, attach the files in any order,
+one or several at a time. A file you have renamed isn't recognised.
 
 ## 8. Projects
 
@@ -529,7 +561,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 - **Names:** to keep people's names from Anthropic, Google and Microsoft, [replace them](#replace-a-name) **before** you
   translate or add the session to a project, since both send the text. The speaker names and the glossary are sent
   too, so rename the speakers and leave names out of the glossary. The audio and the recording's file name still
-  have the names.
+  have the names. With several files, the Word file and the project's file list each file's name.
 - **Zero retention** asks ElevenLabs not to store your audio or transcript. Only ElevenLabs Enterprise plans can use
   it. With another plan, the run stops with a message that tells you to switch it off.
 - Your glossary, settings and last transcript are saved in this browser. **Settings → Clear saved data** deletes them.
@@ -567,7 +599,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 |---|---|
 | You want to report an error | Open **Technical details** under the message, and paste its text into your report. It never contains your keys. |
 | "Couldn't reach ElevenLabs / Claude / Gemini" | Check your internet connection. On a company network, a proxy may block the APIs: ask IT to allow `api.elevenlabs.io`, `api.anthropic.com` and `generativelanguage.googleapis.com`. |
-| The file is too large or too long | Export only the audio (for example, download the audio of a Teams recording), or convert it to MP3. Split recordings longer than 10 hours. With Microsoft Foundry, the HTML file takes at most 2 hours and 237.5 MB. |
+| The file is too large or too long | Export only the audio (for example, download the audio of a Teams recording), or convert it to MP3. Split recordings longer than 10 hours, and [choose the parts together](#a-session-in-several-files). With Microsoft Foundry, the HTML file takes at most 2 hours and 237.5 MB. |
 | "This file format can't be played in the browser" | The transcript is fine. To listen, convert the recording to MP3 and attach the copy. WMA, WMV, AVI and AIFF files can't be played. |
 | A video plays with no sound in Chrome | Some MP4 videos have audio Chrome can't play (AC-3). Open DeScribe in Edge, or convert the recording to MP3. |
 | "This browser isn't saving …" | The browser blocks saved data, or the disk is full. DeScribe still works, but nothing is kept after you close the tab. Download the Word file before you close it. |
@@ -600,11 +632,11 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | Verify says "Microsoft Foundry couldn't run MAI-Transcribe-2.5" | Open the resource in the Azure portal and check that its region has MAI-Transcribe-2.5 ([the regions](#microsoft-foundry)). |
 | "Microsoft Foundry can't take this format here" | The HTML file sends only WAV, MP3, FLAC and Ogg Opus to Foundry. [Convert the recording to MP3](#transcribe-with-microsoft-foundry), choose ElevenLabs, or use the Windows app. If the file's name already ends in one of these, the file itself is something else: convert it too. |
 | "Microsoft Foundry couldn't read this file" | Convert it to MP3 and transcribe the copy. |
-| "Microsoft Foundry couldn't transcribe this recording in one piece" | It may be too long for one request. Split it into shorter files, or use the Windows app, which sends it in parts. If it's short, try again later. |
+| "Microsoft Foundry couldn't transcribe this recording in one piece" | It may be too long for one request. Split it into shorter files and [choose them together](#a-session-in-several-files), or use the Windows app, which sends it in parts. If it's short, try again later. |
 | "Microsoft Foundry is busy or your resource's limit was reached" | Wait a minute and try again. Claude's limits are shared by the whole Azure subscription, and low on a pay-as-you-go one: whoever manages it can ask Microsoft for more. |
 | "This resource has used today's transcription hours" | Wait until the time in the message, or choose another way to transcribe on Setup. |
 | "Microsoft Foundry couldn't bill your Azure subscription for Claude" | Ask whoever manages the subscription. |
-| "Microsoft Foundry couldn't transcribe the recording. Try again later." | Microsoft's service failed several times, also with shorter parts. **Try again** starts from the beginning, or choose another way to transcribe on Setup. |
+| "Microsoft Foundry couldn't transcribe the recording. Try again later." | Microsoft's service failed several times, also with shorter parts. **Try again** starts that recording from its beginning, or choose another way to transcribe on Setup. |
 | "Microsoft Foundry couldn't transcribe this file in one piece" | In the Windows app: the file is Ogg Opus, which DeScribe can't cut into parts. Convert it to MP3 or M4A. |
 | "This computer doesn't have enough free space to prepare the recording" | Free about 115 MB for each hour of the recording, then click **Try again**. |
 | "This model has no deployment" | Tick the model under **Settings → Microsoft Foundry** if your resource has it, or choose another model. A chat keeps the model it started with: to change it, start a **New chat**. |

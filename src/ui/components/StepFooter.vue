@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { useFooterSteps } from '../composables/useFooterSteps';
 
-// The step buttons (Back / Next / Run) at the bottom of every view. The parent view fills the height
-// of <main>, so the bar sits at the bottom of the window on short pages and stays pinned there while
-// a long page scrolls. `missing` lists why the primary button is disabled; the `primary` slot gets
+// The step buttons (Back / Next / Run). They go in the app's footer, beside Settings, which App.vue pins to the bottom of
+// the window. Where there is no footer (on Settings), they are a bar of their own: the view fills the height of <main>,
+// so the bar sits at the bottom on short pages and stays pinned there while a long page scrolls. `missing` lists why the primary button is disabled; the `primary` slot gets
 // the list's id for aria-describedby.
 const props = withDefaults(defineProps<{ missing?: readonly string[] }>(), {
   missing: () => [],
@@ -13,33 +14,39 @@ defineSlots<{
   primary?: (props: { describedBy: string | undefined }) => unknown;
 }>();
 
+const place = useFooterSteps();
 const missingId = `${useId()}-missing`;
 const describedBy = computed(() => (props.missing.length > 0 ? missingId : undefined));
 </script>
 
 <template>
-  <div class="step-footer" data-testid="step-footer">
-    <div class="back">
-      <slot name="back" />
+  <Teleport :to="place" :disabled="!place">
+    <div class="step-footer" :class="{ bar: !place }" data-testid="step-footer">
+      <div v-if="$slots.back" class="back">
+        <slot name="back" />
+      </div>
+      <div class="primary">
+        <ul v-if="missing.length > 0" :id="missingId" class="missing">
+          <li v-for="reason in missing" :key="reason">{{ reason }}</li>
+        </ul>
+        <slot name="primary" v-bind="{ describedBy }" />
+      </div>
     </div>
-    <div class="primary">
-      <ul v-if="missing.length > 0" :id="missingId" class="missing">
-        <li v-for="reason in missing" :key="reason">{{ reason }}</li>
-      </ul>
-      <slot name="primary" v-bind="{ describedBy }" />
-    </div>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .step-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-4);
+}
+
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   margin-top: auto;
   padding-block: var(--space-3);
   background: var(--color-bg);
@@ -47,7 +54,7 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
 
 /* No rule above the bar, like the step nav. A long page fades out as it scrolls under the bar
    instead; on a short page there is nothing under it, so the fade doesn't show. */
-.step-footer::before {
+.bar::before {
   position: absolute;
   inset-inline: 0;
   bottom: 100%;
@@ -79,6 +86,7 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
 :slotted(.button-primary:hover:not(:disabled)),
 :slotted(.button-primary:disabled) {
   justify-content: center;
+  min-width: 5.5rem; /* Next and Run are the same width */
   border-color: transparent;
 }
 
@@ -98,6 +106,22 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
   translate: 2px 0;
 }
 
+/* In the app's footer, while Settings covers the column's left edge (App.vue): Back sits beside the primary button, not
+   beside Settings, and the reasons come before both. */
+@media (min-width: 48.01rem) and (max-width: 119.99rem) {
+  .step-footer:not(.bar) {
+    justify-content: flex-end;
+  }
+
+  .step-footer:not(.bar) .primary {
+    display: contents;
+  }
+
+  .step-footer:not(.bar) .missing {
+    order: -1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :slotted(.step-arrow) {
     transition: none;
@@ -114,7 +138,7 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
 }
 
 .missing {
-  margin: 0;
+  margin: -0.125rem 0; /* two lines are no taller than a button, so nothing beside them moves */
   padding: 0;
   list-style: none;
   color: var(--color-text-muted);

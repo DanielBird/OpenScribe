@@ -3,7 +3,9 @@ import { computed, nextTick, useTemplateRef, watch, type Component } from 'vue';
 import { useNavStore, type Mode, type Step } from './stores/nav';
 import { useProjectStore } from './stores/project';
 import AppHeader from './ui/components/AppHeader.vue';
+import SettingsButton from './ui/components/SettingsButton.vue';
 import UnsavedSummaryNotice from './ui/components/UnsavedSummaryNotice.vue';
+import { provideFooterSteps } from './ui/composables/useFooterSteps';
 import { useBrowserHistory } from './ui/composables/useBrowserHistory';
 import GlossaryView from './ui/views/GlossaryView.vue';
 import HomeView from './ui/views/HomeView.vue';
@@ -26,6 +28,7 @@ const views: Record<View, Component> = {
 // Home, Project and Settings are one view each; Transcribe shows its current step.
 const view = computed<View>(() => (nav.mode === 'transcribe' ? nav.step : nav.mode));
 const mainEl = useTemplateRef<HTMLElement>('main');
+provideFooterSteps(useTemplateRef<HTMLElement>('footerSteps'));
 
 // The remembered project folder: its name for Home, and the project itself if access is still granted.
 void useProjectStore().init();
@@ -50,7 +53,9 @@ watch(view, async () => {
     </main>
     <!-- Not on Home, which has its own Settings button, nor on Settings itself: the top row already names it. -->
     <footer v-if="nav.mode !== 'home' && nav.mode !== 'settings'" class="app-footer">
-      <button type="button" class="link-button" @click="nav.openSettings()">Settings</button>
+      <!-- A view's StepFooter puts its buttons here: first, so Tab goes from the page to them, then to Settings. -->
+      <div ref="footerSteps" class="footer-steps" />
+      <SettingsButton small class="settings" />
     </footer>
   </div>
 </template>
@@ -64,7 +69,7 @@ watch(view, async () => {
   padding: var(--space-5) var(--page-gutter);
 }
 
-/* A column, so a view can grow to fill it and keep its StepFooter at the bottom of the window. */
+/* A column, so a view can grow to fill it and keep what it pins at the bottom of the window. */
 .app-main {
   display: flex;
   flex: 1;
@@ -79,8 +84,76 @@ watch(view, async () => {
   margin-inline: auto;
 }
 
+/* As wide as Analyse's sidebar, and close under it: ChatPane's Chat | Search toggle sits beside it. */
 .app-footer {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  margin-top: calc(var(--space-2) - var(--space-5));
+}
+
+.settings {
+  width: var(--sidebar-width);
+}
+
+/*
+ * With a step's buttons, the footer is one row, Settings on the left, pinned to the bottom of the window while a long page
+ * scrolls. It covers the page's bottom padding too, so Settings is in the same place on every page.
+ */
+.app-footer:has(.step-footer) {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin-bottom: calc(-1 * var(--space-5));
+  padding-block: var(--space-3) calc(var(--space-5) - 1px); /* the buttons are 2px taller than Settings */
+  background: var(--color-bg);
+}
+
+/* The page fades out as it scrolls under the footer; on a short page there is nothing under it to fade. */
+.app-footer:has(.step-footer)::before {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--space-5);
+  background: linear-gradient(to bottom, transparent, var(--color-bg));
+  content: '';
+  pointer-events: none;
+}
+
+.footer-steps:has(.step-footer) {
+  flex: 1;
+  order: 1;
+  min-width: 0;
+  /* The buttons start and end where the centred column does; on the left, only once that is clear of Settings. */
+  --column-side: calc((100% - var(--content-width) + 2 * var(--space-4)) / 2);
+  margin-right: max(0px, var(--column-side));
+  margin-left: max(0px, var(--column-side) - var(--sidebar-width) - var(--space-6));
+}
+
+.app-footer:has(.step-footer) .settings {
+  flex: none;
+}
+
+/* Analyse's sidebar takes the window's width here, with the chat below it. */
+@media (max-width: 48rem) {
+  .app-footer {
+    margin-top: 0;
+  }
+
+  .settings {
+    width: 100%;
+  }
+
+  /* The buttons have their own row above Settings. Only that row is pinned: Settings stays at the page's end. */
+  .app-footer:has(.step-footer) {
+    bottom: calc(-1 * (2.25rem + var(--space-5)));
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .footer-steps:has(.step-footer) {
+    order: 0;
+    margin-inline: 0;
+  }
 }
 </style>

@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTranscriptionProviderForTests } from '../providers/index';
@@ -8,7 +9,8 @@ import { createLocalProvider } from '../providers/transcription/local/provider';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
-import { useRecordingStore } from './recording';
+import { probedRecording } from '../testing/recording';
+import { newRecording, useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
 
@@ -31,13 +33,18 @@ const wav = (name = 'interview.wav', size?: number) => {
   return file;
 };
 
+/** The check of the first recording. */
+const onlyCheck = (recording: ReturnType<typeof useRecordingStore>) =>
+  recording.checks.get(recording.recordings[0]?.id ?? '');
+
 /** A valid key and a probed 5 s file: ready unless a test breaks one piece. */
 async function readyStore() {
   const settings = useSettingsStore();
   const recording = useRecordingStore();
   settings.elevenLabsKey = 'test-key';
   mocks.probeDuration.mockResolvedValueOnce(5);
-  await recording.setFile(wav());
+  recording.setRecordings([newRecording(wav())], '');
+  await flushPromises();
   return { settings, recording };
 }
 
@@ -57,12 +64,12 @@ describe('recording store', () => {
     recording.numSpeakers = 2;
     expect(localStorage.getItem('describe.v1.prefs')).toBeNull();
     settings.resetPrefs();
-    expect(recording.file).not.toBeNull();
+    expect(recording.recordings).toHaveLength(1);
     expect(recording.numSpeakers).toBe(2);
 
     setActivePinia(createPinia());
     expect(useRecordingStore().numSpeakers).toBeNull();
-    expect(useRecordingStore().file).toBeNull();
+    expect(useRecordingStore().recordings).toEqual([]);
   });
 
   describe('file', () => {
@@ -72,17 +79,17 @@ describe('recording store', () => {
       mocks.probeDuration.mockReturnValueOnce(probe.promise);
       const file = wav();
 
-      const selecting = recording.setFile(file);
-      expect(recording.file).toBe(file);
-      expect(recording.fileProbing).toBe(true);
-      expect(recording.fileCheck).toBeNull();
+      recording.setRecordings([newRecording(file)], '');
+      expect(recording.recordings[0]?.file).toBe(file);
+      expect(recording.recordings[0]?.probing).toBe(true);
+      expect(onlyCheck(recording)).toBeUndefined();
       expect(mocks.probeDuration).toHaveBeenCalledWith(file, undefined, expect.any(AbortSignal));
 
       probe.resolve(65);
-      await selecting;
-      expect(recording.fileProbing).toBe(false);
-      expect(recording.fileDurationSec).toBe(65);
-      expect(recording.fileCheck).toEqual({ ok: true, errors: [], warnings: [] });
+      await flushPromises();
+      expect(recording.recordings[0]?.probing).toBe(false);
+      expect(recording.recordings[0]?.durationSec).toBe(65);
+      expect(onlyCheck(recording)).toEqual({ ok: true, errors: [], warnings: [] });
     });
 
     it('lets a newer selection win over a slower, older probe', async () => {
@@ -93,38 +100,36 @@ describe('recording store', () => {
       const older = wav('older.wav');
       const newer = wav('newer.wav');
 
-      const selectingOlder = recording.setFile(older);
+      recording.setRecordings([newRecording(older)], '');
       const olderSignal = mocks.probeDuration.mock.calls[0]?.[2];
-      const selectingNewer = recording.setFile(newer);
+      recording.setRecordings([newRecording(newer)], '');
       expect(olderSignal?.aborted).toBe(true);
 
       second.resolve(12);
-      await selectingNewer;
+      await flushPromises();
       first.resolve(99_999); // too long, but stale: must be ignored
-      await selectingOlder;
+      await flushPromises();
 
-      expect(recording.file).toBe(newer);
-      expect(recording.fileDurationSec).toBe(12);
-      expect(recording.fileProbing).toBe(false);
-      expect(recording.fileCheck?.ok).toBe(true);
+      expect(recording.recordings[0]?.file).toBe(newer);
+      expect(recording.recordings[0]?.durationSec).toBe(12);
+      expect(recording.recordings[0]?.probing).toBe(false);
+      expect(onlyCheck(recording)?.ok).toBe(true);
     });
 
-    it('clearFile cancels a running probe and resets the selection', async () => {
+    it('clear cancels a running probe and resets the selection', async () => {
       const recording = useRecordingStore();
       const probe = deferred<number | null>();
       mocks.probeDuration.mockReturnValueOnce(probe.promise);
 
-      const selecting = recording.setFile(wav());
+      recording.setRecordings([newRecording(wav())], '');
       const signal = mocks.probeDuration.mock.calls[0]?.[2];
-      recording.clearFile();
+      recording.clear();
       expect(signal?.aborted).toBe(true);
       probe.resolve(5);
-      await selecting;
+      await flushPromises();
 
-      expect(recording.file).toBeNull();
-      expect(recording.fileDurationSec).toBeNull();
-      expect(recording.fileProbing).toBe(false);
-      expect(recording.fileCheck).toBeNull();
+      expect(recording.recordings).toEqual([]);
+      expect(recording.checks.size).toBe(0);
     });
 
     it('accepts a file whose duration could not be read, with a warning', async () => {
@@ -132,9 +137,10 @@ describe('recording store', () => {
       const recording = useRecordingStore();
       settings.elevenLabsKey = 'test-key';
       mocks.probeDuration.mockResolvedValueOnce(null);
-      await recording.setFile(wav());
-      expect(recording.fileCheck?.ok).toBe(true);
-      expect(recording.fileCheck?.warnings).toHaveLength(1);
+      recording.setRecordings([newRecording(wav())], '');
+      await flushPromises();
+      expect(onlyCheck(recording)?.ok).toBe(true);
+      expect(onlyCheck(recording)?.warnings).toHaveLength(1);
       expect(recording.isReady).toBe(true);
     });
   });
@@ -174,7 +180,7 @@ describe('recording store', () => {
       const recording = useRecordingStore();
       settings.elevenLabsKey = 'test-key';
       mocks.probeDuration.mockReturnValueOnce(new Promise(() => {}));
-      void recording.setFile(wav());
+      recording.setRecordings([newRecording(wav())], '');
       expect(recording.isReady).toBe(false);
       expect(recording.missingRequirements).toEqual(['Wait while the recording is checked.']);
     });
@@ -184,9 +190,10 @@ describe('recording store', () => {
       const recording = useRecordingStore();
       settings.elevenLabsKey = 'test-key';
       mocks.probeDuration.mockResolvedValueOnce(600);
-      await recording.setFile(wav('huge.wav', 4 * 1024 ** 3));
-      expect(recording.fileCheck?.ok).toBe(false);
-      expect(recording.fileCheck?.errors[0]).toMatch(/too large \(4\.0 GB\)/);
+      recording.setRecordings([newRecording(wav('huge.wav', 4 * 1024 ** 3))], '');
+      await flushPromises();
+      expect(onlyCheck(recording)?.ok).toBe(false);
+      expect(onlyCheck(recording)?.errors[0]).toMatch(/too large \(4\.0 GB\)/);
       expect(recording.isReady).toBe(false);
       expect(recording.missingRequirements).toEqual([
         'Choose a recording that meets the limits shown above.',
@@ -198,7 +205,8 @@ describe('recording store', () => {
       const recording = useRecordingStore();
       settings.elevenLabsKey = 'test-key';
       mocks.probeDuration.mockResolvedValueOnce(10 * 3600 + 1);
-      await recording.setFile(wav());
+      recording.setRecordings([newRecording(wav())], '');
+      await flushPromises();
       expect(recording.isReady).toBe(false);
     });
 
@@ -215,6 +223,79 @@ describe('recording store', () => {
       const { recording } = await readyStore();
       recording.numSpeakers = n;
       expect(recording.isReady).toBe(true);
+    });
+  });
+
+  describe('several recordings', () => {
+    const SPEAKERS = 'Number of speakers must be a whole number from 1 to 32.';
+    const OVER_LIMITS = "Remove the recordings that don't meet the limits shown above.";
+    const part = (name: string, durationSec = 5) => probedRecording(wav(name), durationSec);
+
+    it('keeps them in the order given, with the session’s name', () => {
+      const recording = useRecordingStore();
+      const [b, a] = [part('b.wav'), part('a.wav')];
+      recording.setRecordings([b, a], ' Interview 12.3 ');
+      expect(recording.recordings).toEqual([b, a]);
+      expect(recording.sessionName).toBe('Interview 12.3');
+      recording.setRecordings([a, b], '');
+      expect(recording.sessionName).toBe('a');
+    });
+
+    it('has no session name for one recording or none', () => {
+      const recording = useRecordingStore();
+      recording.setRecordings([part('a.wav'), part('b.wav')], 'Anna');
+      recording.setRecordings([part('a.wav')], 'Anna');
+      expect(recording.sessionName).toBe('');
+      recording.setRecordings([part('a.wav'), part('b.wav')], 'Anna');
+      recording.clear();
+      expect(recording.sessionName).toBe('');
+      expect(recording.recordings).toEqual([]);
+    });
+
+    it('is ready when all are checked, and names a fault without waiting for the rest', async () => {
+      const { recording } = await readyStore();
+      const probe = deferred<number | null>();
+      mocks.probeDuration.mockReturnValue(probe.promise);
+      const waiting = newRecording(wav('b.wav'));
+      recording.setRecordings([part('a.wav'), waiting], '');
+      expect(recording.missingRequirements).toEqual(['Wait while the recordings are checked.']);
+      recording.setRecordings([part('long.wav', 11 * 3600), waiting], '');
+      expect(recording.missingRequirements).toEqual([OVER_LIMITS]);
+      recording.setRecordings([part('a.wav'), waiting], '');
+      probe.resolve(5);
+      await flushPromises();
+      expect(recording.missingRequirements).toEqual([]);
+      expect(recording.isReady).toBe(true);
+    });
+
+    it('checks every file again when the engine changes', async () => {
+      const { settings, recording } = await readyStore();
+      setUpFoundry(settings);
+      setTranscriptionProviderForTests(createFoundryProvider(wholeFileRoute()), 'foundry');
+      try {
+        const [short, long] = [part('a.wav'), part('b.wav', 7201)]; // over Foundry's 2 hours here
+        recording.setRecordings([short, long], '');
+        expect(recording.isReady).toBe(true);
+        settings.setTranscriptionEngine('foundry');
+        expect(recording.checks.get(short.id)?.ok).toBe(true);
+        expect(recording.checks.get(long.id)?.ok).toBe(false);
+        expect(recording.missingRequirements).toEqual([OVER_LIMITS]);
+      } finally {
+        setTranscriptionProviderForTests(null, 'foundry');
+      }
+    });
+
+    it('ignores the number of speakers, and keeps it for one recording', async () => {
+      const { recording } = await readyStore();
+      recording.numSpeakers = 40;
+      expect(recording.missingRequirements).toEqual([SPEAKERS]);
+      recording.setRecordings([part('a.wav'), part('b.wav')], '');
+      expect(recording.takesNumSpeakers).toBe(false);
+      expect(recording.missingRequirements).toEqual([]);
+      recording.setRecordings([part('a.wav')], '');
+      expect(recording.takesNumSpeakers).toBe(true);
+      expect(recording.numSpeakers).toBe(40);
+      expect(recording.missingRequirements).toEqual([SPEAKERS]);
     });
   });
 
@@ -256,10 +337,10 @@ describe('recording store', () => {
     it('checks the file against the limits of the engine', async () => {
       const { settings, recording } = await desktop();
       settings.setTranscriptionEngine('local');
-      recording.fileDurationSec = 11 * 3600; // past ElevenLabs' 10 hours
-      expect(recording.fileCheck?.ok).toBe(true);
+      recording.setRecordings([probedRecording(wav(), 11 * 3600)], ''); // past ElevenLabs' 10 hours
+      expect(onlyCheck(recording)?.ok).toBe(true);
       settings.setTranscriptionEngine('elevenlabs');
-      expect(recording.fileCheck?.ok).toBe(false);
+      expect(onlyCheck(recording)?.ok).toBe(false);
     });
 
     it('waits before Next while Rust first checks the models (audit BUG-6)', async () => {
@@ -311,10 +392,11 @@ describe('recording store', () => {
       const { settings, recording } = await readyStore();
       setUpFoundry(settings);
       mocks.probeDuration.mockResolvedValueOnce(durationSec);
-      await recording.setFile(wav(name, size));
+      recording.setRecordings([newRecording(wav(name, size))], '');
+      await flushPromises();
       expect(recording.isReady).toBe(true);
       settings.setTranscriptionEngine('foundry');
-      expect(recording.fileCheck?.errors).toEqual([expect.stringMatching(error)]);
+      expect(onlyCheck(recording)?.errors).toEqual([expect.stringMatching(error)]);
       expect(recording.isReady).toBe(false);
       settings.setTranscriptionEngine('elevenlabs');
       expect(recording.isReady).toBe(true);

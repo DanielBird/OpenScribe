@@ -1,19 +1,27 @@
 import 'fake-indexeddb/auto';
+import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
+import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
 import { toSessionText } from '../domain/corpus/sessionText';
+import { getTranscriptionProvider, setTranscriptionProviderForTests } from '../providers/index';
+import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
+import type { NormalizedTranscription } from '../providers/transcription/types';
 import { getCachedSession, putCachedSession } from '../storage/corpusCache';
 import { loadFolderHandle, saveFolderHandle } from '../storage/folder';
 import * as idb from '../storage/idb';
+import { probedRecording } from '../testing/recording';
 import { makeDoc } from '../testing/transcriptDoc';
 import { rememberForTest } from '../testing/projectSessions';
 import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
 import { useProjectStore } from './project';
+import { useRecordingStore } from './recording';
 import { useSavedDataStore } from './savedData';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
+import { anyGuardHeld } from './unloadGuard';
 
 const stored = (key: string) => localStorage.getItem(`describe.v1.${key}`);
 
@@ -107,6 +115,39 @@ describe('savedData store', () => {
     await useSavedDataStore().clearSavedData();
     expect(job.status).toBe('uploading');
     expect(nav.step).toBe('output');
+  });
+
+  it('forgets the finished files of a session, but not those of a run that is active', async () => {
+    let next: { resolve: (r: NormalizedTranscription) => void; reject: (e: unknown) => void };
+    setTranscriptionProviderForTests({
+      ...getTranscriptionProvider('elevenlabs'),
+      transcribe: () => new Promise((resolve, reject) => (next = { resolve, reject })),
+    });
+    const job = useJobStore();
+    try {
+      useSettingsStore().elevenLabsKey = 'test-key';
+      const parts = ['part1.mp3', 'part2.mp3'].map((name) => new File(['x'], name));
+      useRecordingStore().setRecordings(
+        parts.map((file) => probedRecording(file)),
+        '',
+      );
+      void job.start();
+      next!.resolve(toNormalized(twoSpeakers));
+      await flushPromises();
+      await useSavedDataStore().clearSavedData();
+      expect([job.isActive, job.canContinue]).toEqual([true, true]);
+      expect(anyGuardHeld()).toBe(true);
+
+      next!.reject(new Error('stopped'));
+      await flushPromises();
+      expect(job.canContinue).toBe(true);
+      await useSavedDataStore().clearSavedData();
+      expect([job.status, job.canContinue]).toEqual(['idle', false]);
+      expect(anyGuardHeld()).toBe(false);
+    } finally {
+      job.$dispose();
+      setTranscriptionProviderForTests(null);
+    }
   });
 
   it('forgets the project folder and empties the text cache', async () => {

@@ -1,10 +1,18 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeDoc, makeLargeDoc, TEST_TRANSLATION_TEXTS } from '../../testing/transcriptDoc';
+import {
+  makeDoc,
+  makeJoinedDoc,
+  makeLargeDoc,
+  TEST_TRANSLATION_TEXTS,
+} from '../../testing/transcriptDoc';
+import TurnItem from './TurnItem.vue';
 import TurnList from './TurnList.vue';
 
 describe('TurnList', () => {
   const doc = makeDoc();
+  /** The transcript's only recording can be played. */
+  const ONLY_FILE = new Set([0]);
 
   it('renders each turn with its timestamp, speaker label and text', () => {
     const wrapper = mount(TurnList, { props: { turns: doc.turns, speakers: doc.speakers } });
@@ -52,7 +60,7 @@ describe('TurnList', () => {
 
   it('emits select with the turn when a playable timestamp is clicked', async () => {
     const wrapper = mount(TurnList, {
-      props: { turns: doc.turns, speakers: doc.speakers, playable: true },
+      props: { turns: doc.turns, speakers: doc.speakers, playableFiles: ONLY_FILE },
     });
     const buttons = wrapper.findAll('button');
     expect(buttons).toHaveLength(5);
@@ -141,7 +149,7 @@ describe('TurnList', () => {
 
     const playable = (props: Record<string, unknown> = {}) =>
       mount(TurnList, {
-        props: { turns: doc.turns, speakers: doc.speakers, playable: true, ...props },
+        props: { turns: doc.turns, speakers: doc.speakers, playableFiles: ONLY_FILE, ...props },
       });
 
     it('marks the turn being played', async () => {
@@ -172,7 +180,7 @@ describe('TurnList', () => {
     });
 
     it('does not play from the text until the recording is attached', async () => {
-      const wrapper = playable({ playable: false });
+      const wrapper = playable({ playableFiles: undefined });
       await wrapper.findAll('.text')[2]?.trigger('click');
       expect(wrapper.emitted('select')).toBeUndefined();
     });
@@ -421,7 +429,7 @@ describe('TurnList', () => {
     });
 
     it('does not play when a box is clicked, but the timestamp still does', async () => {
-      const w = editable({ playable: true });
+      const w = editable({ playableFiles: ONLY_FILE });
       await w.findAll('textarea')[2]?.trigger('click');
       expect(w.emitted('select')).toBeUndefined();
       await w.findAll('button')[2]?.trigger('click');
@@ -430,7 +438,7 @@ describe('TurnList', () => {
 
     it('does not scroll to the playing turn while a box has focus', async () => {
       const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-      const w = editable({ playable: true, follow: true });
+      const w = editable({ playableFiles: ONLY_FILE, follow: true });
       const el = box(w, 0);
       el.focus();
       await w.setProps({ activeId: 't4' });
@@ -544,11 +552,156 @@ describe('TurnList', () => {
     });
 
     it('still plays from the timestamp, and a tick plays nothing', async () => {
-      const w = selectable({ playable: true });
+      const w = selectable({ playableFiles: ONLY_FILE });
       await boxes(w)[1]!.trigger('click');
       expect(w.emitted('select')).toBeUndefined();
       await w.findAll('.timestamp')[1]!.trigger('click');
       expect(w.emitted('select')).toEqual([[doc.turns[1]]]);
+    });
+  });
+
+  describe('with several files (D92)', () => {
+    const joined = makeJoinedDoc();
+    const files = joined.source.files!;
+    const BOTH = new Set([0, 1]);
+    /** One list instance: what each test changes, the same one must show. */
+    const several = (props: Record<string, unknown> = {}) =>
+      mount(TurnList, {
+        props: { turns: joined.turns, speakers: joined.speakers, files, ...props },
+        attachTo: document.body,
+      });
+    let wrapper: VueWrapper | null = null;
+    afterEach(() => {
+      wrapper?.unmount();
+      wrapper = null;
+      vi.restoreAllMocks();
+    });
+    /** The items in short: a turn's id, or a break's text. */
+    const items = () =>
+      wrapper!.findAll('ol > li').map((li) => li.attributes('data-turn-id') ?? li.text());
+    const FILE_1 = 'File 1 of 2 part1.mp3';
+    const FILE_2 = 'File 2 of 2 part2.mp3';
+    const ids = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => `t${from + i}`);
+
+    it('has a line above the first turn of each, which is no turn', () => {
+      wrapper = several({ playableFiles: BOTH, selecting: true, lang: 'de' });
+      expect(items()).toEqual([FILE_1, ...ids(1, 5), FILE_2, ...ids(6, 10)]);
+      const line = wrapper.findAll('.file-break')[1]!;
+      expect(line.get('h3').text()).toBe(FILE_2);
+      expect(line.attributes('lang')).toBe('en');
+      expect(line.find('button, input').exists()).toBe(false);
+    });
+
+    it('updates every turn, on both sides of a line, when a mode goes on and off', async () => {
+      wrapper = several();
+      const count = (selector: string) => wrapper!.findAll(`li.turn ${selector}`).length;
+      for (const [prop, selector] of [
+        ['selecting', 'input[type="checkbox"]'],
+        ['editable', 'textarea'],
+        ['reassignable', 'button.speaker'],
+      ] as const) {
+        for (const on of [true, false, true, false]) {
+          await wrapper.setProps({ [prop]: on });
+          expect(count(selector), `${prop}: ${on}`).toBe(on ? 10 : 0);
+        }
+      }
+    });
+
+    it('renders only the turns of a file that can be played, or no longer', async () => {
+      wrapper = several();
+      const trees = () => wrapper!.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
+      let before = trees();
+      for (const [files, changed, buttons] of [
+        [[1], ids(6, 10), 5],
+        [[1, 0], ids(1, 5), 10],
+        [[0, 1], [], 10],
+        [[0], ids(6, 10), 5],
+        [[], ids(1, 5), 0],
+      ] as const) {
+        await wrapper.setProps({ playableFiles: new Set<number>(files) });
+        const after = trees();
+        const rendered = joined.turns.filter((_, i) => before[i] !== after[i]).map((t) => t.id);
+        expect(rendered, `files ${files.join()}`).toEqual(changed);
+        expect(wrapper.findAll('button.timestamp')).toHaveLength(buttons);
+        before = after;
+      }
+    });
+
+    it('shows other texts, ticks, edits and names after a line too', async () => {
+      wrapper = several({ selecting: true });
+      const turn = (id: string) => wrapper!.get(`[data-turn-id="${id}"]`);
+      await wrapper.setProps({ texts: { t6: 'Sixth.' }, selectedIds: new Set(['t5', 't6']) });
+      expect(turn('t6').get('.text').text()).toBe('Sixth.');
+      expect(wrapper.findAll('.is-selected').map((li) => li.attributes('data-turn-id'))).toEqual([
+        't5',
+        't6',
+      ]);
+      await wrapper.setProps({
+        texts: undefined,
+        turns: joined.turns.map((t) => (t.id === 't7' ? { ...t, text: 'Edited.' } : t)),
+        speakers: joined.speakers.map((s) =>
+          s.id === 'f2-speaker_0' ? { ...s, label: 'Eva' } : s,
+        ),
+      });
+      expect(turn('t7').get('.text').text()).toBe('Edited.');
+      expect(wrapper.findAll('li.turn .speaker').filter((s) => s.text() === 'Eva')).toHaveLength(3);
+      expect(turn('t1').get('.speaker').text()).toBe('Speaker 1');
+    });
+
+    it('renders only the turns of the speaker who is renamed', async () => {
+      const speakers = (label: string) =>
+        joined.speakers.map((s) => (s.id === 'f2-speaker_0' ? { ...s, label } : s));
+      wrapper = several();
+      const before = wrapper.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
+      await wrapper.setProps({ speakers: speakers('Eva') });
+      const after = wrapper.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
+      const rendered = joined.turns.filter((_, i) => before[i] !== after[i]);
+      expect(rendered.map((t) => t.speakerId)).toEqual(Array(3).fill('f2-speaker_0'));
+    });
+
+    it('keeps the line of a file whose turns are all deleted, and takes them back', async () => {
+      wrapper = several();
+      await wrapper.setProps({ turns: joined.turns.slice(5) });
+      expect(items()).toEqual([`${FILE_1}No turns`, FILE_2, ...ids(6, 10)]);
+      await wrapper.setProps({ turns: joined.turns });
+      expect(items()).toEqual([FILE_1, ...ids(1, 5), FILE_2, ...ids(6, 10)]);
+      await wrapper.setProps({ turns: joined.turns.slice(1, 5) });
+      expect(items()).toEqual([FILE_1, ...ids(2, 5), `${FILE_2}No turns`]);
+    });
+
+    it('shows another transcript with more, fewer or no files', async () => {
+      wrapper = several();
+      const third = { ...files[1]!, fileName: 'part3.mp3', start: joined.turns[7]!.start };
+      await wrapper.setProps({ files: [...files, third] });
+      expect(items()).toEqual([
+        'File 1 of 3 part1.mp3',
+        ...ids(1, 5),
+        'File 2 of 3 part2.mp3',
+        't6',
+        't7',
+        'File 3 of 3 part3.mp3',
+        ...ids(8, 10),
+      ]);
+      await wrapper.setProps({ turns: doc.turns, speakers: doc.speakers, files: undefined });
+      expect(items()).toEqual(ids(1, 5));
+      expect(wrapper.findAll('.text')[0]!.text()).toBe(doc.turns[0]!.text);
+      await wrapper.setProps({ turns: joined.turns, speakers: joined.speakers, files });
+      expect(items()).toEqual([FILE_1, ...ids(1, 5), FILE_2, ...ids(6, 10)]);
+      expect(wrapper.get('[data-turn-id="t6"] .speaker').text()).toBe('Speaker 3');
+    });
+
+    it('follows and reveals a turn beside a line', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+      wrapper = several({ playableFiles: BOTH, follow: true });
+      await wrapper.setProps({ activeId: 't6' });
+      await flushPromises();
+      await wrapper.setProps({ revealId: 't6' });
+      await flushPromises();
+      const turn = wrapper.get('[data-turn-id="t6"]').element;
+      expect(scroll.mock.contexts).toEqual([turn, turn]);
+      expect(document.activeElement).toBe(turn);
+      expect(turn.classList).toContain('is-active');
     });
   });
 

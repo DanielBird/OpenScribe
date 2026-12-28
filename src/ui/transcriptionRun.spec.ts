@@ -23,6 +23,7 @@ import { useSpeechPackStore } from '../stores/speechPack';
 import { useTranscriptStore } from '../stores/transcript';
 import { setUpFoundry } from '../testing/foundry';
 import { TEST_PACK } from '../testing/localBridge';
+import { probedRecording } from '../testing/recording';
 import JobStatus from './components/JobStatus.vue';
 
 vi.mock('../storage/idb', () => ({
@@ -146,8 +147,7 @@ function setUp(engine: 'elevenlabs' | 'foundry' | 'local') {
   useSpeechPackStore().status = { state: 'ready', pack: TEST_PACK };
   settings.setLocalDevice(CARD);
   settings.setTranscriptionEngine(engine);
-  useRecordingStore().file = FILE;
-  useRecordingStore().fileDurationSec = 17.5;
+  useRecordingStore().setRecordings([probedRecording(FILE, 17.5)], '');
   settings.languageHint = 'de';
   useRecordingStore().numSpeakers = 2;
   settings.zeroRetention = true;
@@ -234,6 +234,28 @@ describe('a transcription, from Settings to what leaves the page', () => {
         numSpeakers: 2,
         zeroRetention: true,
         keyterms: ['Oticon'],
+      });
+    });
+
+    it('sends several recordings one by one, without a number of speakers, and joins them', async () => {
+      setUp('elevenlabs');
+      const second = new File(['01234'], 'P01 Anna 2.m4a', { type: 'audio/mp4' });
+      useRecordingStore().setRecordings(
+        [probedRecording(FILE, 17.5), probedRecording(second, 17.5)],
+        '',
+      );
+      await start();
+      expect(requests()).toHaveLength(1);
+      await request().respond(200, elevenLabsReply);
+      expect(requests()).toHaveLength(2);
+      expect((request(1).body.get('file') as File).name).toBe('P01 Anna 2.m4a');
+      expect(fields().map(([name]) => name)).not.toContain('num_speakers');
+      expect(fields(1)).toEqual(fields(0));
+      await request(1).respond(200, elevenLabsReply);
+      expect(useJobStore().status).toBe('done');
+      expect(useTranscriptStore().doc?.source).toMatchObject({
+        fileName: 'P01 Anna',
+        files: [{ fileName: 'P01 Anna.m4a' }, { fileName: 'P01 Anna 2.m4a' }],
       });
     });
 

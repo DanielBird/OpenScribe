@@ -6,7 +6,14 @@ import {
   withSourceHashes,
   withTranslation,
 } from '../testing/transcriptDoc';
-import { defaultNameOf, mergeSameName, sharedNames, speakerNumber, undoMerge } from './speakers';
+import {
+  defaultNameOf,
+  mergeMatched,
+  mergeSameName,
+  sharedNames,
+  speakerNumber,
+  undoMerge,
+} from './speakers';
 import type { Speaker, TranscriptDoc } from './transcript';
 
 const named = (...labels: string[]): Speaker[] =>
@@ -107,6 +114,7 @@ describe('undoMerge', () => {
 
   it('brings back the speakers and their turns', () => {
     const { doc: after, undo } = merged(doc, 'speaker_0');
+    expect(undo.by).toBe('name');
     expect(undoMerge(after, undo)).toEqual(doc);
   });
 
@@ -141,5 +149,93 @@ describe('undoMerge', () => {
     expect(undoMerge({ ...after, id: 'other' }, undo)).toBeNull();
     expect(undoMerge(doc, undo)).toBeNull();
     expect(undoMerge({ ...after, speakers: after.speakers.slice(1) }, undo)).toBeNull();
+  });
+});
+
+describe('mergeMatched', () => {
+  const id = (n: number) => `speaker_${n - 1}`;
+  /** Speaker numbers, 1-based: who → the earlier speaker they are. */
+  const match = (doc: TranscriptDoc, pairs: Record<number, number>) =>
+    mergeMatched(doc, new Map(Object.entries(pairs).map(([who, is]) => [id(Number(who)), id(is)])));
+  const matched = (doc: TranscriptDoc, pairs: Record<number, number>) => {
+    const result = match(doc, pairs);
+    if (!result) throw new Error('expected a merge');
+    return result;
+  };
+  const labels = (doc: TranscriptDoc) => doc.speakers.map((s) => s.label);
+  const plain = docWith('Speaker 1', 'Speaker 2', 'Speaker 3', 'Speaker 4', 'Speaker 5');
+
+  it('merges several at once, and the others keep their numbers', () => {
+    const { doc, undo } = matched(plain, { 3: 1, 5: 2 });
+    expect(undo.by).toBe('match');
+    expect(labels(doc)).toEqual(['Speaker 1', 'Speaker 2', 'Speaker 4']);
+    expect(numbers(doc)).toEqual([1, 2, 4]);
+    expect(turnSpeakers(doc).slice(0, 5)).toEqual([id(1), id(2), id(1), id(4), id(2)]);
+    expect(undoMerge(doc, undo)).toEqual(plain);
+  });
+
+  it('merges two into one, also where one is matched to the other', () => {
+    for (const pairs of [
+      { 3: 1, 4: 1 },
+      { 3: 1, 4: 3 },
+    ]) {
+      const { doc, undo } = matched(plain, pairs);
+      expect(turnSpeakers(doc).slice(0, 5)).toEqual([id(1), id(2), id(1), id(1), id(5)]);
+      expect(undoMerge(doc, undo)).toEqual(plain);
+    }
+  });
+
+  it('ignores a match with a later speaker, with themselves, and unknown ones', () => {
+    const none: Record<number, number>[] = [{ 1: 3 }, { 2: 2 }, { 9: 1 }, { 3: 9 }, {}];
+    for (const pairs of none) expect(match(plain, pairs)).toBeNull();
+    expect(labels(matched(plain, { 1: 2, 2: 1 }).doc)).toHaveLength(4);
+  });
+
+  it('keeps the earlier name, or the first typed one if the earlier was not typed', () => {
+    const name = (first: string, second: string, third: string) =>
+      labels(matched(docWith(first, second, third), { 2: 1, 3: 1 }).doc);
+    expect(name('Anna', 'Speaker 2', 'Speaker 3')).toEqual(['Anna']);
+    expect(name('Anna', 'Ben', 'Speaker 3')).toEqual(['Anna']);
+    expect(name('Speaker 1', 'Speaker 2', 'Cleo')).toEqual(['Cleo']);
+    expect(name('Speaker 1', 'Ben', 'Cleo')).toEqual(['Ben']);
+  });
+
+  it('knows a default name by the number, not the place in the list', () => {
+    const doc = docWith('Speaker 2', 'Anna');
+    doc.speakers[0]!.number = 2;
+    expect(doc.speakers.map(speakerNumber)).toEqual([2, 2]);
+    expect(labels(matched(doc, { 2: 1 }).doc)).toEqual(['Anna']);
+  });
+
+  describe('undone', () => {
+    const doc = docWith('Speaker 1', 'Speaker 2', 'Anna', 'Ben');
+    const { doc: after, undo } = matched(doc, { 3: 1, 4: 2 });
+
+    it('gives a name that was carried over back to its speaker', () => {
+      expect(labels(after)).toEqual(['Anna', 'Ben']);
+      expect(undoMerge(after, undo)).toEqual(doc);
+    });
+
+    it('keeps a rename, an edited text, and a turn given to somebody else', () => {
+      // t3 was Anna's and t4 Ben's: t3 went to Speaker 1, and is given to Speaker 2, who also got turns.
+      const changed = withEditedTurn(
+        {
+          ...after,
+          speakers: after.speakers.map((s) => (s.id === id(1) ? { ...s, label: 'Dora' } : s)),
+          turns: after.turns.map((t) => (t.id === 't3' ? { ...t, speakerId: id(2) } : t)),
+        },
+        't4',
+        'Edited.',
+      );
+      const back = undoMerge(changed, undo)!;
+      expect(labels(back)).toEqual(['Dora', 'Speaker 2', 'Anna', 'Ben']);
+      expect(turnSpeakers(back).slice(0, 4)).toEqual([id(1), id(2), id(2), id(4)]);
+      expect(back.turns[3]!.text).toBe('Edited.');
+    });
+
+    it('is null when one of those who got turns is gone, or the merge is not in it', () => {
+      expect(undoMerge({ ...after, speakers: after.speakers.slice(1) }, undo)).toBeNull();
+      expect(undoMerge(doc, undo)).toBeNull();
+    });
   });
 });

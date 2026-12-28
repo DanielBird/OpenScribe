@@ -9,7 +9,8 @@ import {
   type TranscriptDoc,
 } from '../../domain/transcript';
 
-// What was transcribed and how. Glossary, zero-retention, engine and project entries appear only when they apply.
+// What was transcribed and how. Files, glossary, zero-retention, engine and project entries appear only when
+// they apply.
 const props = defineProps<{
   doc: TranscriptDoc;
   /** The project the transcript is saved in (Phase 15). */
@@ -22,6 +23,8 @@ const items = computed(() => {
 
   const duration = result.audioDurationSec ?? source.durationSec;
   if (duration !== null) list.push({ label: 'Duration', value: formatTimestamp(duration) });
+  const files = source.files?.length ?? 0;
+  if (files > 0) list.push({ label: 'Files', value: plural(files, 'file') });
 
   // The confidence only means something when the language was detected, not chosen. A language that is not known
   // (Auto, and none detected) is left out.

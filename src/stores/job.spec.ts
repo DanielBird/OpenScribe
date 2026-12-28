@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
@@ -20,6 +21,7 @@ import { useNavStore } from './nav';
 import { usePlaybackStore } from './playback';
 import { setUpFoundry } from '../testing/foundry';
 import { TEST_PACK } from '../testing/localBridge';
+import { probedRecording } from '../testing/recording';
 import { useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
@@ -67,8 +69,7 @@ const FILE = new File(['0123456789'], 'interview.wav', { type: 'audio/wav', last
 function makeReady() {
   const settings = useSettingsStore();
   settings.elevenLabsKey = 'test-key';
-  useRecordingStore().file = FILE;
-  useRecordingStore().fileDurationSec = 17.5;
+  useRecordingStore().setRecordings([probedRecording(FILE, 17.5)], '');
   settings.languageHint = 'de';
   useRecordingStore().numSpeakers = 2;
   settings.zeroRetention = true;
@@ -424,6 +425,391 @@ describe('job store', () => {
     });
   });
 
+  describe('several recordings (Phase 48)', () => {
+    const part = (n: number) =>
+      new File(['x'.repeat(n)], `part${n}.mp3`, { type: 'audio/mpeg', lastModified: n });
+    const [A, B, C] = [part(1), part(2), part(3)];
+    const offline = () => new ProviderError('network', 'offline');
+
+    const choose = (...files: File[]) =>
+      useRecordingStore().setRecordings(
+        files.map((file) => probedRecording(file, 20)),
+        'P01 Anna',
+      );
+    function makeSeveral(...files: File[]) {
+      const settings = makeReady();
+      choose(...files);
+      return settings;
+    }
+    const sent = () => fake.calls.map(({ input }) => input.file.name);
+    const last = () => fake.calls.at(-1)!;
+    async function answer(result = RESULT) {
+      last().resolve(result);
+      await flushPromises();
+    }
+    async function fail(error: unknown = offline()) {
+      last().reject(error);
+      await flushPromises();
+    }
+    /** A run of all three in which part1 is finished and part2 failed. */
+    async function secondFails() {
+      const settings = makeSeveral(A, B, C);
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      await fail();
+      expect(job.status).toBe('error');
+      return { settings, job };
+    }
+
+    it('sends one at a time, in order, with the same options and no number of speakers', async () => {
+      makeSeveral(C, A, B);
+      useRecordingStore().numSpeakers = Number.NaN; // typed for one recording, and invalid
+      const job = useJobStore();
+      const done = job.start();
+      expect(sent()).toEqual(['part3.mp3']);
+      await answer();
+      expect(sent()).toEqual(['part3.mp3', 'part1.mp3']);
+      expect(job.isActive).toBe(true);
+      expect(useTranscriptStore().doc).toBeNull();
+      await answer();
+      await answer();
+      await done;
+      expect(sent()).toEqual(['part3.mp3', 'part1.mp3', 'part2.mp3']);
+      for (const { input } of fake.calls) {
+        expect(input).toEqual({
+          file: input.file,
+          languageHint: 'de',
+          numSpeakers: null,
+          zeroRetention: true,
+          keyterms: ['Oticon'],
+        });
+      }
+
+      expect([job.status, job.file]).toEqual(['done', null]);
+      const doc = useTranscriptStore().doc!;
+      expect(doc.source.fileName).toBe('P01 Anna');
+      expect(doc.source.files?.map((f) => f.fileName)).toEqual([
+        'part3.mp3',
+        'part1.mp3',
+        'part2.mp3',
+      ]);
+      expect(doc.request.numSpeakers).toBeNull();
+      expect(doc.turns).toHaveLength(15);
+    });
+
+    it('starts each file afresh, and ignores a late message from the one before', async () => {
+      vi.useFakeTimers({ now: 0 });
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      expect(job.file).toEqual({ index: 1, of: 2, name: 'part1.mp3' });
+      call().onProgress({ phase: 'converting', doneSec: 1, totalSec: 2 });
+      call().onProgress({ phase: 'processing', part: { index: 2, of: 2 } });
+      vi.advanceTimersByTime(3000);
+      expect([job.status, job.elapsedSec]).toEqual(['processing', 3]);
+      call().resolve(RESULT);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(job.file).toEqual({ index: 2, of: 2, name: 'part2.mp3' });
+      const afresh = () => {
+        expect(job.status).toBe('uploading');
+        expect(job.progress).toEqual({ loaded: 0, total: B.size });
+        expect([job.part, job.audioProgress, job.uploadDoneAt]).toEqual([null, null, null]);
+        expect(job.elapsedSec).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+      };
+      afresh();
+      call().onProgress({ phase: 'transcribing', doneSec: 9, totalSec: 9 });
+      afresh();
+      vi.advanceTimersByTime(1000);
+      call(1).onProgress({ phase: 'processing' });
+      vi.advanceTimersByTime(2000);
+      expect([job.status, job.elapsedSec]).toEqual(['processing', 2]);
+    });
+
+    it('goes on from the file that failed, and says which it was', async () => {
+      const { job } = await secondFails();
+      expect(job.file).toEqual({ index: 2, of: 3, name: 'part2.mp3' });
+      expect(job.canContinue).toBe(true);
+      expect(useTranscriptStore().doc).toBeNull();
+
+      void job.retry();
+      expect(job.file?.index).toBe(2);
+      await answer();
+      await answer();
+      expect(sent()).toEqual(['part1.mp3', 'part2.mp3', 'part2.mp3', 'part3.mp3']);
+      expect(job.status).toBe('done');
+      expect(useTranscriptStore().doc?.source.files).toHaveLength(3);
+      expect(job.canContinue).toBe(false);
+
+      // The results went with the transcript, so a new run sends everything.
+      void job.start();
+      expect(sent().at(-1)).toBe('part1.mp3');
+    });
+
+    it('sends only what is missing once the file is removed on Setup, or the order changed', async () => {
+      const { job } = await secondFails();
+      choose(C, A);
+      void job.start();
+      expect(sent().slice(2)).toEqual(['part3.mp3']);
+      expect(job.file).toEqual({ index: 1, of: 2, name: 'part3.mp3' });
+      await answer();
+      expect(job.status).toBe('done');
+      const names = useTranscriptStore().doc?.source.files?.map((f) => f.fileName);
+      expect(names).toEqual(['part3.mp3', 'part1.mp3']);
+    });
+
+    it('sends every file again with another language', async () => {
+      const { settings, job } = await secondFails();
+      settings.languageHint = 'fr';
+      void job.start();
+      expect(last().input).toMatchObject({ file: A, languageHint: 'fr' });
+      expect(job.canContinue).toBe(false); // what is finished was asked for in German
+      job.cancel();
+      expect(job.canContinue).toBe(false);
+    });
+
+    it('is done when start() returns if every file is finished', async () => {
+      const { job } = await secondFails();
+      void job.retry();
+      await answer();
+      await fail(); // part3
+      const before = fake.calls.length;
+      choose(A, B);
+      void job.start();
+      expect(job.status).toBe('done');
+      expect(job.askToMatch).toBe(useTranscriptStore().doc!.id);
+      expect(useNavStore().goTo('output')).toBe(true);
+      expect(fake.calls).toHaveLength(before);
+      expect(useTranscriptStore().doc?.source.files).toHaveLength(2);
+      await flushPromises();
+    });
+
+    it('makes an ordinary transcript of a finished file that is left alone', async () => {
+      const { job } = await secondFails();
+      choose(A);
+      useRecordingStore().numSpeakers = null;
+      void job.start();
+      expect(job.status).toBe('done');
+      expect(sent()).toEqual(['part1.mp3', 'part2.mp3']);
+      const { source } = useTranscriptStore().doc!;
+      expect([source.fileName, source.files]).toEqual(['part1.mp3', undefined]);
+      await flushPromises();
+    });
+
+    it('sends a file that is left alone again if a number of speakers is typed', async () => {
+      const { job } = await secondFails();
+      choose(A);
+      expect(useRecordingStore().numSpeakers).toBe(2);
+      void job.start();
+      expect(last().input).toMatchObject({ file: A, numSpeakers: 2 });
+      // What was finished for the session still waits while the file is on Setup, but this run can't go on from it.
+      await fail();
+      expect(job.file).toBeNull();
+      expect(job.canContinue).toBe(false);
+      expect(beforeUnloadPrevented()).toBe(true);
+      void job.retry();
+      await answer();
+      expect(job.status).toBe('done');
+      expect(beforeUnloadPrevented()).toBe(false);
+    });
+
+    it('sends the same file chosen twice once', async () => {
+      makeSeveral(A, A);
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      expect(sent()).toEqual(['part1.mp3']);
+      expect(job.status).toBe('done');
+      expect(useTranscriptStore().doc?.source.files).toHaveLength(2);
+      expect(useTranscriptStore().doc?.turns).toHaveLength(10);
+    });
+
+    it('sends every file again if no transcript can be made of the results', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      await answer({ ...RESULT, tokens: null } as unknown as NormalizedTranscription);
+      await answer();
+      expect(job.status).toBe('error');
+      expect(job.error?.kind).toBe('unknown');
+      expect([job.file, job.canContinue]).toEqual([null, false]);
+      expect(beforeUnloadPrevented()).toBe(false);
+      void job.retry();
+      expect(sent()).toEqual(['part1.mp3', 'part2.mp3', 'part1.mp3']);
+    });
+
+    it('sends nothing more after a cancel between two files', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      call().resolve(RESULT);
+      job.cancel(); // before the run has seen the result
+      await flushPromises();
+      expect(job.status).toBe('cancelled');
+      expect(sent()).toEqual(['part1.mp3']);
+    });
+
+    it('ignores the old run when a new one starts between two files', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      call().resolve({ ...RESULT, providerTranscriptId: 'stale' });
+      job.cancel();
+      choose(C, B);
+      void job.start();
+      await flushPromises();
+      expect(sent()).toEqual(['part1.mp3', 'part3.mp3']);
+      expect(job.file).toEqual({ index: 1, of: 2, name: 'part3.mp3' });
+      await answer();
+      await answer();
+      const ids = useTranscriptStore().doc?.source.files?.map((f) => f.providerTranscriptId);
+      expect(ids).toEqual([RESULT.providerTranscriptId, RESULT.providerTranscriptId]);
+    });
+
+    it('keeps what is finished on a cancel', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      expect(job.canContinue).toBe(false);
+      await answer();
+      job.cancel();
+      expect(call(1).signal.aborted).toBe(true);
+      expect(job.canContinue).toBe(true);
+      expect(beforeUnloadPrevented()).toBe(true);
+      void job.retry();
+      expect(sent()).toEqual(['part1.mp3', 'part2.mp3', 'part2.mp3']);
+    });
+
+    it('goes on after a missing key is back', async () => {
+      const { settings, job } = await secondFails();
+      settings.elevenLabsKey = '';
+      await job.retry();
+      expect(job.error?.userMessage).toBe('Add your ElevenLabs API key in Settings.');
+      expect([job.file, job.canContinue]).toEqual([null, true]);
+      expect(beforeUnloadPrevented()).toBe(true);
+      settings.elevenLabsKey = 'other-key';
+      void job.retry();
+      expect(sent().slice(2)).toEqual(['part2.mp3']);
+      expect(last().setup.apiKey).toBe('other-key');
+    });
+
+    it('still goes on after Setup got the next recording during the run', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      choose(C);
+      await fail();
+      void job.retry();
+      await fail();
+      void job.retry();
+      expect(sent()).toEqual(['part1.mp3', 'part2.mp3', 'part2.mp3', 'part2.mp3']);
+      await answer();
+      expect(useTranscriptStore().doc?.source.fileName).toBe('P01 Anna');
+    });
+
+    it('forgets what neither Setup nor Output’s run needs any more', async () => {
+      const { job } = await secondFails();
+      choose(C);
+      expect(beforeUnloadPrevented()).toBe(true); // Output still offers Try again
+      void job.start(); // another recording, alone
+      await fail();
+      expect(beforeUnloadPrevented()).toBe(false);
+      expect(job.canContinue).toBe(false);
+      choose(A, C);
+      void job.start();
+      expect(sent().at(-1)).toBe('part1.mp3');
+    });
+
+    it('asks before the page is left until the files are dismissed and gone from Setup', async () => {
+      const { job } = await secondFails();
+      job.dismiss();
+      expect([job.status, job.file]).toEqual(['idle', null]);
+      expect(beforeUnloadPrevented()).toBe(true);
+      useRecordingStore().clear();
+      expect(beforeUnloadPrevented()).toBe(false);
+    });
+
+    it('stops asking when the store ends, or the files are forgotten', async () => {
+      const { job } = await secondFails();
+      job.forgetFinished();
+      expect(beforeUnloadPrevented()).toBe(false);
+      void job.retry();
+      job.forgetFinished(); // nothing finished yet
+      await answer();
+      job.forgetFinished(); // the run needs it
+      job.cancel();
+      expect(job.canContinue).toBe(true);
+      job.$dispose();
+      expect(beforeUnloadPrevented()).toBe(false);
+    });
+
+    it('asks who is who once, in the transcript it made (decision 23)', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      expect(job.askToMatch).toBeNull();
+      await answer();
+      const { doc } = useTranscriptStore();
+      expect(job.askToMatch).toBe(doc!.id);
+
+      // A later run that comes to nothing leaves the question; so does an edit.
+      choose(C, A);
+      void job.start();
+      job.cancel();
+      job.dismiss();
+      useTranscriptStore().renameSpeaker(doc!.speakers[0]!.id, 'Anna');
+      expect(job.askToMatch).toBe(doc!.id);
+      job.matchAsked();
+      expect(job.askToMatch).toBeNull();
+    });
+
+    it('does not ask with speech in one file only, for one file, or once the transcript is gone', async () => {
+      makeSeveral(A, B);
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      await answer({ ...RESULT, tokens: [] });
+      expect([job.status, job.askToMatch]).toEqual(['done', null]);
+
+      choose(A);
+      void job.start();
+      await answer();
+      expect([job.status, job.askToMatch]).toEqual(['done', null]);
+
+      choose(A, B);
+      void job.start();
+      await answer();
+      await answer();
+      expect(job.askToMatch).not.toBeNull();
+      await useTranscriptStore().clear();
+      expect(job.askToMatch).toBeNull();
+    });
+
+    it('attaches its files in order, and drops the audio of the transcript before', async () => {
+      const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:run');
+      makeReady();
+      const job = useJobStore();
+      void job.start();
+      await answer();
+      expect(usePlaybackStore().audioUrl).toBe('blob:run');
+      choose(A, B);
+      void job.start();
+      await answer();
+      await answer();
+      expect(job.status).toBe('done');
+      const playback = usePlaybackStore();
+      expect([...playback.attachedFiles]).toEqual([0, 1]);
+      expect(playback.sourceMatch).toBe('same-run');
+      expect(createUrl).toHaveBeenCalledTimes(2); // one for each run: only the file in the player has one
+      expect(createUrl).toHaveBeenLastCalledWith(A);
+      createUrl.mockRestore();
+    });
+  });
+
   describe('dismiss', () => {
     it('clears a run that has ended, and leaves an active one alone', async () => {
       makeReady();
@@ -549,6 +935,34 @@ describe('job store', () => {
         job.cancel();
         void job.start();
         expect(local.calls[3]!.setup.device).toEqual(CARD);
+      });
+
+      it('goes on from the finished files on the processor, and keeps the last run’s timings', async () => {
+        const settings = makeLocalReady();
+        settings.setLocalDevice(CARD);
+        const parts = [1, 2].map((n) => new File(['x'], `part${n}.mp3`));
+        useRecordingStore().setRecordings(
+          parts.map((file) => probedRecording(file)),
+          '',
+        );
+        const job = useJobStore();
+        void job.start();
+        const timed = (totalSec: number) =>
+          ({ ...RESULT, timings: { ...TIMINGS, totalSec } }) as NormalizedTranscription;
+        local.calls[0]!.resolve(timed(1));
+        await flushPromises();
+        local.calls[1]!.reject(gpuFailure());
+        await flushPromises();
+        expect(job.lastLocalRun?.timings.totalSec).toBe(1);
+
+        void job.retryOnProcessor();
+        expect(local.calls.map(({ input }) => input.file)).toEqual([parts[0], parts[1], parts[1]]);
+        expect(local.calls[2]!.setup.device).toBeNull();
+        local.calls[2]!.resolve(timed(2));
+        await flushPromises();
+        expect(job.status).toBe('done');
+        expect(job.lastLocalRun?.timings.totalSec).toBe(2);
+        expect(JSON.stringify(useTranscriptStore().doc)).not.toContain('totalSec');
       });
 
       it('does nothing on the processor while a run is active', () => {

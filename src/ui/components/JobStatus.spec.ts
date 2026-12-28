@@ -1,6 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 import { ProviderError, type ProviderErrorKind } from '../../providers/errors';
 import { useJobStore, type JobStatus as JobStatusValue } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
@@ -185,6 +186,71 @@ describe('JobStatus', () => {
         await mountFailed(new ProviderError('validation', 'Bad audio.', { status: 400 }));
         expect(buttons()).toEqual([]);
       });
+    });
+  });
+
+  describe('with several files (Phase 48)', () => {
+    const FILE = { index: 2, of: 3, name: 'part2.mp3' };
+
+    it.each<[JobStatusValue, 'elevenlabs' | 'local' | 'foundry', boolean, string]>([
+      ['converting', 'foundry', false, 'Preparing file 2 of 3…'],
+      ['uploading', 'elevenlabs', false, 'Uploading file 2 of 3'],
+      ['uploading', 'foundry', true, 'Uploading file 2 of 3, part 1 of 4'],
+      ['processing', 'elevenlabs', false, 'Transcribing file 2 of 3…'],
+      ['processing', 'foundry', true, 'Transcribing file 2 of 3, part 1 of 4…'],
+      ['processing', 'local', false, 'Preparing file 2 of 3…'],
+    ])('%s with %s (in parts: %s): %s', async (state, engine, inParts, text) => {
+      const job = mountIn({ status: state, progress: { loaded: 44, total: 100 } });
+      job.runEngine = engine;
+      job.file = FILE;
+      job.part = inParts ? { index: 1, of: 4 } : null;
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe(text);
+      if (state === 'uploading') {
+        expect(wrapper!.get('.text').text()).toBe(`${text}: 44% (44 B of 100 B)`);
+      }
+    });
+
+    it('goes from file to file in one live region, also on this computer', async () => {
+      const job = mountIn({ status: 'processing' });
+      job.runEngine = 'local';
+      job.file = FILE;
+      job.audioProgress = { doneSec: 5, totalSec: 10 };
+      await wrapper!.vm.$nextTick();
+      const region = wrapper!.get('[role="status"]').element;
+      expect(status()).toBe('Transcribing file 2 of 3…');
+      job.file = { index: 3, of: 3, name: 'part3.mp3' };
+      job.audioProgress = null;
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe('Preparing file 3 of 3…');
+      expect(wrapper!.get('[role="status"]').element).toBe(region);
+    });
+
+    it('names the file an error is about, and none if it is about none', async () => {
+      const job = mountIn({ status: 'error' });
+      job.error = new ProviderError('rate_limit', 'Busy.');
+      job.file = FILE;
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe('File 2 of 3, part2.mp3: Busy.');
+      expect(buttons()).toEqual(['Try again']);
+      job.file = null;
+      await wrapper!.vm.$nextTick();
+      expect(status()).toBe('Busy.');
+    });
+
+    it('says Continue after a cancel only while finished files are waiting', async () => {
+      const job = useJobStore();
+      const canContinue = ref(true);
+      vi.spyOn(job, 'canContinue', 'get').mockImplementation(() => canContinue.value);
+      const retry = vi.spyOn(job, 'retry').mockResolvedValue();
+      mountIn({ status: 'cancelled' });
+      expect(status()).toBe('Transcription cancelled.');
+      expect(buttons()).toEqual(['Continue']);
+      await wrapper!.get('button').trigger('click');
+      expect(retry).toHaveBeenCalledOnce();
+      canContinue.value = false;
+      await wrapper!.vm.$nextTick();
+      expect(buttons()).toEqual(['Start again']);
     });
   });
 

@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { formatDateTime } from '../../domain/transcript';
-import { makeDoc, TEST_REQUEST } from '../../testing/transcriptDoc';
+import { makeDoc, makeJoinedDoc, TEST_REQUEST } from '../../testing/transcriptDoc';
 import TranscriptHeader from './TranscriptHeader.vue';
 
 const values = (doc = makeDoc()) =>
@@ -40,6 +40,15 @@ describe('TranscriptHeader', () => {
       result: { ...doc.result, audioDurationSec: null },
     };
     expect(values(unknown)[0]).toBe('German (97%)');
+  });
+
+  it('counts the files of a session, and not of a single recording', () => {
+    const wrapper = mount(TranscriptHeader, { props: { doc: makeJoinedDoc() } });
+    expect(wrapper.get('h2').text()).toBe('Two parts');
+    expect(wrapper.findAll('dt')[1]!.text()).toBe('Files');
+    expect(values(makeJoinedDoc())[1]).toBe('2 files');
+    const { source, ...doc } = makeDoc();
+    expect(values({ ...doc, source: { ...source, files: [] } })).toEqual(values());
   });
 
   it('leaves the language out when it is not known', () => {

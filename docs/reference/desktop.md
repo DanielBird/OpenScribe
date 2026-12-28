@@ -249,7 +249,7 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
 
   | Command | What it does |
   |---|---|
-  | `stt_choose_recording` | Windows' Open dialog; hands the file to the page and returns its token, or `null` |
+  | `stt_choose_recording { multiple }` | Windows' Open dialog, for one file or several; hands the files to the page and returns their tokens in the message's order, or an empty list if the user cancelled |
   | `stt_status` | `ready`, `missing` or `unusable` (`damaged`, `outdated`, `cpu`), with the pack's info |
   | `stt_start { token, runId, onProgress }` | One run at a time; progress on the channel; the words, segments and timings |
   | `stt_cancel { runId }` | Ends that run's worker; its `stt_start` then fails with `cancelled` |
@@ -266,16 +266,22 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
   - The place is freed by a guard's `Drop`, so a panic can't leave it held.
   - A worker that a hung driver keeps from exiting is let go of 2 s after its result, its failure or a cancel
     (`EXIT_WAIT` in `shared/ask.rs`; AUDIT-2026-12-21, BUG-2). The worker says how the run ended before it frees the models.
-- **The recording:** Rust chooses it (the dialog, or a native drop) and posts the page a read-only file handle with
+- **The recordings:** Rust chooses them (the dialog, or a native drop) and posts the page a read-only file handle for each with
   `PostWebMessageAsJsonWithAdditionalObjects`. The page calls `getFile()` (`src/desktop/recordings.ts`). The other way
   round fails: wry's message handler runs first and stops WebView2 calling later ones for any non-string message
   (D53).
+  - One choice or drop is one message, `{ kind: "describe.recording", tokens, via, x?, y? }`, with the handles in the tokens' order
+    (D92). `via` is `dialog` or `drop`; a drop says where it landed.
+  - All of the files are handed over, or none. Folders in a drop are left out.
+  - Rust takes at most 20 files at once (`MAX_CHOSEN`, the page's `MAX_SESSION_FILES`), and remembers the last 64 recordings
+    (`MAX_KEPT`), each only once WebView2 has taken it.
   - WebView2 may refuse the handover: a runtime without `ICoreWebView2_23` or `ICoreWebView2Environment14`, or a file
     it won't open.
-  - `stt_choose_recording` waits for the answer and then fails with `recording`.
-  - A drop is reported with a plain `describe.drop-failed` message: `{ x, y, detail }`.
-  - The page also gives up if `getFile()` fails or no file arrives within 10 s. `FileDrop` then says it couldn't open
-    the file (AUDIT-2026-11-19, BUG-2).
+  - `stt_choose_recording` waits for the answer and then fails with `recording`, or `recordings` if there were several. More than
+    20 files fail with `too-many`.
+  - A drop is reported with a plain `describe.drop-failed` message: `{ x, y, reason, detail }`, with the same three reasons.
+  - The page also gives up if `getFile()` fails or no file arrives within 10 s. `FileDrop`, or the order window, then says it
+    couldn't open the file, or all of them (AUDIT-2026-11-19, BUG-2).
 - **The worker:** `describe.exe --stt-worker`, in a job object with `KILL_ON_JOB_CLOSE`. Job on stdin (or
   `--job <file>` for timing runs by hand), JSON events on stdout. If the job object can't be made, Cancel ends the
   process by its handle, and the worker exits (code 3) when a write to stdout fails, since the app has gone. It loads `nemo_speech_asr_c.dll` from beside the
@@ -291,7 +297,7 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
   | `DESCRIBE_SPEECH_PACK_DIR` | The folder holding `<pack id>/` (`npm run desktop:fetch-models` fills `.speech-pack/`) |
   | `DESCRIBE_STT_RUNTIME_DIR` | Where the engine's DLLs are, if not `src-tauri/stt-runtime/` |
   | `DESCRIBE_STT_FAKE` | A script from `fixtures/local-stt/` instead of the engine: progress, then a result, a failure or a crash |
-  | `DESCRIBE_STT_PICK` | The file the Open dialog returns without showing, for CDP |
+  | `DESCRIBE_STT_PICK` | The files the Open dialog returns without showing, for CDP: paths separated by `;` (one with a `;` in it in double quotes). Empty is a cancel. When one file is asked for, only the first counts |
   | `DESCRIBE_STT_PRETEND_NO_AVX2` | `1`: as if the processor lacked AVX2 |
   | `DESCRIBE_LLM_FAKE`, `DESCRIBE_LLM_RUNTIME_DIR`, `DESCRIBE_LLM_IDLE_SECS` | Gemma's (Phase 40): [local-llm.md](local-llm.md#the-commands-task-5) |
 
@@ -541,6 +547,18 @@ Phase 42's decision 6. The page's side is `src/providers/transcription/foundry/b
   Downloads or an ordinary folder in the home folder. Found with a new, unpackaged profile; the installed MSIX is untested.
   `foundry_read` needs no file handle, so it works then too. A recording chosen from one of those folders still fails.
 
+## Several recordings in one session (Phase 48)
+
+DECISIONS.md D92. The desktop app's part is choosing several files at once: the command and the message are under
+[Transcribing on this computer](#transcribing-on-this-computer-phase-34).
+
+| ID | Check | Maintainer's PC | Work laptop |
+|---|---|---|---|
+| MS2 | A real interview in two files with **This computer**, and again with **Microsoft Foundry**: the turns at the break, the speakers, and **Who is who?** | *Not run: the maintainer.* | *not run* |
+| MS3 | Choose several files at once in the Open dialog, and again by dropping them on Setup. Drag them into another order in **Order the recordings**. | *Not run: the maintainer.* | *not run* |
+
+MS1 and MS4 are row 32 of the [manual checklist](../TESTING.md#manual-checklist-before-every-release).
+
 ## API keys in Windows Credential Manager (Phase 43)
 
 DECISIONS.md D67. The page's side is `src/desktop/keys.ts` (the commands), `src/storage/desktopKeys.ts` (the rules) and
@@ -660,4 +678,5 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
 | 2026-12-16 | Maintainer's PC, a release exe on a scratch profile over CDP, fake keys (the agent) | Phase 43's task 6: what Settings says when a key can't be read, saved or moved, with failures caused in Windows | All pass. `forget` and `blocked` were seen only with stand-in replies. Details in the phase file's Handoff (Task 6). |
 | 2026-12-16 | Work laptop (the maintainer) | Phase 43's CM4 in part, with `cmdkey` | `DisableDomainCreds` is 0. A generic entry is saved, and is still there after signing out and in. |
 | 2026-12-25 | Maintainer's PC, a debug exe on a scratch profile over CDP (the agent) | Navigation (security audit, SEC-4): a script's, a link without `target="_blank"` and a `blob:` page; F5, a download, and read-write access to a file | All three refused; the rest work, access without a prompt. An exe from 2026-12-16 followed all three. |
+| 2026-12-28 | Maintainer's PC, a scratch Tauri app with the real `recording.rs` and `recordings.ts`, WebView2 159 (the agent) | Phase 48: one message with 1, 3 and 20 file handles | All arrive in order, each with its token. A file deleted after Rust's check fails in `getFile()`; one that another program has locked arrives, but can't be read. |
 | – | Work laptop | W1–W16 from the direct link | Not run |

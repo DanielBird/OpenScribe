@@ -1,23 +1,20 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, shallowRef } from 'vue';
-import { RecordingError, type DroppedRecording } from '../../desktop/recordings';
-import type { FileCheck } from '../../domain/filecheck';
+import { h } from 'vue';
+import { RecordingError, type DroppedRecordings } from '../../desktop/recordings';
 import FileDrop from './FileDrop.vue';
-
-const OK: FileCheck = { ok: true, errors: [], warnings: [] };
 
 // The desktop app's Rust side, faked (the web build's tests never reach it).
 const recordings = vi.hoisted(() => ({
-  chooseRecording: vi.fn<() => Promise<File | null>>(),
-  dropListener: null as ((drop: DroppedRecording) => void) | null,
+  chooseRecordings: vi.fn<(multiple: boolean) => Promise<File[]>>(),
+  dropListener: null as ((drop: DroppedRecordings) => void) | null,
 }));
 vi.mock('../../desktop/recordings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../desktop/recordings')>()),
-  chooseRecording: recordings.chooseRecording,
+  chooseRecordings: recordings.chooseRecordings,
   onDragOverWindow: () => () => {},
-  onDroppedRecording: (listener: (drop: DroppedRecording) => void) => {
+  onDroppedRecordings: (listener: (drop: DroppedRecordings) => void) => {
     recordings.dropListener = listener;
     return () => {
       recordings.dropListener = null;
@@ -30,7 +27,7 @@ describe('FileDrop', () => {
 
   function mountDrop(props: Partial<InstanceType<typeof FileDrop>['$props']> = {}) {
     wrapper = mount(FileDrop, {
-      props: { file: null, durationSec: null, probing: false, check: null, ...props },
+      props,
       attachTo: document.body,
     });
     return wrapper;
@@ -59,11 +56,11 @@ describe('FileDrop', () => {
     const input = fileInput().element;
     Object.defineProperty(input, 'files', { configurable: true, value: [file] });
     await fileInput().trigger('change');
-    expect(wrapper!.emitted('select')).toEqual([[file]]);
+    expect(wrapper!.emitted('select')).toEqual([[[file]]]);
     expect(input.value).toBe('');
   });
 
-  it('emits the first dropped file', async () => {
+  it('emits the dropped file', async () => {
     mountDrop();
     const file = new File(['x'], 'b.wav', { type: 'audio/wav' });
     const zone = wrapper!.get('[data-testid="drop-zone"]');
@@ -71,7 +68,22 @@ describe('FileDrop', () => {
     expect(zone.classes()).toContain('is-dragging');
     await zone.trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
     expect(zone.classes()).not.toContain('is-dragging');
-    expect(wrapper!.emitted('select')).toEqual([[file]]);
+    expect(wrapper!.emitted('select')).toEqual([[[file]]]);
+  });
+
+  it('refuses several files dropped together, until one is chosen', async () => {
+    setActivePinia(createPinia());
+    mountDrop();
+    const files = [new File(['x'], 'a.wav'), new File(['y'], 'b.wav')];
+    const zone = wrapper!.get('[data-testid="drop-zone"]');
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files } });
+    expect(wrapper!.get('[role="alert"]').text()).toBe('Choose one file.');
+    expect(wrapper!.find('details').exists()).toBe(false);
+    expect(wrapper!.emitted('select')).toBeUndefined();
+
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files: [files[1]] } });
+    expect(wrapper!.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper!.emitted('select')).toEqual([[[files[1]]]]);
   });
 
   it('ignores drags that carry no files', async () => {
@@ -94,32 +106,42 @@ describe('FileDrop', () => {
     expect(afterUnmount.defaultPrevented).toBe(false);
   });
 
-  it('shows the name, size and duration of the selected file', () => {
-    const file = new File([new Uint8Array(160_044)], 'tone-5s.wav', { type: 'audio/wav' });
-    mountDrop({ file, durationSec: 5, check: OK });
-    const text = wrapper!.get('dl').text();
-    expect(text).toContain('tone-5s.wav');
-    expect(text).toContain('156.3 KB');
-    expect(text).toContain('00:00:05');
-    expect(button('Choose another file…')).toBeDefined();
+  it('takes up to 20 files together with `multiple`, and none of more', async () => {
+    setActivePinia(createPinia());
+    mountDrop({ multiple: true });
+    expect(fileInput().attributes('multiple')).toBeDefined();
+    const files = Array.from({ length: 21 }, (_, i) => new File(['x'], `${i}.wav`));
+    const zone = wrapper!.get('[data-testid="drop-zone"]');
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files } });
+    expect(wrapper!.get('[role="alert"]').text()).toBe('Choose up to 20 files.');
+    expect(wrapper!.emitted('select')).toBeUndefined();
+
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files: files.slice(1) } });
+    expect(wrapper!.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper!.emitted('select')).toEqual([[files.slice(1)]]);
   });
 
-  it('shows "Checking…" while probing and "unknown" when the duration could not be read', async () => {
-    const file = new File(['x'], 'a.webm', { type: 'video/webm' });
-    mountDrop({ file, probing: true });
-    expect(wrapper!.get('dl').text()).toContain('Checking…');
-    await wrapper!.setProps({ probing: false, durationSec: null });
-    expect(wrapper!.get('dl').text()).toContain('unknown');
+  it('shows what the parent puts in the zone, which can choose again', async () => {
+    let choose!: () => Promise<void>;
+    wrapper = mount(FileDrop, {
+      slots: {
+        default: (slot: { choose: () => Promise<void> }) => {
+          choose = slot.choose;
+          return h('p', 'interview.wav');
+        },
+      },
+    });
+    expect(wrapper.get('[data-testid="drop-zone"]').text()).toBe('interview.wav');
+    const click = vi.spyOn(fileInput().element, 'click').mockImplementation(() => undefined);
+    await choose();
+    expect(click).toHaveBeenCalledTimes(1);
   });
 
   describe('compact', () => {
-    it('is one line: the prompt and a button, no details or issue list', () => {
-      const file = new File(['x'], 'a.mp3', { type: 'audio/mpeg' });
-      mountDrop({ compact: true, prompt: 'Attach the recording.', file, check: OK });
+    it('is one line: the prompt and a button', () => {
+      mountDrop({ compact: true, prompt: 'Attach the recording.' });
       expect(wrapper!.get('.prompt').text()).toBe('Attach the recording.');
       expect(button('Choose file…')).toBeDefined();
-      expect(wrapper!.find('dl').exists()).toBe(false);
-      expect(wrapper!.find('[role="status"]').exists()).toBe(false);
       expect(wrapper!.get('[data-testid="drop-zone"]').classes()).toContain('is-compact');
     });
 
@@ -135,53 +157,15 @@ describe('FileDrop', () => {
       await wrapper!
         .get('[data-testid="drop-zone"]')
         .trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
-      expect(wrapper!.emitted('select')).toEqual([[file]]);
+      expect(wrapper!.emitted('select')).toEqual([[[file]]]);
     });
-  });
-
-  it('lists errors and warnings in an announced region', () => {
-    const file = new File(['x'], 'a.xyz');
-    mountDrop({
-      file,
-      check: { ok: false, errors: ['The file is too large.'], warnings: ['Unusual format.'] },
-    });
-    const status = wrapper!.get('[role="status"]');
-    expect(status.get('li.error').text()).toBe('Error: The file is too large.');
-    expect(status.get('li.warning').text()).toBe('Warning: Unusual format.');
-  });
-
-  it('emits remove and moves focus back to Choose file', async () => {
-    // A parent that clears the file on remove, as SetupView does through the recording store.
-    const onRemove = vi.fn();
-    const Host = defineComponent(() => {
-      const file = shallowRef<File | null>(new File(['x'], 'a.wav', { type: 'audio/wav' }));
-      return () =>
-        h(FileDrop, {
-          file: file.value,
-          durationSec: 1,
-          probing: false,
-          check: OK,
-          onRemove: () => {
-            onRemove();
-            file.value = null;
-          },
-        });
-    });
-    const host = mount(Host, { attachTo: document.body });
-    const remove = host.findAll('button').find((b) => b.text() === 'Remove')!;
-    (remove.element as HTMLButtonElement).focus();
-    await remove.trigger('click');
-    await flushPromises();
-    expect(onRemove).toHaveBeenCalledTimes(1);
-    expect(document.activeElement?.textContent?.trim()).toBe('Choose file…');
-    host.unmount();
   });
 
   describe('in the desktop app', () => {
     beforeEach(() => {
       vi.stubGlobal('__DESKTOP__', true);
       setActivePinia(createPinia());
-      recordings.chooseRecording.mockReset();
+      recordings.chooseRecordings.mockReset();
     });
 
     afterEach(() => vi.unstubAllGlobals());
@@ -199,18 +183,18 @@ describe('FileDrop', () => {
 
     it('emits the file the Open dialog chose', async () => {
       const file = new File(['x'], 'a.wav');
-      recordings.chooseRecording.mockResolvedValueOnce(file);
+      recordings.chooseRecordings.mockResolvedValueOnce([file]);
       mountOnDesktop();
       await button('Choose file…')!.trigger('click');
       await flushPromises();
-      expect(wrapper!.emitted('select')).toEqual([[file]]);
+      expect(wrapper!.emitted('select')).toEqual([[[file]]]);
       expect(alert().exists()).toBe(false);
     });
 
     it("says when the chosen file couldn't be opened, until the next choice", async () => {
-      recordings.chooseRecording
+      recordings.chooseRecordings
         .mockRejectedValueOnce(new RecordingError("couldn't hand the file to the page: refused"))
-        .mockResolvedValueOnce(null);
+        .mockResolvedValueOnce([]);
       mountOnDesktop();
       await button('Choose file…')!.trigger('click');
       await flushPromises();
@@ -225,8 +209,27 @@ describe('FileDrop', () => {
       expect(alert().exists()).toBe(false);
     });
 
+    it('refuses several files dropped together, however many', async () => {
+      mountOnDesktop();
+      const files = [new File(['x'], 'a.wav'), new File(['y'], 'b.wav')];
+      recordings.dropListener!({ files, x: 50, y: 50 });
+      await flushPromises();
+      expect(alert().text()).toBe('Choose one file.');
+
+      recordings.chooseRecordings.mockResolvedValueOnce([]);
+      await button('Choose file…')!.trigger('click');
+      await flushPromises();
+      expect(alert().exists()).toBe(false);
+
+      recordings.dropListener!({ error: new RecordingError('21', 'too-many'), x: 50, y: 50 });
+      await flushPromises();
+      expect(alert().text()).toBe('Choose one file.');
+      expect(wrapper!.emitted('select')).toBeUndefined();
+      expect(recordings.chooseRecordings).toHaveBeenCalledWith(false);
+    });
+
     it('says so in the compact picker too', async () => {
-      recordings.chooseRecording.mockRejectedValueOnce(new RecordingError('refused'));
+      recordings.chooseRecordings.mockRejectedValueOnce(new RecordingError('refused'));
       mountOnDesktop({ compact: true });
       await button('Choose file…')!.trigger('click');
       await flushPromises();
@@ -244,10 +247,28 @@ describe('FileDrop', () => {
       expect(alert().text()).toBe(MESSAGE);
 
       const file = new File(['x'], 'b.wav');
-      recordings.dropListener!({ file, x: 50, y: 50 });
+      recordings.dropListener!({ files: [file], x: 50, y: 50 });
       await flushPromises();
-      expect(wrapper!.emitted('select')).toEqual([[file]]);
+      expect(wrapper!.emitted('select')).toEqual([[[file]]]);
       expect(alert().exists()).toBe(false);
+    });
+
+    it('ignores drops while a dialog is open, failed ones too', async () => {
+      mountOnDesktop({ multiple: true });
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+      recordings.dropListener!({ files: [new File(['x'], 'a.wav')], x: 50, y: 50 });
+      recordings.dropListener!({ error: new RecordingError('refused'), x: 50, y: 50 });
+      recordings.dropListener!({ error: new RecordingError('21', 'too-many'), x: 50, y: 50 });
+      await flushPromises();
+      expect(wrapper!.emitted('select')).toBeUndefined();
+      expect(alert().exists()).toBe(false);
+
+      dialog.remove();
+      recordings.dropListener!({ error: new RecordingError('21', 'too-many'), x: 50, y: 50 });
+      await flushPromises();
+      expect(alert().text()).toBe('Choose up to 20 files.');
     });
   });
 });

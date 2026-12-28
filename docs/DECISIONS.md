@@ -86,6 +86,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 ### D10 — One file per run; autosave the latest transcript
 - **Decision:** Each run handles one file. The latest `TranscriptDoc` (including speaker names and translation) is
   autosaved to IndexedDB. Audio is not stored, so for playback after a reload the user re-attaches the file.
+  *One file per run is replaced in part by D92: a session can be made from several files.*
 
 ### D11 — Provider abstractions
 - **Decision:** A `TranscriptionProvider` interface (only ElevenLabs is implemented now) and an `LlmProvider`
@@ -1908,7 +1909,79 @@ summarise them.
 
 ### D91 — Settings is a button on Home (2026-12-26)
 - **Decision** (maintainer): Home opens Settings from a slim bar under the **Transcribe** and **Analyse** tiles, where D27
-  had only the footer's link. The other pages keep that link; Home has no footer, so it names Settings once (D13).
+  had only the footer's link. Home has no footer, so it names Settings once (D13).
+  The other pages' footer has a small version of the bar, as wide as Analyse's sidebar (2026-12-28; it was a link).
+  The Transcribe steps' **Back**, **Next** and **Run** share its row, or sit above it in a narrow window, and stay pinned to
+  the bottom of the window (2026-12-28). **Back** keeps to the page's column: at its left edge, or beside **Run** where Settings
+  covers that edge.
 - **Why:** the small link was easy to miss, and Settings holds the keys a new user needs first.
 - **Consequence:** the bar ranks below the tiles: smaller text, less height, and a pale blue on hover where they fill with
   the accent.
+
+### D92 — One session from several recordings (2026-12-28; Phase 48)
+- **Decision** (maintainer): Setup takes one file or several. Several are put in order and given one name, transcribed one after
+  another, and joined into one transcript on one running clock. This replaces D10's "each run handles one file".
+- **Status:** built; the maintainer's checks MS1–MS4 are open. The [phase file](phases/48-multi-file-session.md) holds the details.
+  The maintainer confirmed the four departures from its plan (its decisions 11, 19, 22 and 23) on 2026-12-28.
+- **Why:** an interview is sometimes recorded in several files. The transcripts are joined and not the audio, because joining audio
+  means decoding every file in the browser or new Rust code, and one failure would cost the whole session.
+- **Consequences:**
+  - Speakers of different files start apart, as each file's are identified on their own. After the run a dialog asks who is the
+    same person. It can be skipped, and the matching undone.
+  - A failed file doesn't lose the others: finished ones are kept in memory, and **Try again** goes on from the one that failed.
+  - File breaks show on Output only. The Word file reads as one session, and lists its source files, one on each line.
+  - The doc gains `source.files`, optional, so there is no migration (D18), and builds from 1.2.0 on keep it (D38). 1.0.0 and
+    1.1.0 drop it: the turns stay right, but the breaks and the files' names are lost.
+  - With `source.files`, `source.fileName` is the name that was typed, so nothing is cut from it as an extension.
+  - A run with one file, and its transcript, don't change.
+- **Decided while building** (the maintainer can change these):
+  - Files are sorted by name without the extension, which counts only between equal names. Otherwise `Recording (2).m4a` would
+    come before `Recording.m4a`.
+  - A file takes at least 1 ms of the clock after its last turn starts, or in all if it is silent and its length isn't known. So
+    every time, and every file's start, belongs to one file.
+  - The detected language and its probability come from the files with speech, unless none has any. A long silent file doesn't
+    decide.
+  - The probability is the lowest of those files, and unknown if their languages differ or one of them reports none.
+  - Of several matched speakers with a typed name, the first in the list gives theirs, if the earlier speaker has none.
+  - The first file's name is cut at 120 characters too when it names the session.
+  - A session that is brought back to one file loses its typed name: it is an ordinary recording again.
+  - A finished file is kept while it is on Setup **or in the run that Output shows** (active, failed or cancelled). The plan let it
+    go as soon as it left Setup. But Setup can get the next recording during a run, and then every **Try again** would send, and
+    bill, the finished files again.
+  - The number of speakers counts as part of what was asked: a file finished in a session of several was sent without one, so it is
+    sent again if it is then transcribed alone with a number.
+  - **Try again** repeats the run as it was, also after the files were reordered, renamed or removed on Setup. **Run** takes them as
+    they are now, and sends only what is missing.
+  - In the desktop app, the files of one choice or drop reach the page in one message, all of them or none. If one can't be opened,
+    or is gone, none is taken. Only folders are left out of a drop without a word, as before.
+  - Rust refuses more than 20 files at once, before it remembers any. Otherwise a stray drop of a full folder's files would push out
+    the recordings already on Setup.
+  - Rust remembers 64 recordings: three full choices. Choosing again and again can still push out those of an earlier run.
+  - Setup's picker takes several files, so its texts are the same for one: **Choose files…** and **Choose other files…**. The rest of
+    Setup with one file is as before. To add a file to a single one, all are chosen again.
+  - The order window asks for no name while it has one file, since a single recording has none. What was typed is still there if files
+    are added again.
+  - Of several files, Setup shows the errors only. Their warnings are in the order window.
+  - **Add files…** takes all of a choice or none, as the first choice does, if there would be more than 20.
+  - On Output, the line of a file without turns says **No turns**, not "No speech" as planned: that would be untrue for a file whose
+    turns were all deleted (D77), and the transcript doesn't tell the two apart.
+  - If none of the files has turns, Output shows one sentence, as for one recording, and no list.
+  - Progress gives a file's number. An error gives its name too, also for a refusal that isn't about the file (a full quota, the
+    network): it says how far the run got.
+  - Playback doesn't wait for a file's metadata before a seek, **as the plan said it would.** The store sets the player's `src`, time and
+    `play()` at once, and the browser keeps them until the file has loaded. So there is no waiting state of our own.
+  - A file that can't be played can be replaced, after **Use this recording?**, **although the plan refuses files that aren't part of the
+    transcript.** Otherwise a converted copy could never be used. Only the file in the player can be replaced so.
+  - If the next file isn't attached, playback stops at the end of the one before. It doesn't skip ahead.
+  - No turn is highlighted before a file's first one. Within a file a turn still stays active through any gap.
+  - A file whose name was changed isn't recognised when a session's files are attached. It can only take the place of one that can't be
+    played, as above.
+  - **Match speakers…** shows only when there is a question to ask, **although the plan shows it for any session with two or more
+    speakers.** Once everyone left is in the first file with speech, the dialog would have no menu.
+  - A speaker belongs to the file of their first turn, whatever their id says, and someone without turns isn't shown.
+  - Someone can also be matched to an earlier speaker of their own file, since engines split one person in two there as well.
+  - If someone is matched to a person who is then matched to an earlier one, the answer follows, and goes back if that is undone.
+  - Someone without a turn of eight words is shown by up to three of their longest turns.
+  - The lines are in the version on screen. A turn without English shows the original.
+  - The button is **Skip** also when the dialog was opened from the panel.
+  - A sample plays the whole turn of the first line, and stops at its end. The player stays where the sample left it.

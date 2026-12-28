@@ -16,6 +16,7 @@ import {
   SESSIONS_DIR,
   type SessionTranscriptFile,
 } from '../domain/sessionFiles';
+import { sourceBaseName } from '../domain/sessionSource';
 import type { SessionSummaryFile } from '../domain/summary';
 import type { TranscriptDoc } from '../domain/transcript';
 import { makeSummaryReply } from './summary';
@@ -47,7 +48,7 @@ export const TEST_BRIEF: ProjectBrief = {
 
 /** `sessions/<base>.transcript.json` for a doc. */
 export function transcriptPath(doc: TranscriptDoc): string {
-  return `${SESSIONS_DIR}/${sessionFileName(sessionBaseName(doc.source.fileName, doc.id), 'transcript')}`;
+  return `${SESSIONS_DIR}/${sessionFileName(sessionBaseName(sourceBaseName(doc.source), doc.id), 'transcript')}`;
 }
 
 export function transcriptFileText(doc: TranscriptDoc, savedAt = doc.createdAt): string {
@@ -62,7 +63,7 @@ export function transcriptFileText(doc: TranscriptDoc, savedAt = doc.createdAt):
 
 /** `sessions/<base>.summary.json` for a doc. */
 export function summaryPath(doc: TranscriptDoc): string {
-  return `${SESSIONS_DIR}/${sessionFileName(sessionBaseName(doc.source.fileName, doc.id), 'summary')}`;
+  return `${SESSIONS_DIR}/${sessionFileName(sessionBaseName(sourceBaseName(doc.source), doc.id), 'summary')}`;
 }
 
 /**

@@ -7,8 +7,13 @@
 //! `getFile()` on it and has a disk-backed `File` for playback, the duration probe and an ElevenLabs upload, as before.
 //! `stt_start` then takes the token, so the page never names a path.
 //!
-//! WebView2 can refuse the handover (a runtime too old for these calls, or a file it won't open). The Open dialog's
-//! command then fails; a drop is reported with a plain message, which every WebView2 runtime can post.
+//! Several files chosen or dropped together go in one message, their tokens and handles in the same order, so the page
+//! knows they belong together (DECISIONS.md D92). All of them are handed over, or none.
+//!
+//! WebView2 can refuse the handover (a runtime too old for these calls). The Open dialog's command then fails; a drop
+//! is reported with a plain message, which every WebView2 runtime can post. WebView2 doesn't look at the files
+//! themselves: one that is gone fails in the page's `getFile()`, one that another program has locked fails when it is
+//! read, and a folder would arrive as an empty file.
 //!
 //! (The other way round, the page posting its File to Rust, doesn't work here: wry's message handler runs first and
 //! fails on every message that isn't a string, which stops WebView2 calling any later handler. Phase 34, step 2.)
@@ -16,6 +21,7 @@
 use serde::Serialize;
 use serde_json::json;
 use std::collections::hash_map::RandomState;
+use std::ffi::OsStr;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,8 +35,12 @@ pub const DRAG_KIND: &str = "describe.drag";
 pub const DROP_FAILED_KIND: &str = "describe.drop-failed";
 /// How long a chosen recording stays usable by its token.
 const KEEP_FOR: Duration = Duration::from_secs(24 * 60 * 60);
-/// At most this many recordings are remembered; older ones are dropped.
-const MAX_KEPT: usize = 8;
+/// At most this many files are taken at once, as `domain/sessionSource.ts` `MAX_SESSION_FILES`. Keep the two in step.
+const MAX_CHOSEN: usize = 20;
+/// At most this many recordings are remembered; older ones are dropped. Room for what is on Setup, what a run still
+/// uses, and a new choice.
+const MAX_KEPT: usize = 64;
+const _: () = assert!(MAX_KEPT >= 3 * MAX_CHOSEN);
 
 /// The extensions the Open dialog lists first, as `domain/filecheck.ts` `KNOWN_MEDIA_EXTENSIONS` (plus `amr`, which
 /// Media Foundation reads). Keep the two in step.
@@ -41,25 +51,48 @@ pub const MEDIA_EXTENSIONS: &[&str] =
 /// provider's recording comes from it.
 pub const COMMANDS: &[&str] = &["stt_choose_recording"];
 
-/// The one kind of failure here, as the page is told it.
-const RECORDING_ERROR: &str = "recording";
+/// What went wrong, for the page's message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordingErrorKind {
+  /// The one file, or the dialog itself.
+  Recording,
+  /// One or more of several files, so none of them was taken.
+  Recordings,
+  /// More than `MAX_CHOSEN` files.
+  TooMany,
+}
 
-/// The recording couldn't be chosen or handed to the page.
+/// The recordings couldn't be chosen or handed to the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecordingError {
-  pub kind: &'static str,
+  pub kind: RecordingErrorKind,
   pub detail: String,
 }
 
 impl RecordingError {
-  fn new(detail: impl Into<String>) -> Self {
-    Self { kind: RECORDING_ERROR, detail: detail.into() }
+  /// A failure that concerns `files` files.
+  fn of(files: usize, detail: impl Into<String>) -> Self {
+    let kind = if files > 1 { RecordingErrorKind::Recordings } else { RecordingErrorKind::Recording };
+    Self { kind, detail: detail.into() }
+  }
+}
+
+/// A file on its way to the page, and the token it will be known by there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+  pub token: String,
+  pub path: PathBuf,
+}
+
+impl Chosen {
+  pub fn new(path: PathBuf) -> Self {
+    Self { token: new_token(), path }
   }
 }
 
 struct Entry {
-  token: String,
-  path: PathBuf,
+  chosen: Chosen,
   at: Instant,
 }
 
@@ -70,23 +103,25 @@ pub struct Recordings {
 }
 
 impl Recordings {
-  /// Remembers `path` and returns its new token.
-  pub fn add(&self, path: PathBuf) -> String {
-    let token = new_token();
+  /// Remembers these by their tokens, the latest last. Called once the page has them, so that a handover that fails
+  /// pushes out no other recording.
+  pub fn remember(&self, chosen: Vec<Chosen>) {
     let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
     entries.retain(|e| now.duration_since(e.at) < KEEP_FOR);
-    entries.push(Entry { token: token.clone(), path, at: now });
+    entries.extend(chosen.into_iter().map(|chosen| Entry { chosen, at: now }));
     let excess = entries.len().saturating_sub(MAX_KEPT);
     entries.drain(..excess);
-    token
   }
 
   /// The path chosen under `token`. A recording can be transcribed again (Try again), so it isn't removed.
   pub fn path(&self, token: &str) -> Option<PathBuf> {
     let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
-    entries.iter().find(|e| e.token == token && now.duration_since(e.at) < KEEP_FOR).map(|e| e.path.clone())
+    entries
+      .iter()
+      .find(|e| e.chosen.token == token && now.duration_since(e.at) < KEEP_FOR)
+      .map(|e| e.chosen.path.clone())
   }
 }
 
@@ -109,11 +144,32 @@ pub fn usable(path: &Path) -> Option<PathBuf> {
   (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
 }
 
-/// The message posted with a chosen recording. `at` is where it was dropped, in CSS pixels, or `None` for the dialog.
-pub fn recording_message(token: &str, at: Option<(f64, f64)>) -> String {
+/// The files of one choice, in its order. If there are too many or one isn't usable, none is taken: a recording that is
+/// left out must not go unnoticed.
+fn checked(paths: Vec<PathBuf>) -> Result<Vec<Chosen>, RecordingError> {
+  let files = paths.len();
+  if files > MAX_CHOSEN {
+    let detail = format!("{files} files, and the most is {MAX_CHOSEN}");
+    return Err(RecordingError { kind: RecordingErrorKind::TooMany, detail });
+  }
+  paths
+    .iter()
+    .map(|path| usable(path).map(Chosen::new).ok_or_else(|| RecordingError::of(files, "not a file")))
+    .collect()
+}
+
+/// The files of one drop, as `checked`. Folders dropped with them don't count.
+fn checked_drop(paths: &[PathBuf]) -> Result<Vec<Chosen>, RecordingError> {
+  checked(paths.iter().filter(|path| !path.is_dir()).cloned().collect())
+}
+
+/// The message posted with the chosen recordings. `at` is where they were dropped, in CSS pixels, or `None` for the
+/// dialog.
+fn recording_message(chosen: &[Chosen], at: Option<(f64, f64)>) -> String {
+  let tokens: Vec<&str> = chosen.iter().map(|c| c.token.as_str()).collect();
   match at {
-    Some((x, y)) => json!({ "kind": RECORDING_KIND, "token": token, "via": "drop", "x": x, "y": y }),
-    None => json!({ "kind": RECORDING_KIND, "token": token, "via": "dialog" }),
+    Some((x, y)) => json!({ "kind": RECORDING_KIND, "tokens": tokens, "via": "drop", "x": x, "y": y }),
+    None => json!({ "kind": RECORDING_KIND, "tokens": tokens, "via": "dialog" }),
   }
   .to_string()
 }
@@ -123,78 +179,93 @@ pub fn drag_message(over: bool) -> String {
   json!({ "kind": DRAG_KIND, "over": over }).to_string()
 }
 
-/// The message posted when a dropped file couldn't be handed to the page: where it was dropped, and why.
-pub fn drop_failed_message((x, y): (f64, f64), detail: &str) -> String {
-  json!({ "kind": DROP_FAILED_KIND, "x": x, "y": y, "detail": detail }).to_string()
+/// The message posted when the dropped files couldn't be handed to the page: where they were dropped, and why.
+fn drop_failed_message((x, y): (f64, f64), error: &RecordingError) -> String {
+  json!({ "kind": DROP_FAILED_KIND, "x": x, "y": y, "reason": error.kind, "detail": error.detail }).to_string()
 }
 
-/// Whether WebView2 took a file `native::post_file` posted: the error's detail if not. The receiver disconnects
+/// Whether WebView2 took the files `native::post_files` posted: the error's detail if not. The receiver disconnects
 /// without a value if the closure never ran (the web view was gone).
 pub type Posted = std::sync::mpsc::Receiver<Result<(), String>>;
 
-/// A debug build can name the file the dialog would return (`DESCRIBE_STT_PICK`), so CDP can drive Choose file.
-pub fn picked_for_tests() -> Option<PathBuf> {
+/// A debug build can name the files the dialog would return (`DESCRIBE_STT_PICK`, separated by `;`), so CDP can drive
+/// Choose file. Empty is a cancel.
+fn picked_for_tests(multiple: bool) -> Option<Vec<PathBuf>> {
   if !cfg!(debug_assertions) {
     return None;
   }
-  std::env::var_os("DESCRIBE_STT_PICK").map(PathBuf::from)
+  std::env::var_os("DESCRIBE_STT_PICK").map(|value| picked_paths(&value, multiple))
 }
 
-/// Shows Windows' Open dialog and hands the chosen file to the page (`recording.rs`). Returns its token once WebView2
-/// has taken the file, `None` if the user cancelled, or a `recording` error if the file couldn't be handed over.
+/// A path with a `;` in it needs double quotes. Without `multiple` only the first counts, as the dialog returns one.
+fn picked_paths(value: &OsStr, multiple: bool) -> Vec<PathBuf> {
+  let most = if multiple { usize::MAX } else { 1 };
+  std::env::split_paths(value).filter(|path| !path.as_os_str().is_empty()).take(most).collect()
+}
+
+/// Shows Windows' Open dialog, for one file or for `multiple`, and hands what was chosen to the page. Returns the tokens
+/// once WebView2 has taken the files, in the message's order, or none if the user cancelled. Fails if there are too many
+/// files or one of them couldn't be handed over: then the page gets none.
 #[tauri::command]
 pub async fn stt_choose_recording<R: Runtime>(
   window: WebviewWindow<R>,
   recordings: State<'_, Arc<Recordings>>,
-) -> Result<Option<String>, RecordingError> {
-  let path = match picked_for_tests() {
-    Some(path) => Some(path),
-    None => choose(&window).await?,
+  multiple: bool,
+) -> Result<Vec<String>, RecordingError> {
+  let paths = match picked_for_tests(multiple) {
+    Some(paths) => paths,
+    None => choose(&window, multiple).await?,
   };
-  let Some(path) = path else { return Ok(None) };
-  let path = usable(&path).ok_or_else(|| RecordingError::new("not a file"))?;
-  let token = recordings.add(path.clone());
-  handed_over(hand_over(&window, &token, &path, None)?).await?;
-  Ok(Some(token))
+  let chosen = checked(paths)?;
+  if chosen.is_empty() {
+    return Ok(Vec::new());
+  }
+  let posted = hand_over(&window, &chosen, None)?;
+  let files = chosen.len();
+  tauri::async_runtime::spawn_blocking(move || handed_over(&posted, files))
+    .await
+    .map_err(|e| RecordingError::of(files, format!("{NOT_HANDED_OVER}: {e}")))??;
+  let tokens = chosen.iter().map(|c| c.token.clone()).collect();
+  recordings.remember(chosen);
+  Ok(tokens)
 }
 
-// ---- Choosing and dropping the recording ----
+// ---- Choosing and dropping the recordings ----
 
 #[cfg(windows)]
-async fn choose<R: Runtime>(window: &WebviewWindow<R>) -> Result<Option<PathBuf>, RecordingError> {
+async fn choose<R: Runtime>(window: &WebviewWindow<R>, multiple: bool) -> Result<Vec<PathBuf>, RecordingError> {
   let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-  tauri::async_runtime::spawn_blocking(move || native::choose(owner))
+  tauri::async_runtime::spawn_blocking(move || native::choose(owner, multiple))
     .await
-    .map_err(|e| RecordingError::new(e.to_string()))?
-    .map_err(|e| RecordingError::new(format!("the Open dialog failed: {e}")))
+    .map_err(|e| RecordingError::of(1, e.to_string()))?
+    .map_err(|e| RecordingError::of(1, format!("the Open dialog failed: {e}")))
 }
 
 #[cfg(not(windows))]
-async fn choose<R: Runtime>(_window: &WebviewWindow<R>) -> Result<Option<PathBuf>, RecordingError> {
-  Ok(None)
+async fn choose<R: Runtime>(_window: &WebviewWindow<R>, _multiple: bool) -> Result<Vec<PathBuf>, RecordingError> {
+  Ok(Vec::new())
 }
 
 /// What `handed_over` reports, before the reason.
 const NOT_HANDED_OVER: &str = "couldn't hand the file to the page";
 
-/// Posts the file to the page. `Err` only if the message couldn't be sent to the main thread at all; whether WebView2
-/// took the file comes back on the receiver (`handed_over`).
+/// Posts the files to the page. `Err` only if the message couldn't be sent to the main thread at all; whether WebView2
+/// took the files comes back on the receiver (`handed_over`).
 #[cfg(windows)]
 fn hand_over<R: Runtime>(
   window: &WebviewWindow<R>,
-  token: &str,
-  path: &Path,
+  chosen: &[Chosen],
   at: Option<(f64, f64)>,
 ) -> Result<Posted, RecordingError> {
-  native::post_file(window, recording_message(token, at), path)
-    .map_err(|e| RecordingError::new(format!("{NOT_HANDED_OVER}: {e}")))
+  let paths = chosen.iter().map(|c| c.path.clone()).collect();
+  native::post_files(window, recording_message(chosen, at), paths)
+    .map_err(|e| RecordingError::of(chosen.len(), format!("{NOT_HANDED_OVER}: {e}")))
 }
 
 #[cfg(not(windows))]
 fn hand_over<R: Runtime>(
   _window: &WebviewWindow<R>,
-  _token: &str,
-  _path: &Path,
+  _chosen: &[Chosen],
   _at: Option<(f64, f64)>,
 ) -> Result<Posted, RecordingError> {
   let (done, posted) = std::sync::mpsc::sync_channel(1);
@@ -202,20 +273,35 @@ fn hand_over<R: Runtime>(
   Ok(posted)
 }
 
-/// Waits, on a blocking thread, for WebView2 to take the file `hand_over` posted.
-async fn handed_over(posted: Posted) -> Result<(), RecordingError> {
-  let fail = |detail: String| RecordingError::new(format!("{NOT_HANDED_OVER}: {detail}"));
-  tauri::async_runtime::spawn_blocking(move || posted.recv())
-    .await
-    .map_err(|e| fail(e.to_string()))?
+/// Waits for WebView2 to take the `files` files that `hand_over` posted. Not on the main thread, which does the posting.
+fn handed_over(posted: &Posted, files: usize) -> Result<(), RecordingError> {
+  posted
+    .recv()
     .unwrap_or_else(|_| Err("the window was gone".to_owned()))
-    .map_err(fail)
+    .map_err(|detail| RecordingError::of(files, format!("{NOT_HANDED_OVER}: {detail}")))
 }
 
-/// A file dragged onto the window (`dragDropEnabled: true`, so the page's own drop events don't fire). The page hears
-/// when a drag is over the window, and gets the first dropped file with where it landed, to check it against its zone,
-/// or, if WebView2 wouldn't take the file, a `describe.drop-failed` message saying why.
-pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, recordings: &Recordings, event: &DragDropEvent) {
+/// Hands the files of a drop to the page. Not on the main thread, as `handed_over`.
+#[cfg(windows)]
+fn take_drop<R: Runtime>(
+  window: &WebviewWindow<R>,
+  recordings: &Recordings,
+  paths: &[PathBuf],
+  at: (f64, f64),
+) -> Result<(), RecordingError> {
+  let chosen = checked_drop(paths)?;
+  if chosen.is_empty() {
+    return Ok(()); // only folders
+  }
+  handed_over(&hand_over(window, &chosen, Some(at))?, chosen.len())?;
+  recordings.remember(chosen);
+  Ok(())
+}
+
+/// Files dragged onto the window (`dragDropEnabled: true`, so the page's own drop events don't fire). The page hears
+/// when a drag is over the window, and gets the dropped files with where they landed, to check it against its zone, or a
+/// `describe.drop-failed` message saying why it gets none.
+pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, recordings: &Arc<Recordings>, event: &DragDropEvent) {
   #[cfg(windows)]
   {
     let post = |over: bool| {
@@ -226,17 +312,14 @@ pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, recordings: &Recordin
       DragDropEvent::Leave => post(false),
       DragDropEvent::Drop { paths, position } => {
         post(false);
-        let Some(path) = paths.iter().find_map(|p| usable(p)) else { return };
         let scale = window.scale_factor().unwrap_or(1.0);
         let at = (position.x / scale, position.y / scale);
-        let token = recordings.add(path.clone());
-        let Ok(posted) = hand_over(window, &token, &path, Some(at)) else { return };
-        // This is the main thread, which runs the handover; wait for its result elsewhere.
-        let window = window.clone();
+        // This is the main thread, which posts the files. Looking at them (a slow network folder) and waiting for the
+        // result is done elsewhere.
+        let (window, recordings, paths) = (window.clone(), Arc::clone(recordings), paths.clone());
         tauri::async_runtime::spawn_blocking(move || {
-          if let Ok(Err(detail)) = posted.recv() {
-            let detail = format!("{NOT_HANDED_OVER}: {detail}");
-            let _ = native::post(&window, drop_failed_message(at, &detail));
+          if let Err(error) = take_drop(&window, &recordings, &paths, at) {
+            let _ = native::post(&window, drop_failed_message(at, &error));
           }
         });
       }
@@ -251,8 +334,10 @@ pub fn on_drag_drop<R: Runtime>(window: &WebviewWindow<R>, recordings: &Recordin
 mod native {
   //! Windows' Open dialog, and WebView2's file handles.
   use super::{MEDIA_EXTENSIONS, Posted};
-  use crate::shared::detail::without_path;
-  use std::path::{Path, PathBuf};
+  use crate::shared::detail::without_paths;
+  use std::ffi::OsString;
+  use std::os::windows::ffi::OsStringExt;
+  use std::path::PathBuf;
   use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_FILE_SYSTEM_HANDLE_PERMISSION_READ_ONLY, ICoreWebView2_23, ICoreWebView2Environment14,
     ICoreWebView2ObjectCollection, ICoreWebView2ObjectCollectionView,
@@ -262,17 +347,19 @@ mod native {
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
   };
   use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-  use windows::Win32::UI::Shell::{FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+  use windows::Win32::UI::Shell::{
+    FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+  };
   use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
   /// Shows Windows' Open dialog, owned by `owner` (as a raw HWND, so it can cross threads), on a thread of its own
-  /// with a single-threaded apartment. `None` if the user cancels.
-  pub fn choose(owner: isize) -> windows::core::Result<Option<PathBuf>> {
+  /// with a single-threaded apartment. Empty if the user cancels.
+  pub fn choose(owner: isize, multiple: bool) -> windows::core::Result<Vec<PathBuf>> {
     std::thread::spawn(move || {
       // SAFETY: COM is initialised for this thread only, and everything it creates is dropped before uninitialising.
       unsafe {
         let initialised = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let result = show(HWND(owner as *mut core::ffi::c_void));
+        let result = show(HWND(owner as *mut core::ffi::c_void), multiple);
         if initialised {
           CoUninitialize();
         }
@@ -280,10 +367,10 @@ mod native {
       }
     })
     .join()
-    .unwrap_or(Ok(None))
+    .unwrap_or(Ok(Vec::new()))
   }
 
-  unsafe fn show(owner: HWND) -> windows::core::Result<Option<PathBuf>> {
+  unsafe fn show(owner: HWND, multiple: bool) -> windows::core::Result<Vec<PathBuf>> {
     let media = MEDIA_EXTENSIONS.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
     let (media_name, media_spec) = (HSTRING::from("Audio and video files"), HSTRING::from(media));
     let (all_name, all_spec) = (HSTRING::from("All files"), HSTRING::from("*.*"));
@@ -295,38 +382,53 @@ mod native {
     unsafe {
       let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
       dialog.SetFileTypes(&filters)?;
-      dialog.SetOptions(dialog.GetOptions()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
-      if dialog.Show(Some(owner)).is_err() {
-        return Ok(None); // cancelled (or the dialog couldn't open, which Show reports the same way)
+      let mut options = dialog.GetOptions()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM;
+      if multiple {
+        options |= FOS_ALLOWMULTISELECT;
       }
-      let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-      let path = name.to_string().ok().map(PathBuf::from);
-      CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
-      Ok(path)
+      dialog.SetOptions(options)?;
+      if dialog.Show(Some(owner)).is_err() {
+        return Ok(Vec::new()); // cancelled (or the dialog couldn't open, which Show reports the same way)
+      }
+      // GetResults has the one file too, without FOS_ALLOWMULTISELECT.
+      let results = dialog.GetResults()?;
+      (0..results.GetCount()?)
+        .map(|index| {
+          let name = results.GetItemAt(index)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+          let path = PathBuf::from(OsString::from_wide(name.as_wide()));
+          CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+          Ok(path)
+        })
+        .collect()
     }
   }
 
-  /// Posts `json` to the page with a read-only handle to `path`, on the main thread (`with_webview`). That runs later
-  /// unless this is the main thread, and its result comes back on the receiver, with the path left out of the detail.
-  pub fn post_file<R: tauri::Runtime>(
+  /// Posts `json` to the page with a read-only handle to each of `paths`, in their order, on the main thread
+  /// (`with_webview`). That runs later unless this is the main thread, and its result comes back on the receiver, with
+  /// the paths left out of the detail. If one file fails, nothing is posted.
+  pub fn post_files<R: tauri::Runtime>(
     window: &tauri::WebviewWindow<R>,
     json: String,
-    path: &Path,
+    paths: Vec<PathBuf>,
   ) -> tauri::Result<Posted> {
     let (done, posted_rx) = std::sync::mpsc::sync_channel(1);
-    let recording = path.to_path_buf();
-    let path = HSTRING::from(path.as_os_str());
     window.with_webview(move |platform| {
-      // SAFETY: the environment and the web view live as long as the window; the handle and collection are COM
+      // SAFETY: the environment and the web view live as long as the window; the handles and collection are COM
       // objects WebView2 makes and keeps.
       let posted = unsafe {
         (|| -> windows::core::Result<()> {
           let environment = platform.environment().cast::<ICoreWebView2Environment14>()?;
-          let handle = environment
-            .CreateWebFileSystemFileHandle(&path, COREWEBVIEW2_FILE_SYSTEM_HANDLE_PERMISSION_READ_ONLY)?;
-          let mut items = [Some(handle.cast::<IUnknown>()?)];
+          let mut items = paths
+            .iter()
+            .map(|path| {
+              let path = HSTRING::from(path.as_os_str());
+              let handle = environment
+                .CreateWebFileSystemFileHandle(&path, COREWEBVIEW2_FILE_SYSTEM_HANDLE_PERMISSION_READ_ONLY)?;
+              Ok(Some(handle.cast::<IUnknown>()?))
+            })
+            .collect::<windows::core::Result<Vec<_>>>()?;
           let mut collection: Option<ICoreWebView2ObjectCollection> = None;
-          environment.CreateObjectCollection(1, items.as_mut_ptr(), &mut collection)?;
+          environment.CreateObjectCollection(items.len() as u32, items.as_mut_ptr(), &mut collection)?;
           let collection = collection.ok_or_else(windows::core::Error::empty)?;
           let core = platform.controller().CoreWebView2()?.cast::<ICoreWebView2_23>()?;
           core.PostWebMessageAsJsonWithAdditionalObjects(
@@ -335,7 +437,7 @@ mod native {
           )
         })()
       };
-      let _ = done.send(posted.map_err(|error| without_path(&error.to_string(), &recording, "<recording>")));
+      let _ = done.send(posted.map_err(|error| without_paths(&error.to_string(), &paths, "<recording>")));
     })?;
     Ok(posted_rx)
   }
@@ -343,7 +445,7 @@ mod native {
   /// Posts `json` to the page with nothing attached.
   pub fn post<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, json: String) -> tauri::Result<()> {
     window.with_webview(move |platform| {
-      // SAFETY: as in post_file.
+      // SAFETY: as in post_files.
       let posted = unsafe {
         platform.controller().CoreWebView2().and_then(|core| core.PostWebMessageAsJson(&HSTRING::from(json)))
       };
@@ -367,22 +469,39 @@ mod tests {
     assert!(!is_token(&a[..31]));
   }
 
+  fn chosen(paths: impl IntoIterator<Item = String>) -> Vec<Chosen> {
+    paths.into_iter().map(|path| Chosen::new(PathBuf::from(path))).collect()
+  }
+
+  fn parsed(message: &str) -> serde_json::Value {
+    serde_json::from_str(message).unwrap()
+  }
+
   #[test]
   fn a_recording_stays_usable_for_another_run() {
     let recordings = Recordings::default();
-    let token = recordings.add(PathBuf::from(r"C:\a.wav"));
-    assert_eq!(recordings.path(&token), Some(PathBuf::from(r"C:\a.wav")));
-    assert_eq!(recordings.path(&token), Some(PathBuf::from(r"C:\a.wav")));
+    let one = Chosen::new(PathBuf::from(r"C:\a.wav"));
+    recordings.remember(vec![one.clone()]);
+    assert_eq!(recordings.path(&one.token), Some(one.path.clone()));
+    assert_eq!(recordings.path(&one.token), Some(one.path));
     assert_eq!(recordings.path(&new_token()), None);
   }
 
   #[test]
-  fn keeps_only_the_latest_few() {
+  fn keeps_three_full_choices_and_drops_the_oldest() {
     let recordings = Recordings::default();
-    let tokens: Vec<String> = (0..MAX_KEPT + 2).map(|i| recordings.add(PathBuf::from(format!(r"C:\{i}.wav")))).collect();
-    assert_eq!(recordings.path(&tokens[0]), None);
-    assert_eq!(recordings.path(&tokens[1]), None);
-    assert!(recordings.path(tokens.last().unwrap()).is_some());
+    let choices: Vec<Vec<Chosen>> =
+      (0..4).map(|choice| chosen((0..MAX_CHOSEN).map(|i| format!(r"C:\{choice}\{i}.wav")))).collect();
+    for choice in &choices[..3] {
+      recordings.remember(choice.clone());
+    }
+    assert!(choices[..3].iter().flatten().all(|c| recordings.path(&c.token).as_ref() == Some(&c.path)));
+
+    recordings.remember(choices[3].clone());
+    let kept = choices.iter().flatten().filter(|c| recordings.path(&c.token).is_some()).count();
+    assert_eq!(kept, MAX_KEPT);
+    assert_eq!(recordings.path(&choices[0][0].token), None);
+    assert!(choices[3].iter().all(|c| recordings.path(&c.token).is_some()));
   }
 
   #[test]
@@ -394,20 +513,75 @@ mod tests {
   }
 
   #[test]
-  fn messages_say_how_the_file_came() {
-    let token = "0".repeat(32);
-    let dialog: serde_json::Value = serde_json::from_str(&recording_message(&token, None)).unwrap();
-    assert_eq!(dialog, json!({ "kind": "describe.recording", "token": token, "via": "dialog" }));
-    let drop: serde_json::Value = serde_json::from_str(&recording_message(&token, Some((10.5, 20.0)))).unwrap();
-    assert_eq!(drop["via"], "drop");
-    assert_eq!(drop["x"], 10.5);
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&drag_message(true)).unwrap()["over"], true);
-    let failed: serde_json::Value = serde_json::from_str(&drop_failed_message((10.5, 20.0), "why")).unwrap();
-    assert_eq!(failed, json!({ "kind": "describe.drop-failed", "x": 10.5, "y": 20.0, "detail": "why" }));
+  fn takes_every_file_of_a_choice_or_none() {
+    let here = std::env::current_exe().unwrap();
+    let folder = here.parent().unwrap().to_path_buf();
+    let gone = folder.join("gone.wav");
+
+    let twice = checked(vec![here.clone(), here.clone()]).unwrap();
+    assert_eq!(twice.iter().map(|c| &c.path).collect::<Vec<_>>(), [&here, &here]);
+    assert_ne!(twice[0].token, twice[1].token);
+    assert_eq!(checked(vec![]), Ok(vec![]));
+
+    assert_eq!(checked(vec![gone.clone()]).unwrap_err().kind, RecordingErrorKind::Recording);
+    assert_eq!(checked(vec![here.clone(), gone.clone()]).unwrap_err().kind, RecordingErrorKind::Recordings);
+    assert_eq!(checked(vec![here.clone(), folder.clone()]).unwrap_err().kind, RecordingErrorKind::Recordings);
+    // A drop leaves folders out, but not a file that is gone.
+    assert_eq!(checked_drop(&[folder.clone(), here.clone()]).unwrap().len(), 1);
+    assert_eq!(checked_drop(std::slice::from_ref(&folder)), Ok(vec![]));
+    assert_eq!(checked_drop(&[folder, here, gone]).unwrap_err().kind, RecordingErrorKind::Recordings);
   }
 
   #[test]
-  fn choosing_waits_for_webview2_to_take_the_file() {
+  fn refuses_more_files_than_a_session_has() {
+    let here = std::env::current_exe().unwrap();
+    let mut paths = vec![here.clone(); MAX_CHOSEN];
+    assert_eq!(checked(paths.clone()).unwrap().len(), MAX_CHOSEN);
+    paths.push(here.parent().unwrap().to_path_buf());
+    assert_eq!(checked_drop(&paths).unwrap().len(), MAX_CHOSEN, "a folder doesn't count");
+    paths.push(here);
+    assert_eq!(checked_drop(&paths).unwrap_err().kind, RecordingErrorKind::TooMany);
+  }
+
+  #[test]
+  fn a_debug_build_can_name_several_files() {
+    let picked = |value: &str, multiple| picked_paths(OsStr::new(value), multiple);
+    let (a, b) = (PathBuf::from(r"C:\a.wav"), PathBuf::from(r"C:\b;c.wav"));
+    assert_eq!(picked(r#"C:\a.wav;"C:\b;c.wav";"#, true), [a.clone(), b]);
+    assert_eq!(picked(r"C:\a.wav;C:\b.wav", false), [a]);
+    assert!(picked("", true).is_empty());
+  }
+
+  #[test]
+  fn messages_say_how_the_files_came() {
+    let files = chosen([r"C:\b.wav".to_owned(), r"C:\a.wav".to_owned()]);
+    let tokens = [&files[0].token, &files[1].token];
+    let dialog = parsed(&recording_message(&files, None));
+    assert_eq!(dialog, json!({ "kind": "describe.recording", "tokens": tokens, "via": "dialog" }));
+    let drop = parsed(&recording_message(&files[..1], Some((10.5, 20.0))));
+    assert_eq!(
+      drop,
+      json!({ "kind": "describe.recording", "tokens": [tokens[0]], "via": "drop", "x": 10.5, "y": 20.0 })
+    );
+    assert_eq!(parsed(&drag_message(true))["over"], true);
+  }
+
+  #[test]
+  fn a_failed_drop_says_why() {
+    let reason = |kind| {
+      let error = RecordingError { kind, detail: "why".into() };
+      parsed(&drop_failed_message((10.5, 20.0), &error))
+    };
+    assert_eq!(
+      reason(RecordingErrorKind::TooMany),
+      json!({ "kind": "describe.drop-failed", "x": 10.5, "y": 20.0, "reason": "too-many", "detail": "why" })
+    );
+    assert_eq!(reason(RecordingErrorKind::Recording)["reason"], "recording");
+    assert_eq!(reason(RecordingErrorKind::Recordings)["reason"], "recordings");
+  }
+
+  #[test]
+  fn choosing_waits_for_webview2_to_take_the_files() {
     let posted = |result: Option<Result<(), String>>| {
       let (done, posted) = std::sync::mpsc::sync_channel(1);
       if let Some(result) = result {
@@ -415,13 +589,13 @@ mod tests {
       }
       posted // `done` is dropped here, as when the closure never ran
     };
-    let wait = |p| tauri::async_runtime::block_on(handed_over(p));
-    assert_eq!(wait(posted(Some(Ok(())))), Ok(()));
-    let refused = wait(posted(Some(Err("No such interface supported (0x80004002)".into())))).unwrap_err();
-    assert_eq!(refused.kind, RECORDING_ERROR);
+    assert_eq!(handed_over(&posted(Some(Ok(()))), 1), Ok(()));
+    let refused =
+      handed_over(&posted(Some(Err("No such interface supported (0x80004002)".into()))), 1).unwrap_err();
+    assert_eq!(refused.kind, RecordingErrorKind::Recording);
     assert_eq!(refused.detail, "couldn't hand the file to the page: No such interface supported (0x80004002)");
-    let gone = wait(posted(None)).unwrap_err();
-    assert_eq!(gone.kind, RECORDING_ERROR);
+    let gone = handed_over(&posted(None), 3).unwrap_err();
+    assert_eq!(gone.kind, RecordingErrorKind::Recordings);
     assert_eq!(gone.detail, "couldn't hand the file to the page: the window was gone");
   }
 }

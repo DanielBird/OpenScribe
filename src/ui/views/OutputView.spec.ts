@@ -16,6 +16,7 @@ import { makeProjectFile, makeSummaryFile } from '../../testing/projectSeed';
 import { makeProjectSession, openForTest } from '../../testing/projectSessions';
 import {
   makeDoc,
+  makeJoinedDoc,
   TEST_TRANSLATION_TEXTS,
   withEditedTurn,
   withTranslation,
@@ -25,6 +26,7 @@ import AddToProjectButton from '../components/AddToProjectButton.vue';
 import AudioBar from '../components/AudioBar.vue';
 import ExportButton from '../components/ExportButton.vue';
 import JobStatus from '../components/JobStatus.vue';
+import MatchSpeakersDialog from '../components/MatchSpeakersDialog.vue';
 import ReplaceDialog from '../components/ReplaceDialog.vue';
 import SpeakerPanel from '../components/SpeakerPanel.vue';
 import SummariseDialog from '../components/SummariseDialog.vue';
@@ -627,19 +629,19 @@ describe('OutputView', () => {
       await useTranscriptStore().setDoc(makeDoc());
       wrapper = mount(OutputView);
       expect(wrapper.findComponent(AudioBar).exists()).toBe(true);
-      expect(wrapper.getComponent(TurnList).props('playable')).toBe(false);
+      expect(wrapper.getComponent(TurnList).props('playableFiles')).toEqual(new Set());
       expect(wrapper.find('li.turn button.timestamp').exists()).toBe(false);
     });
 
     it('plays from the turn that is clicked', async () => {
       await useTranscriptStore().setDoc(makeDoc());
       const playback = usePlaybackStore();
-      playback.attachFromRunFile(new File(['x'], 'interview.mp3'));
+      playback.attachFromRun([new File(['x'], 'interview.mp3')]);
       const seek = vi.spyOn(playback, 'seekTo');
       wrapper = mount(OutputView);
       await flushPromises();
       const list = wrapper.getComponent(TurnList);
-      expect(list.props('playable')).toBe(true);
+      expect(list.props('playableFiles')).toEqual(new Set([0]));
       expect(list.props('follow')).toBe(true);
 
       await wrapper.findAll('li.turn button.timestamp')[2]?.trigger('click');
@@ -649,7 +651,7 @@ describe('OutputView', () => {
     it('stops following when the user turns it off or scrolls while playing', async () => {
       await useTranscriptStore().setDoc(makeDoc());
       const playback = usePlaybackStore();
-      playback.attachFromRunFile(new File(['x'], 'interview.mp3'));
+      playback.attachFromRun([new File(['x'], 'interview.mp3')]);
       wrapper = mount(OutputView);
       const list = () => wrapper!.getComponent(TurnList);
 
@@ -661,6 +663,20 @@ describe('OutputView', () => {
       playback.followPaused = true;
       await flushPromises();
       expect(list().props('follow')).toBe(false);
+    });
+
+    it('plays the turns of the recordings that are attached (D92)', async () => {
+      const doc = makeJoinedDoc();
+      await useTranscriptStore().setDoc(doc);
+      wrapper = mount(OutputView);
+      const { fileName, fileSize } = doc.source.files![1]!;
+      const playback = usePlaybackStore();
+      playback.attachMatching([new File([new Uint8Array(fileSize)], fileName)]);
+      await flushPromises();
+      const buttons = wrapper.findAll('li.turn button.timestamp');
+      expect(buttons).toHaveLength(5);
+      await buttons[0]!.trigger('click');
+      expect(playback.activeTurnId).toBe('t6');
     });
 
     it('has no player when no speech was detected', async () => {
@@ -677,6 +693,26 @@ describe('OutputView', () => {
     expect(wrapper.findComponent(SpeakerPanel).exists()).toBe(false);
     expect(showsTranscript()).toBe(false);
     expect(wrapper.findComponent(ExportButton).exists()).toBe(false);
+  });
+
+  it('says so once when none of several recordings has speech (D92)', async () => {
+    await useTranscriptStore().setDoc({ ...makeJoinedDoc(), speakers: [], turns: [] });
+    wrapper = mount(OutputView);
+    expect(wrapper.text()).toContain('No speech was detected in these recordings.');
+    expect(showsTranscript()).toBe(false);
+  });
+
+  it('shows where each recording of a session starts, in both versions (D92)', async () => {
+    const doc = makeJoinedDoc();
+    const texts = Object.fromEntries(doc.turns.map(({ id }) => [id, `English ${id}.`]));
+    await useTranscriptStore().setDoc(withTranslation(doc, texts));
+    wrapper = mount(OutputView);
+    const breaks = () => wrapper!.findAll('.file-break').map((li) => li.text());
+    expect(breaks()).toEqual(['File 1 of 2 part1.mp3', 'File 2 of 2 part2.mp3']);
+    useTranscriptStore().view = 'en';
+    await flushPromises();
+    expect(wrapper.findAll('li.turn .text')[5]!.text()).toBe('English t6.');
+    expect(breaks()).toEqual(['File 1 of 2 part1.mp3', 'File 2 of 2 part2.mp3']);
   });
 
   it.each(['uploading', 'processing'] as const)(
@@ -740,5 +776,127 @@ describe('OutputView', () => {
     await cancel.trigger('click');
     await flushPromises();
     expect(document.activeElement).toBe(wrapper.get('h1').element);
+  });
+
+  describe('Who is who (D92)', () => {
+    const dialog = () => wrapper!.findComponent(MatchSpeakersDialog);
+    const button = (text: string) => wrapper!.findAll('button').find((b) => b.text() === text);
+    const mountOutput = async () => {
+      wrapper = mount(OutputView, { attachTo: document.body });
+      await flushPromises();
+    };
+    /** A run of two files has ended in this transcript, as the job store leaves it. */
+    async function ended() {
+      const doc = makeJoinedDoc();
+      const saved = useTranscriptStore().setDoc(doc);
+      useJobStore().$patch({ askToMatch: doc.id, status: 'done' });
+      await saved;
+      await flushPromises();
+      return doc;
+    }
+    async function leaveAndReturn() {
+      wrapper!.unmount();
+      await mountOutput();
+    }
+
+    it('opens when the run ends on Output, once', async () => {
+      useJobStore().status = 'processing';
+      await mountOutput();
+      expect(dialog().exists()).toBe(false);
+      await ended();
+      expect(dialog().exists()).toBe(true);
+      expect(document.activeElement).toBe(dialog().get('h2').element);
+      expect(useJobStore().askToMatch).toBeNull();
+      await button('Skip')!.trigger('click');
+      await flushPromises();
+      expect(dialog().exists()).toBe(false);
+      expect(document.activeElement).toBe(wrapper!.get('h1').element);
+      await leaveAndReturn();
+      expect(dialog().exists()).toBe(false);
+    });
+
+    it('opens when the user comes to Output later, and not again if they leave it open', async () => {
+      await ended();
+      expect(useJobStore().askToMatch).not.toBeNull();
+      await mountOutput();
+      expect(dialog().exists()).toBe(true);
+      await leaveAndReturn();
+      expect(dialog().exists()).toBe(false);
+    });
+
+    it('waits while a later run has the view', async () => {
+      await ended();
+      const job = useJobStore();
+      job.status = 'cancelled';
+      await mountOutput();
+      expect([dialog().exists(), job.askToMatch !== null]).toEqual([false, true]);
+      job.dismiss();
+      await flushPromises();
+      expect(dialog().exists()).toBe(true);
+    });
+
+    it('does not open for a transcript that was loaded, and closes with another one', async () => {
+      await useTranscriptStore().setDoc(makeJoinedDoc());
+      await mountOutput();
+      expect(dialog().exists()).toBe(false);
+      await button('Match speakers…')!.trigger('click');
+      expect(dialog().exists()).toBe(true);
+      await useTranscriptStore().setDoc({ ...makeJoinedDoc(), id: 'other' });
+      await flushPromises();
+      expect(dialog().exists()).toBe(false);
+    });
+
+    it('matches, goes to Undo matching, and back to the button after Skip', async () => {
+      const doc = makeJoinedDoc();
+      await useTranscriptStore().setDoc(doc);
+      await mountOutput();
+      const open = async () => {
+        (button('Match speakers…')!.element as HTMLElement).focus();
+        await button('Match speakers…')!.trigger('click');
+        await flushPromises();
+      };
+      await open();
+      await button('Skip')!.trigger('click');
+      await flushPromises();
+      expect(document.activeElement).toBe(button('Match speakers…')!.element);
+      expect(useTranscriptStore().doc).toBe(doc);
+
+      await open();
+      await dialog().get('select').setValue('f1-speaker_0');
+      await dialog().get('form').trigger('submit');
+      await flushPromises();
+      expect(dialog().exists()).toBe(false);
+      expect(useTranscriptStore().doc!.speakers).toHaveLength(3);
+      expect(document.activeElement).toBe(button('Undo matching')!.element);
+      await button('Undo matching')!.trigger('click');
+      expect(useTranscriptStore().doc).toEqual(doc);
+    });
+
+    it('keeps what was typed in a turn, and goes on editing', async () => {
+      await useTranscriptStore().setDoc(makeJoinedDoc());
+      await mountOutput();
+      await wrapper!.get('[aria-label="Edit text"]').trigger('click');
+      const box = wrapper!.get<HTMLTextAreaElement>('li.turn textarea');
+      box.element.focus();
+      await box.setValue('Something else.');
+      (button('Match speakers…')!.element as HTMLElement).focus();
+      await button('Match speakers…')!.trigger('click');
+      await dialog().get('select').setValue('f1-speaker_0');
+      await dialog().get('form').trigger('submit');
+      await flushPromises();
+      expect(useTranscriptStore().doc!.turns[0]!.text).toBe('Something else.');
+      expect(wrapper!.get<HTMLTextAreaElement>('li.turn textarea').element.value).toBe(
+        'Something else.',
+      );
+    });
+
+    it('shows the version on screen', async () => {
+      const doc = makeJoinedDoc();
+      await useTranscriptStore().setDoc(withTranslation(doc, { t1: 'Good afternoon.' }));
+      useTranscriptStore().view = 'en';
+      await mountOutput();
+      await button('Match speakers…')!.trigger('click');
+      expect(dialog().props('english')).toEqual({ t1: 'Good afternoon.' });
+    });
   });
 });

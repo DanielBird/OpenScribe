@@ -522,10 +522,41 @@ export async function goToGlossary(page: Page, recording = TONE_WAV, duration = 
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
 }
 
+/** Setup, with several recordings (D92): enters the key if asked, takes the order window as it opens, and goes on to Glossary. */
+export async function goToGlossaryWithFiles(
+  page: Page,
+  files: { name: string; mimeType: string; buffer: Buffer }[],
+) {
+  if (await page.getByRole('button', { name: 'Open Settings' }).isVisible()) await enterKey(page);
+  await page.locator('input[type="file"]').setInputFiles(files);
+  const orderWindow = page.getByRole('dialog', { name: 'Order the recordings' });
+  await expect(orderWindow.locator('.row')).toHaveCount(files.length);
+  await orderWindow.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
+}
+
 /** Clicks Run on Glossary and waits for Output. */
 export async function run(page: Page) {
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
+}
+
+/** The dialog that opens after a run with speakers in two or more recordings (D92). */
+export const matchDialog = (page: Page): Locator =>
+  page.getByRole('dialog', { name: 'Who is who?' });
+
+/** Waits for that dialog and skips it, so the speakers stay apart. */
+export async function skipMatching(page: Page): Promise<void> {
+  await matchDialog(page).getByRole('button', { name: 'Skip' }).click();
+  await expect(matchDialog(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
+}
+
+/** Clicks Run with recordings that are answered at once, and skips Who is who. */
+export async function runAndSkipMatching(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Run' }).click();
+  await skipMatching(page);
 }
 
 export { useProjectFolder, withoutFolderAccess } from './projectFolder';

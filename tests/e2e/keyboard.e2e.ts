@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import {
   expect,
   goToGlossary,
+  goToGlossaryWithFiles,
   isSummaryCall,
+  matchDialog,
   mockAgent,
   mockAnthropic,
   mockElevenLabs,
@@ -12,8 +15,10 @@ import {
   openHome,
   openSettings,
   projectAnswer,
+  reloadApp,
   run,
   test,
+  TONE_12S_WAV,
   TONE_WAV,
   useProjectFolder,
   modeButton,
@@ -63,7 +68,7 @@ test('the full flow works from the keyboard, with visible focus throughout', asy
   await openApp(page);
 
   // Setup: recording (the file chooser opens from the keyboard), the key on Settings, Next.
-  await tabTo(page, page.getByRole('button', { name: 'Choose file…' }));
+  await tabTo(page, page.getByRole('button', { name: 'Choose files…' }));
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
   await (await chooser).setFiles(TONE_WAV);
@@ -126,6 +131,54 @@ test('the full flow works from the keyboard, with visible focus throughout', asy
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
 });
 
+test('several recordings are ordered, removed and named from the keyboard', async ({ page }) => {
+  await openApp(page);
+  const choose = page.getByRole('button', { name: 'Choose files…' });
+  await tabTo(page, choose);
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles([TONE_WAV, TONE_12S_WAV]);
+
+  const orderWindow = page.getByRole('dialog', { name: 'Order the recordings' });
+  const names = orderWindow.locator('.file-name');
+  const said = orderWindow.getByRole('status').first();
+  await expect(names).toHaveText(['tone-5s.wav', 'tone-12s.wav']);
+  await expect(orderWindow.getByLabel('Name', { exact: true })).toBeFocused();
+  const up = orderWindow.getByRole('button', { name: 'Move tone-12s.wav up' });
+  await tabTo(page, up);
+  await page.keyboard.press('Enter');
+  await expect(names).toHaveText(['tone-12s.wav', 'tone-5s.wav']);
+  await expect(said).toHaveText('tone-12s.wav, 1 of 2');
+  await expect(up).toBeFocused();
+  await page.keyboard.press('Space'); // it is the first already
+  await expect(up).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(orderWindow).toHaveCount(0);
+  await expect(choose).toBeFocused();
+
+  const again = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await again).setFiles([TONE_WAV, TONE_12S_WAV]);
+  await expect(orderWindow.getByLabel('Name', { exact: true })).toBeFocused();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Anna');
+  await tabTo(page, orderWindow.getByRole('button', { name: 'Done' }));
+  await page.keyboard.press('Enter');
+  const edit = page.getByRole('button', { name: 'Edit order…' });
+  await expect(edit).toBeFocused();
+  await expect(page.getByTestId('drop-zone')).toContainText('Anna');
+
+  await page.keyboard.press('Enter');
+  const remove = orderWindow.getByRole('button', { name: 'Remove tone-5s.wav' });
+  await tabTo(page, remove);
+  await page.keyboard.press('Enter');
+  await expect(orderWindow.getByRole('button', { name: 'Remove tone-12s.wav' })).toBeFocused();
+  await tabTo(page, orderWindow.getByRole('button', { name: 'Done' }));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Choose other files…' })).toBeFocused();
+});
+
 test('the engine is chosen from the keyboard, also when Foundry is the choice and isn’t set up', async ({
   page,
 }) => {
@@ -145,7 +198,10 @@ test('the engine is chosen from the keyboard, also when Foundry is the choice an
   await tabTo(page, elevenLabs);
   await page.keyboard.press('Space');
   await expect(elevenLabs).toBeChecked();
-  await tabTo(page, page.getByRole('button', { name: 'Set up in Settings' }));
+  const tooltip = page.getByText('Set up in Settings', { exact: true });
+  await expect(tooltip).toBeHidden();
+  await tabTo(page, page.getByRole('group', { name: 'Microsoft Foundry' }));
+  await expect(tooltip).toBeVisible();
 
   await openSettings(page);
   await openBand(page, 'Microsoft Foundry');
@@ -474,4 +530,69 @@ test('the chat works from the keyboard: ask, Stop, the details, Copy, and Escape
   await page.keyboard.press('Escape');
   await expect(question).toBeFocused();
   await expect(last).toContainText('At night.');
+});
+
+test('several recordings are matched, attached and played from the keyboard', async ({ page }) => {
+  const wav = (name: string, path: string) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: readFileSync(path),
+  });
+  const [part1, part2] = [wav('part1.wav', TONE_12S_WAV), wav('part2.wav', TONE_WAV)];
+  await mockElevenLabs(page, () => ok(0, 'tone-12s'));
+  await openApp(page);
+  await goToGlossaryWithFiles(page, [part1, part2]);
+  await page.getByRole('button', { name: 'Run' }).click();
+  const dialog = matchDialog(page);
+  await expect(dialog.getByRole('heading', { name: 'Who is who?' })).toBeFocused();
+  await tabTo(page, dialog.getByRole('button', { name: 'Play Speaker 1' }));
+  const who = dialog.getByLabel('Who is Speaker 3?');
+  await tabTo(page, who);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Escape'); // closes the menu only
+  await expect(dialog).toBeVisible();
+  await expect(who).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(who.locator('option:checked')).toHaveText('Speaker 1');
+  await tabTo(page, dialog.getByRole('button', { name: 'Done' }));
+  await page.keyboard.press('Enter');
+  const undo = page.getByRole('button', { name: 'Undo matching' });
+  await expect(undo).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.speaker-panel input')).toHaveCount(4);
+  await expect(page.locator('.speaker-panel input').first()).toBeFocused();
+
+  await tabTo(page, page.getByRole('button', { name: 'Match speakers…' }));
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Match speakers…' })).toBeFocused();
+  await reloadApp(page);
+  await page.getByRole('button', { name: 'Open' }).click();
+
+  const choose = page.getByTestId('audio-bar').getByRole('button', { name: 'Choose files…' });
+  await tabTo(page, choose, { maxStops: 60 });
+  for (const file of [part2, part1]) {
+    const chooser = page.waitForEvent('filechooser');
+    await expect(choose).toBeFocused();
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles([file]);
+  }
+  // The button has gone, and the player has the focus: Space plays.
+  const audio = page.locator('audio');
+  await expect(audio).toBeFocused();
+  await audio.evaluate((a: HTMLAudioElement) => (a.muted = true));
+  const paused = () => audio.evaluate((a: HTMLAudioElement) => a.paused);
+  await page.keyboard.press('Space');
+  await expect.poll(paused).toBe(false);
+
+  const menu = page.getByLabel('Recording', { exact: true });
+  await tabTo(page, menu, { backwards: true });
+  await page.keyboard.press('Space'); // opens the menu, and doesn't pause
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveValue('1');
+  await expect.poll(paused).toBe(false);
 });

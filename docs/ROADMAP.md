@@ -33,6 +33,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 - Transcription with Microsoft's MAI-Transcribe-2.5, and translation, summaries and the chat with Claude, both in the
   user's own Microsoft Foundry resource: in the desktop app (D66; Phase 42) and in the HTML file, which sends a recording
   as it is (D70; Phase 44)
+- One transcript from several recordings of a session (D92; Phase 48)
 - Find and replace names in a transcript (Phase 38)
 - Correct a session summary by hand (Phase 39), as one document with formatting and undo (Phase 46)
 
@@ -40,7 +41,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 - AI audit / auto-correction of transcripts
 - Other transcription providers
 - Splitting, merging or reassigning turns
-- Batch processing of several files, saving/opening transcript files, other export formats
+- Batch processing of several files (one transcript each), saving/opening transcript files, other export formats
 
 ## 3. User workflow
 
@@ -48,7 +49,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 ┌──────────── 1. Setup ────────────┐   ┌──────── 2. Glossary ────────┐   ┌────────────── 3. Output ───────────────┐
 │ ElevenLabs API key [remember ☐]  │   │ Paste terms → [Add]         │   │ Uploading 45% → Transcribing 01:12      │
 │ (Translation keys, optional)     │──▶│ term list: edit / delete    │──▶│ File · duration · language · speakers   │
-│ Audio/video file  [Choose…]      │   │ [Clear all]  [Copy list]    │   │ Speakers: Speaker 1 → "Interviewer"…    │
+│ Audio/video file(s)  [Choose…]   │   │ [Clear all]  [Copy list]    │   │ Speakers: Speaker 1 → "Interviewer"…    │
 │ ElevenLabs ◉ Foundry ○           │
 │ (Desktop: This PC ○)             │
 │ Language: Auto ▾  Speakers: Auto │   │                             │   │ [00:00:03] Interviewer: …  (click=play) │
@@ -88,7 +89,7 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 thread that does the work in order (mod.rs), the rules (vault.rs), the calls to Windows
                                 (credentials.rs)
   src/shared/                   what the features share, knowing none of them (D80): worker processes (worker.rs, ask.rs,
-                                events.rs), run places (runs.rs), the recording chosen and handed to the page
+                                events.rs), run places (runs.rs), the recordings chosen and handed to the page
                                 (recording.rs), Media Foundation decoding (decode.rs, mp4.rs), the cards' types (gpu.rs),
                                 small Windows services
   src/app_folder.rs             the app's own folder: the model packs and those copies
@@ -115,9 +116,12 @@ src/
     settings.ts                 the saved choices: engine and language rules, Foundry's setup, chat limits, chat author. Put
                                 together from settings/ (D87): keys.ts (API keys, via storage/secrets, + Verify key),
                                 devices.ts (graphics cards, desktop), prefs.ts (every preference: load, save, reset)
-    recording.ts                the chosen File + file check, the number of speakers, what Setup still needs (one run, not
-                                saved)
+    recording.ts                the chosen recordings, the session's name, the number of speakers, what Setup still needs
+                                (one run, not saved). recording/probedRecordings.ts: a list that reads each file's
+                                length and checks it (D92)
     glossary.ts                 term list, persisted on every change
+    finishedFiles.ts            the files of an unfinished session that are transcribed, by File and what was asked (D92)
+    localRun.ts                 how long the last run on this computer took
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
     llmRequest.ts               the same for each language model provider
     modelReady.ts               whether a model can be chosen now, for every list of models (D83)
@@ -128,7 +132,7 @@ src/
     folderSave.ts               saving an edited document to its project file: the delay, one write at a time, conflict,
                                 Keep mine, the notice; used by transcript.ts and summaryEdit.ts
     translation.ts              translation job state machine
-    playback.ts                 audio object URL, attach + source match, current time, active turn, follow
+    playback.ts                 attached files + source match, the player's src, current time on the running clock, active turn, follow
     export.ts                   builds the .docx (busy + error state) and starts the download
     savedData.ts                "Clear saved data" (About): glossary, prefs, last transcript, project folder + text cache
     modelPack.ts                what the next two share (D88): a pack's status, download, Cancel, Remove
@@ -155,6 +159,11 @@ src/
     tokens.ts                   NormalizedToken / NormalizedTranscription (provider output, re-exported by providers)
     segmentation.ts             normalized tokens → speakers + turns
     buildTranscriptDoc.ts       assembles TranscriptDoc from provider result + source + request info
+    joinTranscripts.ts          several recordings' results → one TranscriptDoc on one clock (D92)
+    sessionSource.ts            fileIndexAt, clockTime, matchFiles (attaching), withFileBreaks (Output's rows), sourceBaseName, sessionNameFor, withoutExtension,
+                                byName
+    speakerMatching.ts          who is who across a session's recordings: whom to ask about, and what the answers come to (D92)
+    speakerSamples.ts           a few lines of a speaker, to recognise them by
     glossary.ts                 parse / merge / validate terms
     filecheck.ts                size / duration validation against provider limits
     playback.ts                 findActiveTurnIndex (binary search)
@@ -235,6 +244,7 @@ src/
     styles/base.css             global styles + shared classes (.button, .control, .hint, .visually-hidden, …)
     views/                      HomeView, SetupView, GlossaryView, OutputView, ProjectView, SettingsView
     components/                 AppHeader, StepFooter, ApiKeyField, FileDrop, LastTranscriptBanner, GlossaryEditor,
+                                SetupRecordings (what Setup shows of them), RecordingOrderDialog and MatchSpeakersDialog (D92),
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
                                 AddToProjectButton, AddToProjectDialog, PipelineStatus, FolderNotice;
@@ -248,7 +258,9 @@ src/
                                 Search mode), SearchHit (one hit in it, D89), ChatList (the saved chats)
     composables/useConfirm.ts   promise-based confirmation, rendered by ConfirmDialog
     composables/useModalDialog.ts  native <dialog> open/close, Escape and focus return (ConfirmDialog,
-                                BriefDialog)
+                                BriefDialog, RecordingOrderDialog), and isDialogOpen
+    composables/useFileChooser.ts  choosing recordings in both builds, whole or not at all (FileDrop, the order window)
+    composables/useReorder.ts   dragging a list's rows with pointer events (the order window, D92)
     composables/useProjectUi.ts the Brief dialog, the Change chooser, the selected session, the sidebar's tab and the
                                 chat pane's mode, shared by the Analyse mode components
     composables/useRovingListbox.ts  one Tab stop and arrow keys for a listbox (SessionList, ChatList)
@@ -258,6 +270,7 @@ src/
     motion.ts                   animations measured by hand (useOpenQuote, SessionSearch's Show all)
     clipboard.ts                writeClipboard (Copy buttons)
     providerNames.ts            each LLM provider's name, company and key label, in the order the UI lists them
+    recordingLength.ts          a chosen recording's length, and the total, as text
     speakerColor.ts             speaker index → `var(--speaker-N)`, cycling after 10 (D15)
   testing/
     transcriptDoc.ts            test only: makeDoc, makeLargeDoc, withTranslation (docs built from the fixtures)
@@ -353,6 +366,17 @@ export interface SourceInfo {
   mimeType: string;            // '' if the browser does not know
   lastModified: number;        // File.lastModified (ms epoch)
   durationSec: number | null;  // probed in the browser; null if unknown
+  files?: SourceFile[];        // two or more, in order; absent for a single recording (D92)
+}
+
+export interface SourceFile {  // one recording of several; `source.fileName` is then the session's name
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  lastModified: number;
+  start: number;               // where it starts on the transcript's clock, in seconds
+  durationSec: number;         // how much of the clock it takes
+  providerTranscriptId: string | null;
 }
 
 export type TranscriptionProviderId = 'elevenlabs' | 'local' | 'foundry';
@@ -422,6 +446,7 @@ export interface TranscriptDoc {
 - A missing `speaker_id` becomes `speaker_0`. Tokens with missing timestamps take the times of their neighbours.
 - Speakers are labelled `Speaker 1…N` in order of first appearance.
 - Timestamps are displayed as `HH:MM:SS`.
+- Several recordings of one session are segmented one by one, then joined (`domain/joinTranscripts.ts`, D92).
 
 ## 7. Phases
 
@@ -475,6 +500,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 45 | [Merge speakers with the same name](phases/45-merge-speakers.md) | 4, 9 | – | ☑ Done (2026-12-17, D72) |
 | 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
 | 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |
+| 48 | [One session from several recordings](phases/48-multi-file-session.md) | 34, 42, 44, 45 | – | ◐ Built (2026-12-28, D92); the maintainer's checks MS1–MS4 open |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

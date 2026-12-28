@@ -5,6 +5,7 @@ import App from './App.vue';
 import { useNavStore } from './stores/nav';
 import { useRecordingStore } from './stores/recording';
 import { useSettingsStore } from './stores/settings';
+import { probedRecording } from './testing/recording';
 
 describe('App shell', () => {
   let wrapper: ReturnType<typeof mount> | null = null;
@@ -87,9 +88,10 @@ describe('App shell', () => {
     expect(wrapper.get('main').text()).toContain("This browser can't open project folders.");
   });
 
-  it('shows the three steps with Output locked, and the version footer', () => {
+  it('shows the three steps with Output locked, and the step buttons beside Settings', async () => {
     useNavStore().enter('transcribe');
     wrapper = mount(App);
+    await flushPromises();
     const buttons = wrapper.findAll('nav[aria-label="Steps"] button');
     expect(buttons.map((b) => b.text())).toEqual(['Setup', 'Glossary', 'Output']);
     expect(buttons.map((b) => b.attributes('disabled') !== undefined)).toEqual([
@@ -99,7 +101,8 @@ describe('App shell', () => {
     ]);
     expect(buttons[0]?.attributes('aria-current')).toBe('step');
     expect(wrapper.find('h1').text()).toBe('Setup');
-    expect(wrapper.get('footer').text()).toBe('Settings');
+    expect(wrapper.findAll('footer button').map((b) => b.text())).toEqual(['Next', 'Settings']);
+    expect(wrapper.find('main [data-testid="step-footer"]').exists()).toBe(false);
   });
 
   it('moves focus to the new view heading on step change, not on first load', async () => {
@@ -110,7 +113,8 @@ describe('App shell', () => {
 
     const settings = useSettingsStore();
     settings.elevenLabsKey = 'test-key';
-    useRecordingStore().file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+    const file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+    useRecordingStore().setRecordings([probedRecording(file)], '');
     expect(useNavStore().goTo('glossary')).toBe(true);
     await flushPromises();
 
@@ -128,7 +132,7 @@ describe('App shell', () => {
     expect(useNavStore().mode).toBe('settings');
     expect(document.activeElement?.textContent).toBe('Settings');
     expect(wrapper.get('header [aria-current="page"]').text()).toBe('Settings');
-    // The top row names it, so the footer link is gone.
+    // The top row names it, so the footer's button is gone.
     expect(wrapper.find('footer').exists()).toBe(false);
 
     await buttonNamed('Back').trigger('click');

@@ -1,4 +1,5 @@
 // What goes into the Word file (DECISIONS.md D9), as plain data. Pure: docxRender.ts turns it into a .docx.
+import { sourceBaseName } from '../../domain/sessionSource';
 import {
   formatDateTime,
   formatTimestamp,
@@ -8,11 +9,11 @@ import {
   type TranscriptVersion,
 } from '../../domain/transcript';
 import { originalLanguageName } from '../../domain/translation';
-import { fileBaseName } from './fileName';
 
 export interface DocModel {
   title: string;
-  meta: { label: string; value: string }[];
+  /** A list has a line for each value. */
+  meta: { label: string; value: string | readonly string[] }[];
   paragraphs: { timestamp: string; speaker: string; text: string }[];
   properties: { title: string; description: string };
 }
@@ -48,7 +49,11 @@ export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocMod
   const translation = opts.version === 'en' ? doc.translations.en : undefined;
   if (opts.version === 'en' && !translation) throw new Error('translation incomplete');
 
-  const meta: DocModel['meta'] = [{ label: 'Source file', value: source.fileName }];
+  const meta: DocModel['meta'] = [
+    source.files?.length
+      ? { label: 'Source files', value: source.files.map((f) => f.fileName) }
+      : { label: 'Source file', value: source.fileName },
+  ];
 
   const duration = result.audioDurationSec ?? source.durationSec;
   if (duration !== null) meta.push({ label: 'Duration', value: formatTimestamp(duration) });
@@ -91,7 +96,7 @@ export function buildDocModel(doc: TranscriptDoc, opts: DocModelOptions): DocMod
     };
   });
 
-  const title = `Transcript – ${fileBaseName(source.fileName)}`;
+  const title = `Transcript – ${sourceBaseName(source)}`;
   return {
     title,
     meta,

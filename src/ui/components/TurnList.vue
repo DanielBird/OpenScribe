@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import type { Speaker, Turn } from '../../domain/transcript';
+import { fileIndexAt, withFileBreaks, type TranscriptRow } from '../../domain/sessionSource';
+import type { SourceFile, Speaker, Turn } from '../../domain/transcript';
 import { colorOfSpeaker } from '../speakerColor';
 import TurnItem, { type SpeakerChoice } from './TurnItem.vue';
 
 // The transcript, one item per speaker turn. A 3-hour recording has about 2000 turns: v-memo
 // re-renders only the turns whose label or text changed (e.g. one speaker's turns on rename).
+// `files`, for a session of several recordings (D92), puts a line with the file's name above the first turn of each. It is
+// a list item, but not a turn: it has no `data-turn-id`, and nothing plays, ticks or edits it.
+// `playableFiles` has the places of the recordings that can be played; a single one is 0.
 // `texts` (turn id → text) shows a translation instead of the original; speakers and times stay.
 // `activeId` is the turn being played; with `follow`, the list scrolls to it when it changes.
 // `editable` turns each text into a box (D19); `edit` passes on what was typed, for the store.
@@ -19,7 +23,8 @@ const props = withDefaults(
   defineProps<{
     turns: readonly Turn[];
     speakers: readonly Speaker[];
-    playable?: boolean;
+    files?: readonly SourceFile[];
+    playableFiles?: ReadonlySet<number>;
     texts?: Readonly<Record<string, string>>;
     /** The language of the text shown, e.g. 'de' or 'en', for screen readers and hyphenation. */
     lang?: string;
@@ -33,7 +38,8 @@ const props = withDefaults(
     revealId?: string | null;
   }>(),
   {
-    playable: false,
+    files: undefined,
+    playableFiles: undefined,
     texts: undefined,
     lang: undefined,
     activeId: null,
@@ -76,7 +82,34 @@ const allChoices = computed(() => [...speakerInfo.value.values()]);
 const choosingId = ref<string | null>(null);
 const choicesFor = (turn: Turn) => (turn.id === choosingId.value ? allChoices.value : undefined);
 
+const canPlay = (turn: Turn) =>
+  props.playableFiles?.has(fileIndexAt(props.files ?? [], turn.start)) ?? false;
+
 const textFor = (turn: Turn) => props.texts?.[turn.id] ?? turn.text;
+
+const rows = computed(() => withFileBreaks(props.turns, props.files));
+
+/** What a row shows. While nothing in it changes, the row isn't rendered again. */
+// @ts-expect-error -- vue-tsc doesn't look at v-memo on a <template>, the only place this is used, so it finds it unused.
+function memoOf({ turn, fileBreak }: TranscriptRow): unknown[] {
+  if (!turn) return [fileBreak.number, fileBreak.of, fileBreak.file.fileName, fileBreak.empty];
+  const { label, color } = infoFor(turn);
+  return [
+    turn,
+    label,
+    color,
+    textFor(turn),
+    canPlay(turn),
+    turn.id === props.activeId,
+    props.editable,
+    canReassign.value,
+    choicesFor(turn),
+    props.outdated?.has(turn.id) ?? false,
+    turn.id === marked.value,
+    props.selecting,
+    props.selectedIds?.has(turn.id) ?? false,
+  ];
+}
 
 const list = useTemplateRef<HTMLOListElement>('list');
 
@@ -136,43 +169,38 @@ watch(
 
 <template>
   <ol ref="list" class="turn-list" :lang="lang">
-    <TurnItem
-      v-for="turn in turns"
-      :key="turn.id"
-      v-memo="[
-        turn,
-        infoFor(turn).label,
-        infoFor(turn).color,
-        textFor(turn),
-        playable,
-        turn.id === activeId,
-        editable,
-        canReassign,
-        choicesFor(turn),
-        outdated?.has(turn.id) ?? false,
-        turn.id === marked,
-        selecting,
-        selectedIds?.has(turn.id) ?? false,
-      ]"
-      :turn="turn"
-      :label="infoFor(turn).label"
-      :color="infoFor(turn).color"
-      :text="textFor(turn)"
-      :playable="playable"
-      :active="turn.id === activeId"
-      :editable="editable"
-      :reassignable="canReassign"
-      :choices="choicesFor(turn)"
-      :outdated="outdated?.has(turn.id) ?? false"
-      :revealed="turn.id === marked"
-      :selecting="selecting"
-      :selected="selectedIds?.has(turn.id) ?? false"
-      @select="emit('select', $event)"
-      @edit="(turnId, text) => emit('edit', turnId, text)"
-      @choosing="choosingId = $event"
-      @reassign="(turnId, speakerId) => emit('reassign', turnId, speakerId)"
-      @mark="(turnId, on, range) => emit('mark', turnId, on, range)"
-    />
+    <!-- One flat loop: in a loop per file, the files would share one v-memo cache. The compiler does use v-memo here. -->
+    <!-- eslint-disable-next-line vue/no-useless-template-attributes -->
+    <template v-for="row in rows" :key="row.key" v-memo="memoOf(row)">
+      <li v-if="row.fileBreak" class="file-break" lang="en">
+        <h3 class="file-title">
+          File {{ row.fileBreak.number }} of {{ row.fileBreak.of }}
+          <span class="file-name">{{ row.fileBreak.file.fileName }}</span>
+        </h3>
+        <p v-if="row.fileBreak.empty" class="no-turns">No turns</p>
+      </li>
+      <TurnItem
+        v-else
+        :turn="row.turn"
+        :label="infoFor(row.turn).label"
+        :color="infoFor(row.turn).color"
+        :text="textFor(row.turn)"
+        :playable="canPlay(row.turn)"
+        :active="row.turn.id === activeId"
+        :editable="editable"
+        :reassignable="canReassign"
+        :choices="choicesFor(row.turn)"
+        :outdated="outdated?.has(row.turn.id) ?? false"
+        :revealed="row.turn.id === marked"
+        :selecting="selecting"
+        :selected="selectedIds?.has(row.turn.id) ?? false"
+        @select="emit('select', $event)"
+        @edit="(turnId, text) => emit('edit', turnId, text)"
+        @choosing="choosingId = $event"
+        @reassign="(turnId, speakerId) => emit('reassign', turnId, speakerId)"
+        @mark="(turnId, on, range) => emit('mark', turnId, on, range)"
+      />
+    </template>
   </ol>
 </template>
 
@@ -186,5 +214,31 @@ watch(
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.file-break {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.file-title {
+  min-width: 0;
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The dot is kept out of the accessible text, as in the details under the title. */
+.file-name::before {
+  content: '· ' / '';
+}
+
+.no-turns {
+  color: var(--color-text-muted);
 }
 </style>

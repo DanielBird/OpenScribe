@@ -36,7 +36,9 @@ export function renderDocx(model: DocModel): Promise<Blob> {
               new Paragraph({
                 children: [
                   new TextRun({ text: `${xmlSafe(row.label)}: `, bold: true }),
-                  new TextRun(xmlSafe(row.value)),
+                  ...[row.value]
+                    .flat()
+                    .map((line, n) => new TextRun({ text: xmlSafe(line), break: n > 0 ? 1 : 0 })),
                 ],
                 ...(i === lastMeta && {
                   border: {

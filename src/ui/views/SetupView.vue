@@ -4,8 +4,8 @@ import { useNavStore } from '../../stores/nav';
 import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore } from '../../stores/speechPack';
-import FileDrop from '../components/FileDrop.vue';
 import LastTranscriptBanner from '../components/LastTranscriptBanner.vue';
+import SetupRecordings from '../components/SetupRecordings.vue';
 import StepFooter from '../components/StepFooter.vue';
 
 const settings = useSettingsStore();
@@ -33,8 +33,8 @@ if (__DESKTOP__) onMounted(() => void useSpeechPackStore().refresh());
  */
 const resource = computed(() => (__DESKTOP__ ? '' : settings.foundryResource));
 /**
- * Where a recording can be transcribed. Foundry is listed before it is set up, with the way to Settings (Phase 42,
- * decision 4), and stays chosen without its key. This computer is listed in the desktop app, once its speech models are
+ * Where a recording can be transcribed. Foundry is listed before it is set up, greyed out with a tooltip that names
+ * Settings (Phase 42, decision 4), and stays chosen without its key. This computer is listed in the desktop app, once its speech models are
  * ready. `describedBy` is what a screen reader adds to the choice.
  */
 const engines = computed(() => {
@@ -88,7 +88,7 @@ const optionsSummary = computed(() => {
   const language =
     languages.value.find((lang) => lang.code === settings.languageHint)?.label ?? 'Auto-detect';
   const parts = [`Language: ${language}`];
-  if (supports.value.numSpeakers) parts.push(`Speakers: ${speakersValue.value ?? 'Auto'}`);
+  if (recording.takesNumSpeakers) parts.push(`Speakers: ${speakersValue.value ?? 'Auto'}`);
   if (supports.value.zeroRetention && settings.zeroRetention) parts.push('Zero retention');
   return parts.join(' · ');
 });
@@ -103,14 +103,7 @@ const optionsSummary = computed(() => {
       <section class="band" aria-labelledby="setup-recording">
         <h2 id="setup-recording">Recording</h2>
         <div class="band-content recording">
-          <FileDrop
-            :file="recording.file"
-            :duration-sec="recording.fileDurationSec"
-            :probing="recording.fileProbing"
-            :check="recording.fileCheck"
-            @select="recording.setFile"
-            @remove="recording.clearFile"
-          />
+          <SetupRecordings />
           <LastTranscriptBanner />
         </div>
       </section>
@@ -119,7 +112,22 @@ const optionsSummary = computed(() => {
         <h2 id="setup-engine">Transcribe with</h2>
         <div class="band-content engine-content">
           <fieldset class="engine" aria-labelledby="setup-engine">
-            <span v-for="engine in engines" :key="engine.id" class="engine-option">
+            <!-- A disabled radio takes no focus, so its option does: the tooltip opens from the keyboard too. -->
+            <span
+              v-for="engine in engines"
+              :key="engine.id"
+              class="engine-option"
+              v-bind="
+                engine.ready
+                  ? {}
+                  : {
+                      tabindex: 0,
+                      role: 'group',
+                      'aria-label': engine.label,
+                      'aria-describedby': ids.engineNote,
+                    }
+              "
+            >
               <label class="choice" :class="{ disabled: !engine.ready }">
                 <input
                   type="radio"
@@ -132,15 +140,9 @@ const optionsSummary = computed(() => {
                 />
                 {{ engine.label }}
               </label>
-              <button
-                v-if="!engine.ready"
-                :id="ids.engineNote"
-                type="button"
-                class="link-button note"
-                @click="nav.openSettings()"
-              >
+              <span v-if="!engine.ready" :id="ids.engineNote" role="tooltip" class="tip">
                 Set up in Settings
-              </button>
+              </span>
             </span>
           </fieldset>
           <!-- Hidden rather than gone while another engine is chosen: it still describes Foundry's radio. -->
@@ -191,7 +193,8 @@ const optionsSummary = computed(() => {
             </select>
           </div>
 
-          <div v-if="supports.numSpeakers" class="field">
+          <!-- Hidden rather than gone with several recordings: an entry that isn't a number is only in the field. -->
+          <div v-if="supports.numSpeakers" v-show="recording.takesNumSpeakers" class="field">
             <label :for="ids.speakers" class="label">Number of speakers</label>
             <input
               :id="ids.speakers"
@@ -293,7 +296,7 @@ const optionsSummary = computed(() => {
   color: var(--color-text);
 }
 
-/* Where to transcribe: the choices on one line, with the way to Settings beside one that isn't set up. */
+/* Where to transcribe: the choices on one line. One that isn't set up is grey, and its tooltip says what to do. */
 .engine-content {
   gap: var(--space-2);
 }
@@ -315,19 +318,31 @@ const optionsSummary = computed(() => {
 }
 
 .engine-option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  position: relative;
 }
 
 .choice.disabled {
-  color: var(--color-text-muted);
+  color: var(--color-disabled);
   cursor: default;
 }
 
-.note {
+/* Touches the option, so the pointer can move onto it without closing it. */
+.tip {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-text);
+  color: var(--color-bg);
   font-size: var(--font-size-sm);
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.engine-option:is(:hover, :focus-visible) .tip {
+  visibility: visible;
 }
 
 .resource {

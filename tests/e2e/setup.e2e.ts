@@ -54,7 +54,7 @@ test('Next stays disabled with the reasons listed, and again after Remove', asyn
   await expect(page.getByText('tone-5s.wav')).toHaveCount(0);
   await expect(nextButton(page)).toBeDisabled();
   await expect(page.getByText('Choose a recording.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Choose file…' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Choose files…' })).toBeFocused();
 });
 
 test('language and zero retention survive a reload; the speaker count does not', async ({
@@ -104,9 +104,9 @@ test('every control is labelled and the form works from the keyboard', async ({ 
   for (let i = 0; i < 4; i++) await expect(shown.nth(i)).toHaveAccessibleName(/\S/);
   await expect(page.getByRole('switch', { name: /Zero retention/ })).toBeVisible();
 
-  // Tab from the top of the view reaches "Choose file…", and Enter opens the file chooser.
+  // Tab from the top of the view reaches "Choose files…", and Enter opens the file chooser.
   await page.getByRole('heading', { level: 1, name: 'Setup' }).focus();
-  const choose = page.getByRole('button', { name: 'Choose file…' });
+  const choose = page.getByRole('button', { name: 'Choose files…' });
   for (let i = 0; i < 20 && !(await choose.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press('Tab');
   }

@@ -52,6 +52,8 @@
   --radius-pill: 999px;
   /* The Transcribe steps' centred column (D24, D31). The other pages use the window's width. */
   --content-width: 80rem;
+  /* Analyse's sidebar, and the footer's Settings button under it. */
+  --sidebar-width: 17rem;
   /* Where the top row (AppHeader) ends, on one line, below the page's padding. It is pinned there on Output. */
   --top-row-bottom: calc(var(--space-5) + 2.375rem);
   /* Between the window's edges and the page; wider above ProjectView's breakpoint (D31). */

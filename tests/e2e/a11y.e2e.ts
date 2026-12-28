@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, TestInfo } from '@playwright/test';
 import type { TranscriptDoc } from '../../src/domain/transcript';
@@ -6,7 +7,9 @@ import {
   expect,
   fixture,
   goToGlossary,
+  goToGlossaryWithFiles,
   isSummaryCall,
+  matchDialog,
   mockAnthropic,
   mockAgent,
   mockElevenLabs,
@@ -18,6 +21,7 @@ import {
   projectAnswer,
   reloadApp,
   run,
+  skipMatching,
   test,
   TONE_12S_WAV,
   TONE_WAV,
@@ -136,6 +140,21 @@ test('Setup, empty and filled in, with Options open', async ({ page }, testInfo)
   await expectAccessible(page, testInfo, 'Setup, options open');
 });
 
+test('The order window, and Setup with several recordings', async ({ page }, testInfo) => {
+  await openApp(page);
+  const buffer = Buffer.from('');
+  const empty = { name: 'part3.wav', mimeType: 'audio/wav', buffer };
+  await page.locator('input[type="file"]').setInputFiles([TONE_WAV, TONE_12S_WAV]);
+  const orderWindow = page.getByRole('dialog', { name: 'Order the recordings' });
+  await orderWindow.locator('input[type="file"]').setInputFiles([empty]);
+  await expect(orderWindow.locator('.row')).toHaveCount(3);
+  await expect(orderWindow.locator('.error')).toBeVisible();
+  await expectAccessible(page, testInfo, 'Order window');
+  await orderWindow.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Edit order…' })).toBeFocused();
+  await expectAccessible(page, testInfo, 'Setup, several recordings, one with an error');
+});
+
 test('Setup with Microsoft Foundry: not set up, set up, and a file it can’t take', async ({
   page,
 }, testInfo) => {
@@ -240,6 +259,31 @@ test('Output with a playing transcript and a translation, and its dialogs', asyn
 });
 
 // Delete turns (D77): nothing ticked, every turn ticked, then the confirmation.
+test('Output with several recordings: a failed file, and the transcript', async ({
+  page,
+  consoleErrors,
+}, testInfo) => {
+  const replies = ['two-speakers-short', 'error-429', 'silence'];
+  await mockElevenLabs(page, (n) =>
+    n === 1 ? Promise.resolve({ status: 429, body: fixture(replies[n]!) }) : ok(0, replies[n]),
+  );
+  await openApp(page);
+  const part = (name: string) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: readFileSync(TONE_WAV),
+  });
+  await goToGlossaryWithFiles(page, [part('part1.wav'), part('part2.wav')]);
+  await run(page);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expectAccessible(page, testInfo, 'Output, a failed file of several');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.file-break')).toHaveCount(2);
+  await expect(page.locator('.no-turns')).toBeVisible();
+  await expectAccessible(page, testInfo, 'Output, several recordings, one without turns');
+  consoleErrors.splice(0, consoleErrors.length, ...consoleErrors.filter((e) => !/429/.test(e)));
+});
+
 test('Output, selecting turns to delete, and the confirmation', async ({ page }, testInfo) => {
   await transcribe(page);
   await page.getByRole('button', { name: 'Play from 00:00:03' }).click();
@@ -287,6 +331,35 @@ test('attaching a different recording after a reload asks first', async ({ page 
   await page.getByTestId('audio-bar').locator('input[type="file"]').setInputFiles(TONE_WAV);
   await expect(page.getByRole('dialog', { name: 'Use this recording?' })).toBeVisible();
   await expectAccessible(page, testInfo, 'Mismatch confirmation');
+});
+
+test('Output with several recordings, one attached and one not part of it', async ({
+  page,
+}, testInfo) => {
+  await mockElevenLabs(page, () => ok(0, 'tone-12s'));
+  await openApp(page);
+  const wav = (name: string, path: string) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: readFileSync(path),
+  });
+  const part1 = wav('part1.wav', TONE_12S_WAV);
+  await goToGlossaryWithFiles(page, [part1, wav('part2.wav', TONE_WAV)]);
+  await page.getByRole('button', { name: 'Run' }).click();
+  await matchDialog(page).getByLabel('Who is Speaker 3?').selectOption({ label: 'Speaker 1' });
+  await expectAccessible(page, testInfo, 'Who is who');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expectAccessible(page, testInfo, 'Who is who, on a narrow window');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await skipMatching(page);
+  await expect(page.locator('li.turn')).toHaveCount(8);
+  await reloadApp(page);
+  await page.getByRole('button', { name: 'Open' }).click();
+  const bar = page.getByTestId('audio-bar');
+  await bar.locator('input[type="file"]').setInputFiles([part1, wav('notes.wav', TONE_WAV)]);
+  await expect(bar.getByRole('alert')).toBeVisible();
+  await expect(bar.getByLabel('Recording', { exact: true })).toHaveValue('0');
+  await expectAccessible(page, testInfo, 'Output, one of two recordings attached');
 });
 
 test('Project: the chat settings', async ({ page }, testInfo) => {

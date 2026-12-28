@@ -18,6 +18,7 @@ import {
   type SessionFileKind,
   type SessionTranscriptFile,
 } from '../domain/sessionFiles';
+import { sourceBaseName } from '../domain/sessionSource';
 import { SUMMARY_SCHEMA_VERSION, type SessionSummaryFile } from '../domain/summary';
 import type { TranscriptDoc } from '../domain/transcript';
 import { z } from '../lib/zod';
@@ -249,7 +250,7 @@ export async function writeTranscriptFile(
   opts: { name?: string; expected: ExpectedFile },
 ): Promise<{ name: string; stat: FileStat; savedAt: string }> {
   const name =
-    opts.name ?? sessionFileName(sessionBaseName(doc.source.fileName, doc.id), 'transcript');
+    opts.name ?? sessionFileName(sessionBaseName(sourceBaseName(doc.source), doc.id), 'transcript');
   const path = sessionPath(name);
   await checkExpected(folder, path, opts.expected);
   const file: SessionTranscriptFile = {

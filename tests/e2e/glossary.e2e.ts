@@ -234,22 +234,42 @@ test('the step buttons sit at the bottom of the window, and stay there on long p
     return 720 - (box!.y + box!.height);
   };
 
-  // Setup and an empty glossary are short: the bar sits at the bottom, above only the footer's Settings link.
-  const expectAboveFooter = async () => {
-    const gap = await bottomGap();
-    expect(gap).toBeGreaterThan(0);
-    expect(gap).toBeLessThan(100);
+  // Setup and an empty glossary are short: the buttons sit at the bottom, on Settings' row.
+  const expectAtBottom = async () => {
+    expect(Math.abs((await bottomGap()) - 24)).toBeLessThan(2);
+    const steps = (await page.getByTestId('step-footer').boundingBox())!;
+    const settings = (await page
+      .getByRole('contentinfo')
+      .getByRole('button', { name: 'Settings', exact: true })
+      .boundingBox())!;
+    expect(settings.x + settings.width).toBeLessThan(steps.x);
+    expect(Math.abs(settings.y + settings.height / 2 - steps.y - steps.height / 2)).toBeLessThan(2);
   };
   await openApp(page);
   await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport();
-  await expectAboveFooter();
+  await expectAtBottom();
   await goToGlossary(page);
-  await expectAboveFooter();
+  await expectAtBottom();
 
-  // A long glossary: Run stays pinned to the bottom edge at the top of the page. (120 terms: pages are 80rem wide
+  // Back is in the page's column: beside Run while Settings covers the column's left edge, else at that edge.
+  const boxOf = async (name: string) =>
+    (await page.getByTestId('step-footer').getByRole('button', { name }).boundingBox())!;
+  const back = await boxOf('Back');
+  expect((await boxOf('Run')).x - back.x - back.width).toBeLessThan(20);
+  for (const width of [1920, 2400]) {
+    await page.setViewportSize({ width, height: 720 });
+    const column = (await page.locator('main').boundingBox())!;
+    const steps = (await page.getByTestId('step-footer').boundingBox())!;
+    expect(Math.abs(steps.x - column.x)).toBeLessThan(2);
+    expect(Math.abs(steps.width - column.width)).toBeLessThan(2);
+    expect((await boxOf('Back')).x).toBeLessThan(column.x + 1);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // A long glossary: Run stays pinned to the bottom at the top of the page. (120 terms: pages are 80rem wide
   // since DECISIONS D24, and 60 short ones no longer fill the window.)
   await addTerms(page, Array.from({ length: 120 }, (_, i) => `term ${i}`).join('\n'));
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page.getByRole('button', { name: 'Run' })).toBeInViewport();
-  expect(Math.abs(await bottomGap())).toBeLessThan(2);
+  await expectAtBottom();
 });

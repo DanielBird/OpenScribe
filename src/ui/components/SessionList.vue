@@ -187,7 +187,7 @@ watch(
       <p v-if="pipeline.stopped" class="error" role="alert">{{ pipeline.stopped.userMessage }}</p>
       <ErrorDetails v-if="pipeline.stopped" :error="pipeline.stopped" />
       <OpenSettingsButton :error="pipeline.stopped" />
-      <button type="button" class="button" @click="confirming = true">
+      <button type="button" class="button summarise-all" @click="confirming = true">
         Summarise all ({{ pending.length }})
       </button>
     </div>
@@ -253,6 +253,7 @@ watch(
 }
 
 .name {
+  font-size: var(--font-size-sm); /* as ProjectView's tabs */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -280,15 +281,49 @@ watch(
   color: var(--color-text-muted);
 }
 
-/* At the pane's bottom, the button as wide as the pane. Wide, it stays in view while a long list scrolls under it. */
+/*
+ * At the pane's bottom, across ProjectView's padding to its edges, with a line between it and the list. Wide, it stays
+ * in view while a long list scrolls under it.
+ */
 .foot {
   display: grid;
   gap: var(--space-2);
-  margin-top: auto;
+  margin: auto calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--color-surface);
 }
 
 .foot .button {
   justify-content: center;
+}
+
+/* Fills the foot, in the pane's own colour, with the text of ProjectView's inactive tab, starting where
+   the footer's Settings does. */
+.foot .summarise-all {
+  margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  justify-content: flex-start;
+  padding: var(--space-3);
+  border-inline-width: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  --color-button: var(--color-surface);
+}
+
+/* Pointed at, it takes every button's hover colour. */
+.foot .summarise-all:not(:hover) {
+  color: var(--color-text-muted);
+}
+
+.foot .summarise-all:first-child {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* Inside the button, so the scrolling pane doesn't clip the ring. */
+.foot .summarise-all:focus-visible {
+  outline-offset: -2px;
 }
 
 .foot .error,
@@ -299,9 +334,8 @@ watch(
 @media not (max-width: 48rem) {
   .foot {
     position: sticky;
-    bottom: 0;
-    padding-top: var(--space-2);
-    background: var(--color-surface);
+    /* Sticky stops at the scroll area's padding; this takes it to the edge. */
+    bottom: calc(-1 * var(--space-2));
   }
 }
 

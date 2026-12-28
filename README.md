@@ -25,6 +25,7 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 - Transcription with ElevenLabs `scribe_v2`: speakers, word timestamps, language auto or one of the 36 ElevenLabs
   transcribes most accurately, optional number of speakers, zero retention. Recordings up to 3 GB and 10 hours. Or with
   Microsoft Foundry (below).
+- One transcript from up to 20 recordings of one session, put in order on Setup (D92).
 - A glossary of project terms, sent with the recording as key terms.
 - The transcript by speaker turn: rename speakers, merge one person reported as several, give a turn to another
   speaker, edit the text, click a turn to play the recording from there.

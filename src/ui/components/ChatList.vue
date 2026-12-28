@@ -136,6 +136,7 @@ function newChat(): void {
   background: transparent;
   color: var(--color-accent);
   font: inherit;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   text-align: start;
   cursor: pointer;
@@ -190,6 +191,7 @@ function newChat(): void {
 }
 
 .title {
+  font-size: var(--font-size-sm); /* as SessionList's names */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

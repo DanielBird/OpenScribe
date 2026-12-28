@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYBACK_MESSAGES, usePlaybackStore } from '../../stores/playback';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
-import { makeDoc, TEST_SOURCE } from '../../testing/transcriptDoc';
+import { makeDoc, makeJoinedDoc, TEST_SOURCE } from '../../testing/transcriptDoc';
 import AudioBar from './AudioBar.vue';
 import FileDrop from './FileDrop.vue';
 
@@ -44,14 +44,14 @@ describe('AudioBar', () => {
   };
   const button = (name: string) => wrapper!.findAll('button').find((b) => b.text() === name);
   const pick = async (file: File, index = 0) => {
-    wrapper!.findAllComponents(FileDrop)[index]!.vm.$emit('select', file);
+    wrapper!.findAllComponents(FileDrop)[index]!.vm.$emit('select', [file]);
     await flushPromises();
   };
   const dialog = () => wrapper!.get('dialog');
 
   /** The bar with the run's recording attached. */
   async function withAudio() {
-    usePlaybackStore().attachFromRunFile(SOURCE_FILE());
+    usePlaybackStore().attachFromRun([SOURCE_FILE()]);
     mountBar();
     await flushPromises();
     return wrapper!.get<HTMLAudioElement>('audio');
@@ -144,8 +144,9 @@ describe('AudioBar', () => {
     });
 
     it('explains a format the browser cannot play, and offers another file', async () => {
-      await withAudio();
-      usePlaybackStore().playbackError = PLAYBACK_MESSAGES.unplayable;
+      const audio = await withAudio();
+      Object.defineProperty(audio.element, 'error', { value: { code: 4 } });
+      audio.element.dispatchEvent(new Event('error'));
       await flushPromises();
       expect(wrapper!.get('[role="alert"]').text()).toBe(PLAYBACK_MESSAGES.unplayable);
       expect(button('Choose another file…')).toBeDefined();
@@ -174,6 +175,102 @@ describe('AudioBar', () => {
       audio.currentTime = 9;
       audio.dispatchEvent(new Event('timeupdate'));
       expect(usePlaybackStore().currentTime).toBe(0);
+    });
+  });
+
+  describe('with several recordings (D92)', () => {
+    const joined = makeJoinedDoc();
+    const [part1, part2] = joined.source.files!;
+    const fileOf = ({ fileName, fileSize, lastModified } = part1!) =>
+      new File([new Uint8Array(fileSize)], fileName, { type: 'audio/mpeg', lastModified });
+    const STRANGER = new File(['x'], 'notes.mp3');
+
+    beforeEach(async () => {
+      await useTranscriptStore().setDoc(joined);
+      mountBar();
+    });
+
+    const choose = async (...files: File[]) => {
+      wrapper!.getComponent(FileDrop).vm.$emit('select', files);
+      await flushPromises();
+    };
+    const menu = () => wrapper!.get<HTMLSelectElement>('select');
+    const options = () =>
+      menu()
+        .findAll('option')
+        .map((o) => [o.text(), o.attributes('disabled') === undefined]);
+    const alert = () => wrapper!.find('[role="alert"]');
+
+    it('attaches them one by one, in any order, and says how many', async () => {
+      expect(wrapper!.get('.prompt').text()).toBe('Attach the recordings to listen along.');
+      expect(wrapper!.getComponent(FileDrop).props('multiple')).toBe(true);
+      const chooseButton = button('Choose files…')!.element;
+      chooseButton.focus();
+
+      await choose(fileOf(part2));
+      expect(wrapper!.get('.prompt').text()).toBe('1 of 2 attached.');
+      expect(wrapper!.get('[role="status"]').text()).toBe('1 of 2 attached');
+      expect(document.activeElement).toBe(chooseButton);
+      expect(options()).toEqual([
+        ['1 · part1.mp3 (not attached)', false],
+        ['2 · part2.mp3', true],
+      ]);
+      expect(menu().element.value).toBe('1');
+
+      await choose(fileOf(part1));
+      expect(wrapper!.find('.prompt').exists()).toBe(false);
+      expect(wrapper!.get('[role="status"]').text()).toBe('2 of 2 attached');
+      expect(document.activeElement).toBe(wrapper!.get('audio').element);
+      expect(menu().element.value).toBe('0');
+      expect(alert().exists()).toBe(false);
+    });
+
+    it('names the files that are not part of it, until the next choice', async () => {
+      await choose(STRANGER, fileOf(part1));
+      expect(alert().text()).toBe("notes.mp3 isn't part of this transcript.");
+      expect(wrapper!.get('.prompt').text()).toBe('1 of 2 attached.');
+      await choose(STRANGER, new File(['x'], 'other.mp3'));
+      expect(alert().text()).toBe("notes.mp3 and other.mp3 aren't part of this transcript.");
+      await choose(fileOf(part1));
+      expect(alert().text()).toBe('Already attached.');
+      await choose(fileOf(part2));
+      expect(alert().exists()).toBe(false);
+    });
+
+    it('forgets what it said when another transcript comes', async () => {
+      await choose(STRANGER);
+      await useTranscriptStore().setDoc({ ...joined, id: 'another-doc' });
+      await flushPromises();
+      expect(alert().exists()).toBe(false);
+    });
+
+    it("shows the session's time, and goes to the file chosen in the menu", async () => {
+      await choose(fileOf(part1), fileOf(part2));
+      expect(wrapper!.get('.session-time').text()).toBe('Session time: 00:00:00 of 00:00:33');
+      await menu().setValue('1');
+      expect(usePlaybackStore().fileIndex).toBe(1);
+      expect(wrapper!.get('.session-time').text()).toBe('Session time: 00:00:16 of 00:00:33');
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    });
+
+    it('offers to replace a file that cannot be played, after asking', async () => {
+      await choose(fileOf(part1), fileOf(part2));
+      await menu().setValue('1');
+      const audio = wrapper!.get('audio').element;
+      Object.defineProperty(audio, 'error', { value: { code: 4 } });
+      audio.dispatchEvent(new Event('error'));
+      await flushPromises();
+      expect(alert().text()).toBe(PLAYBACK_MESSAGES.unplayable);
+      await choose(new File(['x'], 'part2.wav'));
+      expect(dialog().get('p').text()).toContain('("part2.mp3")');
+      await dialog()
+        .findAll('button')
+        .find((b) => b.text() === 'Use it')!
+        .trigger('click');
+      await flushPromises();
+      expect(alert().exists()).toBe(false);
+      expect([...usePlaybackStore().playableFiles]).toEqual([0, 1]);
+      expect(wrapper!.get('.hint').text()).toBe("Not the transcript's recording.");
     });
   });
 

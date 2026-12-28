@@ -1,5 +1,8 @@
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue';
 
+/** Whether a modal dialog is open, so that what is behind it leaves keys and dropped files alone. */
+export const isDialogOpen = () => document.querySelector('dialog[open]') !== null;
+
 /**
  * Drives a native modal `<dialog>` from an `open` value, for ConfirmDialog and BriefDialog.
  * Opening remembers the focused element and moves focus with `focusOnOpen`; closing returns focus to
@@ -37,8 +40,10 @@ export function useModalDialog(
 
   onBeforeUnmount(hide);
 
-  // Escape fires `cancel`; the owner decides whether the dialog closes.
+  // Escape fires `cancel`; the owner decides whether the dialog closes. Cancelling the browser's file picker fires one too,
+  // on the file input, and it bubbles: that one isn't the dialog's.
   function onCancelEvent(event: Event): void {
+    if (event.target !== dialog.value) return;
     event.preventDefault();
     options.onCancel();
   }

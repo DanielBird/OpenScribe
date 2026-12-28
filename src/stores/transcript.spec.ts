@@ -8,6 +8,7 @@ import { turnSourceHashes } from '../domain/translation';
 import * as idb from '../storage/idb';
 import {
   makeDoc,
+  makeJoinedDoc,
   TEST_TRANSLATION_TEXTS,
   withEditedTurn,
   withSourceHashes,
@@ -308,6 +309,59 @@ describe('transcript store', () => {
         await act();
         expect(store.mergeUndo).toBeNull();
       }
+    });
+  });
+
+  describe('matchSpeakers (D92)', () => {
+    const joined = makeJoinedDoc();
+    const [s1, s2, s3, s4] = joined.speakers.map((s) => s.id);
+
+    async function withParts() {
+      const store = useTranscriptStore();
+      await store.setDoc(joined);
+      return store;
+    }
+
+    it('merges them all in one edit, and is undone exactly', async () => {
+      const store = await withParts();
+      store.renameSpeaker(s3!, 'Anna');
+      const before = store.doc;
+      expect(
+        store.matchSpeakers(
+          new Map([
+            [s3!, s1!],
+            [s4!, s2!],
+          ]),
+        ),
+      ).toBe(true);
+      expect(store.doc!.speakers.map((s) => s.label)).toEqual(['Anna', 'Speaker 2']);
+      store.undoMergeSpeakers();
+      expect(store.doc).toEqual(before);
+      expect(store.mergeUndo).toBeNull();
+    });
+
+    it('changes nothing without a match', async () => {
+      const store = await withParts();
+      expect(store.matchSpeakers(new Map())).toBe(false);
+      expect(store.doc).toBe(joined);
+      expect(store.mergeUndo).toBeNull();
+    });
+
+    it('shares one undo with a merge by name, which goes with a deletion', async () => {
+      const store = await withParts();
+      store.renameSpeaker(s2!, 'Anna');
+      store.renameSpeaker(s4!, 'Anna');
+      store.matchSpeakers(new Map([[s3!, s1!]]));
+      expect(store.mergeUndo?.by).toBe('match');
+      store.mergeSpeakers(s2!);
+      expect(store.mergeUndo?.by).toBe('name');
+      store.undoMergeSpeakers();
+      expect(store.doc!.speakers.map((s) => s.id)).toEqual([s1, s2, s4]); // still matched
+
+      store.matchSpeakers(new Map([[s4!, s2!]]));
+      expect(store.mergeUndo?.by).toBe('match');
+      await store.deleteTurns(new Set(['t1']));
+      expect(store.mergeUndo).toBeNull();
     });
   });
 

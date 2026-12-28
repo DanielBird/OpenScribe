@@ -9,6 +9,7 @@ import { useStaleNoticeStore } from './staleNotice';
 import { useTranscriptStore } from './transcript';
 
 // "Clear saved data" on Settings: the glossary, the preferences, the last transcript, the last local run's timings,
+// the files of an unfinished session that are transcribed,
 // the remembered project folder and its text cache, and the dismissed out-of-date notices. API keys are separate
 // ("Forget all keys" in the settings store), and the project folder's own files are never touched.
 export const useSavedDataStore = defineStore('savedData', () => {
@@ -20,6 +21,7 @@ export const useSavedDataStore = defineStore('savedData', () => {
     useStaleNoticeStore().forget();
     const cleared = Promise.all([useTranscriptStore().clear(), useProjectStore().forget()]);
     useJobStore().dismiss();
+    useJobStore().forgetFinished();
     useJobStore().clearLastLocalRun();
     const nav = useNavStore();
     // Without changing the mode, so clearing on Home stays on Home.

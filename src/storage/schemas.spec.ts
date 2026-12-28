@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { FUTURE_FIELD } from '../testing/projectSeed';
 import {
   makeDoc,
+  makeJoinedDoc,
   withFutureFields,
   withSourceHashes,
   withTranslation,
@@ -11,6 +13,13 @@ describe('TranscriptDocSchema', () => {
   it('keeps fields a newer build added, at every level (D38)', () => {
     const doc = withFutureFields(withTranslation(makeDoc()));
     expect(TranscriptDocSchema.parse(structuredClone(doc))).toEqual(doc);
+  });
+
+  it('reads the files of a session, and keeps what a newer build added to them (D92)', () => {
+    const doc = withFutureFields(makeJoinedDoc());
+    expect(doc.source.files?.[1]).toMatchObject(FUTURE_FIELD);
+    expect(TranscriptDocSchema.parse(structuredClone(doc))).toEqual(doc);
+    expect(TranscriptDocSchema.parse(makeDoc()).source).not.toHaveProperty('files');
   });
 
   it('reads a translation with or without the hashes of what it was made from (D39)', () => {

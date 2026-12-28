@@ -1,6 +1,6 @@
 //! What a failure's detail may say (D41's Technical details): never where the user's files are.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// `text` with `path` (and its parent folders) replaced by `name`, so a detail never shows where files are.
 pub fn without_path(text: &str, path: &Path, name: &str) -> String {
@@ -18,6 +18,14 @@ pub fn without_path(text: &str, path: &Path, name: &str) -> String {
   out
 }
 
+/// `text` as `without_path`, with each of `paths` replaced. The longest go first: one can be the start of another, whose
+/// rest would then stay.
+pub fn without_paths(text: &str, paths: &[PathBuf], name: &str) -> String {
+  let mut longest_first: Vec<&PathBuf> = paths.iter().collect();
+  longest_first.sort_by_key(|path| std::cmp::Reverse(path.as_os_str().len()));
+  longest_first.into_iter().fold(text.to_owned(), |text, path| without_path(&text, path, name))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -28,6 +36,16 @@ mod tests {
     let text = r"MFCreateSourceReaderFromURL(D:\Interviews\P01 Anna.m4a) failed; also D:/Interviews/P01 Anna.m4a";
     let cleaned = without_path(text, path, "<recording>");
     assert_eq!(cleaned, "MFCreateSourceReaderFromURL(<recording>) failed; also <recording>");
+  }
+
+  #[test]
+  fn details_lose_every_path_also_when_one_starts_another() {
+    let text = r"opening C:\a.wav.mp3 failed, then C:\a.wav and C:/a.wav.mp3";
+    let (short, long) = (PathBuf::from(r"C:\a.wav"), PathBuf::from(r"C:\a.wav.mp3"));
+    for paths in [[short.clone(), long.clone()], [long, short]] {
+      let cleaned = without_paths(text, &paths, "<recording>");
+      assert_eq!(cleaned, "opening <recording> failed, then <recording> and <recording>");
+    }
   }
 
   #[test]

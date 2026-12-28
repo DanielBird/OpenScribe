@@ -24,7 +24,9 @@ test('loads the shell from file:// without any network requests', async ({ page 
   await expect(page.getByRole('button', { name: 'Output' })).toBeDisabled();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Setup' })).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toHaveText('Settings');
+  await expect(
+    page.getByRole('contentinfo').getByRole('button', { name: 'Settings', exact: true }),
+  ).toBeVisible();
 
   // The version is on Settings, in About.
   await openSettings(page);

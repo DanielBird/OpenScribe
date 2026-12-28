@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptDoc } from '../../domain/transcript';
-import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { makeDoc, makeJoinedDoc, withTranslation } from '../../testing/transcriptDoc';
 import { buildDocModel, type DocModelOptions } from './docxModel';
 
 const OPTS: DocModelOptions = {
@@ -275,6 +275,21 @@ describe('buildDocModel', () => {
     expect(metaOf(withDurations(3725.9, 10)).Duration).toBe('01:02:05');
     expect(metaOf(withDurations(null, 61)).Duration).toBe('00:01:01');
     expect(metaOf(withDurations(null, null))).not.toHaveProperty('Duration');
+  });
+
+  it('lists the files of a session made from several, and keeps its name whole (D92)', () => {
+    const doc = makeJoinedDoc('Interview 12.3');
+    const model = buildDocModel(doc, OPTS);
+    expect(model.title).toBe('Transcript – Interview 12.3');
+    expect(model.meta[0]).toEqual({ label: 'Source files', value: ['part1.mp3', 'part2.mp3'] });
+    expect(metaOf(doc)).not.toHaveProperty('Source file');
+    expect(model.paragraphs).toHaveLength(doc.turns.length); // nothing marks the break
+  });
+
+  it('takes an empty list of files as one recording', () => {
+    const doc = makeDoc();
+    const model = buildDocModel({ ...doc, source: { ...doc.source, files: [] } }, OPTS);
+    expect(model).toEqual(buildDocModel(doc, OPTS));
   });
 
   it('counts glossary terms', () => {

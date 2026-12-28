@@ -34,27 +34,21 @@ export interface SessionTranscriptFile {
   doc: TranscriptDoc;
 }
 
-/** The longest the recording's part of a base name can be, in characters. */
+/** The longest the session's name can be in a base name, in characters. */
 export const BASE_NAME_MAX = 60;
 
 const COMBINING_MARKS = /\p{M}/gu;
 /** Anything that isn't a letter, a digit, `-` or `_`. */
 const NOT_ALLOWED = /[^\p{L}\p{N}_-]+/gu;
 
-/** The name without its extension: the text from the last dot, if something comes before it. */
-function withoutExtension(name: string): string {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(0, dot) : name;
-}
-
 /**
- * The base of a session's file names: the recording's name made safe for a file name, then `--` and the first 8
- * characters of the session id. Accents are removed; letters (in any script), digits, `-` and `_` are kept; every
+ * The base of a session's file names: its name (`sourceBaseName()`) made safe for a file name, then `--` and the first
+ * 8 characters of the session id. Accents are removed; letters (in any script), digits, `-` and `_` are kept; every
  * other run of characters becomes one `-`. At most 60 characters before the id, and `session` if nothing is left.
  * The result has no dots, so `classifySessionFile` can find the kind after it.
  */
-export function sessionBaseName(recordingName: string, sessionId: string): string {
-  const slug = withoutExtension(recordingName)
+export function sessionBaseName(name: string, sessionId: string): string {
+  const slug = name
     .normalize('NFKD')
     .replace(COMBINING_MARKS, '')
     .replace(/ß/g, 'ss')

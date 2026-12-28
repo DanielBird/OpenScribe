@@ -197,7 +197,9 @@ mod tests {
   fn a_worker_that_wont_start_leaves_no_copy() {
     let scratch = Scratch::new();
     let recordings = Recordings::default();
-    let token = recordings.add(std::env::current_exe().unwrap());
+    let chosen = recording::Chosen::new(std::env::current_exe().unwrap());
+    let token = chosen.token.clone();
+    recordings.remember(vec![chosen]);
     assert_eq!(refused(&Foundry::default(), &recordings, &scratch.0, &token, "r"), FoundryErrorKind::Engine);
     assert_eq!(files_in(&scratch.0), 0);
   }

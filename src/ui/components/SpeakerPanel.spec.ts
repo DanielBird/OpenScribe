@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlaybackStore } from '../../stores/playback';
 import { useTranscriptStore } from '../../stores/transcript';
-import { makeDoc, makeLargeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { makeDoc, makeJoinedDoc, makeLargeDoc, withTranslation } from '../../testing/transcriptDoc';
 import SpeakerPanel from './SpeakerPanel.vue';
 
 vi.mock('../../storage/idb', () => ({
@@ -216,6 +216,59 @@ describe('SpeakerPanel', () => {
     it('starts open when there are speakers to merge', async () => {
       await open('Anna', 'Anna');
       expect(wrapper!.get('details').attributes('open')).toBeDefined();
+    });
+  });
+
+  describe('matching speakers across recordings (D92)', () => {
+    const matchingButtons = () => wrapper!.findAll('.matching button').map((b) => b.text());
+    const [s1, s2, s3, s4] = makeJoinedDoc().speakers.map((s) => s.id);
+
+    async function openJoined() {
+      await useTranscriptStore().setDoc(makeJoinedDoc());
+      wrapper = mount(SpeakerPanel, { attachTo: document.body });
+    }
+    const match = async (pairs: [string, string][]) => {
+      useTranscriptStore().matchSpeakers(new Map(pairs));
+      await flushPromises();
+    };
+
+    it('asks for the dialog, only in a session of several recordings', async () => {
+      wrapper = mount(SpeakerPanel);
+      expect(wrapper.find('.matching').exists()).toBe(false);
+      wrapper.unmount();
+      await openJoined();
+      expect(matchingButtons()).toEqual(['Match speakers…']);
+      await wrapper.get('.matching button').trigger('click');
+      expect(wrapper.emitted('match')).toHaveLength(1);
+    });
+
+    it('offers to undo it below, not beside a name, and only what is left to match', async () => {
+      await openJoined();
+      await match([[s3!, s1!]]);
+      expect(matchingButtons()).toEqual(['Match speakers…', 'Undo matching']);
+      expect(wrapper!.find('button.merge').exists()).toBe(false);
+      await match([[s4!, s2!]]);
+      expect(matchingButtons()).toEqual(['Undo matching']); // nothing to ask
+      await wrapper!.get('.matching button').trigger('click');
+      await flushPromises();
+      expect(matchingButtons()).toEqual(['Match speakers…']);
+      expect(document.activeElement).toBe(inputs()[1]!.element); // who got the turns
+      expect(wrapper!.get('[role="status"]').text()).toBe('Matching undone');
+    });
+
+    it('has one undo at a time: of the matching, or beside the name', async () => {
+      await openJoined();
+      useTranscriptStore().renameSpeaker(s4!, 'Speaker 2');
+      await match([[s3!, s1!]]);
+      await wrapper!.get('button.merge').trigger('click');
+      await flushPromises();
+      expect(matchingButtons()).toEqual([]);
+      expect(wrapper!.get('button.merge').attributes('aria-label')).toBe('Undo merging Speaker 2');
+      await wrapper!.get('button.merge').trigger('click');
+      await flushPromises();
+      await match([[s4!, s2!]]);
+      expect(matchingButtons()).toEqual(['Undo matching']);
+      expect(wrapper!.find('button.merge').exists()).toBe(false);
     });
   });
 });

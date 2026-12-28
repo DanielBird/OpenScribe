@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_FILE } from '../domain/sessionFiles';
+import type { TranscriptDoc } from '../domain/transcript';
 import { memoryFolder } from '../testing/memoryFolder';
 import {
   FUTURE_FIELD,
@@ -11,7 +12,12 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../testing/projectSeed';
-import { makeDoc, withFutureFields, withTranslation } from '../testing/transcriptDoc';
+import {
+  makeDoc,
+  makeJoinedDoc,
+  withFutureFields,
+  withTranslation,
+} from '../testing/transcriptDoc';
 import {
   createProject,
   listSessionFiles,
@@ -154,6 +160,16 @@ describe('session files', () => {
       },
     ]);
     expect(files[0]!.stat).toEqual(await folder.stat('sessions/a--11111111.summary.json'));
+  });
+
+  it('names a file after the recording, or after the whole name of a session of several (D92)', async () => {
+    const folder = memoryFolder('P', { [PROJECT_FILE]: projectFileText() });
+    const nameOf = async (doc: TranscriptDoc) =>
+      (await writeTranscriptFile(folder, doc, { expected: 'new' })).name;
+    expect(await nameOf(makeDoc())).toMatch(/^interview--\w{8}\.transcript\.json$/);
+    expect(await nameOf(makeJoinedDoc('Interview 12.3'))).toMatch(
+      /^Interview-12-3--\w{8}\.transcript\.json$/,
+    );
   });
 
   it('has no session files before sessions/ exists', async () => {

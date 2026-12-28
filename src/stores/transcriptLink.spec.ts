@@ -466,6 +466,12 @@ describe('every edit', () => {
           store.mergeSpeakers(first!.id);
         },
       ],
+      ['matchSpeakers', (store) => store.matchSpeakers(new Map([[second!.id, first!.id]]))],
+      [
+        'undoMergeSpeakers, after a matching',
+        (store) => store.undoMergeSpeakers(),
+        (store) => store.matchSpeakers(new Map([[second!.id, first!.id]])),
+      ],
       ['editTurnText', (store) => store.editTurnText('t1', 'Something else.')],
       [
         'replaceMatches',

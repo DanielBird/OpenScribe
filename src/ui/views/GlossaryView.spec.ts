@@ -9,6 +9,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore } from '../../stores/speechPack';
 import { useTranscriptStore } from '../../stores/transcript';
 import { TEST_PACK } from '../../testing/localBridge';
+import { probedRecording } from '../../testing/recording';
 import { makeDoc } from '../../testing/transcriptDoc';
 import GlossaryEditor from '../components/GlossaryEditor.vue';
 import GlossaryView from './GlossaryView.vue';
@@ -22,7 +23,8 @@ vi.mock('../../storage/idb', () => ({
 function makeReady() {
   const settings = useSettingsStore();
   settings.elevenLabsKey = 'test-key';
-  useRecordingStore().file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+  const file = new File(['x'], 'a.wav', { type: 'audio/wav' });
+  useRecordingStore().setRecordings([probedRecording(file)], '');
   return settings;
 }
 

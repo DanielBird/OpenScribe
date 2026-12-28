@@ -28,9 +28,9 @@ names, and anything said in a conversation. DeScribe handles:
 
 | Data | Where it goes |
 |---|---|
-| **Audio and video recordings** you choose to transcribe | Sent to ElevenLabs for transcription, or to your Microsoft Foundry resource if you choose it. In the desktop app, you can also transcribe on your computer, and then it isn't sent anywhere. Not saved by DeScribe, apart from a temporary copy in the desktop app while Microsoft Foundry transcribes ([below](#data-stored-on-your-computer)). |
+| **Audio and video recordings** you choose to transcribe | Sent to ElevenLabs for transcription, or to your Microsoft Foundry resource if you choose it. In the desktop app, you can also transcribe on your computer, and then it isn't sent anywhere. Not saved by DeScribe, apart from a temporary copy in the desktop app while Microsoft Foundry transcribes ([below](#data-stored-on-your-computer)). If a session has several recordings, each is sent by itself. |
 | **Glossary terms** (for example names and product terms) | Sent to ElevenLabs or Microsoft, whichever transcribes, with each recording, and to Anthropic, Google or Microsoft when you translate (not with Gemma, which runs on your computer). Saved on your computer, and with each transcript you add to a project. |
-| **Transcripts** (the text, speaker labels, timestamps and the recording's file name) | The last transcript is saved on your computer. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini, and to Microsoft Foundry only when you do so with Claude in Foundry; with Gemma, in the desktop app, not sent anywhere. Saved in your project folder if you add it to a project. |
+| **Transcripts** (the text, speaker labels, timestamps and the recording's file name; for a session of several recordings, its name and each file's name) | The last transcript is saved on your computer. While a session of several recordings is being transcribed, the finished ones are kept in memory only, until the transcript is made, you replace or remove the recordings, or you close DeScribe. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini, and to Microsoft Foundry only when you do so with Claude in Foundry; with Gemma, in the desktop app, not sent anywhere. Of several recordings, their file names aren't sent with it, only the session's name, which starts as the first file's. Saved in your project folder if you add it to a project. |
 | **Project briefs, summaries, questions and chats** | Sent to the provider chosen for the project (Anthropic, Google or Microsoft) when you analyse a project or ask about it, or, with Gemma chosen in the desktop app, not sent anywhere. Saved in your project folder. |
 | **Your name** (optional, in Settings) | Saved on your computer, and shown on the chats you save in a project. If you leave it empty, DeScribe uses a random name. |
 | **API keys** for ElevenLabs, Anthropic, Google and Microsoft Foundry | Sent only to the provider each key belongs to, to sign your requests. Saved on your computer only while **Remember keys on this computer** is ticked, as it is from the start in the desktop app: there, in Windows Credential Manager ([below](#data-stored-on-your-computer)). |
@@ -137,7 +137,7 @@ the last transcription on your computer took. **Remove** in Settings deletes the
 too.
 
 **A copy of the recording's audio** is kept in the desktop app's own storage while Microsoft Foundry transcribes it,
-about 115 MB for each hour. DeScribe deletes it when the transcription finishes, fails or is cancelled, and when you
+about 115 MB for each hour. Of several recordings, it keeps one at a time. DeScribe deletes it when the transcription finishes, fails or is cancelled, and when you
 close the app. If the app stops unexpectedly, the copy is deleted the next time it starts. The single-file version makes
 no copy.
 

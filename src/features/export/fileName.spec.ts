@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
-import { exportFileName, fileBaseName, MAX_BASE_LENGTH } from './fileName';
+import { makeDoc, makeJoinedDoc, withTranslation } from '../../testing/transcriptDoc';
+import { exportFileName, MAX_BASE_LENGTH } from './fileName';
 
 /** The German fixture doc with another source file name and/or language. */
 function docNamed(fileName: string, languageCode = 'deu') {
@@ -11,18 +11,6 @@ function docNamed(fileName: string, languageCode = 'deu') {
     result: { ...doc.result, languageCode },
   };
 }
-
-describe('fileBaseName', () => {
-  it.each([
-    ['interview.mp3', 'interview'],
-    ['interview.final.mp3', 'interview.final'],
-    ['interview', 'interview'],
-    ['.mp3', '.mp3'],
-    ['', ''],
-  ])('%j → %j', (name, base) => {
-    expect(fileBaseName(name)).toBe(base);
-  });
-});
 
 describe('exportFileName', () => {
   it('names the original by its language and the translation as English', () => {
@@ -68,6 +56,12 @@ describe('exportFileName', () => {
   it('keeps a name without an extension, and trims spaces', () => {
     expect(exportFileName(docNamed('  Team meeting  '), 'original')).toBe(
       'Team meeting - transcript (German).docx',
+    );
+  });
+
+  it('keeps the whole name of a session made from several files (D92)', () => {
+    expect(exportFileName(makeJoinedDoc('Interview 12.3'), 'original')).toBe(
+      'Interview 12.3 - transcript (German).docx',
     );
   });
 

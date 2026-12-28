@@ -299,7 +299,7 @@ kbd {
 }
 
 /*
- * A small version of the sidebar's Sessions | Chats control, close under the box; the shown mode is lifted. ProjectView
+ * A small version of the sidebar's Sessions | Chats control under the box; the shown mode is lifted. ProjectView
  * lowers the pane by this control's height and the space above it: change both together.
  */
 .modes {
@@ -308,7 +308,6 @@ kbd {
   grid-auto-flow: column;
   gap: 2px;
   align-self: flex-start;
-  margin-top: calc(var(--space-1) - var(--space-3));
   padding: 2px;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-text) 7%, var(--color-bg));

@@ -1,82 +1,52 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  useTemplateRef,
-} from 'vue';
-import { formatBytes, type FileCheck } from '../../domain/filecheck';
-import { formatTimestamp } from '../../domain/transcript';
-import type { ProviderError } from '../../providers/errors';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import { MAX_SESSION_FILES } from '../../domain/sessionSource';
 import { useDesktopRecordingStore } from '../../stores/desktopRecording';
+import { ACCEPTED_FILES, useFileChooser } from '../composables/useFileChooser';
+import { isDialogOpen } from '../composables/useModalDialog';
 import ErrorDetails from './ErrorDetails.vue';
 
-// The parent owns the file and its check (Setup uses the recording store).
-// `compact` is a one-line picker (`prompt`, if any, and a `chooseLabel` button) with no file details:
-// AudioBar's Attach.
-// In the desktop app the file comes from Rust (DECISIONS.md D53): the button opens Windows' Open dialog, and a file
-// dropped on the window arrives with where it landed, so it counts only on the zone, as a browser drop would. A file
-// Rust couldn't hand over shows why, until the next one is chosen or dropped.
+// Where recordings are chosen or dropped: one, or with `multiple` up to a session's 20. It passes them on together, or
+// says why it took none. The parent owns them, and can show them in the zone through the slot, which replaces the prompt
+// and the button and gets `choose`.
+// `compact` is a one-line picker: AudioBar's Attach.
+// In the desktop app the files come from Rust (DECISIONS.md D53): files dropped on the window arrive with where they
+// landed, so they count only on the zone, as a browser drop would.
 const props = withDefaults(
   defineProps<{
-    file?: File | null;
-    durationSec?: number | null;
-    probing?: boolean;
-    check?: FileCheck | null;
+    multiple?: boolean;
     compact?: boolean;
     prompt?: string;
     chooseLabel?: string;
   }>(),
   {
-    file: null,
-    durationSec: null,
-    probing: false,
-    check: null,
+    multiple: false,
     compact: false,
     prompt: 'Drag an audio or video file here, or',
     chooseLabel: 'Choose file…',
   },
 );
-const emit = defineEmits<{ select: [file: File]; remove: [] }>();
+const emit = defineEmits<{ select: [files: File[]] }>();
+defineSlots<{ default?: (props: { choose: () => Promise<void> }) => unknown }>();
 
-const ACCEPT = 'audio/*,video/*,.m4a,.wma,.mkv,.opus';
-
-const input = useTemplateRef<HTMLInputElement>('input');
 const chooseButton = useTemplateRef<HTMLButtonElement>('chooseButton');
 const zone = useTemplateRef<HTMLDivElement>('zone');
+const { failure, take, choose, onChange } = useFileChooser({
+  input: useTemplateRef<HTMLInputElement>('input'),
+  multiple: () => props.multiple,
+  room: () => (props.multiple ? MAX_SESSION_FILES : 1),
+  onFiles: (files) => emit('select', files),
+});
+defineExpose({ focus: () => chooseButton.value?.focus() });
+
 const desktop = __DESKTOP__ ? useDesktopRecordingStore() : null;
 const htmlDragging = ref(false);
-const dragging = computed(() => htmlDragging.value || (desktop?.dragging ?? false));
-const failure = shallowRef<ProviderError | null>(null);
+/** Not behind an open dialog, where a drop is ignored. */
+const dragging = computed(
+  () => htmlDragging.value || ((desktop?.dragging ?? false) && !isDialogOpen()),
+);
 let dragDepth = 0;
 let stopDesktopDrops: (() => void) | null = null;
-
-const durationText = computed(() => {
-  if (props.probing) return 'Checking…';
-  return props.durationSec === null ? 'unknown' : formatTimestamp(props.durationSec);
-});
-
-async function choose(): Promise<void> {
-  if (desktop) {
-    failure.value = null;
-    const chosen = await desktop.choose();
-    if (chosen && 'error' in chosen) failure.value = chosen.error;
-    else if (chosen) emit('select', chosen.file);
-    return;
-  }
-  input.value?.click();
-}
-
-function onChange(): void {
-  const el = input.value;
-  const picked = el?.files?.[0];
-  // Reset so that choosing the same file again still fires `change`.
-  if (el) el.value = '';
-  if (picked) emit('select', picked);
-}
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
 
@@ -100,15 +70,8 @@ function onDrop(event: DragEvent): void {
   event.preventDefault();
   dragDepth = 0;
   htmlDragging.value = false;
-  const dropped = event.dataTransfer?.files[0];
-  if (dropped) emit('select', dropped);
-}
-
-async function remove(): Promise<void> {
-  emit('remove');
-  // The Remove button disappears with the file; keep focus in the picker.
-  await nextTick();
-  chooseButton.value?.focus();
+  const dropped = Array.from(event.dataTransfer?.files ?? []);
+  if (dropped.length > 0 && !isDialogOpen()) take({ files: dropped });
 }
 
 // A file dropped next to the zone would make the browser open it and leave the app.
@@ -123,11 +86,11 @@ onMounted(() => {
   window.addEventListener('drop', blockStrayDrop);
   stopDesktopDrops =
     desktop?.onDrop((drop) => {
+      if (isDialogOpen()) return; // the zone is behind it
       const rect = zone.value?.getBoundingClientRect();
       const { x, y } = drop;
       if (!rect || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
-      failure.value = 'error' in drop ? drop.error : null;
-      if ('file' in drop) emit('select', drop.file);
+      take(drop);
     }) ?? null;
 });
 
@@ -140,7 +103,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="file-drop">
-    <input ref="input" type="file" :accept="ACCEPT" hidden @change="onChange" />
+    <input
+      ref="input"
+      type="file"
+      :accept="ACCEPTED_FILES"
+      :multiple="multiple"
+      hidden
+      @change="onChange"
+    />
 
     <div
       ref="zone"
@@ -152,51 +122,18 @@ onBeforeUnmount(() => {
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
-      <template v-if="file && !compact">
-        <dl class="details">
-          <div>
-            <dt>File</dt>
-            <dd class="name">{{ file.name }}</dd>
-          </div>
-          <div>
-            <dt>Size</dt>
-            <dd>{{ formatBytes(file.size) }}</dd>
-          </div>
-          <div>
-            <dt>Duration</dt>
-            <dd>{{ durationText }}</dd>
-          </div>
-        </dl>
-        <div class="actions">
-          <button ref="chooseButton" type="button" class="button" @click="choose">
-            Choose another file…
-          </button>
-          <button type="button" class="button" @click="remove">Remove</button>
-        </div>
-      </template>
-      <template v-else>
+      <slot :choose="choose">
         <p v-if="prompt" class="prompt">{{ prompt }}</p>
         <button ref="chooseButton" type="button" class="button" @click="choose">
           {{ chooseLabel }}
         </button>
-      </template>
+      </slot>
     </div>
 
     <template v-if="failure">
       <p class="error" role="alert">{{ failure.userMessage }}</p>
       <ErrorDetails :error="failure" />
     </template>
-
-    <div v-if="!compact" class="issues" role="status">
-      <ul v-if="check && (check.errors.length > 0 || check.warnings.length > 0)">
-        <li v-for="error in check.errors" :key="error" class="error">
-          <span class="visually-hidden">Error: </span>{{ error }}
-        </li>
-        <li v-for="warning in check.warnings" :key="warning" class="warning">
-          <span class="visually-hidden">Warning: </span>{{ warning }}
-        </li>
-      </ul>
-    </div>
   </div>
 </template>
 
@@ -245,50 +182,7 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
 }
 
-.details {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.details div {
-  display: flex;
-  gap: var(--space-3);
-}
-
-.details dt {
-  min-width: 5rem;
-  color: var(--color-text-muted);
-}
-
-.details dd {
-  margin: 0;
-}
-
-.name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.issues ul {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding-left: var(--space-5);
-}
-
 .error {
   color: var(--color-danger);
-}
-
-.warning {
-  color: var(--color-warning);
 }
 </style>
