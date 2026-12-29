@@ -34,6 +34,7 @@ with WebView2, packed as MSIX. The HTML file stays.
   user's own Microsoft Foundry resource: in the desktop app (D66; Phase 42) and in the HTML file, which sends a recording
   as it is (D70; Phase 44)
 - One transcript from several recordings of a session (D92; Phase 48)
+- Naming a session with `@` in the project chat (D94; Phase 49)
 - Find and replace names in a transcript (Phase 38)
 - Correct a session summary by hand (Phase 39), as one document with formatting and undo (Phase 46)
 
@@ -177,6 +178,7 @@ src/
     sessionFiles.ts             project file names: sessionBaseName, classifySessionFile, SessionTranscriptFile
     chat.ts                     ChatFile (a saved chat, D29), its file name, chatTitle, historyOf, parseChatCommand,
                                 randomAuthorName
+    mentions.ts                 sessions named with `@` in a question: labels, finding them, the list's rows (D94)
   providers/
     index.ts                    getTranscriptionProvider, getLlmProvider(setup), getAgentProvider(setup) (+ test overrides);
                                 EngineSetups and LlmSetups (what each engine or provider alone needs), transcribeWith
@@ -220,8 +222,8 @@ src/
     export/                     docxModel.ts (pure), docxRender.ts, download.ts, fileName.ts
     summary/                    schema.ts, prompt.ts, check.ts, themes.ts, summarise.ts (session summaries)
     agent/                      limits.ts, corpus.ts, context.ts, instructions.ts, tools.ts, answer.ts, ask.ts,
-                                compact.ts (the project agent: caps, session cards, tools, checked answers, askProject,
-                                compactChat)
+                                compact.ts, question.ts (the project agent: caps, session cards, tools, checked answers,
+                                askProject, compactChat, a question's note of the sessions it names)
   desktop/                      the desktop app's Rust side, behind __DESKTOP__ (D53): ipc.ts (the only importer of
                                 @tauri-apps/api), recordings.ts (files handed over by Rust), closeGuard.ts, keys.ts (the
                                 commands for the API keys, D67; only secrets.ts uses it)
@@ -256,8 +258,9 @@ src/
                                 OpenSettingsButton, ProjectModelSelect;
                                 Analyse mode: ProjectHeader, BriefDialog, SessionList, SessionSummary, QuoteCard,
                                 SummariseDialog, KeyDialog; the chat: ChatPane (Chat | Search),
-                                ChatMessage, ChatCompaction, AnswerBlocks, ChatActivity, ChatInput, SessionSearch (its
-                                Search mode), SearchHit (one hit in it, D89), ChatList (the saved chats)
+                                ChatMessage, ChatCompaction, AnswerBlocks, ChatActivity, ChatInput, MentionList (the
+                                sessions offered for `@`, D94), SessionSearch (its Search mode), SearchHit (one hit
+                                in it, D89), ChatList (the saved chats)
     composables/useConfirm.ts   promise-based confirmation, rendered by ConfirmDialog
     composables/useModalDialog.ts  native <dialog> open/close, Escape and focus return, for every modal
                                 dialog; and isDialogOpen
@@ -269,6 +272,8 @@ src/
     composables/useCopy.ts      Copy with the copied icon and the Ctrl+C fallback: one thing (QuoteCard), or one of a
                                 list (useCopies: SessionSearch)
     composables/useOpenQuote.ts which search hit shows its whole turn, and the motion of opening and closing it (D89)
+    composables/useMentionList.ts  when the `@` list is open, its keys, and the choice put in the question box (D94)
+    insertText.ts               text put in a box as if typed, so Ctrl+Z works (TurnItem, useMentionList)
     motion.ts                   animations measured by hand (useOpenQuote, SessionSearch's Show all)
     clipboard.ts                writeClipboard (Copy buttons)
     providerNames.ts            each LLM provider's name, company and key label, in the order the UI lists them
@@ -503,7 +508,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
 | 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |
 | 48 | [One session from several recordings](phases/48-multi-file-session.md) | 34, 42, 44, 45 | – | ◐ Built (2026-12-28, D92); the maintainer's checks MS1–MS4 open |
-| 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ☐ Not started (plan drafted 2026-12-29, for the maintainer to review) |
+| 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ◐ Built (2026-12-29, D94); the maintainer's checks SM1–SM3 and manual row 33 open |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

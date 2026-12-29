@@ -115,6 +115,8 @@ disk, and OneDrive shares it outside DeScribe.
 
 - **Chats** (Phase 21, D29): `chats/<start in UTC>--<id8>.chat.json`, written only by the browser of the chat's
   author (`domain/chat.ts`, `storage/chatFiles.ts`). A colleague's chat is read, and continuing it saves a copy.
+  A question that names sessions with `@` has an optional `mentions`, a list of `{ key, label }` (D94): the key is one of
+  the chat's `sessionKeys`, and the label is the title at the time.
 
 - **One flat `sessions/` folder,** so one directory listing finds everything. A file's name is the recording's
   name (made safe for file names) plus the first 8 characters of `TranscriptDoc.id`. That keeps it unique and
@@ -424,7 +426,7 @@ DeScribe                                                    Hearing at home 2026
 │ P04 Aarhus   EN   ⟳     │  │ "I just put them on the charger by the bed, like my  │    │
 │ …                       │  │  phone."  Anna (P02) · 00:41:12 · translated   [Copy] │    │
 │ [Summarise all (3)]     │  └──────────────────────────────────────────────────────┘    │
-│                         │ [Ask about the project…                        ] [Send]     │
+│                         │ [Ask about the project. Use @ to reference a session.] [Send]│
 │                         │ (Chat | Search)                                              │
 └─────────────────────────┴──────────────────────────────────────────────────────────────┘
 ```

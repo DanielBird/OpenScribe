@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatFileMessage } from '../../domain/chat';
+import { compactedHistory } from '../../features/agent/compact';
 import { createCorpusReader } from '../../features/agent/corpus';
+import { questionForAgent } from '../../features/agent/question';
 import { ProviderError } from '../../providers/errors';
 import { NO_USAGE } from '../../providers/llm/types';
 import { makeChatFile } from '../../testing/projectSeed';
@@ -14,11 +16,12 @@ import {
   type ChatAssistantMessage,
   type ChatCompactionMessage,
   type ChatMessage,
+  type ChatUserMessage,
 } from './messages';
 
 const AT = '2026-12-22T10:00:00.000Z';
 
-const user = (id: string, text = id): ChatMessage => ({ role: 'user', id, text, at: AT });
+const user = (id: string, text = id): ChatUserMessage => ({ role: 'user', id, text, at: AT });
 const answer = (id: string, status: ChatAssistantMessage['status']): ChatMessage => ({
   role: 'assistant',
   id,
@@ -75,6 +78,28 @@ describe('messagesFromFile', () => {
     );
     expect(settledMessages(shown)).toEqual(saved);
   });
+
+  it('carries the sessions named in a question both ways, and no field when there are none', () => {
+    const mentions = [{ key: 's1', label: 'P01' }];
+    const asked: ChatMessage[] = [
+      ...[{ ...user('q1'), mentions }, answer('a1', 'done')],
+      ...[user('q2'), answer('a2', 'done')],
+      ...[{ ...user('q3'), mentions: [] }, answer('a3', 'done')],
+    ];
+    const saved = settledMessages(asked);
+    expect(saved[0]).toHaveProperty('mentions', mentions);
+    expect(saved[2]).not.toHaveProperty('mentions');
+    expect(saved[4]).not.toHaveProperty('mentions');
+
+    // A file may have an empty list, though we never write one.
+    const file = makeChatFile({
+      messages: saved.map((m) => (m.id === 'q3' ? { ...m, mentions: [] } : m)),
+    });
+    const shown = messagesFromFile(file, createCorpusReader([], new Map()));
+    expect(shown[0]).toStrictEqual(asked[0]);
+    expect(shown[2]).toStrictEqual(asked[2]);
+    expect(shown[4]).not.toHaveProperty('mentions');
+  });
 });
 
 describe('pastExchanges', () => {
@@ -93,6 +118,38 @@ describe('pastExchanges', () => {
     expect(text).toContain('Summary c1');
     expect(text).toContain('Text of a2');
     expect(text).not.toContain('Text of a1');
+  });
+
+  describe('with sessions named in a question', () => {
+    const mentions = [{ key: 's1', label: 'P01' }];
+    const list: ChatMessage[] = [
+      ...[{ ...user('q1', 'And @P01?'), mentions }, answer('a1', 'done')],
+      ...[user('q2'), answer('a2', 'done')],
+    ];
+    const asked = [
+      { question: questionForAgent('And @P01?', mentions), answer: 'Text of a1' },
+      { question: 'q2', answer: 'Text of a2' },
+    ];
+
+    it('sends the note again, as part of the question', () => {
+      expect(pastExchanges(list)).toStrictEqual(asked);
+    });
+
+    it('sends it after the latest summary too', () => {
+      const past = pastExchanges([
+        user('q0'),
+        answer('a0', 'done'),
+        compaction('c1', 'done'),
+        ...list,
+      ]);
+      expect(past).toStrictEqual(compactedHistory('Summary c1', asked));
+    });
+
+    it('sends the same text from an opened chat', () => {
+      const file = makeChatFile({ messages: settledMessages(list) });
+      const opened = messagesFromFile(file, createCorpusReader([], new Map()));
+      expect(pastExchanges(opened)).toStrictEqual(asked);
+    });
   });
 });
 

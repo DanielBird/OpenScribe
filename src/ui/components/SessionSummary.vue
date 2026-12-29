@@ -1,14 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  useId,
-  useTemplateRef,
-  watch,
-} from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
 import { findQuoteTurn } from '../../domain/corpus/quoteCheck';
 import { isTranslatedSession, lacksEnglish } from '../../domain/corpus/sessionText';
 import { NOT_DISCUSSED } from '../../domain/summary';
@@ -185,13 +176,15 @@ async function openTranscript(): Promise<void> {
   openError.value = (await opener.openTranscript(props.sessionId)) ?? '';
 }
 
-// The heading takes focus when a session is picked in the list, so keyboard and screen-reader users land on it. Not
-// when Analyse mode opens with a session still selected: the view's own heading has focus then.
+// The heading takes focus when a session is picked in the list or in the chat, so keyboard and screen-reader users land
+// on it. Not when Analyse mode opens with a session still selected: the view's own heading has focus then. Where focus is
+// is read before the render, which hides the chat and, in a narrow window, the list.
 async function focusHeading(): Promise<void> {
+  const picked = document.activeElement?.closest('[role="listbox"], .chat-pane');
   await nextTick();
-  if (document.activeElement?.closest('[role="listbox"]')) heading.value?.focus();
+  if (picked) heading.value?.focus();
 }
-onMounted(focusHeading);
+void focusHeading();
 watch(
   () => props.sessionId,
   (_, before) => {

@@ -18,6 +18,7 @@ const ChatQuestionSchema = z.looseObject({
   id: z.string().min(1),
   at: z.string(),
   text: z.string(),
+  mentions: z.array(z.looseObject({ key: z.string(), label: z.string() })).optional(), // Phase 49
 });
 
 const ChatAnswerSchema = z.looseObject({

@@ -523,6 +523,11 @@ With no session selected, the right-hand side of Analyse mode is a chat. Type a 
 **Enter** (**Shift+Enter** starts a new line). The model looks for the answer the way you would: it searches the
 transcripts with several words and spellings, in English and in the original language, reads the passages around
 what it finds, and uses the summaries for an overview. Then it answers in English.
+- **Name a session:** type `@` and choose from the list, with the mouse, or the arrow keys and **Enter**. The model then
+  knows exactly which session you mean and starts there, but it can still look at the others.
+  - Type on to narrow the list, by title, recording file name or respondent. **Esc** closes it.
+  - In the question you sent, the session's name is a button that shows its summary.
+  - A session added since the chat started isn't in the list. Start a **New chat** to name it.
 - **What it did:** under each answer, a line like *6 searches · 5 reads · ≈ $0.40* opens to every search and read.
 - **Quotes** are checked against the transcript. A checked quote shows the transcript's own words, the speaker, the
   time and the session. Its copy button copies it with its citation. A quote marked **Not found in the transcript** isn't in the words of the turn the model pointed to, so it

@@ -2001,3 +2001,27 @@ summarise them.
   - The way to Settings from Setup is the footer's **Settings** button (D91), not the choice itself.
   - A disabled radio takes no focus, so its option does: the tooltip opens from the keyboard too, and describes the choice to a
     screen reader.
+
+### D94 — A session is named with `@` in the chat (2026-12-29; Phase 49)
+- **Decision** (maintainer): typing `@` in the question box offers the project's sessions. Choosing one puts its title in the
+  question as plain text, and the agent gets a note after the question with the key of each session named.
+- **Status:** built; the live checks SM1–SM3 and manual row 33 are open. The [phase file](phases/49-session-mentions.md) holds the
+  details. Where the two differ, this entry counts.
+- **Why:** a file name often means nothing to the agent, whose cards have the summaries' titles, and titles are long and alike. The
+  tools already take session keys; only a sure way from the researcher's words to the key was missing.
+- **Consequences:**
+  - It points and doesn't restrict: the note says to start with those sessions, and to look at others if the question needs it.
+  - The note is in the user message. The tools, instructions and context stay the same, and so does a question that names none.
+  - Names are found in the text when it is sent, so one that was pasted or typed in full counts too.
+  - A follow-up sends the notes of the earlier questions again (D47), the same in a live chat and a reopened one.
+  - **The chat file:** a question gets an optional `mentions`, a list of `{ key, label }`. `schemaVersion` stays 1, although D38
+    asks for a bump where a loss would matter and 1.1.0 drops the field when it saves a chat. Here it matters little: the title
+    is still in the question, as if it had been typed. A bump would stop 1.1.0 from opening the chat at all.
+- **Decided while building** (the maintainer can change these):
+  - A label is the title. Sessions that share one get the file name after it, else the date, else a number.
+  - A label typed in full comes first in the list. After a whole label the list stays open only while a longer one may follow, and
+    punctuation closes it.
+  - An `@` can also follow a closing quotation mark, since German, Danish and Swedish can open a quotation with one.
+  - A pasted `@` doesn't open the list. Escape, a choice, or an edit before the `@` closes it until another `@` is typed, also
+    after Ctrl+Z.
+  - Holding Enter down chooses a session but doesn't then send the question.

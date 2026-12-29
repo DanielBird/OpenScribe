@@ -186,6 +186,51 @@ describe('SessionSummary', () => {
     expect(document.activeElement).not.toBe(wrapper!.get('h2').element);
   });
 
+  it('takes focus when the session was picked in the chat, which the summary hides', async () => {
+    const chat = document.createElement('section');
+    const mention = document.createElement('button');
+    chat.append(mention);
+    document.body.append(chat);
+
+    // A button elsewhere, e.g. Open summary, keeps focus.
+    mention.focus();
+    show();
+    await flushPromises();
+    expect(document.activeElement).toBe(mention);
+    wrapper!.unmount();
+
+    chat.className = 'chat-pane';
+    mention.focus();
+    show();
+    // The browser takes focus from an element that is hidden.
+    mention.blur();
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper!.get('h2').element);
+    chat.remove();
+  });
+
+  it('takes focus when another session is picked in the list', async () => {
+    const { project, text } = show();
+    wrapper!.unmount();
+    const other = makeSessionText(8);
+    project.sessions = [...project.sessions, makeProjectSession(other)];
+    project.corpus = [text, other];
+    const list = document.createElement('ul');
+    list.setAttribute('role', 'listbox');
+    list.tabIndex = 0;
+    document.body.append(list);
+    wrapper = mount(SessionSummary, {
+      props: { sessionId: text.sessionId },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    list.focus();
+    await wrapper.setProps({ sessionId: other.sessionId });
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get('h2').element);
+    list.remove();
+  });
+
   it('leaves a language that is not known out of the line under the name', async () => {
     show({ text: { ...sessionText(), languageCode: '' } });
     await flushPromises();

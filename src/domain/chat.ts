@@ -10,11 +10,18 @@ export const CHAT_SCHEMA_VERSION = 1 as const;
 /** The longest a chat's title can be, in characters. */
 export const CHAT_TITLE_MAX = 80;
 
+/** A session named with `@` in a question (Phase 49): its key in the chat's `sessionKeys`, and its title at the time. */
+export interface ChatMention {
+  key: string;
+  label: string;
+}
+
 export interface ChatFileQuestion {
   role: 'user';
   id: string;
   at: string; // ISO
   text: string;
+  mentions?: ChatMention[]; // left out when there are none
 }
 
 /** An answer as it is saved: only answers that ended (never one streaming or failed). */
@@ -67,10 +74,16 @@ export interface ChatFile {
   messages: ChatFileMessage[];
 }
 
-/** One question and its answer, as a resumed chat sends them back to the model. */
+/** One question and its answer, as a resumed chat goes on from them (`pastExchanges` makes the text the model gets). */
 export interface ChatExchange {
   question: string;
+  mentions?: ChatMention[]; // left out when there are none
   answer: string;
+}
+
+/** `mentions` to spread into a question: no field when there are none, so a question without them stays as it was. */
+export function withMentions(mentions: ChatMention[] | undefined): { mentions?: ChatMention[] } {
+  return mentions?.length ? { mentions } : {};
 }
 
 /**
@@ -141,7 +154,11 @@ export function historyOf(messages: readonly ChatFileMessage[]): ChatHistory {
     if (message.role !== 'user' || answer?.role !== 'assistant') return;
     if (answer.text.trim() === '') return;
     if (answer.status === 'done' || answer.status === 'limit') {
-      exchanges.push({ question: message.text, answer: answer.text });
+      exchanges.push({
+        question: message.text,
+        ...withMentions(message.mentions),
+        answer: answer.text,
+      });
     }
   });
   return { summary, exchanges };

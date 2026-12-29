@@ -256,3 +256,45 @@ test('a compacted chat is saved with its summary, reopens with the divider, and 
   expect(sent[1]).toEqual({ role: 'assistant', content: [{ type: 'text', text: SUMMARY }] });
   expect(sent[2]).toEqual({ role: 'user', content: 'Every evening?' });
 });
+
+test('a session named with @ is still named after a reload, on screen and to the agent', async ({
+  page,
+}) => {
+  const folder = await useProjectFolder(page, { [ROOT]: SEEDED });
+  const calls = await mockAgent(page, (n) => says(n === 0 ? ANSWER : 'Yes, every evening.'));
+  await openProject(page);
+  const title = `Summary of ${DOCS[0]!.source.fileName}`;
+  const text = `Where does @${title} charge?`;
+  await ask(page, text);
+  await expect(answers(page).first()).toContainText('Most people charge at night.');
+  await expect
+    .poll(() => chatFiles(folder)[0]?.[1].messages[0])
+    .toMatchObject({ text, mentions: [{ key: 's1', label: title }] });
+  const asked = calls[0]!.body.messages.at(-1)!;
+  expect(JSON.stringify(asked)).toContain(`- s1: ${title}`);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeAttached();
+  await enterProject(page);
+  await chatsTab(page).click();
+  await page.getByRole('option', { name: /^Where does @/ }).click();
+  await page.getByRole('button', { name: `@${title}` }).click();
+  await expect(page.getByRole('heading', { level: 2, name: title })).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  // The follow-up carries the first question as it was sent, with its note, and has none of its own.
+  await ask(page, 'Every evening?');
+  await expect(answers(page).nth(1)).toContainText('Yes, every evening.');
+  const note = [
+    text,
+    '',
+    'Sessions named with @ in this question:',
+    `- s1: ${title}`,
+    'Start with these. Look at other sessions too if the question needs it.',
+  ].join('\n');
+  expect(calls[1]!.body.messages).toEqual([
+    { role: 'user', content: note },
+    { role: 'assistant', content: [{ type: 'text', text: ANSWER }] },
+    { role: 'user', content: 'Every evening?' },
+  ]);
+});

@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import type { ChatFile } from '../domain/chat';
 import { memoryFolder } from '../testing/memoryFolder';
 import { chatFileText, chatPath, makeChatFile, withFutureChatFields } from '../testing/projectSeed';
 import { PROJECT_FILE } from '../domain/sessionFiles';
 import { chatFileNameOf, listChatFiles, readChatFile, writeChatFile } from './chatFiles';
+
+/** A chat whose question names a session with `@` (Phase 49). */
+function chatWithMention(): ChatFile {
+  const file = makeChatFile({ sessionKeys: { 'session-1': 's1' } });
+  file.messages[0] = {
+    role: 'user',
+    id: 'q1',
+    at: '2026-10-20T14:02:00.000Z',
+    text: 'How does @P01 charge them?',
+    mentions: [{ key: 's1', label: 'P01' }],
+  };
+  return file;
+}
 
 describe('chat files', () => {
   it('writes a new chat under its start and id, and reads it back', async () => {
@@ -36,8 +50,33 @@ describe('chat files', () => {
     await expect(readChatFile(folder, name)).rejects.toMatchObject({ kind: 'invalid' });
   });
 
+  it('reads the sessions named in a question back, and adds no field to one that names none', async () => {
+    const folder = memoryFolder();
+    const named = chatWithMention();
+    const { name, stat } = await writeChatFile(folder, named, null);
+    const { file } = await readChatFile(folder, name);
+    expect(file).toStrictEqual(named);
+
+    await writeChatFile(folder, makeChatFile(), stat);
+    const { file: plain } = await readChatFile(folder, name);
+    expect(plain).toStrictEqual(makeChatFile());
+  });
+
+  it.each([['P01'], [null], [[{ key: 's1' }]], [[{ key: 1, label: 'P01' }]]])(
+    'reports a chat whose mentions are %j as invalid',
+    async (mentions) => {
+      const file = makeChatFile();
+      const [question, ...rest] = file.messages;
+      const broken = { ...file, messages: [{ ...question, mentions }, ...rest] };
+      const folder = memoryFolder('P', { [chatPath(file)]: JSON.stringify(broken) });
+      await expect(readChatFile(folder, chatFileNameOf(file))).rejects.toMatchObject({
+        kind: 'invalid',
+      });
+    },
+  );
+
   it('keeps fields a newer build added, at every level (D38)', async () => {
-    const base = makeChatFile();
+    const base = chatWithMention();
     base.messages.push({
       role: 'compaction',
       id: 'c1',

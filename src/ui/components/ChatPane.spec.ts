@@ -113,6 +113,17 @@ describe('ChatPane', () => {
     expect(status()).toBe('');
   });
 
+  it("offers the project's sessions when @ is typed", async () => {
+    show();
+    box().element.focus();
+    box().element.setRangeText('@', 0, 0, 'end');
+    await box().trigger('input', { inputType: 'insertText', data: '@' });
+    expect(wrapper!.findAll('[role="option"]').map((row) => row.text())).toEqual(
+      useChatStore().nameable.map((session) => session.label),
+    );
+    expect(wrapper!.findAll('[role="option"]')).toHaveLength(2);
+  });
+
   it('asks, says "Answering…" then "Answer ready", and keeps focus in the box', async () => {
     runs = [holds('People charge')];
     show();

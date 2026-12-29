@@ -573,3 +573,172 @@ test('each chat setting explains itself on hover and on keyboard focus', async (
   }
   await shows('How many hours of transcript the model can read.');
 });
+
+// --- Naming a session with @ (Phase 49) ---------------------------------------------------------
+
+const mentionList = (page: Page) => page.getByRole('listbox', { name: 'Sessions to reference' });
+const TITLES = DOCS.map((d) => `Summary of ${d.source.fileName}`);
+
+test('a session is named with @ by keyboard, and the agent gets its key', async ({ page }) => {
+  await useProjectFolder(page, SEEDED);
+  const calls = await mockAgent(page, () => says('By the bed.'));
+  await openChat(page);
+
+  await question(page).pressSequentially('What did  say?');
+  for (let i = 0; i < ' say?'.length; i++) await question(page).press('ArrowLeft');
+  await question(page).pressSequentially('@');
+  await expect(mentionList(page).getByRole('option')).toHaveCount(2);
+  await question(page).press('ArrowDown');
+  await question(page).press('ArrowUp');
+  await question(page).pressSequentially('p01 hamb');
+  await expect(mentionList(page).getByRole('option')).toHaveText([TITLES[0]!]);
+
+  // A choice sends nothing, and one Ctrl+Z takes it back.
+  await question(page).press('Enter');
+  await expect(question(page)).toHaveValue(`What did @${TITLES[0]} say?`);
+  await expect(mentionList(page)).toHaveCount(0);
+  await question(page).press('Control+z');
+  await expect(question(page)).toHaveValue('What did @p01 hamb say?');
+  await question(page).press('Control+y');
+  await expect(question(page)).toHaveValue(`What did @${TITLES[0]} say?`);
+  expect(calls).toHaveLength(0);
+
+  // The caret is after the space, ready to type on.
+  await question(page).pressSequentially('really ');
+  await question(page).press('Enter');
+  await expect(answers(page).first()).toContainText('By the bed.');
+  const sent = JSON.stringify(calls[0]!.body.messages);
+  expect(sent).toContain(`What did @${TITLES[0]} really say?`);
+  expect(sent).toContain(`- s1: ${TITLES[0]}`);
+  expect(sent).not.toContain('- s2:');
+});
+
+test('a session is named with @ by mouse, and Escape closes the list', async ({ page }) => {
+  await useProjectFolder(page, SEEDED);
+  const calls = await mockAgent(page, () => says('At night.'));
+  await openChat(page);
+
+  await question(page).pressSequentially('Ask @');
+  await mentionList(page).getByRole('option', { name: TITLES[1] }).click();
+  await expect(question(page)).toHaveValue(`Ask @${TITLES[1]} `);
+  await expect(question(page)).toBeFocused();
+
+  await question(page).pressSequentially('and @sum');
+  await expect(mentionList(page)).toBeVisible();
+  await question(page).press('Escape');
+  await expect(mentionList(page)).toHaveCount(0);
+  await question(page).press('Enter');
+  await expect(answers(page).first()).toContainText('At night.');
+  const sent = JSON.stringify(calls[0]!.body.messages);
+  expect(sent).toContain(`- s2: ${TITLES[1]}`);
+  expect(sent).not.toContain('- s1:');
+});
+
+test('the @ list fits above the box, and the placeholder in a narrow window', async ({ page }) => {
+  const docs = Array.from({ length: 9 }, (_, i) => germanSession(i + 1));
+  await useProjectFolder(page, { [ROOT]: projectFiles(docs) });
+  await openChat(page);
+
+  const fits = () =>
+    question(page).evaluate((box) => box.scrollHeight <= box.clientHeight && box.clientHeight > 0);
+  const sizes = [
+    { width: 1280, height: 720 },
+    { width: 375, height: 700 },
+    { width: 1000, height: 420 },
+  ];
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    expect(await fits(), `placeholder at ${size.width}`).toBe(true);
+    // A box at its full height leaves the least room.
+    for (const lines of [0, 9]) {
+      await question(page).fill('x\n'.repeat(lines));
+      await question(page).pressSequentially('@');
+      await expect(mentionList(page)).toBeVisible();
+      const list = (await mentionList(page).boundingBox())!;
+      const box = (await question(page).boundingBox())!;
+      const at = `${size.width} × ${size.height}, ${lines} lines`;
+      expect(list.y, at).toBeGreaterThanOrEqual(0);
+      expect(list.y + list.height, at).toBeLessThanOrEqual(box.y);
+      expect(list.height, at).toBeGreaterThan(60);
+      expect(Math.abs(list.width - box.width), at).toBeLessThan(1);
+
+      // The last row, reached by going up from the first, is scrolled into the list.
+      await question(page).press('ArrowUp');
+      const last = mentionList(page).getByRole('option').last();
+      await expect(last).toHaveAttribute('aria-selected', 'true');
+      await expect
+        .poll(async () => {
+          const row = (await last.boundingBox())!;
+          return row.y >= list.y && row.y + row.height <= list.y + list.height;
+        }, at)
+        .toBe(true);
+      await question(page).fill('');
+    }
+  }
+});
+
+test('a sent mention shows the summary, and Escape goes back to the chat', async ({ page }) => {
+  await useProjectFolder(page, SEEDED);
+  await mockAgent(page, () => says('By the bed.'));
+  await openChat(page);
+  await ask(page, `What did @${TITLES[0]} say?`);
+  await expect(answers(page).first()).toContainText('By the bed.');
+
+  const mention = page.locator('.question').getByRole('button', { name: `@${TITLES[0]}` });
+  const heading = page.getByRole('heading', { level: 2, name: TITLES[0] });
+  const opened = async () => {
+    await expect(heading).toBeFocused();
+    await expect(question(page)).toBeHidden();
+  };
+
+  await question(page).press('Shift+Tab');
+  for (let i = 0; i < 5 && !(await mention.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press('Shift+Tab');
+  }
+  await expect(mention).toBeFocused();
+  await page.keyboard.press('Enter');
+  await opened();
+  await expect(page.getByRole('option', { name: TITLES[0] })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await expect(question(page)).toBeFocused();
+  await expect(page.locator('.question')).toHaveText(`What did @${TITLES[0]} say?`);
+
+  // By mouse, then the browser's Back.
+  await mention.click();
+  await opened();
+  await page.goBack();
+  await expect(question(page)).toBeFocused();
+
+  // In a narrow window the list is above the chat, and hidden here: the chat is still where Escape goes.
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.getByRole('tab', { name: /^Chats/ }).click();
+  await mention.click();
+  await opened();
+  await page.keyboard.press('Escape');
+  await expect(question(page)).toBeFocused();
+});
+
+test('a long title wraps inside the question', async ({ page }) => {
+  const title = 'P01 – a long kitchen interview with Mary and her daughter in Leeds, second visit';
+  const summary = JSON.parse(summaryFileText(DOCS[0]!)) as { summary: { title: string } };
+  summary.summary.title = title;
+  await useProjectFolder(page, {
+    [ROOT]: { ...projectFiles(DOCS), [summaryPath(DOCS[0]!)]: JSON.stringify(summary) },
+  });
+  await mockAgent(page, () => says('By the bed.'));
+  await openChat(page);
+  await ask(page, `What did @${title} say about charging?`);
+  await expect(answers(page).first()).toContainText('By the bed.');
+
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 700 });
+    const bubble = (await page.locator('.question').boundingBox())!;
+    const mention = (await page.locator('.question').getByRole('button').boundingBox())!;
+    expect(mention.x, `at ${width}`).toBeGreaterThanOrEqual(bubble.x);
+    expect(mention.x + mention.width, `at ${width}`).toBeLessThanOrEqual(bubble.x + bubble.width);
+    expect(bubble.x + bubble.width, `at ${width}`).toBeLessThanOrEqual(width);
+  }
+});

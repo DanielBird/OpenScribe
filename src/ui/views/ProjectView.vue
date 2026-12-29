@@ -33,17 +33,25 @@ function back(): void {
   ui.selected = null;
 }
 
+/** The summary was opened from the chat (a session named in a question), not from the list. */
+let fromChat = false;
+
 /**
  * When the summary closes (its Back, Escape, or the browser's Back), focus goes to the chat's question box or, in a
- * narrow window, to the list, on the session that was shown.
+ * narrow window, to the list it was opened from, on the session that was shown.
  */
 watch(
   () => ui.selected,
   async (now, shown) => {
-    if (now !== null || shown === null) return;
+    if (now !== null) {
+      // Before the render, which hides the chat.
+      fromChat = !!document.activeElement?.closest('.chat-pane');
+      return;
+    }
+    if (shown === null) return;
     // After the render, which shows the chat again (v-show).
     await nextTick();
-    if (window.matchMedia(NARROW).matches) await list.value?.focusSession(shown);
+    if (!fromChat && window.matchMedia(NARROW).matches) await list.value?.focusSession(shown);
     else chatPane.value?.focusInput();
   },
 );

@@ -2,6 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { makeCorpus } from '../../src/testing/corpus';
 import { projectFiles } from '../../src/testing/projectSeed';
 import { enterProject, expect, openHome, openSearch, test, useProjectFolder } from './helpers';
+import { germanSession } from './sessionDocs';
 
 // A 300-hour project in the browser (Phase 14), the same corpus as `npm run bench` but with word timings, so the
 // files have realistic sizes (~200 MB). Run with `npm run test:perf`. It times the first load (nothing cached), a
@@ -12,6 +13,7 @@ import { enterProject, expect, openHome, openSearch, test, useProjectFolder } fr
 
 const ROOT = 'Hearing at home';
 const SEARCH_BUDGET_MS = 200;
+const MENTIONS_BUDGET_MS = 50;
 const QUERIES = [
   'battery',
   'charg*',
@@ -126,4 +128,44 @@ test('a 300-hour project loads, caches and searches within budget', async ({ pag
   report(testInfo, m);
   expect(m.sessions).toBeGreaterThan(140);
   for (const q of m.queries) expect(q.ms, q.query).toBeLessThan(SEARCH_BUDGET_MS);
+});
+
+test('the @ list opens within budget with 300 sessions', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const COUNT = 300;
+  const docs = Array.from({ length: COUNT }, (_, i) => {
+    const doc = germanSession(1);
+    const n = String(i + 1).padStart(3, '0');
+    doc.id = `00000${n}-0000-4000-8000-000000000${n}`;
+    doc.source.fileName = `P${n} Hamburg home visit.m4a`;
+    return doc;
+  });
+  await useProjectFolder(page, { [ROOT]: projectFiles(docs) });
+  await openHome(page);
+  await enterProject(page);
+  await page.getByRole('button', { name: 'Open project…' }).click();
+  await expect(page.locator('li.session')).toHaveCount(COUNT);
+  const question = page.getByRole('textbox', { name: 'Question' });
+  await question.focus();
+
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const { ms, rows } = await page.evaluate(async () => {
+      const afterPaint = () =>
+        new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      await afterPaint();
+      const start = performance.now();
+      document.execCommand('insertText', false, '@');
+      await afterPaint();
+      const ms = performance.now() - start;
+      return { ms, rows: document.querySelectorAll('li.mention').length };
+    });
+    expect(rows).toBe(COUNT);
+    times.push(round(ms));
+    await question.fill('');
+  }
+  const line = `@ list, ${COUNT} sessions: ${times.join(', ')} ms (budget ${MENTIONS_BUDGET_MS})`;
+  process.stdout.write(`${line}\n`);
+  testInfo.annotations.push({ type: 'perf', description: line });
+  for (const ms of times) expect(ms).toBeLessThan(MENTIONS_BUDGET_MS);
 });

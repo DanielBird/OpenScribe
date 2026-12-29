@@ -4,13 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { shallowReactive } from 'vue';
 import type { ChatFile } from '../../domain/chat';
 import { EMPTY_BRIEF } from '../../domain/project';
+import { createCorpusReader } from '../../features/agent/corpus';
 import { NO_USAGE } from '../../providers/llm/types';
 import { FolderError, type FileStat } from '../../storage/folder';
 import { handleFor, folderMocks, pickNext, resetFolderMocks } from '../../testing/folderMocks';
 import { memoryFolder } from '../../testing/memoryFolder';
-import { makeChatFile, projectFiles } from '../../testing/projectSeed';
+import { makeChatFile, projectFiles, withFutureChatFields } from '../../testing/projectSeed';
 import { useProjectStore, type ProjectChat } from '../project';
-import type { ChatMessage } from './messages';
+import { messagesFromFile, type ChatMessage } from './messages';
 import { createChatSaver } from './saving';
 
 // The browser side of storage/folder.ts is replaced: a "handle" here carries the MemoryFolder it opens.
@@ -140,6 +141,22 @@ describe('createChatSaver', () => {
     expect(saver.chatId.value).toBe(copyId);
     expect([...files.keys()]).toEqual([original.id, copyId]);
     expect(files.get(copyId!)?.file.forkedFrom).toBe(original.id);
+  });
+
+  it("a copy of a colleague's chat keeps the sessions named in its questions", async () => {
+    const { files, saver, show } = setUp();
+    const mentions = [{ key: 's1', label: 'P01' }];
+    const theirs = makeChatFile();
+    theirs.messages[0] = { role: 'user', id: 'theirs-q1', text: 'And @P01?', at: AT, mentions };
+    const file = withFutureChatFields(theirs);
+    saver.open({ file, name: 'theirs.chat.json', stat: { size: 1, lastModified: 1 } });
+    show(...messagesFromFile(file, createCorpusReader([], new Map())), ...exchange(2));
+    await saver.saveAgain();
+
+    const copy = files.get(saver.chatId.value!)!.file;
+    expect(copy.forkedFrom).toBe(file.id);
+    expect(copy.messages.slice(0, 2)).toStrictEqual(file.messages);
+    expect(copy.messages[2]).not.toHaveProperty('mentions');
   });
 
   it('a save that ends after New chat leaves the new chat alone', async () => {

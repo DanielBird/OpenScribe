@@ -149,11 +149,17 @@ export function withFutureChatFields(file: ChatFile): ChatFile {
     ...file,
     ...FUTURE_FIELD,
     author: { ...file.author, ...FUTURE_FIELD },
-    messages: file.messages.map((m) =>
-      m.role === 'assistant'
-        ? { ...m, ...FUTURE_FIELD, activity: m.activity.map((a) => ({ ...a, ...FUTURE_FIELD })) }
-        : { ...m, ...FUTURE_FIELD },
-    ),
+    messages: file.messages.map((m) => {
+      if (m.role === 'assistant') {
+        const activity = m.activity.map((a) => ({ ...a, ...FUTURE_FIELD }));
+        return { ...m, ...FUTURE_FIELD, activity };
+      }
+      if (m.role === 'user' && m.mentions) {
+        const mentions = m.mentions.map((mention) => ({ ...mention, ...FUTURE_FIELD }));
+        return { ...m, ...FUTURE_FIELD, mentions };
+      }
+      return { ...m, ...FUTURE_FIELD };
+    }),
   };
 }
 

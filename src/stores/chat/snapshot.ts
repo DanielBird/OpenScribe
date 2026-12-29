@@ -1,5 +1,7 @@
 // What a chat is frozen with, and how the project has moved on since (audit of 21 December 2026, BUG-1 and BUG-3).
 import { computed, shallowRef } from 'vue';
+import type { ChatMention } from '../../domain/chat';
+import { mentionedIn, nameableSessions } from '../../domain/mentions';
 import { EMPTY_BRIEF } from '../../domain/project';
 import type { SessionSummaryFile } from '../../domain/summary';
 import { renderContext } from '../../features/agent/context';
@@ -94,9 +96,38 @@ export function createChatSnapshot(project: SnapshotSource) {
     return createCorpusReader(texts, currentSummaries(), keys);
   });
 
+  /**
+   * The sessions a question can name with `@` (Phase 49), as the Sessions list has them: all of them before the first
+   * question, then those the agent can read that are still in the project. One added since has no key in this chat.
+   */
+  const nameable = computed(() => {
+    const readable = current.value?.corpus;
+    const offered = readable
+      ? project.sessions.filter((s) => readable.byId(s.sessionId))
+      : project.sessions;
+    return nameableSessions(
+      offered.map((s) => ({
+        id: s.sessionId,
+        title: s.title,
+        fileName: s.text.recordingName,
+        recordedAt: s.text.recordedAt,
+        respondents: s.summary?.summary.respondents.map((r) => r.label) ?? [],
+      })),
+    );
+  });
+
+  /** The sessions `text` names, with their keys. None before the snapshot, which gives the keys. */
+  function mentionsIn(text: string): ChatMention[] {
+    const corpus = current.value?.corpus;
+    return mentionedIn(text, nameable.value).flatMap(({ id, label }) => {
+      const key = corpus?.byId(id)?.key;
+      return key ? [{ key, label }] : [];
+    });
+  }
+
   function clear(): void {
     current.value = null;
   }
 
-  return { current, quoteCorpus, newSessionCount, take, clear };
+  return { current, quoteCorpus, newSessionCount, nameable, mentionsIn, take, clear };
 }

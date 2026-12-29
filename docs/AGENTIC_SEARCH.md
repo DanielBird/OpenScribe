@@ -1,8 +1,8 @@
 # Agentic search in the Project chat
 
 How the Project chat finds evidence in a project's transcripts and answers a researcher's question, as built
-through Phase 29. The plan it came from is [PROJECTS.md](PROJECTS.md) §5.4–5.5, and the decisions behind it are in
-[DECISIONS.md](DECISIONS.md) (T5, T12, T13, T19, D26, D29, D33, D39, D43, D44, D45, D46, D47, D81). Where this page and the code disagree,
+through Phase 49. The plan it came from is [PROJECTS.md](PROJECTS.md) §5.4–5.5, and the decisions behind it are in
+[DECISIONS.md](DECISIONS.md) (T5, T12, T13, T19, D26, D29, D33, D39, D43, D44, D45, D46, D47, D81, D94). Where this page and the code disagree,
 the code is right: fix this page.
 
 ## The idea
@@ -53,7 +53,8 @@ sequenceDiagram
    chat, or when a saved chat is opened: the corpus reader, the rendered context, the session keys, and each session's
    summary and transcript hash.
    The snapshot stays the same for the whole chat. It also rebuilds the conversation from the chat's earlier
-   questions and finished answers as text (D47).
+   questions and finished answers as text (D47), and finds the sessions the new one names with `@` (D94), whose keys
+   come from the snapshot.
 2. `askProject()` ([features/agent/ask.ts](../src/features/agent/ask.ts)) makes a fresh budget and the four tools,
    and calls the provider's `run()` with the fixed instructions.
 3. The shared loop ([providers/llm/agentLoop.ts](../src/providers/llm/agentLoop.ts)) sends a streamed request. If
@@ -74,6 +75,7 @@ sequenceDiagram
 | [features/agent/limits.ts](../src/features/agent/limits.ts) | Every cap, and the token estimate |
 | [features/agent/format.ts](../src/features/agent/format.ts) | Shared text helpers: turn lines, languages, lengths, dates |
 | [features/agent/ask.ts](../src/features/agent/ask.ts) | One question: `askProject()` |
+| [features/agent/question.ts](../src/features/agent/question.ts) | The question as the model gets it: with a note of the sessions named with `@` |
 | [features/agent/answer.ts](../src/features/agent/answer.ts) | The answer as blocks: the Markdown subset and quote cards |
 | [features/agent/compact.ts](../src/features/agent/compact.ts) | `/compact`: summarise the chat and go on from the summary |
 | [features/summary/themes.ts](../src/features/summary/themes.ts) | `themeVocabulary()`: theme names merged across summaries, for `list_themes` |
@@ -86,9 +88,10 @@ sequenceDiagram
 | [domain/corpus/quoteCheck.ts](../src/domain/corpus/quoteCheck.ts) | Is a quote really in its turn? `quoteInTurn()` finds the turn and checks the words, for chats and summaries |
 | [domain/corpus/citation.ts](../src/domain/corpus/citation.ts) | The text **Copy** puts on the clipboard for a quote, and what it says about the quote's turn (`turnSource()`) |
 | [domain/corpus/sessionKeys.ts](../src/domain/corpus/sessionKeys.ts) | Session keys `s1…sN` and refs like `s12/t412` |
+| [domain/mentions.ts](../src/domain/mentions.ts) | Sessions named with `@`: their labels, finding them in a text, and the list's rows |
 | [domain/corpus/sessionText.ts](../src/domain/corpus/sessionText.ts) | `SessionText`: a transcript's turns without word timings, with their English |
 | [stores/chat.ts](../src/stores/chat.ts) | The chat: asking, `/compact`, **Try again**, opening chats, the notices; puts together the parts below |
-| [stores/chat/snapshot.ts](../src/stores/chat/snapshot.ts) | What a chat is frozen with, its session keys, and what its quotes are checked against now |
+| [stores/chat/snapshot.ts](../src/stores/chat/snapshot.ts) | What a chat is frozen with, its session keys, the sessions that can be named with `@`, and what its quotes are checked against now |
 | [stores/chat/run.ts](../src/stores/chat/run.ts), [draft.ts](../src/stores/chat/draft.ts) | One request at a time, with Stop and errors; the answer as it streams in |
 | [stores/chat/saving.ts](../src/stores/chat/saving.ts) | Saving the chat's file, and copies |
 | [stores/chat/messages.ts](../src/stores/chat/messages.ts) | The messages on screen, to and from the file, and the history the next question starts from |
@@ -144,6 +147,19 @@ Every request has the same order, with what changes least first, so the provider
    the model's replies, their tool calls (and thinking, kept exactly as received) and the tool results. Every request
    of the loop sends it again, and caching keeps that cheap. The next question starts again from the text, so the
    first request of each question writes a small new cache.
+
+   A question that names sessions with `@` ends with a note (D94, `questionForAgent`):
+
+   ```text
+   What did @P01 – kitchen interview, Leeds say about charging?
+
+   Sessions named with @ in this question:
+   - s1: P01 – kitchen interview, Leeds
+   Start with these. Look at other sessions too if the question needs it.
+   ```
+
+   The title is the one the session had when the question was sent. The note is in the user message, so the cached
+   prefix doesn't change, and a question that names no session is sent as it was typed.
 
 ### Session keys and turn refs
 
@@ -459,17 +475,18 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
 - **Quotes follow the transcripts, not the snapshot.** They are checked against the sessions as they are now, under the
   chat's keys, and those on screen are checked again when a transcript changes. So the agent can quote words from its
   snapshot that have been corrected since, and they are marked "Not found in the transcript". A session added since has
-  no key in the chat.
+  no key in the chat, so `@` doesn't offer it.
 - **Each question starts from the text** (D47). A follow-up is sent after the earlier questions and their finished
   answers as plain text (`AgentProvider.resume`): from the latest compaction's summary if there is one, and without
-  stopped answers, failed ones or answers with no text. Their thinking, tool calls and tool results stay behind, so a
-  follow-up doesn't re-read everything the earlier questions read. The answers keep their quote tags, and the model
-  reads around those refs again when it needs the passages. Each question still gets fresh budgets.
-- **Saved chats** (D29). A chat file keeps the questions with every answer that ended (`done`, `limit` or
-  `stopped`), each with its activity lines, cost and model, the finished compactions, and the session keys. It
-  doesn't keep the tool calls, their results or thinking, which are tied to the provider. Opening a chat rebuilds
-  the context with the same keys and checks its quotes again against the sessions as they are now. Its next
-  question starts from the text, as in a live chat.
+  stopped answers, failed ones or answers with no text. A question that named sessions keeps its note.
+  Thinking, tool calls and tool results stay behind, so a follow-up doesn't re-read everything the earlier questions
+  read. The answers keep their quote tags, and the model reads around those refs again when it needs the
+  passages. Each question still gets fresh budgets.
+- **Saved chats** (D29). A chat file keeps the questions, with the sessions they name, and every answer that ended
+  (`done`, `limit` or `stopped`), each with its activity lines, cost and model, the finished compactions, and
+  the session keys. It doesn't keep the tool calls, their results or thinking, which are tied to the provider.
+  Opening a chat rebuilds the context with the same keys and checks its quotes again against the sessions as they are
+  now. Its next question starts from the text, as in a live chat.
 - **`/compact`** (D33, [compact.ts](../src/features/agent/compact.ts)). The model summarises the chat for itself:
   the questions and conclusions, the evidence with its quote tags, the queries it ran and what it didn't find. The
   request uses the same instructions, context and tools, so its prefix is read from the cache, but the tools run on

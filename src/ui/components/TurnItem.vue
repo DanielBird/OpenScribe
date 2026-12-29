@@ -10,6 +10,7 @@ export interface SpeakerChoice {
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue';
 import { cleanTurnText, formatTimestamp, joinLines, type Turn } from '../../domain/transcript';
+import { insertText } from '../insertText';
 
 // One speaker turn: the speaker in the left column, the timestamp above the text on the right.
 // `text` is passed separately so a translation can be shown instead (Phase 6).
@@ -199,14 +200,7 @@ function onPaste(event: ClipboardEvent): void {
   if (!hasLineBreak(pasted)) return;
   event.preventDefault();
   const box = event.target as HTMLTextAreaElement;
-  const text = joinLines(pasted);
-  // insertText keeps Ctrl+Z working, which setting the value would not. It fires `input` itself.
-  const inserted =
-    typeof document.execCommand === 'function' && document.execCommand('insertText', false, text);
-  if (!inserted) {
-    box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  }
+  insertText(box, joinLines(pasted));
 }
 
 function onBlur(): void {

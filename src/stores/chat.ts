@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { parseChatCommand } from '../domain/chat';
+import { parseChatCommand, withMentions, type ChatMention } from '../domain/chat';
 import { parseAnswer, recheckQuotes } from '../features/agent/answer';
 import { askProject } from '../features/agent/ask';
 import { compactChat } from '../features/agent/compact';
+import { questionForAgent } from '../features/agent/question';
 import { getAgentProvider } from '../providers/index';
 import {
   estimateCostUsd,
@@ -59,6 +60,9 @@ export {
  *
  * `/compact` (D33) has the agent summarise the conversation; the questions after it start from the summary. The
  * messages stay on screen and in the file, with the compaction among them.
+ *
+ * A question keeps the sessions it names with `@` beside its text (Phase 49); only the agent gets the note with their
+ * keys.
  */
 export const useChatStore = defineStore('chat', () => {
   const project = useProjectStore();
@@ -68,7 +72,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Frozen at the first question; `null` before it. */
   const model = ref<string | null>(null);
   const frozen = createChatSnapshot(project);
-  const { quoteCorpus, newSessionCount } = frozen;
+  const { quoteCorpus, newSessionCount, nameable } = frozen;
   const saver = createChatSaver(project, settings, {
     messages: () => messages.value,
     sessionKeys: () => frozen.current.value?.sessionKeys,
@@ -82,7 +86,6 @@ export const useChatStore = defineStore('chat', () => {
 
   /** The latest question's conversation, its tool results included, for `/compact` to summarise. */
   let conversation: AgentConversation | null = null;
-  let lastQuestion = '';
 
   const last = computed(() => messages.value[messages.value.length - 1] ?? null);
   /** An answer or a compaction is running. */
@@ -176,19 +179,25 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function ask(question: string): Promise<void> {
+    await send(question);
+  }
+
+  /** `sent`: the mentions a question had when it failed. Without it they are found in the text. */
+  async function send(question: string, sent?: ChatMention[]): Promise<void> {
     const text = question.trim();
     if (text === '' || running.value) return;
 
     const { corpus, context } = frozen.current.value ?? frozen.take();
+    // After the snapshot: a new chat has no keys before it.
+    const mentions = sent ?? frozen.mentionsIn(text);
     /** What this answer's quotes are checked against: the transcripts may change while it is written. */
     const quotes = () => quoteCorpus.value ?? corpus;
     const frozenModel = freezeModel();
-    lastQuestion = text;
     const past = pastExchanges(messages.value);
 
     messages.value = [
       ...messages.value,
-      { role: 'user', id: crypto.randomUUID(), text, at: now() },
+      { role: 'user', id: crypto.randomUUID(), text, ...withMentions(mentions), at: now() },
       {
         role: 'assistant',
         id: crypto.randomUUID(),
@@ -222,7 +231,7 @@ export const useChatStore = defineStore('chat', () => {
           corpus,
           context,
           conversation: past.length > 0 ? agent.resume(past) : null,
-          question: text,
+          question: questionForAgent(text, mentions),
           effort: settings.agentEffort,
           limits: settings.agentLimitsFor(frozenModel),
           signal,
@@ -373,9 +382,12 @@ export const useChatStore = defineStore('chat', () => {
       await compact(m.focus);
       return;
     }
-    if (!lastQuestion) return;
+    // A failed answer comes right after its question.
+    const asked = messages.value[messages.value.length - 2];
+    if (asked?.role !== 'user') return;
     messages.value = messages.value.slice(0, -2);
-    await ask(lastQuestion);
+    // Its own mentions, also when it had none: a title may have changed since.
+    await send(asked.text, asked.mentions ?? []);
   }
 
   /** Forgets the conversation, and its snapshot: the next question starts afresh. Saved chats stay saved. */
@@ -387,7 +399,6 @@ export const useChatStore = defineStore('chat', () => {
     conversation = null;
     saver.clear();
     commandNote.value = null;
-    lastQuestion = '';
     lastRequestTokens.value = 0;
   }
 
@@ -423,6 +434,7 @@ export const useChatStore = defineStore('chat', () => {
     model,
     corpus: quoteCorpus,
     newSessionCount,
+    nameable,
     modelChanged,
     isLong,
     provider,

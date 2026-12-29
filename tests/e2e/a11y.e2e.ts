@@ -653,10 +653,11 @@ test('the chat: empty, the key dialog, answering, an answer, an error, and the n
   await expectAccessible(page, testInfo, 'Analyse, the Chats tab');
   await page.getByRole('tab', { name: /^Sessions/ }).click();
 
-  await question.fill('And who helps?');
+  await question.fill('And who helps @Summary of P01 Hamburg home visit.m4a?');
   await question.press('Enter');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expectAccessible(page, testInfo, 'Chat, an error');
+  await expect(page.locator('.question').getByRole('button')).toBeVisible();
+  await expectAccessible(page, testInfo, 'Chat, an error, and a session named with @');
 
   const added = translated(germanSession(3));
   await folder.put('Hearing at home', transcriptPath(added), transcriptFileText(added));
@@ -666,6 +667,24 @@ test('the chat: empty, the key dialog, answering, an answer, an error, and the n
   await expectAccessible(page, testInfo, 'Chat, the notices');
   // Chromium logs the mocked 429 as a failed resource load.
   consoleErrors.splice(0, consoleErrors.length, ...consoleErrors.filter((e) => !/429/.test(e)));
+});
+
+test('the chat, with the @ list open', async ({ page }, testInfo) => {
+  // More rows than fit, since axe has a rule for lists that scroll.
+  const docs = Array.from({ length: 9 }, (_, i) => germanSession(i + 1));
+  await useProjectFolder(page, { 'Hearing at home': projectFiles(docs) });
+  await openHome(page);
+  await page.getByRole('button', { name: /^Analyse/ }).click();
+  await page.getByRole('button', { name: 'Open project…' }).click();
+  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+
+  const question = page.getByRole('textbox', { name: 'Question' });
+  await question.pressSequentially('Ask @');
+  const list = page.getByRole('listbox', { name: 'Sessions to reference' });
+  await expect(list).toBeVisible();
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect(page.locator('[aria-live="polite"]', { hasText: /^9 sessions$/ })).toBeAttached();
+  await expectAccessible(page, testInfo, 'Chat, the @ list');
 });
 
 test('Analyse with a Gemini model: the grouped model select and the Gemini key dialogs', async ({

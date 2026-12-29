@@ -7,6 +7,7 @@ import { EMPTY_BRIEF, type ProjectFile } from '../domain/project';
 import type { SessionSummaryFile } from '../domain/summary';
 import { parseAnswer } from '../features/agent/answer';
 import { COMPACTED_LEAD, compactedHistory, compactPrompt } from '../features/agent/compact';
+import { questionForAgent } from '../features/agent/question';
 import { AGENT_LIMITS, agentBudgetLimits } from '../features/agent/limits';
 import type { FoundryClaudeSetup } from '../providers/foundry/types';
 import type { LocalLlmSetup } from '../providers/llm/local/provider';
@@ -20,7 +21,12 @@ import type {
   AgentRunResult,
   AgentUsage,
 } from '../providers/llm/types';
-import { chatTitle, type ChatFile, type ChatFileAnswer } from '../domain/chat';
+import {
+  chatTitle,
+  type ChatFile,
+  type ChatFileAnswer,
+  type ChatFileQuestion,
+} from '../domain/chat';
 import { FolderError, type FileStat } from '../storage/folder';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
@@ -1404,6 +1410,187 @@ describe('saved chats (D29)', () => {
     await Promise.resolve();
     expect(saves).toEqual([]);
     expect(chat.chatId).toBeNull();
+  });
+});
+
+describe('sessions named with @ (Phase 49)', () => {
+  // The titles of the seeded project's sessions: the first has a summary.
+  const ONE = 'P01 interview.m4a title';
+  const TWO = 'P02 interview.m4a';
+  const S1 = { key: 's1', label: ONE };
+  const S2 = { key: 's2', label: TWO };
+  const QUESTION = `What did @${ONE} say?`;
+
+  /** Session `text` with a summary called `title`. */
+  const titled = (text: SessionText, title: string) => {
+    const file = summaryFile(text, '2026-10-02T00:00:00.000Z');
+    return makeProjectSession(text, [], { file: { ...file, summary: { ...file.summary, title } } });
+  };
+  const labels = (chat: ReturnType<typeof useChatStore>) => chat.nameable.map((s) => s.label);
+
+  it('the first question of a new chat has the keys for the agent, and the plain text on screen and in the file', async () => {
+    seedProject();
+    const saves = folderSaves();
+    const { requests } = fakeAgent([answers('First.')]);
+    const chat = useChatStore();
+    expect(labels(chat)).toEqual([ONE, TWO]);
+
+    const text = `Compare @${TWO} and @${ONE}.`;
+    await chat.ask(text);
+    expect(requests[0]!.userMessage).toBe(questionForAgent(text, [S2, S1]));
+    expect(chat.corpus?.byKey('s1')?.text.sessionId).toBe('session-1');
+    expect(chat.corpus?.byKey('s2')?.text.sessionId).toBe('session-2');
+    expect(chat.messages[0]).toMatchObject({ text, mentions: [S2, S1] });
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]!.file.messages[0]).toMatchObject({ text, mentions: [S2, S1] });
+    expect(saves[0]!.file.title).toBe(chatTitle(text));
+  });
+
+  it('a follow-up sends the earlier note again, the same in a live chat and an opened one', async () => {
+    seedProject();
+    const saves = folderSaves();
+    const live = fakeAgent([answers('First.'), answers('Second.')]);
+    const chat = useChatStore();
+    await chat.ask(QUESTION);
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    await chat.ask('And at night?');
+    const past = [{ question: questionForAgent(QUESTION, [S1]), answer: 'First.' }];
+    expect(resumedFrom(live.requests[1]!)).toEqual(past);
+
+    // After a reload.
+    setActivePinia(createPinia());
+    useSettingsStore().setKey('claude', 'test-key');
+    seedProject();
+    folderSaves();
+    const reopened = fakeAgent([answers('Second.')]);
+    const again = useChatStore();
+    const { file } = saves[0]!;
+    again.open({ file, name: 'saved.chat.json', stat: { size: 1, lastModified: 1 } });
+    await again.ask('And at night?');
+    expect(resumedFrom(reopened.requests[0]!)).toEqual(past);
+    expect(reopened.requests[0]!.userMessage).toBe(live.requests[1]!.userMessage);
+  });
+
+  it('Try again sends the same mentions after a title changed', async () => {
+    const { project, one, two } = seedProject();
+    const { requests } = fakeAgent([
+      fails(new ProviderError('network', 'Offline.')),
+      answers('Yes.'),
+    ]);
+    const chat = useChatStore();
+    await chat.ask(QUESTION);
+    project.sessions = [titled(one, 'Kitchen'), makeProjectSession(two)];
+
+    await chat.retry();
+    expect(requests[1]!.userMessage).toBe(questionForAgent(QUESTION, [S1]));
+    expect(chat.messages).toHaveLength(2);
+    expect(chat.messages[0]).toMatchObject({ text: QUESTION, mentions: [S1] });
+  });
+
+  it('Try again names no session if the question named none, also when a title matches it now', async () => {
+    const { project, one, two } = seedProject();
+    const { requests } = fakeAgent([
+      fails(new ProviderError('network', 'Offline.')),
+      answers('Yes.'),
+    ]);
+    const chat = useChatStore();
+    await chat.ask('What about @Kitchen?');
+    project.sessions = [titled(one, 'Kitchen'), makeProjectSession(two)];
+    expect(labels(chat)).toContain('Kitchen');
+
+    await chat.retry();
+    expect(requests[1]!.userMessage).toBe('What about @Kitchen?');
+    expect(chat.messages[0]).not.toHaveProperty('mentions');
+  });
+
+  it("a copy of a colleague's chat keeps its mentions, and a new question uses the chat's keys", async () => {
+    seedProject();
+    const saves = folderSaves();
+    const { requests } = fakeAgent([answers('Yes.')]);
+    const opened = savedChat();
+    const [first, ...rest] = opened.file.messages;
+    const asked = {
+      ...first!,
+      mentions: [{ key: 's3', label: 'An older title' }],
+    } as ChatFileQuestion;
+    const chat = useChatStore();
+    chat.open({ ...opened, file: { ...opened.file, messages: [asked, ...rest] } });
+
+    await chat.ask(QUESTION);
+    const mentions = [{ key: 's7', label: ONE }];
+    expect(requests[0]!.userMessage).toBe(questionForAgent(QUESTION, mentions));
+    expect(resumedFrom(requests[0]!)![0]!.question).toBe(
+      questionForAgent(asked.text, asked.mentions),
+    );
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    const { file } = saves[0]!;
+    expect(file.forkedFrom).toBe(opened.file.id);
+    expect(file.messages[0]).toEqual(asked);
+    expect(file.messages[4]).toMatchObject({ text: QUESTION, mentions });
+  });
+
+  it("a session missing from the snapshot isn't offered, though the chat has its key, until it is opened again", async () => {
+    const { project, one, two } = seedProject();
+    folderSaves();
+    const { requests } = fakeAgent([answers('Yes.')]);
+    const chat = useChatStore();
+    const all = project.sessions;
+    project.corpus = [two];
+    project.sessions = [makeProjectSession(two)];
+    chat.open(savedChat());
+    project.corpus = [one, two];
+    project.sessions = all;
+    expect(labels(chat)).toEqual([TWO]);
+
+    await chat.ask(QUESTION);
+    expect(requests[0]!.userMessage).toBe(QUESTION);
+
+    chat.newChat();
+    chat.open(savedChat());
+    expect(labels(chat)).toEqual([ONE, TWO]);
+    expect(chat.corpus?.byId('session-1')?.key).toBe('s7');
+  });
+
+  it('tells two sessions with one title apart', async () => {
+    const { project, one, two } = seedProject();
+    project.sessions = [titled(one, 'Kitchen'), titled(two, 'Kitchen')];
+    const { requests } = fakeAgent([answers('Yes.')]);
+    const chat = useChatStore();
+    const label = 'Kitchen (P02 interview.m4a)';
+    expect(labels(chat)).toEqual(['Kitchen (P01 interview.m4a)', label]);
+
+    const text = `What did @${label} say?`;
+    await chat.ask(text);
+    expect(requests[0]!.userMessage).toBe(questionForAgent(text, [{ key: 's2', label }]));
+  });
+
+  it("a session removed since isn't offered, but the question that named it keeps its note", async () => {
+    const { project, two } = seedProject();
+    const { requests } = fakeAgent([answers('First.'), answers('Second.')]);
+    const chat = useChatStore();
+    await chat.ask(QUESTION);
+    project.corpus = [two];
+    project.sessions = [makeProjectSession(two)];
+    expect(labels(chat)).toEqual([TWO]);
+
+    await chat.ask(QUESTION);
+    expect(requests[1]!.userMessage).toBe(QUESTION);
+    expect(resumedFrom(requests[1]!)).toEqual([
+      { question: questionForAgent(QUESTION, [S1]), answer: 'First.' },
+    ]);
+  });
+
+  it('a question that names no session is sent and saved as it was before', async () => {
+    seedProject();
+    const saves = folderSaves();
+    const { requests } = fakeAgent([answers('Yes.')]);
+    const chat = useChatStore();
+    const text = `Is anna@${TWO} or @ or @P02 inter in it?`;
+    await chat.ask(text);
+    expect(requests[0]!.userMessage).toBe(text);
+    expect(chat.messages[0]).not.toHaveProperty('mentions');
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]!.file.messages[0]).not.toHaveProperty('mentions');
   });
 });
 

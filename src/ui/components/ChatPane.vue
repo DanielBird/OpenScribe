@@ -204,6 +204,7 @@ defineExpose({ focusInput });
         ref="input"
         v-model="draft"
         :running="chat.running"
+        :sessions="chat.nameable"
         @send="send"
         @stop="chat.stop()"
       />

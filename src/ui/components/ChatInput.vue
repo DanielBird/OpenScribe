@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { useId, useTemplateRef } from 'vue';
+import type { NameableSession } from '../../domain/mentions';
+import { useMentionList } from '../composables/useMentionList';
+import MentionList from './MentionList.vue';
 
 // The question box (Phase 17). Enter sends and Shift+Enter starts a new line. While an answer is written the box
-// stays usable, but nothing is sent until it finishes: **Send** is **Stop** then.
-const props = defineProps<{ running: boolean }>();
+// stays usable, but nothing is sent until it finishes: **Send** is **Stop** then. Typing `@` offers `sessions` to name.
+const props = defineProps<{ running: boolean; sessions: readonly NameableSession[] }>();
 const emit = defineEmits<{ send: [question: string]; stop: [] }>();
 
 const id = useId();
 const draft = defineModel<string>({ default: '' });
 const box = useTemplateRef<HTMLTextAreaElement>('box');
+const mentions = useMentionList({ box, draft: () => draft.value, sessions: () => props.sessions });
+const { rows, active, announcement } = mentions;
 
 function send(): void {
   if (props.running || draft.value.trim() === '') return;
@@ -17,7 +22,11 @@ function send(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.isComposing || event.key !== 'Enter' || event.shiftKey) return;
+  if (event.isComposing) return;
+  const enter = event.key === 'Enter' && !event.shiftKey;
+  // Enter held down does its work once: it doesn't choose a session and then send.
+  if (enter && event.repeat) return event.preventDefault();
+  if (mentions.onKeydown(event) || !enter) return;
   event.preventDefault();
   send();
 }
@@ -45,9 +54,25 @@ defineExpose({ focus });
       v-model="draft"
       class="control box"
       rows="1"
-      placeholder="Ask about the project…"
+      placeholder="Ask about the project. Use @ to reference a session."
+      aria-autocomplete="list"
+      :aria-controls="active ? `${id}-mentions` : undefined"
+      :aria-activedescendant="active ? `${id}-mentions-${active.session.id}` : undefined"
       @keydown="onKeydown"
+      @input="mentions.onInput"
+      @compositionend="mentions.onCompositionEnd"
+      @selectionchange="mentions.read"
+      @focus="mentions.read"
+      @blur="mentions.read"
     />
+    <MentionList
+      v-if="active"
+      :id="`${id}-mentions`"
+      :rows="rows"
+      :active="active"
+      @choose="mentions.choose"
+    />
+    <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
     <!-- One button, so focus stays on it when Send turns into Stop and back. -->
     <button
       :type="running ? 'button' : 'submit'"
@@ -85,7 +110,8 @@ defineExpose({ focus });
   min-width: 0;
   max-height: calc(8lh + 2 * var(--space-2));
   resize: none;
-  field-sizing: content;
+  field-sizing: content; /* also fits the placeholder, on two lines in a narrow window */
+  anchor-name: --question-box; /* MentionList's place */
 }
 
 /* A square as tall as the box's first line (line, padding and border), so Send and Stop share one size. */

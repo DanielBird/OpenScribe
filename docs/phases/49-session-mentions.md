@@ -3,9 +3,10 @@
 **Goal:** in the project chat, typing `@` offers the project's sessions. Choosing one puts its title in the question, and the
 agent is told exactly which session is meant. Both builds get it, with every project model.
 
-**Status of the plan:** drafted on 2026-12-29 from the maintainer's question, for the maintainer to review. Nothing is built.
+**Status of the plan:** planned on 2026-12-29 from the maintainer's question and their answers (below). Built the same day;
+DECISIONS.md **D94**. Where D94 differs from this file, D94 counts. The maintainer's checks are open (see the Handoff).
 
-**Depends on:** Phases 17, 21, 22 and 29. Branch `phase-49-session-mentions` from `main`.
+**Depends on:** Phases 17, 21, 22 and 29. Branch `phase-49` from `main`.
 
 **Size:** medium. Most of it is the list over the question box. The agent's tools and fixed instructions don't change.
 
@@ -141,19 +142,19 @@ Tasks 1 to 3 have no UI, and can be done and tested first.
 
 ## Acceptance criteria
 
-- [ ] The empty box says "Ask about the project. Use @ to reference a session.", and all of it can be read in a narrow window.
-- [ ] Typing `@` lists the sessions, and typing on finds one by title, file name or respondent.
-- [ ] Enter on a row puts the title in the box and sends nothing. The next Enter sends, also if a longer title starts with that one.
-- [ ] The agent's request names the right key, also with two sessions of the same title.
-- [ ] A question without a mention sends the same bytes as before, and the pinned hash in `ask.spec.ts` is unchanged.
-- [ ] A follow-up sends the note of the earlier question, with the same text in a live chat and after a reload.
-- [ ] A chat file with mentions is read, copied and saved without losing them, and one without them is as before.
-- [ ] An email address, a lone `@` and a half-deleted title are ordinary text.
-- [ ] In a chat that has started, a session added since isn't offered until the chat is opened again.
-- [ ] A sent mention opens the summary by keyboard, and Escape goes back to the chat.
-- [ ] A title edited after the question was sent doesn't change what that question means.
-- [ ] Everything works by keyboard, and axe finds nothing with the list open.
-- [ ] The list opens within 50 ms in a project of 300 sessions.
+- [x] The empty box says "Ask about the project. Use @ to reference a session.", and all of it can be read in a narrow window.
+- [x] Typing `@` lists the sessions, and typing on finds one by title, file name or respondent.
+- [x] Enter on a row puts the title in the box and sends nothing. The next Enter sends, also if a longer title starts with that one.
+- [x] The agent's request names the right key, also with two sessions of the same title.
+- [x] A question without a mention sends the same bytes as before, and the pinned hash in `ask.spec.ts` is unchanged.
+- [x] A follow-up sends the note of the earlier question, with the same text in a live chat and after a reload.
+- [x] A chat file with mentions is read, copied and saved without losing them, and one without them is as before.
+- [x] An email address, a lone `@` and a half-deleted title are ordinary text.
+- [x] In a chat that has started, a session added since isn't offered until the chat is opened again.
+- [x] A sent mention opens the summary by keyboard, and Escape goes back to the chat.
+- [x] A title edited after the question was sent doesn't change what that question means.
+- [x] Everything works by keyboard, and axe finds nothing with the list open.
+- [x] The list opens within 50 ms in a project of 300 sessions.
 
 ## Tests
 
@@ -204,4 +205,30 @@ Each with Claude and Gemini, and SM1 with Gemma too.
 
 ## Handoff
 
-*(To be filled in by the agent that builds it.)*
+Built on 2026-12-29 on `phase-49`. Typecheck, lint, 4,740 unit tests, the build, `verify:single-file`, 283 e2e tests and `cargo test` pass.
+
+**For the maintainer to try** (manual row 33 in TESTING.md):
+- **SM1 to SM3,** none of them run yet. The note's wording is still the draft in decision 8.
+- **The desktop app.** Three things haven't been tried in its web view (WebView2): the list's place (a popover with CSS anchors),
+  Ctrl+Z after a choice (`execCommand`), and an `@` typed with an input method. The first two work in Playwright's Chromium; an
+  input method has been tried only in unit tests, with made-up events.
+
+**Good to know:**
+- After a choice, Ctrl+Z brings back what was typed, but not the list.
+- In a narrow window the empty box is two lines high, for the placeholder, and one line once something is typed.
+- A name in a sent question that doesn't fit on the line starts on the next one.
+- Closing a summary goes to the question box. In a narrow window it goes back to where the summary was opened: the question box if
+  that was the chat, else the list.
+- **Only the e2e tests guard the order** in which `v-model` updates the text and the list's own input handler runs
+  (`useMentionList.ts`): happy-dom doesn't show that timing. Run them after a change there.
+
+**Known limits:**
+- A session added since is offered once the chat is left and opened again. Choosing the chat that is already open in **Chats**
+  changes nothing, unless its file has changed.
+- A label with Japanese or other unspaced text right after it isn't recognised: a letter can't follow a label.
+- In a title that itself has ` @ ` in it, typing past that closes the list.
+- A session that was named and then removed from the project keeps its note, and the agent's tools answer "Unknown session".
+- If one of two sessions with the same title is removed while its label is in an unsent question, the text can come to name the
+  other.
+
+**Measured:** the list opens in 17–19 ms with 300 sessions (target 50 ms).

@@ -2,20 +2,24 @@
 // worked out from the messages alone.
 import {
   historyOf,
-  type ChatExchange,
+  withMentions,
   type ChatFile,
   type ChatFileMessage,
+  type ChatMention,
 } from '../../domain/chat';
 import { parseAnswer, type AnswerBlock } from '../../features/agent/answer';
 import { compactedHistory } from '../../features/agent/compact';
 import type { CorpusReader } from '../../features/agent/corpus';
+import { questionForAgent } from '../../features/agent/question';
 import { ProviderError } from '../../providers/errors';
-import { NO_USAGE, type AgentUsage } from '../../providers/llm/types';
+import { NO_USAGE, type AgentExchange, type AgentUsage } from '../../providers/llm/types';
 
 export interface ChatUserMessage {
   role: 'user';
   id: string;
   text: string;
+  /** The sessions named with `@` in it (Phase 49); left out when there are none. */
+  mentions?: ChatMention[];
   /** When it was asked (ISO); saved with the chat. */
   at?: string;
 }
@@ -103,7 +107,13 @@ export function settledMessages(list: readonly ChatMessage[]): ChatFileMessage[]
     if (answer.status !== 'done' && answer.status !== 'limit' && answer.status !== 'stopped')
       return;
     kept.push(
-      { role: 'user', id: message.id, at: message.at ?? now(), text: message.text },
+      {
+        role: 'user',
+        id: message.id,
+        at: message.at ?? now(),
+        text: message.text,
+        ...withMentions(message.mentions),
+      },
       {
         role: 'assistant',
         id: answer.id,
@@ -121,11 +131,16 @@ export function settledMessages(list: readonly ChatMessage[]): ChatFileMessage[]
 
 /**
  * What the next request goes on from (D29, D47): the questions and finished answers as text, from the latest
- * compaction's summary if there is one (D33). The same for a live chat and an opened one.
+ * compaction's summary if there is one (D33). Each question has the note it was sent with (Phase 49). The same for a
+ * live chat and an opened one.
  */
-export function pastExchanges(list: readonly ChatMessage[]): ChatExchange[] {
+export function pastExchanges(list: readonly ChatMessage[]): AgentExchange[] {
   const { summary, exchanges } = historyOf(settledMessages(list));
-  return summary === null ? exchanges : compactedHistory(summary, exchanges);
+  const asked = exchanges.map(({ question, mentions, answer }) => ({
+    question: questionForAgent(question, mentions),
+    answer,
+  }));
+  return summary === null ? asked : compactedHistory(summary, asked);
 }
 
 /** An answer that finished since the last compaction: something for `/compact` to summarise. */
@@ -142,7 +157,7 @@ export function messagesFromFile(file: ChatFile, corpus: CorpusReader): ChatMess
   return file.messages.map((m): ChatMessage => {
     switch (m.role) {
       case 'user':
-        return { role: 'user', id: m.id, text: m.text, at: m.at };
+        return { role: 'user', id: m.id, text: m.text, ...withMentions(m.mentions), at: m.at };
       case 'assistant':
         return {
           role: 'assistant',

@@ -23,6 +23,7 @@ describe('ProjectView', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    vi.restoreAllMocks();
     setActivePinia(createPinia());
     resetProjectUi();
     resetFolderMocks();
@@ -210,6 +211,40 @@ describe('ProjectView', () => {
     expect(ui.selected).toBeNull();
     expect(wrapper!.get('.chat-pane').isVisible()).toBe(true);
     expect(document.activeElement).toBe(wrapper!.get('.chat-pane textarea').element);
+  });
+
+  it('in a narrow window, Escape returns to where the summary was opened: the chat or the list', async () => {
+    const project = readyProject();
+    const id = project.sessions[0]!.sessionId;
+    const { matchMedia } = window;
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      Object.defineProperty(matchMedia.call(window, query), 'matches', { value: true }),
+    );
+    mountIn('ready');
+    const ui = useProjectUi();
+    const box = wrapper!.get<HTMLElement>('.chat-pane textarea').element;
+    const heading = () => wrapper!.get('.session-summary h2');
+
+    // From the chat, with the list hidden behind the Chats tab.
+    ui.sidebarTab = 'chats';
+    await flushPromises();
+    box.focus();
+    ui.selected = id;
+    await flushPromises();
+    expect(document.activeElement).toBe(heading().element);
+    await heading().trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(document.activeElement).toBe(box);
+
+    ui.sidebarTab = 'sessions';
+    await flushPromises();
+    const row = wrapper!.get<HTMLElement>(`[data-item-id="${id}"]`);
+    row.element.focus();
+    await row.trigger('click');
+    await flushPromises();
+    await heading().trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(document.activeElement).toBe(row.element);
   });
 
   it('Escape in a summary returns to the chat, but not from a field inside it', async () => {

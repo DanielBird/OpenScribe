@@ -10,13 +10,15 @@ import {
   randomAuthorName,
   type ChatFileAnswer,
   type ChatFileMessage,
+  type ChatMention,
 } from './chat';
 
-const question = (text: string): ChatFileMessage => ({
+const question = (text: string, mentions?: ChatMention[]): ChatFileMessage => ({
   role: 'user',
   id: `q-${text}`,
   at: '2026-10-27T14:02:00.000Z',
   text,
+  ...(mentions && { mentions }),
 });
 
 const answer = (text: string, status: ChatFileAnswer['status'] = 'done'): ChatFileMessage => ({
@@ -154,6 +156,26 @@ describe('historyOf', () => {
       summary: 'all',
       exchanges: [],
     });
+  });
+
+  it('passes on the sessions named in a question, and has no field for one that names none', () => {
+    const mentions = [{ key: 's1', label: 'P01' }];
+    const { exchanges } = historyOf([
+      question('before', mentions),
+      answer('0'),
+      compaction('all'),
+      question('@P01?', mentions),
+      answer('1'),
+      question('two'),
+      answer('2'),
+      question('three', []),
+      answer('3'),
+    ]);
+    expect(exchanges).toStrictEqual([
+      { question: '@P01?', mentions, answer: '1' },
+      { question: 'two', answer: '2' },
+      { question: 'three', answer: '3' },
+    ]);
   });
 });
 

@@ -8,6 +8,9 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Added
 
+- **Name a session in the chat:** in Analyse, type `@` in a question and choose a session from the list, so the model knows
+  exactly which one you mean. Type on to find it by title, recording file name or respondent. In the question you sent, the
+  name is a button that shows the session's summary.
 - **One transcript from several recordings:** if an interview was recorded in several files, choose or drop them together on Setup,
   up to 20. Put them in order and give the session a name. DeScribe transcribes them one after another and joins the results.
   - **Match speakers across files** opens afterwards, to say which speakers of the later files are the same people as before. **Match
