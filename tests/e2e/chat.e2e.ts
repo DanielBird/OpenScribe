@@ -721,7 +721,7 @@ test('a sent mention shows the summary, and Escape goes back to the chat', async
   await expect(question(page)).toBeFocused();
 });
 
-test('a long title wraps inside the question', async ({ page }) => {
+test('a long title wraps with the text of the question', async ({ page }) => {
   const title = 'P01 – a long kitchen interview with Mary and her daughter in Leeds, second visit';
   const summary = JSON.parse(summaryFileText(DOCS[0]!)) as { summary: { title: string } };
   summary.summary.title = title;
@@ -736,7 +736,32 @@ test('a long title wraps inside the question', async ({ page }) => {
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 700 });
     const bubble = (await page.locator('.question').boundingBox())!;
-    const mention = (await page.locator('.question').getByRole('button').boundingBox())!;
+    const button = page.locator('.question').getByRole('button');
+    const mention = (await button.boundingBox())!;
+    // It starts on the line of the words before it, and the words after it follow on its last line.
+    const lines = await button.evaluate((el) => {
+      const top = (node: Node, end: boolean) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()];
+        return Math.round((end ? rects.at(-1) : rects[0])!.top);
+      };
+      // Vue leaves empty text nodes between the pieces.
+      const beside = (side: 'previousSibling' | 'nextSibling') => {
+        let node = el[side];
+        while (node && !node.textContent) node = node[side];
+        return node!;
+      };
+      return {
+        before: top(beside('previousSibling'), true),
+        first: top(el, false),
+        last: top(el, true),
+        after: top(beside('nextSibling'), false),
+      };
+    });
+    expect(lines.first, `at ${width}`).toBe(lines.before);
+    expect(lines.after, `at ${width}`).toBe(lines.last);
+    expect(lines.last, `at ${width}`).toBeGreaterThan(lines.first);
     expect(mention.x, `at ${width}`).toBeGreaterThanOrEqual(bubble.x);
     expect(mention.x + mention.width, `at ${width}`).toBeLessThanOrEqual(bubble.x + bubble.width);
     expect(bubble.x + bubble.width, `at ${width}`).toBeLessThanOrEqual(width);

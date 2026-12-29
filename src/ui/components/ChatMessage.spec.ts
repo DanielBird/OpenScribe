@@ -54,7 +54,7 @@ describe('ChatMessage', () => {
         props: { message: { role: 'user', id: 'q1', text, mentions }, corpus: reader },
       });
     const names = (wrapper: ReturnType<typeof showQuestion>) =>
-      wrapper.findAll('button').map((b) => b.element.textContent);
+      wrapper.findAll('[role=button]').map((b) => b.element.textContent);
 
     it('is a button that shows its summary, and the text stays as it was typed', async () => {
       const text = `What did  @${P01.label}, say?\n\n(@${P02.label.toUpperCase()}) and @${P01.label}`;
@@ -67,10 +67,16 @@ describe('ChatMessage', () => {
       ]);
 
       const ui = useProjectUi();
-      await wrapper.findAll('button')[1]!.trigger('click');
+      await wrapper.findAll('[role=button]')[1]!.trigger('click');
       expect(ui.selected).toBe(idOf('s2'));
-      await wrapper.findAll('button')[2]!.trigger('click');
+      await wrapper.findAll('[role=button]')[2]!.trigger('click');
       expect(ui.selected).toBe(idOf('s1'));
+
+      for (const key of ['Enter', ' ']) {
+        ui.selected = null;
+        await wrapper.findAll('[role=button]')[1]!.trigger('keydown', { key });
+        expect(ui.selected).toBe(idOf('s2'));
+      }
     });
 
     it('is plain text while its session is not in the project', async () => {

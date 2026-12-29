@@ -216,7 +216,8 @@ Built on 2026-12-29 on `phase-49`. Typecheck, lint, 4,740 unit tests, the build,
 **Good to know:**
 - After a choice, Ctrl+Z brings back what was typed, but not the list.
 - In a narrow window the empty box is two lines high, for the placeholder, and one line once something is typed.
-- A name in a sent question that doesn't fit on the line starts on the next one.
+- A name in a sent question wraps with the text around it. It is a `<span role="button">`, since browsers lay a `<button>` out as
+  a box that can't break across lines.
 - Closing a summary goes to the question box. In a narrow window it goes back to where the summary was opened: the question box if
   that was the chat, else the list.
 - **Only the e2e tests guard the order** in which `v-model` updates the text and the list's own input handler runs

@@ -35,13 +35,16 @@ const pieces = computed(() => {
   <div v-if="message.role === 'user'" class="chat-message question">
     <p>
       <template v-for="(piece, i) in pieces" :key="i">
-        <button
+        <!-- Not a <button>: browsers lay one out as a box, so a long title couldn't wrap with the text around it. -->
+        <span
           v-if="piece.sessionId"
-          type="button"
-          class="link-button mention"
+          role="button"
+          tabindex="0"
+          class="link-button"
           @click="ui.selected = piece.sessionId"
-        >
-          {{ piece.text }}</button
+          @keydown.enter.prevent="ui.selected = piece.sessionId"
+          @keydown.space.prevent="ui.selected = piece.sessionId"
+          >{{ piece.text }}</span
         ><template v-else>{{ piece.text }}</template>
       </template>
     </p>
@@ -81,12 +84,6 @@ const pieces = computed(() => {
   background: var(--color-surface);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-/* A title too long for its line starts on the next one, and wraps there. */
-.mention {
-  max-width: 100%;
-  text-align: start;
 }
 
 .waiting {
