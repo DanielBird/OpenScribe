@@ -51,8 +51,8 @@ All notable changes to DeScribe are recorded here. The format follows
   - Pasted text keeps its bold, italic and lists.
   - Summaries are saved as before. An older version of DeScribe shows a line break as a space, and bold italic text with a
     stray asterisk.
-- **Settings is easier to find on Home:** it's a button under **Transcribe** and **Analyse**. On the other pages it's still the
-  link at the bottom.
+- **Settings is easier to find:** on Home it's a button under **Transcribe** and **Analyse**, and on the other pages a button
+  at the bottom, where it was a link.
 - **Home's buttons slide into place** one after another when it opens, unless animations are turned off in Windows.
 - The steps at the top of Output no longer move up slightly when you start to scroll.
 - **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under

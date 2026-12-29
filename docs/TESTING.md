@@ -322,6 +322,17 @@ browser's style recalculation. The other measures were the same as on `phase-46-
 checks in `test:perf` fail on both branches: Find's list (113–124 ms, up to 245 ms when the PC is busy), and `project.perf.ts`,
 which finds no **Reconnect** button after its reload.
 
+The turn list without `v-memo` (2026-12-29, multi-file audit MUL-4; the same PC, Playwright Chromium; three alternating runs of each at 4×).
+Vue skips a turn whose props haven't changed by itself, so the times are about the same:
+
+| Measure | 4× CPU, before | 4× CPU, after |
+|---|---|---|
+| Rename, per keystroke | mean 120–134, max 177–190 ms | mean 121, max 174–192 ms |
+| Tick one turn | 52–54 ms | 59–107 ms |
+| Merge two of the four speakers | 199–218 ms | 216–234 ms |
+
+At 1×, renames were the same too (mean about 26 ms, in four alternating runs of each). Find's list misses its target before and after.
+
 With Playwright's default 12 workers on this PC, the long `a11y` tests can run into the 30 s limit (they take about 9 s alone).
 `npx playwright test --project=chromium --workers=6` passes.
 

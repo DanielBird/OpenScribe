@@ -115,6 +115,26 @@ describe('SetupRecordings', () => {
     expect(focused()).toBe('Choose other files…');
   });
 
+  it('stops saying why a choice was refused once the recordings are removed or edited', async () => {
+    const alert = () => wrapper.find('[role="alert"]');
+    const tooMany = Array.from({ length: 21 }, (_, i) => `${i}.wav`);
+    await drop('a.wav');
+    await drop(...tooMany);
+    expect(alert().text()).toBe('Choose up to 20 files.');
+    expect(onSetup()).toEqual(['a.wav']);
+    await press('Remove');
+    expect(alert().exists()).toBe(false);
+
+    await drop('a.wav', 'b.wav');
+    await done();
+    await drop(...tooMany);
+    expect(alert().exists()).toBe(true);
+    await press('Edit order…');
+    expect(alert().exists()).toBe(false);
+    await done();
+    expect(alert().exists()).toBe(false);
+  });
+
   it('ignores Enter held down from the window, which would open it again', async () => {
     await drop('a.wav', 'b.wav');
     await done();

@@ -24,7 +24,7 @@ Use Edge or Chrome. Firefox isn't supported.
 
 ### ElevenLabs (unless you transcribe another way)
 
-Your keys are on **Settings**: the button on Home, or the link at the bottom of every other page.
+Your keys are on **Settings**: the button on Home, or at the bottom of every other page.
 
 1. Sign in at [elevenlabs.io](https://elevenlabs.io) and open **API keys**. The link is on Settings.
 2. Create a key and **restrict it to Speech-to-Text**. A restricted key can't be used for anything else if it leaks.

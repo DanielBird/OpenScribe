@@ -268,6 +268,13 @@ const media = (page: Page) =>
   page
     .locator('audio')
     .evaluate((a: HTMLAudioElement) => ({ time: a.currentTime, paused: a.paused }));
+/** Waits until the player has loaded its file and is where it is to start. */
+const loaded = (page: Page) =>
+  expect
+    .poll(() =>
+      page.locator('audio').evaluate((a: HTMLAudioElement) => a.readyState > 0 && !a.seeking),
+    )
+    .toBe(true);
 const mute = (page: Page) =>
   page.locator('audio').evaluate((a: HTMLAudioElement) => {
     a.muted = true;
@@ -382,6 +389,59 @@ test('one recording that cannot be played leaves the others, and can be replaced
   await playFrom(page, '00:00:15').click();
   await expect(active(page)).toHaveText('00:00:15');
   await expect(alert).toHaveCount(0);
+});
+
+test('after a turn in a recording that cannot be played, the next one starts at its beginning', async ({
+  page,
+}) => {
+  await transcribeTwo(page, BROKEN);
+  await playFrom(page, '00:00:15').click();
+  await expect(bar(page).getByRole('alert')).toHaveText(/^This file format can't be played/);
+  await menu(page).selectOption('0');
+  await loaded(page);
+  expect(await media(page)).toEqual({ time: 0, paused: true });
+  await expect(active(page)).toHaveText('00:00:00');
+});
+
+test('a recording that replaces one that cannot be played starts at its beginning', async ({
+  page,
+}) => {
+  await transcribeTwo(page, BROKEN);
+  await playFrom(page, '00:00:15').click();
+  await expect(bar(page).getByRole('alert')).toHaveText(/^This file format can't be played/);
+  await attach(page, [SHORT]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Use it' }).click();
+  await loaded(page);
+  expect(await media(page)).toEqual({ time: 0, paused: true });
+});
+
+test('a turn clicked before the file of the last one has loaded plays from its own start', async ({
+  page,
+}) => {
+  await transcribeTwo(page);
+  await mute(page);
+  // Both clicks in one task, so the second file can't load in between. Paused as it loads, so the time read is where it starts.
+  const start = await page.evaluate(() => {
+    const player = document.querySelector('audio')!;
+    const atLoad = new Promise<{ time: number; paused: boolean }>((resolve) => {
+      player.addEventListener(
+        'loadedmetadata',
+        () => {
+          resolve({ time: player.currentTime, paused: player.paused });
+          player.pause();
+        },
+        { once: true },
+      );
+    });
+    for (const time of ['00:00:15', '00:00:00']) {
+      document.querySelector<HTMLElement>(`[aria-label="Play from ${time}"]`)!.click();
+    }
+    return atLoad;
+  });
+  expect(start.paused).toBe(false);
+  expect(start.time).toBeLessThan(1);
+  await expect(menu(page)).toHaveValue('0');
+  await expect(active(page)).toHaveText('00:00:00');
 });
 
 // --- Who is who ------------------------------------------------------------------------------------

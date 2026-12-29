@@ -37,7 +37,13 @@ const { failure, take, choose, onChange } = useFileChooser({
   room: () => (props.multiple ? MAX_SESSION_FILES : 1),
   onFiles: (files) => emit('select', files),
 });
-defineExpose({ focus: () => chooseButton.value?.focus() });
+defineExpose({
+  focus: () => chooseButton.value?.focus(),
+  /** For when the parent's recordings change another way, and why the last choice was refused no longer matters. */
+  clearFailure: () => {
+    failure.value = null;
+  },
+});
 
 const desktop = __DESKTOP__ ? useDesktopRecordingStore() : null;
 const htmlDragging = ref(false);

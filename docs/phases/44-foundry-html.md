@@ -315,6 +315,7 @@ export function createFoundryProvider(
       `model` and no `betas` or `fallbacks`.
 - [x] Until Foundry is set up, every Foundry choice is greyed out, and Setup and the Translate dialog lead to Settings. A chosen
       Foundry stays chosen after the key is gone, and nothing goes to another provider instead.
+      *Changed by D93: on Setup a tooltip names Settings, where there was a button.*
 - [x] The Foundry key is remembered only with the box ticked, **Forget all keys** removes it, and no error or Technical details
       contain it. Unticked, it survives a reload but not a new tab, where the endpoint and the deployments are still there and
       Setup asks for Foundry's setup.

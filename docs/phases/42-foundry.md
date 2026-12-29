@@ -671,6 +671,7 @@ real speech (FY3), and the Definition of Done for the commit.
       `betas` and no `fallbacks`, and record provider `foundry` with the chosen Claude model.
 - [x] Until Foundry is set up, every Foundry choice is disabled, and Setup and the Translate dialog link to Settings. A Claude
       model without a deployment is greyed out in every model menu.
+      *Changed by D93: on Setup a tooltip names Settings, and the link is gone.*
 - [x] Decision 13's errors show their messages, and no message or Technical details contain the key.
 - [x] The HTML file offers Foundry nowhere. It opens a transcript, a translation and a summary that the desktop app
       made with Foundry, and names them. `verify:single-file` passes, and fails if the web build contains a Foundry

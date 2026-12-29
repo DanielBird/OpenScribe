@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { fileIndexAt, withFileBreaks, type TranscriptRow } from '../../domain/sessionSource';
+import { fileIndexAt } from '../../domain/sessionSource';
 import type { SourceFile, Speaker, Turn } from '../../domain/transcript';
+import { withFileBreaks } from '../../domain/transcriptRows';
 import { colorOfSpeaker } from '../speakerColor';
 import TurnItem, { type SpeakerChoice } from './TurnItem.vue';
 
-// The transcript, one item per speaker turn. A 3-hour recording has about 2000 turns: v-memo
-// re-renders only the turns whose label or text changed (e.g. one speaker's turns on rename).
+// The transcript, one item per speaker turn. A 3-hour recording has about 2000 turns. Vue renders a TurnItem again only
+// when one of its props changes (e.g. one speaker's turns on rename), so give it plain values, or objects that stay the
+// same: one made in the template would render every turn each time.
 // `files`, for a session of several recordings (D92), puts a line with the file's name above the first turn of each. It is
 // a list item, but not a turn: it has no `data-turn-id`, and nothing plays, ticks or edits it.
 // `playableFiles` has the places of the recordings that can be played; a single one is 0.
@@ -89,28 +91,6 @@ const textFor = (turn: Turn) => props.texts?.[turn.id] ?? turn.text;
 
 const rows = computed(() => withFileBreaks(props.turns, props.files));
 
-/** What a row shows. While nothing in it changes, the row isn't rendered again. */
-// @ts-expect-error -- vue-tsc doesn't look at v-memo on a <template>, the only place this is used, so it finds it unused.
-function memoOf({ turn, fileBreak }: TranscriptRow): unknown[] {
-  if (!turn) return [fileBreak.number, fileBreak.of, fileBreak.file.fileName, fileBreak.empty];
-  const { label, color } = infoFor(turn);
-  return [
-    turn,
-    label,
-    color,
-    textFor(turn),
-    canPlay(turn),
-    turn.id === props.activeId,
-    props.editable,
-    canReassign.value,
-    choicesFor(turn),
-    props.outdated?.has(turn.id) ?? false,
-    turn.id === marked.value,
-    props.selecting,
-    props.selectedIds?.has(turn.id) ?? false,
-  ];
-}
-
 const list = useTemplateRef<HTMLOListElement>('list');
 
 const reducedMotion = () =>
@@ -169,9 +149,7 @@ watch(
 
 <template>
   <ol ref="list" class="turn-list" :lang="lang">
-    <!-- One flat loop: in a loop per file, the files would share one v-memo cache. The compiler does use v-memo here. -->
-    <!-- eslint-disable-next-line vue/no-useless-template-attributes -->
-    <template v-for="row in rows" :key="row.key" v-memo="memoOf(row)">
+    <template v-for="row in rows" :key="row.key">
       <li v-if="row.fileBreak" class="file-break" lang="en">
         <h3 class="file-title">
           File {{ row.fileBreak.number }} of {{ row.fileBreak.of }}

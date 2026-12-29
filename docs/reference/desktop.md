@@ -273,8 +273,8 @@ DECISIONS.md D50, D51, D53; the engine and models in [local-stt.md](local-stt.md
   - One choice or drop is one message, `{ kind: "describe.recording", tokens, via, x?, y? }`, with the handles in the tokens' order
     (D92). `via` is `dialog` or `drop`; a drop says where it landed.
   - All of the files are handed over, or none. Folders in a drop are left out.
-  - Rust takes at most 20 files at once (`MAX_CHOSEN`, the page's `MAX_SESSION_FILES`), and remembers the last 64 recordings
-    (`MAX_KEPT`), each only once WebView2 has taken it.
+  - Rust takes at most 20 files at once (`MAX_CHOSEN`, the page's `MAX_SESSION_FILES`). It remembers each
+    recording once WebView2 has taken it, for 24 hours (`KEEP_FOR`), with no limit on their number.
   - WebView2 may refuse the handover: a runtime without `ICoreWebView2_23` or `ICoreWebView2Environment14`, or a file
     it won't open.
   - `stt_choose_recording` waits for the answer and then fails with `recording`, or `recordings` if there were several. More than

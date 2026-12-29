@@ -583,6 +583,17 @@ describe('TurnList', () => {
     const FILE_2 = 'File 2 of 2 part2.mp3';
     const ids = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, i) => `t${from + i}`);
+    /** Gives a function that says which turns were rendered again since it was last called. */
+    const watchRenders = () => {
+      const trees = () => wrapper!.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
+      let before = trees();
+      return () => {
+        const after = trees();
+        const rendered = joined.turns.filter((_, i) => before[i] !== after[i]).map((t) => t.id);
+        before = after;
+        return rendered;
+      };
+    };
 
     it('has a line above the first turn of each, which is no turn', () => {
       wrapper = several({ playableFiles: BOTH, selecting: true, lang: 'de' });
@@ -610,8 +621,7 @@ describe('TurnList', () => {
 
     it('renders only the turns of a file that can be played, or no longer', async () => {
       wrapper = several();
-      const trees = () => wrapper!.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
-      let before = trees();
+      const rendered = watchRenders();
       for (const [files, changed, buttons] of [
         [[1], ids(6, 10), 5],
         [[1, 0], ids(1, 5), 10],
@@ -620,11 +630,8 @@ describe('TurnList', () => {
         [[], ids(1, 5), 0],
       ] as const) {
         await wrapper.setProps({ playableFiles: new Set<number>(files) });
-        const after = trees();
-        const rendered = joined.turns.filter((_, i) => before[i] !== after[i]).map((t) => t.id);
-        expect(rendered, `files ${files.join()}`).toEqual(changed);
+        expect(rendered(), `files ${files.join()}`).toEqual(changed);
         expect(wrapper.findAll('button.timestamp')).toHaveLength(buttons);
-        before = after;
       }
     });
 
@@ -653,11 +660,35 @@ describe('TurnList', () => {
       const speakers = (label: string) =>
         joined.speakers.map((s) => (s.id === 'f2-speaker_0' ? { ...s, label } : s));
       wrapper = several();
-      const before = wrapper.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
+      const rendered = watchRenders();
       await wrapper.setProps({ speakers: speakers('Eva') });
-      const after = wrapper.findAllComponents(TurnItem).map((item) => item.vm.$.subTree);
-      const rendered = joined.turns.filter((_, i) => before[i] !== after[i]);
-      expect(rendered.map((t) => t.speakerId)).toEqual(Array(3).fill('f2-speaker_0'));
+      const theirs = joined.turns.filter((t) => t.speakerId === 'f2-speaker_0').map((t) => t.id);
+      expect(theirs).toHaveLength(3);
+      expect(rendered()).toEqual(theirs);
+    });
+
+    it('renders only the turns that a change is about', async () => {
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+      wrapper = several({ reassignable: true });
+      const rendered = watchRenders();
+      const edited = joined.turns.map((t) => (t.id === 't8' ? { ...t, text: 'Edited.' } : t));
+      for (const [props, changed] of [
+        [{ activeId: 't1' }, ['t1']],
+        [{ activeId: 't6' }, ['t1', 't6']],
+        [{ selectedIds: new Set(['t2']) }, ['t2']],
+        [{ selectedIds: new Set(['t2', 't7']) }, ['t7']],
+        [{ outdated: new Set(['t3']) }, ['t3']],
+        [{ texts: { t4: 'Four.' } }, ['t4']],
+        [{ turns: edited }, ['t8']],
+        [{ revealId: 't9' }, ['t9']],
+        [{ lang: 'de', follow: true }, []],
+      ] as const) {
+        await wrapper.setProps(props);
+        await flushPromises();
+        expect(rendered(), Object.keys(props).join()).toEqual(changed);
+      }
+      await wrapper.get('[data-turn-id="t5"] button.speaker').trigger('click');
+      expect(rendered(), 'choices').toEqual(['t5']);
     });
 
     it('keeps the line of a file whose turns are all deleted, and takes them back', async () => {

@@ -108,7 +108,7 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
   stt-runtime.json              the two engines' version, commit, build flags, Vulkan SDK and DLLs (built into
                                 stt-runtime/ for the processor and stt-runtime/vulkan/ for the graphics card, D58)
 src/
-  main.ts, App.vue              shell: AppHeader (top row), current view, footer (the Settings link)
+  main.ts, App.vue              shell: AppHeader (top row), current view, footer (Settings, and the steps' buttons)
   env.d.ts                      types for the build-time defines (__APP_VERSION__, __BUILD_DATE__, __DESKTOP__)
   stores/                       Pinia stores (orchestration; the only place that wires providers ↔ UI)
     nav.ts                      mode (Home · Transcribe · Project · Settings), Transcribe's step + guards
@@ -132,7 +132,8 @@ src/
     folderSave.ts               saving an edited document to its project file: the delay, one write at a time, conflict,
                                 Keep mine, the notice; used by transcript.ts and summaryEdit.ts
     translation.ts              translation job state machine
-    playback.ts                 attached files + source match, the player's src, current time on the running clock, active turn, follow
+    playback.ts                 attached files + source match, current time on the running clock, active turn, follow.
+                                playback/player.ts: the <audio> element with one file: src, play, pause and its events
     export.ts                   builds the .docx (busy + error state) and starts the download
     savedData.ts                "Clear saved data" (About): glossary, prefs, last transcript, project folder + text cache
     modelPack.ts                what the next two share (D88): a pack's status, download, Cancel, Remove
@@ -160,8 +161,9 @@ src/
     segmentation.ts             normalized tokens → speakers + turns
     buildTranscriptDoc.ts       assembles TranscriptDoc from provider result + source + request info
     joinTranscripts.ts          several recordings' results → one TranscriptDoc on one clock (D92)
-    sessionSource.ts            fileIndexAt, clockTime, matchFiles (attaching), withFileBreaks (Output's rows), sourceBaseName, sessionNameFor, withoutExtension,
-                                byName
+    sessionSource.ts            fileIndexAt, clockTime, sourceBaseName, sessionNameFor, withoutExtension, byName
+    fileMatching.ts             matchFiles: which of a session's recordings the attached files are (D92)
+    transcriptRows.ts           withFileBreaks: Output's rows, the turns with a break before each file's first (D92)
     speakerMatching.ts          who is who across a session's recordings: whom to ask about, and what the answers come to (D92)
     speakerSamples.ts           a few lines of a speaker, to recognise them by
     glossary.ts                 parse / merge / validate terms
@@ -257,8 +259,8 @@ src/
                                 ChatMessage, ChatCompaction, AnswerBlocks, ChatActivity, ChatInput, SessionSearch (its
                                 Search mode), SearchHit (one hit in it, D89), ChatList (the saved chats)
     composables/useConfirm.ts   promise-based confirmation, rendered by ConfirmDialog
-    composables/useModalDialog.ts  native <dialog> open/close, Escape and focus return (ConfirmDialog,
-                                BriefDialog, RecordingOrderDialog), and isDialogOpen
+    composables/useModalDialog.ts  native <dialog> open/close, Escape and focus return, for every modal
+                                dialog; and isDialogOpen
     composables/useFileChooser.ts  choosing recordings in both builds, whole or not at all (FileDrop, the order window)
     composables/useReorder.ts   dragging a list's rows with pointer events (the order window, D92)
     composables/useProjectUi.ts the Brief dialog, the Change chooser, the selected session, the sidebar's tab and the
@@ -301,6 +303,7 @@ tests/e2e/                      Playwright specs (file:// + route mocks): *.e2e.
                                 projectFolder.ts (the fake project folder)
 scripts/                        postbuild.mjs, verify-single-file.mjs, release.mjs, live-check-elevenlabs.mjs,
                                 releaseChecks.mjs (the rules release.mjs and pack-desktop.mjs share, D84), layering.spec.ts (AGENTS.md rule 4, D85),
+                                rustConstants.spec.ts (the values Rust and the page both have),
                                 make-elevenlabs-fixtures.mjs, make-foundry-fixtures.mjs, make-test-audio.mjs,
                                 make-large-fixture.mjs,
                                 pack-desktop.mjs (the MSIX), speech-pack-test-server.mjs (a stand-in for Hugging

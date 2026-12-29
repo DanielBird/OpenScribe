@@ -33,17 +33,16 @@ use tauri::{DragDropEvent, Runtime, State, WebviewWindow};
 pub const RECORDING_KIND: &str = "describe.recording";
 pub const DRAG_KIND: &str = "describe.drag";
 pub const DROP_FAILED_KIND: &str = "describe.drop-failed";
-/// How long a chosen recording stays usable by its token.
+/// How long a chosen recording stays usable by its token. Their number has no limit: with one, files that the page refuses
+/// after they are remembered here would push out the ones on Setup. Each costs only a token and a path, and takes a choice
+/// or a drop by the user.
 const KEEP_FOR: Duration = Duration::from_secs(24 * 60 * 60);
-/// At most this many files are taken at once, as `domain/sessionSource.ts` `MAX_SESSION_FILES`. Keep the two in step.
+/// At most this many files are taken at once, as `domain/sessionSource.ts` `MAX_SESSION_FILES`.
+/// `scripts/rustConstants.spec.ts` compares the two.
 const MAX_CHOSEN: usize = 20;
-/// At most this many recordings are remembered; older ones are dropped. Room for what is on Setup, what a run still
-/// uses, and a new choice.
-const MAX_KEPT: usize = 64;
-const _: () = assert!(MAX_KEPT >= 3 * MAX_CHOSEN);
 
 /// The extensions the Open dialog lists first, as `domain/filecheck.ts` `KNOWN_MEDIA_EXTENSIONS` (plus `amr`, which
-/// Media Foundation reads). Keep the two in step.
+/// Media Foundation reads). `scripts/rustConstants.spec.ts` compares the two.
 pub const MEDIA_EXTENSIONS: &[&str] =
   &["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "webm", "mp4", "mov", "mkv", "wma", "aiff", "amr"];
 
@@ -103,21 +102,24 @@ pub struct Recordings {
 }
 
 impl Recordings {
-  /// Remembers these by their tokens, the latest last. Called once the page has them, so that a handover that fails
-  /// pushes out no other recording.
+  /// Remembers these by their tokens. Called once WebView2 has taken the files, so a handover that fails leaves no token.
   pub fn remember(&self, chosen: Vec<Chosen>) {
+    self.remember_at(chosen, Instant::now());
+  }
+
+  fn remember_at(&self, chosen: Vec<Chosen>, now: Instant) {
     let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-    let now = Instant::now();
     entries.retain(|e| now.duration_since(e.at) < KEEP_FOR);
     entries.extend(chosen.into_iter().map(|chosen| Entry { chosen, at: now }));
-    let excess = entries.len().saturating_sub(MAX_KEPT);
-    entries.drain(..excess);
   }
 
   /// The path chosen under `token`. A recording can be transcribed again (Try again), so it isn't removed.
   pub fn path(&self, token: &str) -> Option<PathBuf> {
+    self.path_at(token, Instant::now())
+  }
+
+  fn path_at(&self, token: &str, now: Instant) -> Option<PathBuf> {
     let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-    let now = Instant::now();
     entries
       .iter()
       .find(|e| e.chosen.token == token && now.duration_since(e.at) < KEEP_FOR)
@@ -488,20 +490,29 @@ mod tests {
   }
 
   #[test]
-  fn keeps_three_full_choices_and_drops_the_oldest() {
+  fn later_choices_push_out_no_recording() {
     let recordings = Recordings::default();
     let choices: Vec<Vec<Chosen>> =
-      (0..4).map(|choice| chosen((0..MAX_CHOSEN).map(|i| format!(r"C:\{choice}\{i}.wav")))).collect();
-    for choice in &choices[..3] {
+      (0..51).map(|choice| chosen((0..MAX_CHOSEN).map(|i| format!(r"C:\{choice}\{i}.wav")))).collect();
+    for choice in &choices {
       recordings.remember(choice.clone());
     }
-    assert!(choices[..3].iter().flatten().all(|c| recordings.path(&c.token).as_ref() == Some(&c.path)));
+    assert!(choices.iter().flatten().all(|c| recordings.path(&c.token).as_ref() == Some(&c.path)));
+  }
 
-    recordings.remember(choices[3].clone());
-    let kept = choices.iter().flatten().filter(|c| recordings.path(&c.token).is_some()).count();
-    assert_eq!(kept, MAX_KEPT);
-    assert_eq!(recordings.path(&choices[0][0].token), None);
-    assert!(choices[3].iter().all(|c| recordings.path(&c.token).is_some()));
+  #[test]
+  fn forgets_a_recording_after_a_day() {
+    let recordings = Recordings::default();
+    let (old, new) = (Chosen::new(PathBuf::from(r"C:\old.wav")), Chosen::new(PathBuf::from(r"C:\new.wav")));
+    let chosen_at = Instant::now();
+    let a_day_later = chosen_at + KEEP_FOR;
+    recordings.remember_at(vec![old.clone()], chosen_at);
+    assert_eq!(recordings.path_at(&old.token, a_day_later - Duration::from_secs(1)), Some(old.path));
+    assert_eq!(recordings.path_at(&old.token, a_day_later), None);
+
+    recordings.remember_at(vec![new.clone()], a_day_later);
+    assert_eq!(recordings.path_at(&new.token, a_day_later), Some(new.path));
+    assert_eq!(recordings.entries.lock().unwrap().len(), 1, "the old one is gone, not only hidden");
   }
 
   #[test]

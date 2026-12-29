@@ -20,6 +20,7 @@ class FakeAudio extends EventTarget {
   ended = false;
   error: { code: number } | null = null;
   private source = '';
+  private loaded = false;
 
   get src(): string {
     return this.source;
@@ -28,7 +29,8 @@ class FakeAudio extends EventTarget {
   /** As in Chromium: the old file stops without a `pause` event, and none of its events follow. */
   set src(url: string) {
     this.source = url;
-    this.currentTime = 0;
+    if (this.loaded) this.currentTime = 0;
+    this.loaded = false;
     this.duration = NaN;
     this.paused = true;
     this.ended = false;
@@ -52,6 +54,7 @@ class FakeAudio extends EventTarget {
 
   /** Plays to the end of a file of `duration` seconds. */
   finish(duration: number): void {
+    this.loaded = true;
     this.currentTime = this.duration = duration;
     this.paused = this.ended = true;
     this.fire('pause');
@@ -522,6 +525,32 @@ describe('playback store', () => {
       expect(el.currentTime).toBeCloseTo(4);
       expect(playback.currentTime).toBe(third.start + 4);
       expect(await liveUrls()).toEqual(['blob:3']);
+    });
+
+    it.each([
+      ['the next one opened', (p: ReturnType<typeof usePlaybackStore>) => p.openFile(0), 0],
+      [
+        'the one that replaces it',
+        (p: ReturnType<typeof usePlaybackStore>) => p.attachMatching([partFile(2)]),
+        START_2,
+      ],
+    ])('keeps no time of a file that could not be played for %s', async (_, next, start) => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 3);
+      el.fail();
+      next(playback);
+      expect(el.currentTime).toBe(0);
+      el.fire('timeupdate');
+      expect(playback.currentTime).toBe(start);
+    });
+
+    it('keeps no time of a file that had not loaded yet', async () => {
+      const { playback, el } = await withParts();
+      playback.seekTo(START_2 + 3);
+      playback.seekTo(0);
+      expect(el.currentTime).toBe(0);
+      el.fire('timeupdate');
+      expect(playback.currentTime).toBe(0);
     });
 
     it('goes on playing, or stays paused, when it seeks into another file without autoplay', async () => {

@@ -1954,9 +1954,10 @@ summarise them.
     they are now, and sends only what is missing.
   - In the desktop app, the files of one choice or drop reach the page in one message, all of them or none. If one can't be opened,
     or is gone, none is taken. Only folders are left out of a drop without a word, as before.
-  - Rust refuses more than 20 files at once, before it remembers any. Otherwise a stray drop of a full folder's files would push out
-    the recordings already on Setup.
-  - Rust remembers 64 recordings: three full choices. Choosing again and again can still push out those of an earlier run.
+  - Rust refuses more than 20 files at once. The page would refuse them anyway, so a stray drop of a full folder's files isn't handed
+    over first.
+  - Rust remembers every recording chosen in the last 24 hours, with no limit on their number. The page can refuse files after Rust
+    has remembered them, so a limit would let those push out the ones on Setup (since 2026-12-29; audit MUL-2. Before that, 64).
   - Setup's picker takes several files, so its texts are the same for one: **Choose files…** and **Choose other files…**. The rest of
     Setup with one file is as before. To add a file to a single one, all are chosen again.
   - The order window asks for no name while it has one file, since a single recording has none. What was typed is still there if files
@@ -1985,3 +1986,13 @@ summarise them.
   - The lines are in the version on screen. A turn without English shows the original.
   - The button is **Skip** also when the dialog was opened from the panel.
   - A sample plays the whole turn of the first line, and stops at its end. The player stays where the sample left it.
+
+### D93 — On Setup, a tooltip says that Foundry is set up in Settings (2026-12-29; multi-file audit MUL-8)
+- **Decision** (built on 2026-12-28 with Phase 48, recorded afterwards): until Microsoft Foundry is set up, its choice on Setup is
+  greyed out, and a tooltip on it says **Set up in Settings**. Before, that was a button beside the choice, which opened Settings.
+  This replaces the link in Phase 42 (decision 4) and Phase 44 (decision 5), on Setup only: the Translate dialog keeps its button.
+- **Why:** not recorded.
+- **Consequences:**
+  - The way to Settings from Setup is the footer's **Settings** button (D91), not the choice itself.
+  - A disabled radio takes no focus, so its option does: the tooltip opens from the keyboard too, and describes the choice to a
+    screen reader.

@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue';
 export const isDialogOpen = () => document.querySelector('dialog[open]') !== null;
 
 /**
- * Drives a native modal `<dialog>` from an `open` value, for ConfirmDialog and BriefDialog.
+ * Drives a native modal `<dialog>` from an `open` value. Every modal dialog in the app goes through it.
  * Opening remembers the focused element and moves focus with `focusOnOpen`; closing returns focus to
  * that element. Escape, and Chromium closing the dialog itself, call `onCancel`: the owner closes the
  * dialog by setting `open` to false. Bind the returned handlers to the dialog's `cancel` and `close`.

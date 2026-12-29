@@ -44,6 +44,7 @@ function onSelect(files: File[]): void {
 }
 
 function editOrder(): void {
+  drop.value?.clearFailure();
   ordering.value = { recordings: recording.recordings, name: recording.sessionName };
 }
 
@@ -71,6 +72,7 @@ async function onCancel(): Promise<void> {
 }
 
 function remove(): void {
+  drop.value?.clearFailure();
   recording.clear();
   void focusChoose();
 }

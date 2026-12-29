@@ -536,15 +536,15 @@ Built, uncommitted.
 - Decision 14: progress gives the file's number ("Uploading file 2 of 3: 44%"), and an error its name too ("File 2 of 3, part2.mp3: …").
 
 **How it works:**
-- `withFileBreaks(turns, files)` in `domain/sessionSource.ts` makes the list's rows: turns, and a `fileBreak` before each file's first.
-- `TurnList` has one flat `<template v-for>` with `v-memo`. A loop per file would share one `v-memo` cache between the files. Vue's
-  compiler supports `v-memo` there, but `vue-tsc` and ESLint don't see it, so each has one commented exception. **What a row shows must
-  be in `memoOf`,** and nothing checks that: `TurnList.spec.ts` turns every mode on and off on both sides of a break.
+- `withFileBreaks(turns, files)` in `domain/transcriptRows.ts` makes the list's rows: turns, and a `fileBreak` before each file's first.
+- **Changed on 2026-12-29 (audit MUL-4): `TurnList` no longer uses `v-memo`,** so there is no list to keep in step (`memoOf`). It has one
+  flat `<template v-for>`, and Vue renders a `TurnItem` again only when one of its props changes. **Give it plain values, or objects that
+  stay the same:** one made in the template renders every turn each time. `TurnList.spec.ts` checks which turns each change renders.
 - A break is an `li.file-break` with an `<h3>`, without `.turn` or `data-turn-id`. Count turns with `li.turn`, not `li`.
 
 **For the next tasks:**
-- **Task 7:** `playable` as a set of files: put the answer for the row's turn in `memoOf`, not the set. `fileIndexAt(files, turn.start)` is
-  the turn's file.
+- **Task 7:** `playable` as a set of files: give `TurnItem` the answer for its turn, not the set (since 2026-12-29 as a prop
+  only; audit MUL-4). `fileIndexAt(files, turn.start)` is the turn's file.
 - **Tasks 7 and 8:** `goToGlossaryWithFiles` in `tests/e2e/helpers.ts` goes from Setup to Glossary with several files. In e2e a mocked upload
   stays at "Uploading" until its reply.
 - **Task 9:** USER_GUIDE.md should say that a file which can't be transcribed can be removed on Setup, and the finished ones are kept: the
@@ -558,7 +558,8 @@ Built, uncommitted.
 
 **Departs from the plan** (in D92 too; the maintainer can change them):
 - **No wait for `loadedmetadata`.** The store sets `src`, `currentTime` and `play()` in one go, and the element keeps them until the file
-  has loaded. A later seek or pause simply replaces them. Tried in Chromium 156 with WAV, MP4 and WebM, also WebM without a known length.
+  has loaded. A later seek or pause simply replaces them. A time set before that also outlives a new `src`, so the store sets one for
+  every file, also 0 (MUL-1). Tried in Chromium 156 with WAV, MP4 and WebM, also WebM without a known length.
 - **An unplayable file can be replaced** with any other, after **Use this recording?**: decision 22 would refuse a converted copy.
 
 **Decided while building** (in D92 too):
@@ -568,10 +569,16 @@ Built, uncommitted.
 - A file that can't be played, chosen again, is tried again. One that is attached already gets "Already attached."
 
 **How it works:**
-- The store sets the element's `src`, not AudioBar's template. A new `src` drops every event of the old file, so `playing` is set by hand.
+- `stores/playback/player.ts` has the `<audio>` element (MUL-5): its `src` and URL, time, play and pause, and what the order of its events
+  means. It plays one file, in the file's own time. Whether it is stopped, starting or playing, and where it is to stop, is one value. The
+  store has the attached files, the running clock, the highlight and following, and says which file comes next.
+- The player sets the element's `src`, not AudioBar's template. A new `src` drops every event of the old file, so `load()` says what
+  becomes of `playing`.
+- **A known gap in the player:** if `pause()` is followed by `play()` before its `pause` event arrives, a stretch just started forgets
+  where to stop. No way to do this on the page was found.
 - `currentTime` and `seekTo` are on the running clock, for one recording too. `clockTime()` in `domain/sessionSource.ts` stops the clock
   0.5 ms before the next file.
-- The player rounds times down to a microsecond, so `syncTime` ignores moves under 1 ms. Without that, a turn just clicked can lose its
+- The player rounds times down to a microsecond, so the store ignores moves under 1 ms. Without that, a turn just clicked can lose its
   highlight to the one before.
 - That a file can't be played is known only once it has been in the player. Until then its turns look playable.
 - `TurnList` takes `playableFiles`, a set of places in the session. One recording is file 0.
@@ -636,3 +643,25 @@ Built, uncommitted. Changed: USER_GUIDE.md, PRIVACY.md, `reference/desktop.md`, 
 **The older build was tried once,** without a spec: the committed code before this phase (`60bf763`, version 2.6.0), built as the HTML
 file. It opened a project with a joined transcript, and a speaker's name and a turn were changed there. In the saved file only those two
 and `savedAt` differ; `source.files` is the same. Today's build then opened it with both breaks. 1.2.0 itself wasn't tried.
+
+### Also in this phase's commit (noted 2026-12-29; audit MUL-8)
+
+`ff41f64` also holds UI work that isn't part of this phase (AGENTS.md rule 10). These changes can't be reverted on their own, since they
+share the commit with the phase:
+
+- **The footer** (D91): Settings is a small bar instead of a link, and the Transcribe steps' **Back**, **Next** and **Run** share its row.
+  `App.vue`, `SettingsButton.vue` (new, also used by `HomeView.vue`), `StepFooter.vue`, `useFooterSteps.ts` (new), and
+  `--sidebar-width` in `tokens.css`.
+- **The project page's look** (styles only, no decision of its own): the sidebar has a fixed width, the same as the footer's Settings, and
+  its tabs and **Summarise all** reach its edges. `ProjectView.vue`, `SessionList.vue`, `ChatList.vue`, `ChatPane.vue`.
+- **Foundry's choice on Setup** (D93): **Set up in Settings** is a tooltip on the greyed-out choice, where it was a button.
+  `SetupView.vue`, which this phase also changed.
+
+### After the audit (2026-12-29)
+
+All eight findings of [the audit](../AUDIT-2026-12-29-multi-file.md) are fixed; its **Status** lines say how. For the next agent:
+- **`MAX_KEPT` is gone** (MUL-2). It replaces the 64 in decision 7: Rust remembers every recording for 24 hours, so files the page refuses
+  can't push out those on Setup (D92). Worth adding to MS3: 20 files on Setup, three more choices of 20 refused in **Add files…**, then a
+  run with This computer.
+- **`scripts/rustConstants.spec.ts`** fails if the limit of 20 files or the media extensions differ between Rust and the page (MUL-7).
+- `sessionSource.ts` was split (MUL-6): `matchFiles` is in `fileMatching.ts`, the list's rows are in `transcriptRows.ts`.

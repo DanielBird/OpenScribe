@@ -272,6 +272,72 @@ describe('AudioBar', () => {
       expect([...usePlaybackStore().playableFiles]).toEqual([0, 1]);
       expect(wrapper!.get('.hint').text()).toBe("Not the transcript's recording.");
     });
+
+    describe('with both pickers on screen', () => {
+      const three = {
+        ...joined,
+        source: {
+          ...joined.source,
+          files: [...joined.source.files!, { ...part2!, fileName: 'part3.mp3', start: 40 }],
+        },
+      };
+      /** Drops files on the picker with this button. More than it takes, so it says why it took none. */
+      const refuse = async (name: string, count: number) => {
+        const picker = wrapper!
+          .findAllComponents(FileDrop)
+          .find((drop) => drop.props('chooseLabel') === name)!;
+        const files = Array.from({ length: count }, (_, i) => new File(['x'], `${i}.mp3`));
+        await picker
+          .get('[data-testid="drop-zone"]')
+          .trigger('drop', { dataTransfer: { files, types: ['Files'] } });
+      };
+      const alerts = () => wrapper!.findAll('.options [role="alert"]').map((a) => a.text());
+      const REPLACE = 'Choose another file…';
+      const SEVERAL = 'Choose files…';
+
+      beforeEach(async () => {
+        await useTranscriptStore().setDoc(three);
+        await flushPromises();
+        // A file in the player that isn't the transcript's, one that is, and one not attached.
+        await choose(fileOf(part1), fileOf(part2));
+        await usePlaybackStore().attachManual(OTHER_FILE(), () => Promise.resolve(true));
+        await flushPromises();
+        await refuse(REPLACE, 2);
+        await refuse(SEVERAL, 21);
+        expect(alerts()).toEqual(['Choose one file.', 'Choose up to 20 files.']);
+      });
+
+      it('drops what both said once either has attached a file', async () => {
+        wrapper!.getComponent(FileDrop).vm.$emit('select', [new File(['x'], 'another.wav')]);
+        await flushPromises();
+        expect(alerts(), 'until the user has said yes').toHaveLength(2);
+        await dialog()
+          .findAll('button')
+          .find((b) => b.text() === 'Use it')!
+          .trigger('click');
+        await flushPromises();
+        expect(button(REPLACE)).toBeDefined();
+        expect(alerts()).toEqual([]);
+      });
+
+      it('drops what the picker for one file said when another is in the player', async () => {
+        usePlaybackStore().openFile(1);
+        await usePlaybackStore().attachManual(OTHER_FILE(), () => Promise.resolve(true));
+        await flushPromises();
+        await refuse(REPLACE, 2);
+        expect(alerts()).toHaveLength(2);
+        await menu().setValue('0');
+        expect(button(REPLACE)).toBeDefined();
+        expect(alerts()).toEqual(['Choose up to 20 files.']);
+      });
+
+      it('drops what both said when another transcript comes', async () => {
+        await useTranscriptStore().setDoc({ ...three, id: 'another-doc' });
+        await flushPromises();
+        expect(button(SEVERAL)).toBeDefined();
+        expect(alerts()).toEqual([]);
+      });
+    });
   });
 
   describe('keyboard', () => {

@@ -22,7 +22,10 @@ export interface FileLimits {
   accepts?: AcceptedFormats;
 }
 
-/** File extensions that ElevenLabs and browsers commonly handle. Others get a warning, not an error. */
+/**
+ * File extensions that ElevenLabs and browsers commonly handle. Others get a warning, not an error. `MEDIA_EXTENSIONS` in
+ * `src-tauri/src/shared/recording.rs` has the same, plus `amr`: `scripts/rustConstants.spec.ts` compares the two.
+ */
 export const KNOWN_MEDIA_EXTENSIONS: readonly string[] = [
   'mp3',
   'm4a',

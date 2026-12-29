@@ -51,16 +51,17 @@ function openFile(event: Event): void {
 }
 
 /** Attaches the only recording, or replaces the one in the player. */
-function attach([file]: File[]): void {
+async function attach([file]: File[]): Promise<void> {
   if (!file) return;
   const source = files.value[playback.fileIndex]?.fileName ?? transcript.doc?.source.fileName ?? '';
-  void playback.attachManual(file, () =>
+  const attached = await playback.attachManual(file, () =>
     confirm({
       title: 'Use this recording?',
       message: `It doesn't match the transcript's recording ("${source}").`,
       confirmLabel: 'Use it',
     }),
   );
+  if (attached) clearMessages();
 }
 
 const offerSeveral = computed(
@@ -78,9 +79,28 @@ const attachPrompt = computed(() =>
 const notAttached = ref('');
 /** For screen readers: how many are attached now. */
 const status = ref('');
+
+/** The picker for one file, and the one for a session's files. Each says itself why it took none. */
+const onePicker = useTemplateRef<InstanceType<typeof FileDrop>>('onePicker');
+const severalPicker = useTemplateRef<InstanceType<typeof FileDrop>>('severalPicker');
+
+/** Once files are attached, why earlier ones weren't no longer matters, whichever picker they came from. */
+function clearMessages(): void {
+  notAttached.value = '';
+  onePicker.value?.clearFailure();
+  severalPicker.value?.clearFailure();
+}
 watch(
   () => transcript.doc?.id,
-  () => (notAttached.value = status.value = ''),
+  () => {
+    clearMessages();
+    status.value = '';
+  },
+);
+// That picker is about the file in the player. The other isn't, and playback can run on into the next file by itself.
+watch(
+  () => playback.fileIndex,
+  () => onePicker.value?.clearFailure(),
 );
 
 const listOfNames = new Intl.ListFormat('en', { type: 'conjunction' });
@@ -88,6 +108,7 @@ const listOfNames = new Intl.ListFormat('en', { type: 'conjunction' });
 /** Attaches the recordings of a session, in any order and as many at a time as the user likes. */
 async function attachSeveral(chosen: File[]): Promise<void> {
   const { filled, unknown } = playback.attachMatching(chosen);
+  if (filled > 0) clearMessages();
   if (unknown.length > 0) {
     const names = listOfNames.format(unknown.map(({ name }) => name));
     notAttached.value = `${names} ${unknown.length === 1 ? "isn't" : "aren't"} part of this transcript.`;
@@ -168,6 +189,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         <p class="shortcut"><kbd>Space</kbd>: play or pause</p>
         <FileDrop
           v-if="offerReplace"
+          ref="onePicker"
           compact
           prompt=""
           choose-label="Choose another file…"
@@ -177,6 +199,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       <!-- One picker for all of a session's files, so focus stays on it from the first to the last. -->
       <FileDrop
         v-if="offerSeveral"
+        ref="severalPicker"
         class="attach"
         multiple
         compact
@@ -185,7 +208,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         @select="attachSeveral"
       />
     </div>
-    <FileDrop v-else compact prompt="Attach the recording to listen along." @select="attach" />
+    <FileDrop
+      v-else
+      ref="onePicker"
+      compact
+      prompt="Attach the recording to listen along."
+      @select="attach"
+    />
     <p v-if="notAttached" class="error" role="alert">{{ notAttached }}</p>
     <span class="visually-hidden" role="status" aria-live="polite">{{ status }}</span>
     <ConfirmDialog v-bind="dialog" />

@@ -1,6 +1,6 @@
 // What a transcript was made from: one recording, or a session of several on one clock (DECISIONS.md D92).
 import { findActiveTurnIndex } from './playback';
-import { cleanTurnText, type SourceFile, type SourceInfo, type Turn } from './transcript';
+import { cleanTurnText, type SourceFile, type SourceInfo } from './transcript';
 
 /** `interview.final.mp3` → `interview.final`. A name that is only an extension (`.mp3`) is kept whole. */
 export function withoutExtension(fileName: string): string {
@@ -13,7 +13,10 @@ export function sourceBaseName(source: SourceInfo): string {
   return source.files?.length ? source.fileName : withoutExtension(source.fileName);
 }
 
-/** Most files in a session, as `MAX_CHOSEN` in `src-tauri/src/shared/recording.rs`. Keep the two in step. */
+/**
+ * Most files in a session, as `MAX_CHOSEN` in `src-tauri/src/shared/recording.rs`. `scripts/rustConstants.spec.ts`
+ * compares the two.
+ */
 export const MAX_SESSION_FILES = 20;
 
 /** Longest name of a session, in characters (code points). */
@@ -48,84 +51,6 @@ export function clockTime(
   const next = files[index + 1];
   const last = next ? next.start - BEFORE_NEXT_FILE_SEC : file.start + file.durationSec;
   return Math.min(file.start + fileSec, last);
-}
-
-/** What a chosen file is recognised by, as a browser `File` has it. Its content isn't read. */
-export interface FileIdentity {
-  name: string;
-  size: number;
-  lastModified: number;
-}
-
-/**
- * Finds the places in the session of files chosen in any order: by name and size, and by date where several places have
- * the same. A file that is in the session more than once gets all its places. One whose date fits none of them (copying can
- * change it) gets the first that is free. `isFree` says which places can take a file.
- */
-export function matchFiles<T extends FileIdentity>(
-  files: readonly SourceFile[],
-  chosen: readonly T[],
-  isFree: (index: number) => boolean,
-): { places: Map<number, T>; unknown: T[] } {
-  const places = new Map<number, T>();
-  const undated: { file: T; indexes: number[] }[] = [];
-  const unknown: T[] = [];
-  const isOpen = (index: number) => isFree(index) && !places.has(index);
-
-  for (const file of chosen) {
-    const indexes = files.flatMap((f, i) =>
-      f.fileName === file.name && f.fileSize === file.size ? [i] : [],
-    );
-    const dated = indexes.filter((i) => files[i]!.lastModified === file.lastModified);
-    if (indexes.length === 0) unknown.push(file);
-    else if (dated.length === 0) undated.push({ file, indexes });
-    else for (const index of dated.filter(isOpen)) places.set(index, file);
-  }
-  // Last, so that none of them takes the place of a file whose date fits.
-  for (const { file, indexes } of undated) {
-    const index = indexes.find(isOpen);
-    if (index !== undefined) places.set(index, file);
-  }
-  return { places, unknown };
-}
-
-/** Where a file of several starts in the list of turns. */
-export interface FileBreak {
-  file: SourceFile;
-  /** `number` 2 `of` 3. */
-  number: number;
-  of: number;
-  /** No turns: nothing was said in it, or all its turns were deleted (D77). */
-  empty: boolean;
-}
-
-/** One row of a transcript on screen: a turn, or the break above a file's first turn. `key` is unique in the list. */
-export type TranscriptRow =
-  | { key: string; turn: Turn; fileBreak?: undefined }
-  | { key: string; fileBreak: FileBreak; turn?: undefined };
-
-/**
- * The turns with a break before each file's first one. Every file has its break, in order, also one without turns. A single
- * recording (no `files`) has none.
- */
-export function withFileBreaks(
-  turns: readonly Turn[],
-  files: readonly SourceFile[] = [],
-): TranscriptRow[] {
-  const rows: TranscriptRow[] = [];
-  let shown = 0;
-  const addBreak = (empty: boolean): void => {
-    const file = files[shown]!;
-    const number = ++shown;
-    rows.push({ key: `file-${number}`, fileBreak: { file, number, of: files.length, empty } });
-  };
-  for (const turn of turns) {
-    const at = files.length > 0 ? fileIndexAt(files, turn.start) : -1;
-    while (shown <= at) addBreak(shown < at); // those passed over have no turns
-    rows.push({ key: turn.id, turn });
-  }
-  while (shown < files.length) addBreak(true);
-  return rows;
 }
 
 /**
