@@ -503,6 +503,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 46 | [A real editor for summaries](phases/46-summary-editor.md) | 39 | – | ☑ Done (2026-12-18, D76; manual rows 25 to 29 open, not yet committed) |
 | 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |
 | 48 | [One session from several recordings](phases/48-multi-file-session.md) | 34, 42, 44, 45 | – | ◐ Built (2026-12-28, D92); the maintainer's checks MS1–MS4 open |
+| 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ☐ Not started (plan drafted 2026-12-29, for the maintainer to review) |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 
