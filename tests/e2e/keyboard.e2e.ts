@@ -544,7 +544,7 @@ test('several recordings are matched, attached and played from the keyboard', as
   await goToGlossaryWithFiles(page, [part1, part2]);
   await page.getByRole('button', { name: 'Run' }).click();
   const dialog = matchDialog(page);
-  await expect(dialog.getByRole('heading', { name: 'Who is who?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: 'Match speakers across files' })).toBeFocused();
   await tabTo(page, dialog.getByRole('button', { name: 'Play Speaker 1' }));
   const who = dialog.getByLabel('Who is Speaker 3?');
   await tabTo(page, who);

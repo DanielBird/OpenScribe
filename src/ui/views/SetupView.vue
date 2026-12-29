@@ -145,12 +145,15 @@ const optionsSummary = computed(() => {
               </span>
             </span>
           </fieldset>
-          <!-- Hidden rather than gone while another engine is chosen: it still describes Foundry's radio. -->
+          <!-- Hidden rather than gone while another engine is chosen: it keeps its space, so the band's height stays the
+               same, and still describes Foundry's radio. -->
           <p
             v-if="resource"
-            v-show="settings.transcriptionEngine === 'foundry'"
             :id="ids.resource"
             class="resource"
+            :style="{
+              visibility: settings.transcriptionEngine === 'foundry' ? 'visible' : 'hidden',
+            }"
           >
             Resource: <span class="resource-name">{{ resource }}</span>
           </p>
@@ -346,12 +349,10 @@ const optionsSummary = computed(() => {
 }
 
 .resource {
-  color: var(--color-text-muted);
+  color: var(--color-text-subtle);
 }
 
 .resource-name {
-  color: var(--color-text);
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 

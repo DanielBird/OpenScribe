@@ -76,6 +76,7 @@ sends it; the rest is FY2):
   file sends `audio.wav` (`audio/wav`), `audio.mp3` (`audio/mpeg`), `audio.flac` (`audio/flac`) or `audio.ogg` (`audio/ogg`), by
   the file's first bytes.
 - 408, 429 (not the daily limit), 500, 502, 503, 504 and a broken connection are sent again after 5 s, then after 30 s.
+  A connection that breaks before anything is uploaded, only if the resource has answered since DeScribe was opened.
 
 **What Verify sends** (`verify.ts`): one second of silence, as a 16 kHz mono WAV, with `"locales": ["en"]` and the rest as above. Any
 200 passes. It is sent once, and ended after 30 s without an answer. MAI accepts the silence (FY6, 2026-12-15), so it doesn't count as `EmptyAudioFile`. No page says what a resource in a
@@ -152,6 +153,11 @@ Claude is in fewer: see [Regions for both](#regions-for-both).
   The parser must accept both.
 - **408, 500 and 503** are what users got when diarization failed on a long recording, after the upload. The message
   shouldn't blame the connection.
+- **No reply after the upload** has status 0 in the page, and so has a gateway's error without CORS headers. The upload's `load`
+  event tells both from a resource that can't be reached. Checked in Chromium from `file://` against a local server (2026-12-29): it
+  fires before a dropped connection and before a 504 without CORS headers, but not when the preflight fails, nor when a file of
+  1 MB or more is dropped partway. Known limit: 32 kB fits in the network buffers, so it fires there even if the server never read
+  the body. What Azure does isn't known.
 - **The daily audio limit's 429** has no documented body, so nothing says how to tell it from a rate limit (decision 13).
   FY7 can't easily provoke it. Until one is seen, treat a 429 as `quota` only if its text mentions a daily or audio limit.
 - **Retry** (Microsoft): 429, 500, 502, 503, 504. Not 400, 401, 422.
@@ -337,40 +343,15 @@ full is in [its phase file](../phases/44-foundry-html.md#live-checks).
 | Id | Check | Result |
 |---|---|---|
 | FH1 | From `file://`, in Edge and in Chrome: a transcription, `count_tokens` and a streamed `/v1/messages?beta=true`; the `access-control-allow-origin` of each | **Passes in Chrome 159 and Edge 159** (the maintainer, 2026-12-28, from `file://`, origin `null`): in each, all three requests got a 200 that the page could read, and the stream arrived in pieces. In Edge, a mono MP3 of 0:20 took 1.2 s and came back with word times. `access-control-allow-origin` is `*` on all three preflights and all three replies, read in the browser's tools. |
-| FH2 | Speakers in a stereo interview against the same in mono, as MP3 and WAV; also FLAC and Ogg Opus. One browser is enough | **Passes** (the maintainer, 2026-12-28, Chrome 159): a truly stereo recording of 1:41 with 2 people, as six files. Each gave the same 2 speakers, with the same shares (59% and 41%) and 21 changes of speaker, stereo and mono alike. So stereo doesn't lose the speakers. |
+| FH2 | Speakers in a stereo interview against the same in mono, as MP3 and WAV; also FLAC and Ogg Opus. One browser is enough | **Passes** (the maintainer, 2026-12-28, Chrome 159): a truly stereo recording of 1:41 with 2 people, as six files: stereo and mono MP3 and WAV, mono FLAC and Ogg Opus. Each gave the same 2 speakers, with the same shares (59% and 41%) and 21 changes of speaker, stereo and mono alike. So stereo doesn't lose the speakers. |
 | FH3 | How long a whole file with speakers can be: 30 min, 1 h, just under 2 h | *Pending* |
 | FH4 | Translation, a summary and the chat with Claude in Foundry, in the built HTML file | *Pending* |
 | FH5 | Verify and a transcription on a work laptop, on the company network | *Pending* |
 
-**Running the probe** (`scripts/spikes/foundry-probe.html`). It sends what DeScribe sends, once and without repeats. The recordings go
-to your own Azure resource and cost a little ([Price](#price)), so use ones that you may send there.
-
-1. Double-click the file, so that its address starts with `file:`. Enter the endpoint, the key and a Claude deployment's name. The
-   page saves nothing: copy the results before closing or reloading it.
-2. **FH1, in Edge and again in Chrome.** Press F12, open **Network** and tick **Disable cache**, or the browser may skip a preflight.
-   Choose a short recording and press **Run FH1**.
-   - Each line says two things: **CORS**, which decides the phase, and what became of the **request**. A 401, 404 or 429 with
-     "CORS: allowed" is a wrong key, a wrong deployment name or a limit. Put it right and run again: FH1 passes when all three work.
-   - A page can't see why there was no reply, so "inferred" marks a conclusion. The probe then sends one more request with a made-up
-     key, and a 401 for that one in Network is expected. The Console has the browser's exact
-     reason: only "blocked by CORS policy" there makes it a refusal, since a connection that drops looks the same to the page.
-   - For the preflight and the reply of each request, read `access-control-allow-origin` under **Response Headers** and add it as a
-     note, such as "count_tokens preflight allow-origin = *". The *request* headers hold the key: no screenshots, HAR files or "Copy
-     as cURL".
-3. **FH2, in one browser.** Start from an interview of some minutes that was recorded in stereo, best with the people on different
-   sides. A mono recording saved as stereo proves nothing. `ffprobe` says which it is. Make the six files from it:
-   ```
-   ffmpeg -i interview.wav -t 300 -ac 2 stereo.wav
-   ffmpeg -i stereo.wav stereo.mp3
-   ffmpeg -i stereo.wav -ac 1 mono.wav
-   ffmpeg -i mono.wav mono.mp3
-   ffmpeg -i mono.wav mono.flac
-   ffmpeg -i mono.wav -c:a libopus mono.ogg
-   ```
-   Choose all six, enter how many people speak, and press **Run FH2**. Open the turns under each file to see whether the right person
-   says each one. They are only on the screen. Add what you find as a note.
-4. **Copy results**, and put them in the table above. The key, the resource, the deployment, file names and what was said are left
-   out of them, but read them through first.
+**The probe is gone.** FH1 and FH2 ran in Phase 44's throwaway page, `scripts/spikes/foundry-probe.html`: it is in git at `60bf763`. To
+check either again, use the app. Two things to know when a request gets no reply, as FH5 may find:
+- Only "blocked by CORS policy" in the browser's Console makes it a refusal: a dropped connection looks the same to the page.
+- The request headers in the browser's tools hold the key: no screenshots, HAR files or "Copy as cURL".
 
 ## Verification log
 

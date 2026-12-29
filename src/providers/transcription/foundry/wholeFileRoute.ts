@@ -1,7 +1,7 @@
 // The HTML file's route to MAI-Transcribe (Phase 44, decisions 2 to 5): the recording as it is, in one request.
 import { ProviderError } from '../../errors';
 import { FOUNDRY_SPEECH_MESSAGES } from './errors';
-import { audioFormatOf } from './format';
+import { audioFormatOf, speechExtensions } from './format';
 import { WHOLE_FILE_LIMITS } from './limits';
 import type { SpeechRoute } from './route';
 import { sendWhole } from './wholeFile';
@@ -13,7 +13,7 @@ export function wholeFileRoute(): SpeechRoute {
   return {
     limits: {
       ...WHOLE_FILE_LIMITS,
-      accepts: { extensions: ['wav', 'mp3', 'flac', 'ogg', 'opus'], error: wrongFormat },
+      accepts: { extensions: speechExtensions(), error: wrongFormat },
     },
     async transcribe(file, run) {
       const format = audioFormatOf(await readHead(file));

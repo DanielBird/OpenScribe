@@ -254,7 +254,8 @@ tables here, where they differ.
       later." Technical details name the part and its length;
     - 413 or 415: the prepared file was refused. That is a bug (decision 6), so the message asks the user to report it;
     - a network failure, which is also how a refused preflight looks: "Couldn't reach your Foundry resource. Check the
-      endpoint and your connection."
+      endpoint and your connection." Once the whole upload had gone out, the endpoint is right, so since 2026-12-29 (audit
+      FND-1): "Microsoft Foundry didn't reply. Check your connection and try again."
 14. **Live checks before colleagues get it.** The phase is built and tested on fixtures and mocks. ROADMAP marks it ◐
     until FY1–FY4 pass with a real resource. If FY1 fails (no CORS), the page can't call Foundry. Then a follow-up
     phase moves the requests to Rust (rule 2 changes: Rust gets the resource name, never a URL, and builds the address
@@ -283,7 +284,9 @@ tables here, where they differ.
       the lead-in reaches the transcript.
     - **One part at a time.** A lead-in needs the speakers of the parts before it.
     - **Failures.** A part is sent again up to twice, after a wait, for a 429 that isn't the daily limit, a 500, 502, 503 or
-      504, a 408 or a network failure (only once the resource was reached, so a wrong endpoint is reported at once). If a 408, a 5xx or `AudioLengthLimitExceeded` remains, MAI probably can't identify
+      504, a 408 or a network failure (only once the resource has answered, so a wrong endpoint is reported at once;
+      since 2026-12-29, audit FND-4, that it has answered is remembered until DeScribe is reloaded). If a 408, a 5xx or
+      `AudioLengthLimitExceeded` remains, MAI probably can't identify
       speakers over that length: the new audio per part is halved, down to 10 min, for the rest of the run. Any other error,
       or a failure at 10 min, ends the run. **Try again** starts from the beginning.
     - **Cost.** Lead-ins are billed and count towards the daily 100 hours: 3 to 10 min for each part after the first (10 only with 35 speakers).

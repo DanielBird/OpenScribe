@@ -85,6 +85,15 @@ describe('postSpeech', () => {
     expect(await reply).toEqual({ status: 0, bodyText: '', requestId: null });
   });
 
+  it('says that the upload was done when the connection ends after it', async () => {
+    const onUploadDone = vi.fn();
+    const reply = post({ onUploadDone });
+    FakeXHR.last!.upload.onload!();
+    FakeXHR.last!.onerror!();
+    expect((await reply).status).toBe(0);
+    expect(onUploadDone).toHaveBeenCalledOnce();
+  });
+
   it('rejects as aborted when it is cancelled', async () => {
     const controller = new AbortController();
     const reply = post({ signal: controller.signal });

@@ -8,21 +8,17 @@ import {
 } from '../../domain/speakerMatching';
 import { sampleLines, type SampleLine } from '../../domain/speakerSamples';
 import { fileIndexAt } from '../../domain/sessionSource';
-import { normalizeLanguage, type TranscriptDoc } from '../../domain/transcript';
+import type { TranscriptDoc } from '../../domain/transcript';
 import { usePlaybackStore } from '../../stores/playback';
 import { useModalDialog } from '../composables/useModalDialog';
 import IconPlay from '../icons/IconPlay.vue';
 import IconStop from '../icons/IconStop.vue';
 import { colorOfSpeaker } from '../speakerColor';
 
-// Who is who in a session made from several recordings (DECISIONS.md D92): each speaker with a few lines, and a menu that
-// asks who they are. It is open for as long as it is mounted, and works on the transcript as it was then. Only Done hands
-// anything over.
-const props = defineProps<{
-  doc: TranscriptDoc;
-  /** The English texts, if that is the version on screen. */
-  english?: Readonly<Record<string, string>>;
-}>();
+// Who is who in a session made from several recordings (DECISIONS.md D92): each speaker with a button that plays a line
+// of theirs, and a menu that asks who they are. It is open for as long as it is mounted, and works on the transcript as it
+// was then. Only Done hands anything over.
+const props = defineProps<{ doc: TranscriptDoc }>();
 const emit = defineEmits<{
   opened: [];
   done: [matches: ReadonlyMap<string, string>];
@@ -41,11 +37,10 @@ const { onCancelEvent, onClose } = useModalDialog(dialogEl, () => true, {
 });
 onMounted(() => emit('opened'));
 
-const { doc, english } = props;
+const { doc } = props;
 const groups = speakersByFile(doc);
 const questions = matchQuestions(groups);
 const names = distinctNames(doc.speakers);
-const language = normalizeLanguage(doc.result.languageCode) || undefined;
 
 /** The recordings that could be played when the dialog opened. One that turns out not to keeps its buttons, and the focus. */
 const { playableFiles } = playback;
@@ -56,14 +51,12 @@ const sections = groups.map(({ file, speakers }, place) => ({
   file,
   titleId: `${id}-file-${place}`,
   speakers: speakers.map(({ speaker, index }) => {
-    const lines = sampleLines(doc.turns, speaker.id, english);
+    const [line] = sampleLines(doc.turns, speaker.id);
     return {
       id: speaker.id,
       name: names.get(speaker.id) ?? speaker.label,
       color: colorOfSpeaker(speaker, index),
-      lines,
-      sample: canPlay(lines[0]) ? lines[0] : null,
-      lineId: `${id}-line-${index}`,
+      sample: canPlay(line) ? line : null,
     };
   }),
 }));
@@ -119,7 +112,9 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
     @close="onClose"
   >
     <form class="form" @submit.prevent="emit('done', answers.matches)">
-      <h2 :id="`${id}-title`" ref="title" class="title" tabindex="-1">Who is who?</h2>
+      <h2 :id="`${id}-title`" ref="title" class="title" tabindex="-1">
+        Match speakers across files
+      </h2>
 
       <div class="files">
         <section
@@ -148,7 +143,6 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
                 v-if="questions.has(speaker.id)"
                 class="control list-select match"
                 :aria-label="`Who is ${speaker.name}?`"
-                :aria-describedby="speaker.lineId"
                 :value="answers.matches.get(speaker.id) ?? ''"
                 @change="choose(speaker.id, $event)"
               >
@@ -161,17 +155,6 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
                   {{ names.get(option.speaker.id) }}
                 </option>
               </select>
-              <div class="lines">
-                <p
-                  v-for="(line, n) in speaker.lines"
-                  :id="n === 0 ? speaker.lineId : undefined"
-                  :key="n"
-                  :lang="line.english ? 'en' : language"
-                  dir="auto"
-                >
-                  {{ line.text }}
-                </p>
-              </div>
             </li>
           </ul>
         </section>
@@ -254,12 +237,19 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
 .files {
   display: grid;
   flex: 0 1 auto;
-  gap: var(--space-5);
+  gap: var(--space-3); /* and the last speaker's padding: as much above the line as below it */
   min-height: 8rem;
+  padding-block: var(--space-5) var(--space-3);
   overflow-y: auto;
+  border-block: 1px solid var(--color-border);
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
+}
+
+.files > section + section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
 }
 
 .file-name {
@@ -281,10 +271,6 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
   gap: var(--space-1) var(--space-3);
   align-items: center;
   padding-block: var(--space-3);
-}
-
-.speaker + .speaker {
-  border-top: 1px solid var(--color-border);
 }
 
 .who {
@@ -368,14 +354,6 @@ function hear(speakerId: string, { start, end }: SampleLine): void {
 
 .match option {
   white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.lines {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: var(--space-1);
-  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
 

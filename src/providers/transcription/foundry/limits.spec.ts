@@ -33,7 +33,7 @@ describe('the limits of MAI-Transcribe', () => {
       maxSpeakers: 35,
       keyterms,
       accepts: {
-        extensions: ['wav', 'mp3', 'flac', 'ogg', 'opus'],
+        extensions: ['wav', 'wave', 'mp3', 'mpga', 'flac', 'ogg', 'oga', 'opus'],
         error:
           "Microsoft Foundry can't take this format here. Convert the file to MP3, or choose ElevenLabs.",
       },

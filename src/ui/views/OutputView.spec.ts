@@ -889,14 +889,5 @@ describe('OutputView', () => {
         'Something else.',
       );
     });
-
-    it('shows the version on screen', async () => {
-      const doc = makeJoinedDoc();
-      await useTranscriptStore().setDoc(withTranslation(doc, { t1: 'Good afternoon.' }));
-      useTranscriptStore().view = 'en';
-      await mountOutput();
-      await button('Match speakers…')!.trigger('click');
-      expect(dialog().props('english')).toEqual({ t1: 'Good afternoon.' });
-    });
   });
 });

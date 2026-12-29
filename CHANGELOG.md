@@ -10,7 +10,7 @@ All notable changes to DeScribe are recorded here. The format follows
 
 - **One transcript from several recordings:** if an interview was recorded in several files, choose or drop them together on Setup,
   up to 20. Put them in order and give the session a name. DeScribe transcribes them one after another and joins the results.
-  - **Who is who?** opens afterwards, to say which speakers of the later files are the same people as before. **Match
+  - **Match speakers across files** opens afterwards, to say which speakers of the later files are the same people as before. **Match
     speakers…** under **Speakers** opens it again, and **Undo matching** takes it back.
   - If a file fails, the finished ones are kept, and **Try again** goes on from the one that failed.
   - Playback runs on from one file to the next. Output shows where each file starts, and the Word file lists the files.
@@ -55,6 +55,7 @@ All notable changes to DeScribe are recorded here. The format follows
   at the bottom, where it was a link.
 - **Home's buttons slide into place** one after another when it opens, unless animations are turned off in Windows.
 - The steps at the top of Output no longer move up slightly when you start to scroll.
+- The progress panel on Output keeps the same height while a recording is transcribed.
 - **The recording's name and buttons stay in reach:** on Output, they stay at the top while you scroll. The details under
   the name (duration, language and so on) are there when you scroll back up.
 - **A summary's buttons stay in reach:** in Analyse, **Open transcript**, **Edit** and **Find and replace** stay at the top

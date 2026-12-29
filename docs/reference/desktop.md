@@ -554,7 +554,7 @@ DECISIONS.md D92. The desktop app's part is choosing several files at once: the 
 
 | ID | Check | Maintainer's PC | Work laptop |
 |---|---|---|---|
-| MS2 | A real interview in two files with **This computer**, and again with **Microsoft Foundry**: the turns at the break, the speakers, and **Who is who?** | *Not run: the maintainer.* | *not run* |
+| MS2 | A real interview in two files with **This computer**, and again with **Microsoft Foundry**: the turns at the break, the speakers, and **Match speakers across files** | *Not run: the maintainer.* | *not run* |
 | MS3 | Choose several files at once in the Open dialog, and again by dropping them on Setup. Drag them into another order in **Order the recordings**. | *Not run: the maintainer.* | *not run* |
 
 MS1 and MS4 are row 32 of the [manual checklist](../TESTING.md#manual-checklist-before-every-release).

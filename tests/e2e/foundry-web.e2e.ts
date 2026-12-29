@@ -267,8 +267,14 @@ test('a recording goes to the resource alone, as it is, and its transcript names
   await page.getByRole('button', { name: 'Transcribe' }).click();
   await expect(engine(page, 'ElevenLabs')).toBeChecked();
   await expect(resource(page)).toBeHidden();
+  // The band keeps its height as the engine changes.
+  const bandHeight = async () =>
+    (await page.getByRole('region', { name: 'Transcribe with' }).boundingBox())?.height;
+  const height = await bandHeight();
+  expect(height).toBeGreaterThan(0);
   await engine(page, 'Microsoft Foundry').check();
   await expect(resource(page)).toBeVisible();
+  expect(await bandHeight()).toBe(height);
   await expect(page.getByRole('heading', { level: 2, name: 'API key' })).toHaveCount(0);
   await expect(page.getByText('Language: Auto-detect')).toBeVisible();
   await goToGlossary(page);

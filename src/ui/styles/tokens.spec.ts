@@ -27,6 +27,7 @@ describe('design tokens', () => {
   it.each([
     'color-text',
     'color-text-muted',
+    'color-text-subtle',
     'color-accent',
     'color-danger',
     'color-warning',

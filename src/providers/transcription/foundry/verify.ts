@@ -1,9 +1,10 @@
 // Settings' Verify for the speech half of Microsoft Foundry (Phase 42, decision 3). The Claude half is
 // ../../llm/foundry/service.ts.
 import { ProviderError } from '../../errors';
+import { FOUNDRY_MESSAGES } from '../../foundry/errors';
 import type { FoundryConnection } from '../../foundry/types';
 import type { KeyCheckResult } from '../types';
-import { FOUNDRY_SPEECH_MESSAGES, speechError } from './errors';
+import { speechError } from './errors';
 import { FOUNDRY_SPEECH_MODEL } from './limits';
 import type { FoundryProviderDeps } from './provider';
 import { buildFormData } from './request';
@@ -45,7 +46,7 @@ export async function verifyFoundrySpeech(
     return { ok: false, message: error.userMessage };
   } catch (err) {
     if (!(err instanceof ProviderError)) {
-      return { ok: false, message: FOUNDRY_SPEECH_MESSAGES.unexpected };
+      return { ok: false, message: FOUNDRY_MESSAGES.unexpected };
     }
     if (err.kind === 'aborted') throw err;
     return { ok: false, message: err.userMessage };

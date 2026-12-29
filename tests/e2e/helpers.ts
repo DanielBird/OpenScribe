@@ -544,7 +544,7 @@ export async function run(page: Page) {
 
 /** The dialog that opens after a run with speakers in two or more recordings (D92). */
 export const matchDialog = (page: Page): Locator =>
-  page.getByRole('dialog', { name: 'Who is who?' });
+  page.getByRole('dialog', { name: 'Match speakers across files' });
 
 /** Waits for that dialog and skips it, so the speakers stay apart. */
 export async function skipMatching(page: Page): Promise<void> {

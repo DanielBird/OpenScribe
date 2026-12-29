@@ -135,39 +135,37 @@ const canRetry = computed(
         }}</span>
       </p>
     </div>
-    <ErrorDetails v-if="job.status === 'error'" :error="job.error" />
 
-    <progress
-      v-if="job.status === 'uploading'"
-      class="progress"
-      aria-label="Upload progress"
-      :value="upload?.loaded ?? 0"
-      :max="upload?.total ?? 1"
-    />
-    <div v-if="audio" class="audio">
+    <!-- Always there, and as tall as its tallest content: see the CSS. -->
+    <div class="body" :class="{ 'is-local': local }">
+      <ErrorDetails v-if="job.status === 'error'" :error="job.error" />
       <progress
+        v-if="job.status === 'uploading'"
         class="progress"
-        :aria-label="
-          job.status === 'converting' ? 'Preparation progress' : 'Transcription progress'
-        "
-        :value="audio.total === null ? undefined : audio.done"
-        :max="audio.total ?? undefined"
+        aria-label="Upload progress"
+        :value="upload?.loaded ?? 0"
+        :max="upload?.total ?? 1"
       />
-      <span>{{ audio.text }}</span>
+      <div v-if="audio" class="audio">
+        <progress
+          class="progress"
+          :aria-label="
+            job.status === 'converting' ? 'Preparation progress' : 'Transcription progress'
+          "
+          :value="audio.total === null ? undefined : audio.done"
+          :max="audio.total ?? undefined"
+        />
+        <span>{{ audio.text }}</span>
+      </div>
+      <p v-if="job.status === 'processing' && local" class="hint">
+        Keep DeScribe open. You can use other apps.
+      </p>
+      <p v-else-if="job.status === 'processing'" class="hint">
+        Long recordings take several minutes. Keep {{ desktop ? 'DeScribe' : 'this tab' }} open.
+      </p>
     </div>
-    <p v-if="job.status === 'processing' && local" class="hint">
-      Keep DeScribe open. You can use other apps.
-    </p>
-    <p v-else-if="job.status === 'processing'" class="hint">
-      Long recordings take several minutes. Keep {{ desktop ? 'DeScribe' : 'this tab' }} open.
-    </p>
 
-    <div
-      v-if="
-        job.isActive || canRetry || retryOnProcessor || fixInSettings || job.status === 'cancelled'
-      "
-      class="actions"
-    >
+    <div class="actions">
       <button
         v-if="fixInSettings"
         type="button"
@@ -202,7 +200,16 @@ const canRetry = computed(
 </template>
 
 <style scoped>
+/*
+ * The panel keeps one height through a run, so nothing in it jumps: the line, the body and the actions each keep room for
+ * the most they show. Only a long error message or the open technical details make it taller.
+ */
 .job-status {
+  --line-rows: 1;
+  --hint-rows: 1;
+  --row: calc(var(--font-size-md) * var(--line-height));
+  --hint-height: calc(var(--hint-rows) * var(--font-size-sm) * var(--line-height));
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
@@ -222,10 +229,12 @@ const canRetry = computed(
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: calc(var(--line-rows) * var(--row));
 }
 
 .text {
   min-width: 0;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -239,6 +248,24 @@ const canRetry = computed(
   color: var(--color-danger);
 }
 
+/* A bar, the hint or an error's details. On this computer the hint is under the bar, which comes once the engine is ready. */
+.body {
+  display: grid;
+  grid-template-rows: minmax(max(var(--row), var(--hint-height)), auto);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.body.is-local {
+  grid-template-rows: minmax(var(--row), auto) minmax(var(--hint-height), auto);
+}
+
+.is-local .hint {
+  grid-row: 2;
+}
+
 .progress {
   width: min(100%, 30rem);
   height: 0.75rem;
@@ -247,16 +274,39 @@ const canRetry = computed(
 
 .audio {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
   font-variant-numeric: tabular-nums;
 }
 
+/* The times stay beside the bar, which gives way to them. */
+.audio .progress {
+  flex: 0 1 30rem;
+  min-width: 0;
+}
+
+.audio span {
+  white-space: nowrap;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  min-height: calc(var(--row) + 2 * var(--space-2) + 2px); /* a .button */
+}
+
+/* Where the line, and then the hint, can wrap. */
+@media (max-width: 40rem) {
+  .job-status {
+    --line-rows: 2;
+  }
+}
+
+@media (max-width: 30rem) {
+  .job-status {
+    --hint-rows: 2;
+  }
 }
 </style>

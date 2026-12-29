@@ -401,5 +401,15 @@ describe('recording store', () => {
       settings.setTranscriptionEngine('elevenlabs');
       expect(recording.isReady).toBe(true);
     });
+
+    it('only warns about a name with a dot and no extension', async () => {
+      const { settings, recording } = await readyStore();
+      setUpFoundry(settings);
+      settings.setTranscriptionEngine('foundry');
+      recording.setRecordings([newRecording(new File(['RIFF'], 'Interview 12.12.2026'))], '');
+      await flushPromises();
+      expect(onlyCheck(recording)?.warnings).toHaveLength(1);
+      expect(recording.isReady).toBe(true);
+    });
   });
 });

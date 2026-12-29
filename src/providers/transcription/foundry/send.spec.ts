@@ -30,7 +30,7 @@ function setUp(replies: (SpeechReply | Error)[], overrides: Partial<SendRequest>
     signal: new AbortController().signal,
     onUpload,
     onUploaded: vi.fn(),
-    reached: false,
+    reached: new Set(),
     ...overrides,
   };
   return { post, pause, request, run: () => send(request, post, pause) };
@@ -62,7 +62,7 @@ describe('send', () => {
     const { post, run } = setUp([reply(503), reply(500), reply(503, 'still busy')]);
     expect(await run()).toEqual({
       ok: false,
-      failure: { status: 503, requestId: 'r', message: 'still busy' },
+      failure: { status: 503, requestId: 'r', message: 'still busy', uploaded: true },
       secret: KEY,
     });
     expect(post).toHaveBeenCalledTimes(3);
@@ -88,9 +88,8 @@ describe('send', () => {
   });
 
   it('sends again when a connection that worked is lost', async () => {
-    expect(await setUp([reply(0), reply(200)], { reached: true }).run()).toMatchObject({
-      ok: true,
-    });
+    const reached = new Set(['contoso']);
+    expect(await setUp([reply(0), reply(200)], { reached }).run()).toMatchObject({ ok: true });
     expect(await setUp([reply(503), reply(0), reply(200)]).run()).toMatchObject({ ok: true });
 
     const dropped = setUp([]);
@@ -100,6 +99,43 @@ describe('send', () => {
     });
     dropped.post.mockResolvedValueOnce(reply(200));
     expect(await dropped.run()).toMatchObject({ ok: true });
+  });
+
+  it.each<[string, number, (opts: Parameters<SpeechPost>[3]) => void, string[]]>([
+    ['a reply', 200, () => {}, ['contoso']],
+    ['a refusal', 401, () => {}, ['contoso']],
+    ['part of an upload', 0, (opts) => opts.onUploadProgress?.(5, 10), ['contoso']],
+    ['a whole upload', 0, (opts) => opts.onUploadDone?.(), ['contoso']],
+    ['nothing', 0, () => {}, []],
+    ['an upload that hasn’t begun', 0, (opts) => opts.onUploadProgress?.(0, 10), []],
+  ])('after %s, knows whether the resource answers', async (_name, status, upload, known) => {
+    const { post, request, run } = setUp([]);
+    post.mockImplementation(async (_url, _body, _headers, opts) => {
+      upload(opts);
+      return reply(status);
+    });
+    await run();
+    expect([...request.reached]).toEqual(known);
+  });
+
+  it('says whether the last request had been uploaded', async () => {
+    type Upload = 'none' | 'half' | 'all';
+    const uploaded = async (...uploads: Upload[]) => {
+      const { post, request, run } = setUp([], { reached: new Set(['contoso']) });
+      post.mockImplementation(async (_url, _body, _headers, opts) => {
+        const upload = uploads.shift();
+        if (upload !== 'none') opts.onUploadProgress?.(upload === 'all' ? 10 : 5, 10);
+        if (upload === 'all') opts.onUploadDone?.();
+        return reply(0);
+      });
+      const all = uploads.filter((upload) => upload === 'all').length;
+      const outcome = await run();
+      expect(request.onUploaded).toHaveBeenCalledTimes(all);
+      return outcome.ok || outcome.failure.uploaded;
+    };
+    expect(await uploaded('none', 'half', 'all')).toBe(true);
+    expect(await uploaded('all', 'all', 'half')).toBe(false);
+    expect(await uploaded('all', 'all', 'none')).toBe(false);
   });
 
   it('removes a key that the browser quotes when it refuses the header', async () => {

@@ -155,7 +155,7 @@ If an interview was recorded in several files, choose or drop them together, up 
    transcript's title. Click **Done**. To change it later, click **Edit order…** on Setup.
 2. Click **Next**, then **Run**. The files are sent one after another, with the same options. The limits on size and length
    apply to each file, not to the whole session.
-3. **Who is who?** opens. Each file's speakers are recognised separately, and DeScribe doesn't guess who is the same person. For each
+3. **Match speakers across files** opens. Each file's speakers are recognised separately, and DeScribe doesn't guess who is the same person. For each
    speaker in a later file, choose who they are, or leave **Someone new**. The play button lets you hear a line, while that recording
    is attached. Click **Done**, or **Skip** to keep the speakers apart.
 
@@ -187,9 +187,9 @@ What's different from ElevenLabs:
   Whoever manages the resource can ask Microsoft for more.
 
 **In the HTML file,** the recording is sent as it is, in one piece:
-- **Only WAV, MP3, FLAC and Ogg Opus,** with a name that ends in `.wav`, `.mp3`, `.flac`, `.ogg` or `.opus`. Setup refuses
-  anything else, such as an M4A or a video. Convert it to MP3 first, choose ElevenLabs, or use the Windows app, which
-  converts it for you.
+- **Only WAV, MP3, FLAC and Ogg Opus.** Setup refuses other formats, such as an M4A or a video. Convert it to MP3 first,
+  choose ElevenLabs, or use the Windows app, which converts it for you. If Setup doesn't know the ending of a file's name,
+  it only warns, and DeScribe checks the file before sending it.
 - **Up to 2 hours and 237.5 MB.** A WAV in CD quality reaches that in under half an hour. An MP3 is much smaller.
 - **A long recording can still fail,** after the whole upload. Split it into shorter files, and
   [choose them together](#a-session-in-several-files).
@@ -626,6 +626,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "Set up Microsoft Foundry in Settings" | The endpoint, the key or the Claude deployment is missing. With **Remember keys on this computer** unticked, the key is gone each time you open DeScribe: enter it again, or tick the box if you don't share the computer. |
 | "Paste the endpoint from your resource's Keys and Endpoint page" | **Endpoint** takes an address like `https://<name>.cognitiveservices.azure.com/` or `https://<name>.services.ai.azure.com/`, or just the name. It doesn't take the key. |
 | "Couldn't reach your Foundry resource" or "Microsoft Foundry didn't answer in time" | Check the endpoint in Settings and your connection. On a company network, ask IT to allow `<name>.cognitiveservices.azure.com` and `<name>.services.ai.azure.com`, with your resource's name. |
+| "Microsoft Foundry didn't reply" | The connection ended before the transcript came back. Check your connection and try again. If a long recording keeps failing in the HTML file, split it into shorter files and [choose them together](#a-session-in-several-files), or use the Windows app, which sends it in parts. |
 | "Microsoft Foundry doesn't accept this key" or "couldn't find this resource" | Copy the key and the endpoint again from the resource's **Keys and Endpoint** page. Both must be the same resource's. Then click **Try again**. |
 | "Microsoft Foundry has no deployment named …" | Type the deployment's name in Settings as it is in Foundry. If it's right, check that Claude is deployed in this resource and not in another one. |
 | "Your Foundry resource refused the request" | The resource may accept only some networks, such as your office's or its VPN. Connect to it and click **Try again**, or ask whoever manages the resource. |

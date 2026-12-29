@@ -416,10 +416,10 @@ describe('SetupView', () => {
       const settings = useSettingsStore();
       setUpFoundry(settings);
       wrapper = mount(SetupView);
-      expect(resource().element.style.display).toBe('none');
+      expect(resource().element.style.visibility).toBe('hidden');
       expect(description()).toEqual(['Resource: contoso']);
       await radio('Microsoft Foundry').setValue(true);
-      expect(resource().element.style.display).toBe('');
+      expect(resource().element.style.visibility).toBe('visible');
       expect(resource().text()).toBe('Resource: contoso');
       expect(wrapper.html()).not.toContain('test-key');
     });
@@ -427,7 +427,7 @@ describe('SetupView', () => {
     it('is named without the key too, after the tooltip', () => {
       save(PREFS);
       wrapper = mount(SetupView);
-      expect(resource().element.style.display).toBe('');
+      expect(resource().element.style.visibility).toBe('visible');
       expect(description()).toEqual(['Set up in Settings', 'Resource: contoso']);
     });
 

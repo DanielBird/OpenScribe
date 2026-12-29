@@ -1,9 +1,10 @@
 // MAI-Transcribe-2.5 in the user's Microsoft Foundry resource (DECISIONS.md D66, D70): a third TranscriptionProvider. How
 // a recording gets there is the build's `SpeechRoute`; the rest is here.
 import { ProviderError } from '../../errors';
+import { FOUNDRY_MESSAGES } from '../../foundry/errors';
 import type { FoundryConnection } from '../../foundry/types';
 import type { PartProgress, TranscriptionProgress, TranscriptionProvider } from '../types';
-import { FOUNDRY_SPEECH_MESSAGES, speechAborted } from './errors';
+import { speechAborted } from './errors';
 import { FOUNDRY_LANGUAGES, fromFoundryLocale } from './languages';
 import { FOUNDRY_SPEECH_LIMITS, FOUNDRY_SPEECH_MODEL } from './limits';
 import { mainLanguage, toTokens } from './mapper';
@@ -21,6 +22,11 @@ export function createFoundryProvider(
   route: SpeechRoute,
   { post = postSpeech, pause = wait, now = () => new Date() }: FoundryProviderDeps = {},
 ): TranscriptionProvider<FoundryConnection> {
+  /**
+   * The names of the resources that have answered. Only `send` adds to it. It outlives a run, since each file of a session
+   * is a transcription of its own: a connection lost as the second file starts isn't a wrong endpoint.
+   */
+  const reached = new Set<string>();
   return {
     id: 'foundry',
     model: FOUNDRY_SPEECH_MODEL,
@@ -34,7 +40,7 @@ export function createFoundryProvider(
         now,
         signal,
         onProgress,
-        deliver: (form, bytes, { reached, part }) =>
+        deliver: (form, bytes, part) =>
           send(
             { connection, form, signal, reached, ...uploadProgress(onProgress, bytes, part) },
             post,
@@ -54,7 +60,7 @@ export function createFoundryProvider(
         if (signal.aborted) throw speechAborted();
         if (err instanceof ProviderError) throw err;
         const detail = err instanceof Error ? err.message : undefined;
-        throw new ProviderError('unknown', FOUNDRY_SPEECH_MESSAGES.unexpected, { detail });
+        throw new ProviderError('unknown', FOUNDRY_MESSAGES.unexpected, { detail });
       }
     },
   };

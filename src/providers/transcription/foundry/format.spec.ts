@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { audioFormatOf } from './format';
+import { audioFormatOf, speechExtensions } from './format';
 
 /** Text and numbers as bytes, then zeros up to `length`. */
 function head(parts: (string | number[])[], length = 4096): Uint8Array {
@@ -20,6 +20,14 @@ const ogg = (data: string, segments = 1, length?: number) =>
     length,
   );
 const frame = (...bytes: number[]) => head([bytes]);
+
+describe('speechExtensions', () => {
+  it('are lower case, without a dot, and each of one format only', () => {
+    const extensions = speechExtensions();
+    for (const extension of extensions) expect(extension).toMatch(/^[a-z0-9]+$/);
+    expect(new Set(extensions).size).toBe(extensions.length);
+  });
+});
 
 describe('audioFormatOf', () => {
   it.each([

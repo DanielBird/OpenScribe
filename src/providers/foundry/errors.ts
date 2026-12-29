@@ -8,8 +8,6 @@ export const FOUNDRY_MESSAGES = {
   auth: "Microsoft Foundry doesn't accept this key. Check it in Settings.",
   forbidden:
     'Your Foundry resource refused the request. It may accept only some networks: ask whoever manages it.',
-  resourceNotFound:
-    "Microsoft Foundry couldn't find this resource. Check the endpoint in Settings.",
   rateLimit:
     "Microsoft Foundry is busy or your resource's limit was reached. Try again in a minute.",
   server: 'Microsoft Foundry had a problem. Try again.',

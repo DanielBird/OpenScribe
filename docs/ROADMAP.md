@@ -312,7 +312,6 @@ scripts/                        postbuild.mjs, verify-single-file.mjs, release.m
                                 make-gemma-fixtures.mjs; notices/ (licence texts; speechModels.mjs, the Speech models
                                 and Language model parts)
   spikes/                       fsa-probe.html, make-probe-files.mjs (Phase 10: the project folder on file://);
-                                foundry-probe.html (Phase 44: Microsoft Foundry from file://);
                                 local-stt/ (Phase 33: the local speech harness, probes and emulation scripts)
 ```
 

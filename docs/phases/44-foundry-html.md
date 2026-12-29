@@ -107,6 +107,8 @@ stereo AAC (58 MB). For whoever picks conversion up later:
      that is too large is, and **Next** waits: "Microsoft Foundry can't take this format here. Convert the file to MP3, or choose
      ElevenLabs." Changing the engine checks the file again, since `fileCheck` (`stores/recording.ts`) is computed from the
      engine's limits. A file without an extension gets today's warning.
+     *Amended 2026-12-29 (audit FND-2), confirmed by the maintainer: only an extension known to be another format is refused; an
+     unknown one gets the warning. To reverse: in `checkFile`, refuse every extension that isn't accepted.*
    - **When it runs, by its first bytes,** since an extension can be wrong: an M4A renamed `.mp3`, or Vorbis in an `.ogg`. A
      mismatch fails before anything is sent, with the same words. The bytes also give the upload's name and type.
    - **The upload is called `audio.wav`, `.mp3`, `.flac` or `.ogg`,** never the recording's own name (Phase 42).
@@ -116,13 +118,15 @@ stereo AAC (58 MB). For whoever picks conversion up later:
    identifies speakers, and nothing documents where, so Setup promises nothing. FH3 looks for the real limit.
 4. **No preparing line.** A run starts with `uploading`, as with ElevenLabs. The file is sent from disk as a slice, so it is
    never read into memory, and no copy is written.
-5. **Errors.** Phase 42's decision 13 holds, with two that a whole file needs:
+5. **Errors.** Phase 42's decision 13 holds, with three that a whole file needs:
    - refused for its length or size, or a 408 or 5xx after the repeats: "Microsoft Foundry couldn't transcribe this recording in
      one piece. Try again later, or split it into shorter files.";
    - 415, or a 400 with `InvalidAudioFormat`: "Microsoft Foundry couldn't read this file. Convert it to MP3 and try again." The
      desktop app's 415 asks the user to report a bug, which is wrong for a file DeScribe didn't make.
+   - no reply after the whole upload (since 2026-12-29, audit FND-1): "The recording was uploaded, but Microsoft Foundry didn't
+     reply. Check your connection and try again, or split a long recording into shorter files."
 
-   Ogg Opus in the desktop app keeps its own words.
+   Ogg Opus in the desktop app keeps its own words, except for the last of these.
 6. **Stereo recordings are sent as they are.** Microsoft says that it merges stereo to mono, and also that it identifies speakers
    only in mono audio. Which of them holds for MAI isn't known, and interviews are often recorded in stereo. FH2 checks it before
    anything is built. **If stereo loses the speakers, stop and ask the maintainer:** decision 2 above rested on the files being
@@ -526,3 +530,22 @@ file doesn't go to colleagues with Foundry until FH3, FH4 and Phase 42's FY2 and
 
 **2026-12-28, the Definition of Done run** on the final code: typecheck, lint, 4,301 unit tests, `cargo test`, the notices' check, both
 builds, `verify:single-file`, and all 253 e2e tests with `--workers=4`. Its box stays open for the maintainer's commit.
+
+**2026-12-29, audit FND-3:** a tab saves only the part of the Foundry preference that changed, the endpoint or a deployment, so a second open
+tab can't undo the other's (D87). The stored form is the same.
+
+**2026-12-29, audit FND-1:** `send`'s failure says whether the whole request had gone out (`SpeechFailure.uploaded`), and a request that
+then gets no reply no longer sends the user to check the endpoint. The last attempt decides. The desktop app's parts and **Verify** get the
+new words too, but such a part isn't made shorter: a lost connection says little about its length. For FH3: "didn't reply" can also be a
+gateway's error without CORS headers.
+
+**2026-12-29, audit FND-2:** decision 2 is amended, confirmed by the maintainer. This corrects task 3's note *By the extension, as
+decision 2 says*:
+- `.oga`, `.wave` and `.mpga` are accepted on Setup. An MP3 named `.m4a` is still refused.
+- A name such as "Interview 12.12.2026" gets the warning for an unusual extension. The first bytes still decide before anything is sent.
+- What counts as known to be another format is in `isKnownOtherFormat` (`domain/filecheck.ts`). One it doesn't know, such as an `.flv`
+  without a type, is refused only when the run gets to it.
+
+**2026-12-29, audit FND-4:** the Foundry provider remembers which resources have answered, until DeScribe is reloaded, and `send` alone adds to
+it (`reached`). So a connection lost as a session's second file starts is tried again, in both builds. The routes no longer know about it. A
+later run without a connection now takes 35 s to say so; a new endpoint that is wrong is still reported at once.

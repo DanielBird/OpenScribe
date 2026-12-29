@@ -208,6 +208,15 @@ describe('a long recording', () => {
     expect(pause).toHaveBeenCalledOnce();
   });
 
+  it('sends the next recording again when the connection is lost before its upload', async () => {
+    const { run, post, pause } = setUp();
+    await run();
+    post.mockResolvedValueOnce(reply(0));
+    await run();
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(pause).toHaveBeenCalledOnce();
+  });
+
   it('goes on with shorter parts when one keeps failing, and keeps the finished ones', async () => {
     const { run, sent, progress } = setUp({
       seconds: 2 * HOUR,
@@ -252,6 +261,14 @@ describe('a long recording', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it('ends when no reply comes after the upload, without shorter parts', async () => {
+    const { failure, sent, release } = setUp({ seconds: 3 * HOUR, answer: always(0) });
+    const error = await failure();
+    expect([error.kind, error.userMessage]).toEqual(['network', FOUNDRY_SPEECH_MESSAGES.noReply]);
+    expect(sent.map((s) => s.seconds)).toEqual([2700, 2700, 2700]);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('ends with the rate limit when that doesn’t pass, without shorter parts', async () => {
     const { failure, sent } = setUp({ seconds: 3 * HOUR, answer: always(429) });
     expect((await failure()).kind).toBe('rate_limit');
@@ -281,6 +298,11 @@ describe('an Ogg Opus file', () => {
     const { failure, sent } = setUp({ prepareFails, answer: always(503) });
     expect((await failure()).userMessage).toBe(FOUNDRY_SPEECH_MESSAGES.oggOpus);
     expect(sent).toHaveLength(3);
+  });
+
+  it('can be split when no reply comes after the upload', async () => {
+    const { failure } = setUp({ prepareFails, answer: always(0) });
+    expect((await failure()).userMessage).toBe(FOUNDRY_SPEECH_MESSAGES.noReplyToWholeFile);
   });
 });
 

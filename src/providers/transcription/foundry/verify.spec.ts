@@ -102,6 +102,18 @@ describe('verifyFoundrySpeech', () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
+  it('doesn’t blame the endpoint when no reply comes after the upload', async () => {
+    const post: SpeechPost = async (_url, _form, _headers, opts) => {
+      opts.onUploadDone?.();
+      return { status: 0, bodyText: '', requestId: null };
+    };
+    const { signal } = new AbortController();
+    expect(await verifyFoundrySpeech(CONNECTION, signal, { post })).toEqual({
+      ok: false,
+      message: FOUNDRY_SPEECH_MESSAGES.noReply,
+    });
+  });
+
   it('never shows the key', async () => {
     const refused = { error: { code: KEY, message: `${KEY} is wrong.` } };
     const header = new TypeError(`'${KEY}' is not a valid HTTP header field value`);
@@ -110,7 +122,7 @@ describe('verifyFoundrySpeech', () => {
       expect(ok).toBe(false);
       expect(message).not.toContain(KEY);
     }
-    expect((await verify(header).result).message).toBe(FOUNDRY_SPEECH_MESSAGES.unexpected);
+    expect((await verify(header).result).message).toBe(FOUNDRY_MESSAGES.unexpected);
   });
 
   it('rejects only when it is cancelled', async () => {

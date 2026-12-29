@@ -7,8 +7,10 @@ import daily from '../../../../fixtures/foundry/error-429-daily-assumed.json';
 import rateLimit from '../../../../fixtures/foundry/error-429.json';
 import diarization from '../../../../fixtures/foundry/error-503-diarization.json';
 import german from '../../../../fixtures/foundry/two-speakers-de.json';
+import { checkFile } from '../../../domain/filecheck';
 import { buildTurns } from '../../../domain/segmentation';
 import { ProviderError, technicalDetails } from '../../errors';
+import { FOUNDRY_MESSAGES } from '../../foundry/errors';
 import type { TranscriptionProgress } from '../types';
 import { FOUNDRY_SPEECH_MESSAGES, speechAborted } from './errors';
 import { createFoundryProvider } from './provider';
@@ -16,7 +18,7 @@ import { postSpeech, type SpeechPost } from './transport';
 import { wholeFileRoute } from './wholeFileRoute';
 
 const KEY = 'test-key-SENTINEL';
-const { onePiece, unreadable, wrongFormat, gone } = FOUNDRY_SPEECH_MESSAGES;
+const { onePiece, noReplyToWholeFile, unreadable, wrongFormat, gone } = FOUNDRY_SPEECH_MESSAGES;
 
 /** 5000 bytes, more than the route looks at, that start as `start`. */
 function recording(start: string, name = 'P01 Anna.mp3'): File {
@@ -152,6 +154,18 @@ describe('a recording that Microsoft doesn’t take', () => {
     expect(progress).toEqual([]);
   });
 
+  it('is refused only here when Setup doesn’t know its name’s ending', async () => {
+    const { name, size, type } = recording('hello', 'Interview 12.12.2026');
+    const setup = checkFile(
+      { name, size, type, durationSec: 5 },
+      createFoundryProvider(wholeFileRoute()).limits,
+    );
+    expect(setup.ok).toBe(true);
+    const { failure, post } = setUp();
+    expect((await failure(recording('hello', name))).userMessage).toBe(wrongFormat);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('is refused when it is empty', async () => {
     expect((await setUp().failure(new File([], 'a.mp3'))).userMessage).toBe(wrongFormat);
   });
@@ -178,6 +192,21 @@ describe('a request that fails', () => {
     expect(technicalDetails(error)).toContain('diarization_unavailable');
     expect(post).toHaveBeenCalledTimes(3);
     expect(pause.mock.calls.map(([ms]) => ms)).toEqual([5000, 30_000]);
+  });
+
+  it('without a reply after the whole upload, says to split a long recording', async () => {
+    const { failure, post } = setUp({ status: 0 });
+    const error = await failure();
+    expect([error.kind, error.userMessage]).toEqual(['network', noReplyToWholeFile]);
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it('before anything is uploaded, says at once to check the endpoint', async () => {
+    const { failure, post } = setUp();
+    post.mockResolvedValue({ status: 0, bodyText: '', requestId: null });
+    const error = await failure();
+    expect([error.kind, error.userMessage]).toEqual(['network', FOUNDRY_MESSAGES.network]);
+    expect(post).toHaveBeenCalledOnce();
   });
 
   it.each([

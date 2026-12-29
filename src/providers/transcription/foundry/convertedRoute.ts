@@ -1,6 +1,6 @@
 // The desktop app's route to MAI-Transcribe (Phase 42, decisions 6 and 15): the app converts the recording on this
 // computer, and this sends it in one piece or in parts, and joins the replies.
-import type { TranscriptionProgress } from '../types';
+import type { PartProgress, TranscriptionProgress } from '../types';
 import { FoundryAudioError, type FoundryAudioBridge, type PreparedAudio } from './audio';
 import {
   audioError,
@@ -13,7 +13,7 @@ import { CONVERTED_LIMITS, PARTS } from './limits';
 import { readReply } from './mapper';
 import { durationOf, firstNewSec, partBlob, partsLeft, planPart, type Part } from './parts';
 import { buildFormData } from './request';
-import type { DeliverOptions, SpeechRoute, SpeechRun, SpeechTranscript } from './route';
+import type { SpeechRoute, SpeechRun, SpeechTranscript } from './route';
 import type { SendOutcome } from './send';
 import { stitch } from './stitch';
 import type { StitchedWord } from './types';
@@ -64,13 +64,11 @@ async function inParts(run: SpeechRun, audio: PreparedAudio): Promise<SpeechTran
   let maxNewSec = firstNewSec(audio);
   let from = 0;
   let index = 1;
-  let reached = false;
   while (from < durationSec) {
     const part = planPart(audio, from, maxNewSec, words);
     const of = index - 1 + partsLeft(audio, from, maxNewSec);
     const which = of > 1 ? { index, of } : undefined;
-    const outcome = await sendPart(run, audio, part, { reached, part: which });
-    reached ||= outcome.ok || outcome.failure.status !== 0;
+    const outcome = await sendPart(run, audio, part, which);
     if (outcome.ok) {
       words = stitch(words, part, readReply(outcome.bodyText).words);
       from = part.newTo;
@@ -96,8 +94,8 @@ async function sendPart(
   { deliver, options }: SpeechRun,
   audio: PreparedAudio,
   part: Part,
-  opts: DeliverOptions,
+  which: PartProgress | undefined,
 ): Promise<SendOutcome> {
   const blob = await partBlob(audio, part);
-  return deliver(buildFormData(blob, 'audio.wav', options), blob.size, opts);
+  return deliver(buildFormData(blob, 'audio.wav', options), blob.size, which);
 }

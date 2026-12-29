@@ -11,7 +11,7 @@ import rateLimit from '../../../../fixtures/foundry/error-429.json';
 import daily from '../../../../fixtures/foundry/error-429-daily-assumed.json';
 import diarization from '../../../../fixtures/foundry/error-503-diarization.json';
 import { technicalDetails } from '../../errors';
-import { parseFoundryError, type FoundryFailure } from '../../foundry/errors';
+import { FOUNDRY_MESSAGES, parseFoundryError } from '../../foundry/errors';
 import { FOUNDRY_AUDIO_ERROR_KINDS, FoundryAudioError } from './audio';
 import {
   audioError,
@@ -22,6 +22,7 @@ import {
   maybeTooLong,
   speechError,
   wholeFileError,
+  type SpeechFailure,
 } from './errors';
 
 const KEY = 'test-key-SENTINEL-0123';
@@ -34,8 +35,10 @@ const badFormat = {
 };
 const NOW = new Date('2026-12-15T15:30:00Z');
 
-const failure = (status: number, body: unknown = {}): FoundryFailure => ({
+/** After the whole upload, unless there was no reply: then the resource wasn't reached. */
+const failure = (status: number, body: unknown = {}, uploaded = status !== 0): SpeechFailure => ({
   status,
+  uploaded,
   requestId: 'req-1',
   ...parseFoundryError(typeof body === 'string' ? body : JSON.stringify(body)),
 });
@@ -60,6 +63,15 @@ describe('a refused request', () => {
     expect(error.userMessage).toMatch(message);
     expect(error.opts.status).toBe(status);
     expect(technicalDetails(error)).toContain('request req-1');
+  });
+
+  it('without a reply doesn’t blame the endpoint once everything was uploaded', () => {
+    const words = (uploaded: boolean) => {
+      const { kind, userMessage } = speechError(failure(0, '', uploaded), KEY, NOW);
+      return [kind, userMessage];
+    };
+    expect(words(true)).toEqual(['network', FOUNDRY_SPEECH_MESSAGES.noReply]);
+    expect(words(false)).toEqual(['network', FOUNDRY_MESSAGES.network]);
   });
 
   it('starts a refusal as the caller says, and nothing else', () => {
@@ -136,6 +148,11 @@ describe('what a failure means for the run', () => {
     ]);
   });
 
+  it('isn’t too long only because no reply came after the upload', () => {
+    const lost = failure(0, '', true);
+    expect([isTemporary(lost), maybeTooLong(lost)]).toEqual([true, false]);
+  });
+
   it('names the shortest part that failed in Technical details', () => {
     const error = gaveUpError(failure(503, diarization), 'part 3 of 9, 10 min', KEY);
     expect(error.userMessage).toBe(FOUNDRY_SPEECH_MESSAGES.gaveUp);
@@ -149,7 +166,7 @@ describe('what a failure means for the run', () => {
 });
 
 describe('an Ogg Opus file in the desktop app', () => {
-  const oggOpusError = (failure: FoundryFailure) =>
+  const oggOpusError = (failure: SpeechFailure) =>
     wholeFileError(failure, KEY, NOW, { onePiece: FOUNDRY_SPEECH_MESSAGES.oggOpus });
 
   it.each([
@@ -160,6 +177,12 @@ describe('an Ogg Opus file in the desktop app', () => {
   ])('needs another format after a %s', (status, body, kind) => {
     const error = oggOpusError(failure(status, body));
     expect([error.kind, error.userMessage]).toEqual([kind, FOUNDRY_SPEECH_MESSAGES.oggOpus]);
+  });
+
+  it('can be split when no reply came after the upload', () => {
+    expect(oggOpusError(failure(0, '', true)).userMessage).toBe(
+      FOUNDRY_SPEECH_MESSAGES.noReplyToWholeFile,
+    );
   });
 
   it('has the usual message for anything else', () => {
@@ -190,6 +213,14 @@ describe('a recording that the HTML file sent as it is', () => {
   ])('%s says what to do with it', (status, body, kind, message) => {
     const { kind: found, userMessage, opts } = error(status, body);
     expect([found, userMessage, opts.status]).toEqual([kind, message, status]);
+  });
+
+  it('can be split when no reply came after the upload', () => {
+    const found = wholeFileError(failure(0, '', true), KEY, NOW, { onePiece, unreadable });
+    expect([found.kind, found.userMessage]).toEqual([
+      'network',
+      FOUNDRY_SPEECH_MESSAGES.noReplyToWholeFile,
+    ]);
   });
 
   it.each([

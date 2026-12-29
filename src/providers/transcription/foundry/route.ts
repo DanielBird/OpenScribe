@@ -2,13 +2,8 @@
 // (convertedRoute.ts), and the HTML file sends it as it is (wholeFileRoute.ts). provider.ts is the same for both.
 import type { PartProgress, TranscriptionEngine, TranscriptionProgress } from '../types';
 import type { RequestOptions } from './request';
-import type { SendOutcome, SendRequest } from './send';
+import type { SendOutcome } from './send';
 import type { StitchedWord } from './types';
-
-export interface DeliverOptions extends Pick<SendRequest, 'reached'> {
-  /** Only for a recording in parts. */
-  part?: PartProgress;
-}
 
 /** What a run's requests share: the options, the clock, and `deliver`, which sends a file and reports its progress. */
 export interface SpeechRun {
@@ -16,7 +11,8 @@ export interface SpeechRun {
   now: () => Date;
   signal: AbortSignal;
   onProgress(progress: TranscriptionProgress): void;
-  deliver(form: FormData, bytes: number, opts: DeliverOptions): Promise<SendOutcome>;
+  /** `part` is only for a recording in parts. */
+  deliver(form: FormData, bytes: number, part?: PartProgress): Promise<SendOutcome>;
 }
 
 /** A transcript before it becomes tokens. */

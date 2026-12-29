@@ -116,10 +116,25 @@ describe('checkFile', () => {
     });
 
     it.each([
+      ['a.OGA', 'audio/ogg'],
+      ['a.oga', ''],
+    ])('accepts %s of type "%s", which is on the engine’s list only', (name, type) => {
+      const oga = { ...LIMITS, accepts: { ...accepts, extensions: ['oga'] } };
+      expect(checkFile(file({ name, type }), oga)).toEqual({ ok: true, errors: [], warnings: [] });
+    });
+
+    it.each([
       ['a.m4a', 'audio/mp4'],
       ['a.MP4', 'video/mp4'],
       ['a.mp3.webm', ''],
       ['notes.txt', 'text/plain'],
+      ['a.avi', 'video/avi'],
+      ['a.amr', ''],
+      ['a.3GP', ''],
+      ['a.m4b', ''],
+      ['a.caf', ''],
+      ['a.DSS', ''],
+      ['a.ds2', ''],
     ])('refuses %s in the engine’s words, and says nothing else', (name, type) => {
       expect(check(name, type)).toEqual({ ok: false, errors: ['Convert it.'], warnings: [] });
     });
@@ -131,7 +146,30 @@ describe('checkFile', () => {
         warnings: ['The file has no extension, so it may not be an audio or video file.'],
       });
     });
+
+    it.each([
+      ['Interview 12.12.2026', '.2026'],
+      ['P01 Dr. Berg', '. berg'],
+      ['a.XYZ', '.xyz'],
+    ])('only warns about %s, whose ending nothing knows', (name, ending) => {
+      expect(check(name)).toEqual({
+        ok: true,
+        errors: [],
+        warnings: [
+          `"${ending}" files are not a usual audio or video format, so the transcription may fail.`,
+        ],
+      });
+    });
   });
+
+  it.each(['a.amr', 'a.dss'])(
+    'only warns about %s for an engine that takes every format',
+    (name) => {
+      const result = checkFile(file({ name, type: '' }), LIMITS);
+      expect(result.ok).toBe(true);
+      expect(result.warnings).toHaveLength(1);
+    },
+  );
 
   it('can report several problems at once', () => {
     const result = checkFile(

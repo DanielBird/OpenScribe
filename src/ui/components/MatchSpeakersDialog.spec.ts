@@ -33,9 +33,9 @@ describe('MatchSpeakersDialog', () => {
     document.body.innerHTML = '';
   });
 
-  async function open(doc = makeJoinedDoc(), english?: Record<string, string>) {
+  async function open(doc = makeJoinedDoc()) {
     await useTranscriptStore().setDoc(doc);
-    wrapper = mount(MatchSpeakersDialog, { props: { doc, english }, attachTo: document.body });
+    wrapper = mount(MatchSpeakersDialog, { props: { doc }, attachTo: document.body });
     await flushPromises();
   }
 
@@ -67,8 +67,6 @@ describe('MatchSpeakersDialog', () => {
     expect(names()).toEqual(['Who is Speaker 3?', 'Who is Speaker 4?']);
     expect(options(0)).toEqual(['Someone new', 'Speaker 1', 'Speaker 2']);
     expect(options(1)).toEqual(['Someone new', 'Speaker 1', 'Speaker 2', 'Speaker 3']);
-    const described = selects()[0]!.attributes('aria-describedby')!;
-    expect(wrapper!.get(`[id="${described}"]`).text()).not.toBe('');
   });
 
   it('takes a matched speaker out of the later menus, and says which answers changed with it', async () => {
@@ -101,16 +99,6 @@ describe('MatchSpeakersDialog', () => {
     await open(labelled(makeJoinedDoc(), 'Anna', 'Anna', 'Ben'));
     expect(options(0)).toEqual(['Someone new', 'Anna (Speaker 1)', 'Anna (Speaker 2)']);
     expect(names()[0]).toBe('Who is Ben?');
-  });
-
-  it('shows the English lines, and the original of a turn without', async () => {
-    const doc = makeJoinedDoc();
-    await open(doc, { t1: 'Good afternoon and welcome to our conversation this morning.' });
-    const first = wrapper!.findAll('.lines')[0]!.findAll('p');
-    expect(first[0]!.attributes('lang')).toBe('en');
-    expect(first[0]!.text()).toMatch(/^Good afternoon/);
-    const third = wrapper!.findAll('.lines')[2]!.get('p');
-    expect(third.attributes('lang')).toBe('de');
   });
 
   describe('hearing a line', () => {

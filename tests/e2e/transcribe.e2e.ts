@@ -210,9 +210,13 @@ test('Cancel aborts the request and ignores a late response', async ({ page }) =
   await run(page);
   await held.seen;
 
+  const height = async () => (await jobStatus(page).boundingBox())?.height;
+  const heightBefore = await height();
   await jobStatus(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(jobStatus(page).getByRole('status')).toHaveText('Transcription cancelled.');
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
+  // The panel keeps its height without the progress bar.
+  expect(await height()).toBe(heightBefore);
 
   held.release();
   await expect(page.getByRole('button', { name: 'Start again' })).toBeVisible();

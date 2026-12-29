@@ -334,7 +334,6 @@ watch(
         <MatchSpeakersDialog
           v-if="matching"
           :doc="transcript.doc"
-          :english="english"
           @opened="job.matchAsked"
           @done="closeMatching"
           @skip="closeMatching()"

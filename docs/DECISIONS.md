@@ -1605,6 +1605,8 @@ summarise them.
     with the resource's name shown on Setup while Foundry is chosen, so that a change can be noticed.
   - `@anthropic-ai/foundry-sdk` 0.6.x is a runtime dependency of both builds.
   - M4A and video are refused with Foundry in the HTML file. ElevenLabs and the desktop app take them.
+  - An extension that DeScribe doesn't know only gets a warning on Setup (since 2026-12-29, audit FND-2; confirmed by the
+    maintainer: Phase 44, decision 2).
   - No cutting into parts there, so a long recording that MAI can't do in one request fails. The desktop app cuts it.
   - A remembered Foundry key is unencrypted in the browser's storage, as the other keys are, and all of D3 applies to it.
   - Live checks FH1–FH5 (reference/foundry.md), besides Phase 42's.
@@ -1855,6 +1857,8 @@ summarise them.
     `prefs.spec.ts`, which doesn't compile without it.
   - Preferences are saved one at a time, except the translation's provider and model. Each provider has its own default
     model, so one of the two alone would load as another choice (`SAVED_WITH` in `prefs.ts`).
+  - Of Foundry's preference, only the parts that changed are saved, the endpoint or a deployment, so that a second open tab can't
+    bring back an earlier endpoint (`mergeFoundry` in `prefs.ts`; since 2026-12-29, audit FND-3).
   - What the engine's rules do to the language at start is saved at once, with `languageAutoReplaced`. If the two disagreed in
     storage, the next start could replace a language the user had chosen.
 
@@ -1982,10 +1986,11 @@ summarise them.
   - A speaker belongs to the file of their first turn, whatever their id says, and someone without turns isn't shown.
   - Someone can also be matched to an earlier speaker of their own file, since engines split one person in two there as well.
   - If someone is matched to a person who is then matched to an earlier one, the answer follows, and goes back if that is undone.
-  - Someone without a turn of eight words is shown by up to three of their longest turns.
-  - The lines are in the version on screen. A turn without English shows the original.
+  - The dialog shows no lines of what a speaker said (changed 2026-12-29): the play button is how to recognise them, while the
+    recording is attached.
   - The button is **Skip** also when the dialog was opened from the panel.
-  - A sample plays the whole turn of the first line, and stops at its end. The player stays where the sample left it.
+  - A sample plays the speaker's first turn of at least eight words, or one of their longest if there is none, and stops at its
+    end. The player stays where the sample left it.
 
 ### D93 — On Setup, a tooltip says that Foundry is set up in Settings (2026-12-29; multi-file audit MUL-8)
 - **Decision** (built on 2026-12-28 with Phase 48, recorded afterwards): until Microsoft Foundry is set up, its choice on Setup is

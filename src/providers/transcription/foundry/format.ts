@@ -12,24 +12,57 @@ const MPEG_HEADER_BYTES = 4;
 
 const OGG_PAGE_HEADER_BYTES = 27;
 
+interface FormatFacts {
+  mimeType: `audio/${string}`;
+  /** Lower case, without the dot. */
+  extensions: readonly [string, ...string[]];
+  /** Whether a file that starts with `head` is in this format. */
+  matches: (head: Uint8Array) => boolean;
+}
+
+/** All that DeScribe knows about each format. The order of the rows is that of the extensions. */
+export const SPEECH_FORMATS: Readonly<Record<SpeechFormat, FormatFacts>> = {
+  wav: { mimeType: 'audio/wav', extensions: ['wav', 'wave'], matches: isWav },
+  mp3: { mimeType: 'audio/mpeg', extensions: ['mp3', 'mpga'], matches: isMp3 },
+  flac: { mimeType: 'audio/flac', extensions: ['flac'], matches: isFlac },
+  ogg: { mimeType: 'audio/ogg', extensions: ['ogg', 'oga', 'opus'], matches: isOggOpus },
+};
+
+/** The extensions of every format. */
+export const speechExtensions = (): string[] =>
+  Object.values(SPEECH_FORMATS).flatMap(({ extensions }) => extensions);
+
 /** The format of a file that MAI takes, from its first bytes; null for any other. */
 export function audioFormatOf(head: Uint8Array): SpeechFormat | null {
-  const has = (text: string, at: number) =>
-    [...text].every((char, i) => head[at + i] === char.charCodeAt(0));
-  if (has('RIFF', 0)) return has('WAVE', 8) && head.length >= WAV_HEADER_BYTES ? 'wav' : null;
-  if (has('fLaC', 0)) return head.length >= FLAC_HEADER_BYTES ? 'flac' : null;
-  if (has('OggS', 0)) return isOggOpus(head, has) ? 'ogg' : null;
-  // What follows the tag isn't checked. A tag's size can be wrong, and refusing a good MP3 is worse than a refusal from MAI.
-  if (has('ID3', 0)) return head.length >= ID3_HEADER_BYTES ? 'mp3' : null;
-  return isMp3Frame(head) ? 'mp3' : null;
+  // At most one matches, so their order doesn't matter here: no two formats start with the same bytes.
+  const formats = Object.keys(SPEECH_FORMATS) as SpeechFormat[];
+  return formats.find((format) => SPEECH_FORMATS[format].matches(head)) ?? null;
+}
+
+function has(head: Uint8Array, text: string, at: number): boolean {
+  return [...text].every((char, i) => head[at + i] === char.charCodeAt(0));
+}
+
+function isWav(head: Uint8Array): boolean {
+  return has(head, 'RIFF', 0) && has(head, 'WAVE', 8) && head.length >= WAV_HEADER_BYTES;
+}
+
+function isFlac(head: Uint8Array): boolean {
+  return has(head, 'fLaC', 0) && head.length >= FLAC_HEADER_BYTES;
 }
 
 /** `OpusHead` starts the data of the first page, after the page's header and its table of segments. */
-function isOggOpus(head: Uint8Array, has: (text: string, at: number) => boolean): boolean {
+function isOggOpus(head: Uint8Array): boolean {
   const segments = head[OGG_PAGE_HEADER_BYTES - 1];
-  if (segments === undefined) return false;
+  if (!has(head, 'OggS', 0) || segments === undefined) return false;
   const data = OGG_PAGE_HEADER_BYTES + segments;
-  return has('OpusHead', data) && head.length >= data + OPUS_HEAD_BYTES;
+  return has(head, 'OpusHead', data) && head.length >= data + OPUS_HEAD_BYTES;
+}
+
+function isMp3(head: Uint8Array): boolean {
+  // What follows the tag isn't checked. A tag's size can be wrong, and refusing a good MP3 is worse than a refusal from MAI.
+  if (has(head, 'ID3', 0)) return head.length >= ID3_HEADER_BYTES;
+  return isMp3Frame(head);
 }
 
 /** An MPEG audio frame of layer III. ADTS AAC starts almost the same, but its layer bits are 0. */

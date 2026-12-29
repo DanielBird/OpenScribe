@@ -38,9 +38,10 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     deployment: { name: 'team-claude', model: MODEL },
   };
 
+  const wholeFile = ['wav', 'wave', 'mp3', 'mpga', 'flac', 'ogg', 'oga', 'opus'];
   it.each([
     ['the desktop app, which converts the recording', true, 36_000, undefined],
-    ['the HTML file, as the recording is', false, 7200, ['wav', 'mp3', 'flac', 'ogg', 'opus']],
+    ['the HTML file, as the recording is', false, 7200, wholeFile],
   ])('transcribes in %s', async (_build, desktop, maxDurationSec, extensions) => {
     vi.stubGlobal('__DESKTOP__', desktop);
     vi.resetModules(); // the module keeps its provider, and a real page has one build

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { said } from '../../../testing/foundrySpeech';
 import { ProviderError } from '../../errors';
 import type { TranscriptionProgress } from '../types';
-import { FOUNDRY_SPEECH_MESSAGES } from './errors';
 import { createFoundryProvider } from './provider';
 import type { SpeechRoute } from './route';
+import type { Wait } from './send';
 import type { SpeechPost } from './transport';
 
 // What both routes share. Each route has its own spec: convertedRoute.spec.ts and wholeFileRoute.spec.ts.
@@ -21,11 +21,12 @@ function setUp(transcribe: SpeechRoute['transcribe']) {
     return { status: 200, bodyText: 'the reply', requestId: null };
   });
   const limits = { maxFileBytes: 7, maxDurationSec: 8 };
-  const provider = createFoundryProvider({ limits, transcribe }, { post });
-  const run = () =>
+  const pause = vi.fn<Wait>(async () => {});
+  const provider = createFoundryProvider({ limits, transcribe }, { post, pause });
+  const run = (resource = connection.resource as string) =>
     provider.transcribe(
       { file, languageHint: 'auto', numSpeakers: null, zeroRetention: false, keyterms: [] },
-      connection,
+      { ...connection, resource },
       { signal: controller.signal, onProgress: (p) => progress.push(p) },
     );
   return { provider, run, controller, progress, post };
@@ -58,7 +59,7 @@ describe('the Foundry provider on any route', () => {
   it('sends for the route, and reports each file’s progress', async () => {
     const part = { index: 2, of: 3 };
     const { run, post, progress } = setUp(async (_file, { deliver }) => {
-      const outcome = await deliver(new FormData(), 9, { reached: false, part });
+      const outcome = await deliver(new FormData(), 9, part);
       expect(outcome).toEqual({ ok: true, bodyText: 'the reply' });
       return { words: [], durationSec: 0 };
     });
@@ -71,12 +72,33 @@ describe('the Foundry provider on any route', () => {
     ]);
   });
 
+  it('remembers from one recording to the next which resources have answered', async () => {
+    const lost = { status: 0, bodyText: '', requestId: null };
+    const { run, post } = setUp(async (_file, { deliver }) => {
+      const outcome = await deliver(new FormData(), 9);
+      if (!outcome.ok) throw new ProviderError('network', 'x');
+      return { words: [], durationSec: 0 };
+    });
+    /** How many requests a recording takes when the first gets no connection. */
+    const requests = async (resource?: string) => {
+      post.mockClear();
+      post.mockResolvedValueOnce(lost);
+      await run(resource).catch(() => {});
+      return post.mock.calls.length;
+    };
+    expect(await requests()).toBe(1); // nothing has answered yet
+    await run();
+    expect(await requests()).toBe(2);
+    expect(await requests('fabrikam')).toBe(1); // a changed endpoint may be a wrong one
+    expect(await requests()).toBe(2);
+  });
+
   it('passes a route’s own error on, and explains any other', async () => {
     const own = new ProviderError('validation', 'x');
     await expect(setUp(() => Promise.reject(own)).run()).rejects.toBe(own);
     await expect(setUp(() => Promise.reject(new Error('odd'))).run()).rejects.toMatchObject({
       kind: 'unknown',
-      userMessage: FOUNDRY_SPEECH_MESSAGES.unexpected,
+      userMessage: 'Something went wrong while talking to Microsoft Foundry. Try again.',
       opts: { detail: 'odd' },
     });
   });

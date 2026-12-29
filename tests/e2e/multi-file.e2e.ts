@@ -450,7 +450,7 @@ test('speakers are heard, matched, and the matching undone', async ({ page }) =>
   await chooseTwo(page);
   await page.getByRole('button', { name: 'Run' }).click();
   const dialog = matchDialog(page);
-  await expect(dialog.getByRole('heading', { name: 'Who is who?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: 'Match speakers across files' })).toBeFocused();
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['part1.wav', 'part2.wav']);
   await mute(page);
 

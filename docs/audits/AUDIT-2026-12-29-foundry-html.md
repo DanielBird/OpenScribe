@@ -8,6 +8,9 @@ itself was committed as `60bf763`.
 
 The findings are numbered from FND-1, so they can't be confused with those of the earlier audits.
 
+**Fixed on 29 December 2026:** all seven findings. Their **Status** lines say how. Line numbers are still those from before
+the fixes. FND-2 changes decision 2 of the phase, which the maintainer has confirmed.
+
 **In short:** four bugs, one of them worth fixing before live check FH3 (FND-1), and three small maintainability points. The design holds
 up. The two routes are cleanly separated, the HTML file has none of the desktop app's conversion, the page's allowed hosts are the five
 intended ones, and no way was found for the key to show up in an error.
@@ -42,13 +45,13 @@ intended ones, and no way was found for the key to show up in an error.
 
 | ID | Severity | Area | Finding |
 |---|---|---|---|
-| FND-1 | Medium | Transcription | A connection dropped after the upload is blamed on the endpoint |
-| FND-2 | Low | Setup | Good recordings are refused because of their names |
-| FND-3 | Low | Settings | A second open tab can erase the saved endpoint, or bring back an earlier one |
-| FND-4 | Low | Transcription | In a session of several files, each file starts as if the resource had never answered |
-| FND-5 | Low | Transcription | What DeScribe knows about each format is in three files |
-| FND-6 | Low | Errors | One message is never used, and two are written twice |
-| FND-7 | Low | Repository | The finished probe has its own copy of the request |
+| FND-1 | Medium · **Fixed** | Transcription | A connection dropped after the upload is blamed on the endpoint |
+| FND-2 | Low · **Fixed** | Setup | Good recordings are refused because of their names |
+| FND-3 | Low · **Fixed** | Settings | A second open tab can erase the saved endpoint, or bring back an earlier one |
+| FND-4 | Low · **Fixed** | Transcription | In a session of several files, each file starts as if the resource had never answered |
+| FND-5 | Low · **Fixed** | Transcription | What DeScribe knows about each format is in three files |
+| FND-6 | Low · **Fixed** | Errors | One message is never used, and two are written twice |
+| FND-7 | Low · **Fixed** | Repository | The finished probe has its own copy of the request |
 
 ## 3. Bugs
 
@@ -76,6 +79,8 @@ intended ones, and no way was found for the key to show up in an error.
   ended while Microsoft was transcribing, so check it, or split a long recording. Decide separately whether the desktop app should shorten
   its parts. USER_GUIDE.md's table of errors gives the same advice as today's message, so it needs the new one too. Fix the message before
   FH3, which looks for the longest recording that works and could be misled by it.
+- **Status:** Fixed as suggested: `failure.uploaded` in `send`'s outcome, with words of its own for a whole file. The last attempt decides.
+  The desktop app's parts get a new message too, but aren't shortened, as Phase 42's decision 15 has it.
 
 ### FND-2 — Good recordings are refused because of their names (Low)
 
@@ -102,6 +107,8 @@ intended ones, and no way was found for the key to show up in an error.
   `audioFormatOf` still refuses a wrong file before anything is sent, but only when the run gets to it: formats that
   `KNOWN_MEDIA_EXTENSIONS` lacks, such as `.amr` and `.3gp`, would then pass Setup. This changes decision 2, so it is the maintainer's to
   make.
+- **Status:** Fixed as suggested, and decision 2 is amended, confirmed by the maintainer. An extension also counts as known if the browser
+  has a type for it, or if it is one of a few that Windows often gives none, such as `.amr`. `.oga`, `.wave` and `.mpga` are accepted.
 
 ### FND-3 — A second open tab can erase the saved endpoint, or bring back an earlier one (Low)
 
@@ -123,6 +130,9 @@ intended ones, and no way was found for the key to show up in an error.
     It is one the user entered, and Setup shows its name, but nothing says that it has changed back.
   - The code is Phase 42's, but the HTML file is easily open in two tabs.
 - **Suggestion:** save the two as separate preferences, and read the old form once. Or merge with the stored value when saving.
+- **Status:** Fixed by merging: `mergeFoundry` in `prefs.ts` saves only the endpoint or the deployment that changed. This also covers two
+  tabs that each change another deployment, and **Verify** in an older tab, which saved its endpoint again. An open tab keeps the
+  endpoint it shows.
 
 ### FND-4 — Each file of a session starts as if the resource had never answered (Low)
 
@@ -137,6 +147,8 @@ intended ones, and no way was found for the key to show up in an error.
 - **Reproduced** with the job store on the HTML file's route: file 1 is transcribed, and file 2's connection fails once before its upload.
   The run ends after that one request with "Couldn't reach your Foundry resource. Check the endpoint and your connection." **Try again**
   then sends file 2 only, and finishes. For the desktop app, it follows from the code.
+- **Status:** Fixed in the provider: it remembers which resources have answered until DeScribe is reloaded, so later runs know it too. A
+  changed endpoint starts afresh. If the connection stays away, the same message comes after both waits, 35 s.
 
 ## 4. Maintainability
 
@@ -150,6 +162,8 @@ intended ones, and no way was found for the key to show up in an error.
 - **Impact:** a new format added in `format.ts` would still be refused on Setup, with no error in the build. The specs wouldn't notice
   either: `limits.spec.ts` and `providers/index.spec.ts` have the list of extensions written out.
 - **Suggestion:** one table in `format.ts`, with each format's MIME type and extensions. The route takes its extensions from there.
+- **Status:** Fixed as suggested, and the table (`SPEECH_FORMATS`) has the check of the first bytes too, so a new format can't be added without
+  one. The specs keep their own lists of extensions, as a check on the table.
 
 ### FND-6 — One message is never used, and two are written twice (Low)
 
@@ -159,6 +173,7 @@ intended ones, and no way was found for the key to show up in an error.
   `unexpected` has the same text in both.
 - **Impact:** changing the shared text may change nothing, or only one half of Foundry.
 - **Suggestion:** remove `resourceNotFound`, and let the speech half use the shared `unexpected`. These are older than this phase.
+- **Status:** Fixed as suggested. `provider.spec.ts` now has the text of `unexpected` written out, since no spec did.
 
 ### FND-7 — The finished probe has its own copy of the request (Low)
 
@@ -169,6 +184,8 @@ intended ones, and no way was found for the key to show up in an error.
 - **Impact:** once the app's request changes, a new run of the probe would check something that DeScribe no longer sends.
 - **Suggestion:** delete it, with its instructions in reference/foundry.md and its line in ROADMAP.md. Or say at the top of both that it is
   as of 2026-12-28.
+- **Status:** Fixed as suggested: the probe is deleted, so the link above is dead. It is in git at `60bf763`. reference/foundry.md keeps the
+  results, and now names FH2's six files.
 
 ## 5. Known already
 

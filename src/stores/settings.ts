@@ -102,7 +102,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // --- Microsoft Foundry (D66; Phase 42, decisions 2–4) --------------------------------------------
 
-  /** The resource's name, from the endpoint the user pasted; '' for none. Saved with the deployments, as one value. */
+  /** The resource's name, from the endpoint the user pasted; '' for none. */
   const foundryResource = computed<string>({
     get: () => prefs.refs.foundry.value?.resource ?? '',
     set: (resource) => {

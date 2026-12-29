@@ -2,11 +2,17 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
+import foundryReply from '../../fixtures/foundry/two-speakers-de.json';
 import { ProviderError, type ProviderErrorKind } from '../providers/errors';
+import { FOUNDRY_MESSAGES } from '../providers/foundry/errors';
 import { setTranscriptionProviderForTests, type EngineSetups } from '../providers/index';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
 import { CONVERTED_LIMITS, FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
+import { createFoundryProvider } from '../providers/transcription/foundry/provider';
+import { wait, type Wait } from '../providers/transcription/foundry/send';
+import type { SpeechPost } from '../providers/transcription/foundry/transport';
+import { wholeFileRoute } from '../providers/transcription/foundry/wholeFileRoute';
 import type {
   NormalizedTranscription,
   TranscriptionInput,
@@ -1266,6 +1272,58 @@ describe('job store', () => {
         await job.start();
         expect(job.error?.userMessage).toBe('Set up Microsoft Foundry in Settings.');
         expect([foundry.calls.length, fake.calls.length]).toEqual([0, 0]);
+      });
+
+      /** Three recordings on the real provider. The connection fails before the upload of each request in `lost` (from 1). */
+      function threeFiles(...lost: number[]) {
+        const post = vi.fn<SpeechPost>(async (_url, _form, _headers, opts) => {
+          if (lost.includes(post.mock.calls.length)) {
+            return { status: 0, bodyText: '', requestId: null };
+          }
+          opts.onUploadProgress?.(10, 10);
+          opts.onUploadDone?.();
+          return { status: 200, bodyText: JSON.stringify(foundryReply), requestId: null };
+        });
+        const pause = vi.fn<Wait>(async () => {});
+        const provider = createFoundryProvider(wholeFileRoute(), { post, pause });
+        setTranscriptionProviderForTests(provider, 'foundry');
+        makeFoundryReady();
+        const files = [1, 2, 3].map((n) => new File(['ID3', 'x'.repeat(5000)], `part${n}.mp3`));
+        useRecordingStore().setRecordings(
+          files.map((file) => probedRecording(file, 20)),
+          'P01 Anna',
+        );
+        return { job: useJobStore(), post, pause };
+      }
+
+      it('sends the second file again when the connection is gone for a moment as it starts', async () => {
+        const { job, post, pause } = threeFiles(2);
+        await job.start();
+        expect([job.status, job.error]).toEqual(['done', null]);
+        expect(post).toHaveBeenCalledTimes(4);
+        expect(pause.mock.calls.map(([ms]) => ms)).toEqual([5000]);
+      });
+
+      it('ends when the connection stays away, and keeps the first file', async () => {
+        const { job, post } = threeFiles(2, 3, 4);
+        await job.start();
+        expect([job.status, job.file?.index]).toEqual(['error', 2]);
+        expect(job.error?.userMessage).toBe(FOUNDRY_MESSAGES.network);
+        expect(post).toHaveBeenCalledTimes(4);
+        await job.retry();
+        expect(job.status).toBe('done');
+        expect(post).toHaveBeenCalledTimes(6); // the second and third file
+      });
+
+      it('can be cancelled while it waits to send the second file again', async () => {
+        const { job, post, pause } = threeFiles(2);
+        pause.mockImplementation((ms, signal) => {
+          job.cancel();
+          return wait(ms, signal);
+        });
+        await job.start();
+        expect([job.status, job.error]).toEqual(['cancelled', null]);
+        expect(post).toHaveBeenCalledTimes(2);
       });
     });
   });

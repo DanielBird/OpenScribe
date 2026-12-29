@@ -1330,6 +1330,95 @@ describe('settings store', () => {
       expect(useSettingsStore().translationModel).toBe('claude-sonnet-5-5');
     });
 
+    describe('in two open tabs (audit FND-3)', () => {
+      const SONNET = 'claude-sonnet-5-5';
+      const OPUS = 'claude-opus-5-5';
+      const openTab = () => useSettingsStore(createPinia());
+      const OLD = { resource: 'old-res', deployments: { [SONNET]: '' } };
+
+      it('a first endpoint survives a deployment ticked in the other tab', () => {
+        const [first, second] = [openTab(), openTab()];
+        first.setFoundryEndpoint('contoso');
+        first.setFoundryDeployed(SONNET, true);
+        second.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toEqual({
+          foundry: { resource: 'contoso', deployments: { [SONNET]: '', [OPUS]: '' } },
+        });
+      });
+
+      it('an earlier endpoint doesn’t come back with a deployment ticked in the other tab', () => {
+        save({ foundry: OLD });
+        const [first, second] = [openTab(), openTab()];
+        first.setFoundryEndpoint('new-res');
+        second.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toEqual({
+          foundry: { resource: 'new-res', deployments: { [SONNET]: '', [OPUS]: '' } },
+        });
+        expect(second.foundryResource).toBe('old-res'); // an open tab keeps the resource it shows
+        expect(openTab().foundryResource).toBe('new-res');
+      });
+
+      it('each tab changes only its own deployment', () => {
+        save({ foundry: OLD });
+        const [first, second] = [openTab(), openTab()];
+        first.setFoundryDeployment(SONNET, 'my-sonnet');
+        second.setFoundryDeployment(OPUS, 'my-opus');
+        expect(storedPrefs()).toEqual({
+          foundry: {
+            resource: 'old-res',
+            deployments: { [SONNET]: 'my-sonnet', [OPUS]: 'my-opus' },
+          },
+        });
+        first.setFoundryDeployed(SONNET, false);
+        expect(storedPrefs()).toEqual({
+          foundry: { resource: 'old-res', deployments: { [OPUS]: 'my-opus' } },
+        });
+      });
+
+      it('a cleared endpoint stays cleared', () => {
+        save({ foundry: OLD });
+        const [first, second] = [openTab(), openTab()];
+        first.setFoundryEndpoint('');
+        second.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toMatchObject({ foundry: { resource: '' } });
+      });
+
+      it('saving what a tab already has, as Verify does, writes nothing', () => {
+        save({ foundry: OLD });
+        const [first, second] = [openTab(), openTab()];
+        first.setFoundryEndpoint('new-res');
+        second.setFoundryEndpoint('old-res');
+        second.setFoundryDeployment(SONNET, '');
+        expect(storedPrefs()).toEqual({ foundry: { ...OLD, resource: 'new-res' } });
+        first.resetPrefs();
+        second.setFoundryEndpoint('old-res');
+        second.setFoundryDeployment(SONNET, '');
+        expect(storedPrefs()).toBeNull();
+      });
+
+      it('Clear saved data isn’t undone by a deployment ticked in the other tab', () => {
+        save({ foundry: OLD });
+        const [first, second] = [openTab(), openTab()];
+        first.resetPrefs();
+        expect(storedPrefs()).toBeNull();
+        second.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toEqual({
+          foundry: { resource: '', deployments: { [OPUS]: '' } },
+        });
+      });
+
+      it.each([
+        ['deployments', { resource: 'old-res', deployments: 'x' }, { [OPUS]: '' }, 'old-res'],
+        ['a resource', { ...OLD, resource: 'example.com/' }, { [SONNET]: '', [OPUS]: '' }, ''],
+        ['a record', 'x', { [OPUS]: '' }, ''],
+      ])('a change repairs %s stored in a wrong form', (_what, foundry, deployments, resource) => {
+        const settings = openTab();
+        save({ foundry });
+        settings.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toEqual({ foundry: { resource, deployments } });
+      });
+    });
+
     it('refuses a key pasted as the endpoint, and saves nothing', () => {
       const settings = useSettingsStore();
       expect(settings.setFoundryEndpoint('0123456789abcdef0123456789abcdef')).toBe(false);

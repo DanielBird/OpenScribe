@@ -1,6 +1,7 @@
 // The saved preferences of the settings store (DECISIONS.md D87). A field of `PrefsSchema` is loaded, saved on every change
 // and reset by what is here, so a new preference needs no more than its line in the schema, and one in what settings.ts
-// returns.
+// returns. Two kinds need more: preferences that load only together (`SAVED_WITH`), and one with parts that change
+// separately (`mergeFoundry`).
 import { shallowRef, watch, type ShallowRef } from 'vue';
 import { BUDGET_LEVELS } from '../../features/agent/limits';
 import type { LlmProviderId } from '../../domain/transcript';
@@ -9,6 +10,7 @@ import { isFoundryResourceName } from '../../providers/foundry/resource';
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
+  FOUNDRY_CLAUDE_MODELS,
   isKnownModel,
   isProjectModel,
   PROJECT_MODELS,
@@ -153,6 +155,35 @@ const SAVED_WITH: { readonly [K in keyof Prefs]?: keyof Prefs } = {
   translationModel: 'translationProvider',
 };
 
+type SavedFoundry = NonNullable<Prefs['foundry']>;
+const NO_FOUNDRY: SavedFoundry = { resource: '', deployments: {} };
+
+/**
+ * What to store when this tab's Foundry goes from `before` to `value`: `stored`, with only the parts that changed. `null`
+ * when none did. The user changes the endpoint and each deployment separately, and another tab may have saved the others
+ * since this one read them. Its earlier endpoint must not come back: recordings, text and the key would go there.
+ */
+function mergeFoundry(
+  stored: SavedFoundry = NO_FOUNDRY,
+  before: SavedFoundry = NO_FOUNDRY,
+  value: SavedFoundry = NO_FOUNDRY,
+): SavedFoundry | null {
+  const newResource = value.resource !== before.resource;
+  const changed = FOUNDRY_CLAUDE_MODELS.filter(
+    (model) => value.deployments[model] !== before.deployments[model],
+  );
+  if (!newResource && changed.length === 0) return null;
+  const deployments = { ...stored.deployments };
+  for (const model of changed) deployments[model] = value.deployments[model];
+  return { resource: newResource ? value.resource : stored.resource, deployments };
+}
+
+function saveFoundry(value: Prefs['foundry'], before: Prefs['foundry']): void {
+  const { foundry: stored } = PrefsSchema.parse(readJson('local', PREFS_KEY, {}, isRecord));
+  const foundry = mergeFoundry(stored, before, value);
+  if (foundry) savePrefs({ foundry });
+}
+
 /**
  * Loads the preferences: `refs` has one ref for each. Changes are saved from `startSaving` on. Replace a value, never
  * change it in place: the refs are shallow.
@@ -173,6 +204,11 @@ export function createPrefs() {
   /** Saves each preference whenever it changes. Until then the start can adjust one without storing that. */
   function startSaving(): void {
     for (const name of PREF_NAMES) {
+      if (name === 'foundry') {
+        // The one preference with parts that change separately, so only those that did are saved (`mergeFoundry`).
+        watch(refs.foundry, saveFoundry, { flush: 'sync' });
+        continue;
+      }
       const other = SAVED_WITH[name];
       watch(
         refOf(name),

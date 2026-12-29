@@ -19,12 +19,17 @@ export const FOUNDRY_SPEECH_MESSAGES = {
     "Microsoft Foundry can't take this format here. Convert the file to MP3, or choose ElevenLabs.",
   onePiece:
     "Microsoft Foundry couldn't transcribe this recording in one piece. Try again later, or split it into shorter files.",
+  /** The connection ended after the upload: the endpoint is right. */
+  noReply: "Microsoft Foundry didn't reply. Check your connection and try again.",
+  /** The same, for a recording that went whole, whose length may be why. */
+  noReplyToWholeFile:
+    "The recording was uploaded, but Microsoft Foundry didn't reply. Check your connection and try again, or split a " +
+    'long recording into shorter files.',
   unreadable: "Microsoft Foundry couldn't read this file. Convert it to MP3 and try again.",
   gone: "DeScribe can't find this recording any more. Choose it again on Setup.",
   gaveUp: "Microsoft Foundry couldn't transcribe the recording. Try again later.",
   badOutput: "Microsoft Foundry sent a response that DeScribe couldn't read. Try again.",
   aborted: 'Transcription cancelled.',
-  unexpected: 'Something went wrong while talking to Microsoft Foundry. Try again.',
 } as const;
 
 const dailyLimit = (now: Date) =>
@@ -38,6 +43,21 @@ function resetTime(now: Date): string {
 }
 
 export const speechAborted = () => new ProviderError('aborted', FOUNDRY_SPEECH_MESSAGES.aborted);
+
+/** A failed transcription request. */
+export interface SpeechFailure extends FoundryFailure {
+  /**
+   * The browser had handed over the whole request. So the resource was reached, since the browser asks it for permission
+   * first (CORS), but the last bytes may not have arrived: a small file can wait in the computer's own buffers.
+   */
+  uploaded: boolean;
+}
+
+/**
+ * Everything was sent and nothing came back: the connection ended, or a gateway's error had no CORS headers, which looks
+ * the same to the page.
+ */
+const lostAfterUpload = ({ status, uploaded }: SpeechFailure): boolean => status === 0 && uploaded;
 
 /**
  * Whether a 429 is the daily audio limit, which a wait doesn't help. Microsoft documents no body for it, so only its
@@ -65,7 +85,7 @@ export const maybeTooLong = ({ status, code }: FoundryFailure): boolean =>
  * refused request that had no recording (Verify's), so a 413 or 415 doesn't blame one either.
  */
 export function speechError(
-  failure: FoundryFailure,
+  failure: SpeechFailure,
   secret: string,
   now: Date,
   refused?: string,
@@ -83,6 +103,7 @@ export function speechError(
     return as('validation', short ? `${start}: ${short}.` : `${start}.`);
   }
   if (refusedFile) return as('validation', FOUNDRY_SPEECH_MESSAGES.refusedFile);
+  if (lostAfterUpload(failure)) return as('network', FOUNDRY_SPEECH_MESSAGES.noReply);
   return foundryError(failure, { notFound: FOUNDRY_SPEECH_MESSAGES.notFound, secret });
 }
 
@@ -96,7 +117,7 @@ export interface WholeFileWords {
 
 /** A failed request with a recording that went as it is, in one piece. */
 export function wholeFileError(
-  failure: FoundryFailure,
+  failure: SpeechFailure,
   secret: string,
   now: Date,
   { onePiece, unreadable }: WholeFileWords,
@@ -105,6 +126,9 @@ export function wholeFileError(
   if (unreadable !== undefined && (status === 415 || code === 'InvalidAudioFormat')) {
     return foundryErrorAs('validation', unreadable, failure, secret);
   }
+  if (lostAfterUpload(failure)) {
+    return foundryErrorAs('network', FOUNDRY_SPEECH_MESSAGES.noReplyToWholeFile, failure, secret);
+  }
   const refused = status === 413 || code === 'AudioLengthLimitExceeded';
   if (!refused && !maybeTooLong(failure)) return speechError(failure, secret, now);
   const kind = refused ? 'validation' : 'server';
@@ -112,7 +136,7 @@ export function wholeFileError(
 }
 
 /** The shortest part failed as well. `part` says which one, and how long, in Technical details. */
-export function gaveUpError(failure: FoundryFailure, part: string, secret: string): ProviderError {
+export function gaveUpError(failure: SpeechFailure, part: string, secret: string): ProviderError {
   const message = `${part}${failure.message ? `: ${failure.message}` : ''}`;
   return foundryErrorAs('server', FOUNDRY_SPEECH_MESSAGES.gaveUp, { ...failure, message }, secret);
 }
