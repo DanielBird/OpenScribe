@@ -123,8 +123,8 @@ Phase 19's specs (`src/testing/geminiSse.ts` builds the stream the SDK reads, on
 
 | Spec | Covers |
 |---|---|
-| `providers/llm/gemini` | The streamed request (`:streamGenerateContent?alt=sse`, the thinking level, the schema, the key in a header); a reply in several chunks with thought parts left out; every refusal finish reason, a blocked prompt, `MAX_TOKENS`, unreadable JSON and an unreadable event; HTTP 402 and 429 (a daily quota against a rate limit), and a 429 inside the stream, without the key; an abort before and during the stream; a failed fetch, a connection lost part-way and any `TypeError` while offline (`network`) against another `TypeError` (`unknown`); the summary schema with no `$ref`/`$defs` and its nullable field as a type array. |
-| `providers/llm/models` | Each project model's provider and label; an unknown id (Claude, labelled with the id). |
+| `providers/llm/gemini` | The streamed request (`:streamGenerateContent?alt=sse`, the thinking level, the schema, the key in a header); a reply in several chunks with thought parts left out; every refusal finish reason, a blocked prompt, any other finish reason than `STOP` and none, unreadable JSON and an unreadable event; HTTP 402 and 429 (a daily quota against a rate limit), and a 429 inside the stream, without the key; an abort before and during the stream; a failed fetch, a connection lost part-way and any `TypeError` while offline (`network`) against another `TypeError` (`unknown`); the summary schema with no `$ref`/`$defs` and its nullable field as a type array. |
+| `providers/llm/models` | Which models are offered, with their labels, prices and defaults; an unknown id (Claude, labelled with the id); retired models, at one provider or everywhere (D95). |
 | `stores/pipeline`, `stores/settings`, `storage/projectFiles` | A Gemini job with the Gemini key, `provider: 'gemini'` in the translation and the summary; the missing Gemini key; a Gemini rate limit stopping the queue and a Claude one not; `projectProvider` following the model; summary files with, without and with an unknown provider. |
 | Components | `ProjectHeader` (the two groups), `AddToProjectDialog` and `SummariseDialog` (the Gemini key and the data line naming Google), `SessionSummary` (the Gemini label). |
 
@@ -137,6 +137,14 @@ n, each request kept, and builders for model turns, text, thought and function-c
 | `providers/llm/gemini`, `providers/llm/models` | The exclusive bounds of the agent's tool schemas written as inclusive ones; the Gemini prices. |
 | `stores/chat`, `ChatPane` | A Gemini model asks Gemini with the Gemini key; a chat keeps its provider when the model changes, until **New chat**; `needsKey` follows the provider; the key dialog with the Gemini label and naming Google. |
 
+### Models in specs
+
+A spec that needs a cloud model asks for its role in `src/testing/modelRoles.ts`: `DEFAULT_CLAUDE`, `STRONG_GEMINI`,
+`DEFAULT_FOUNDRY` and so on (D95). E2e specs use the same roles.
+- **Old saved data** uses `SAVED_MODEL` in `src/testing/projectSeed.ts`, which is never updated.
+- **A version is written out** only where it is what is tested. `scripts/modelNames.spec.ts` fails for any other file, and
+  lists the ones that may, with the reason.
+
 ### Microsoft Foundry
 
 In both builds (D66, D70). Every reply is faked.
@@ -146,7 +154,7 @@ Phase 42, task 5: the screens for Claude in Foundry (`src/testing/foundry.ts` se
 | Spec | Covers |
 |---|---|
 | `stores/foundryCheck` | Verify's results, one for each deployed model, kept, cleared by any change to what it tested, a running check stopped and its late answer dropped, the newest of two checks. |
-| `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or a deployment's name is never saved; a name box for each ticked model; nothing ticked at first; when Verify is offered and what it shows. |
+| `FoundrySection` | A pasted address becomes the resource's name; a refused one keeps the name saved before; a key typed as the endpoint or a deployment's name is never saved; a name box for each ticked model; nothing ticked at first; when Verify is offered and what it shows; with only a deployment of a model this version doesn't know, it checks transcription. |
 | `TranslateDialog`, `ProjectModelSelect` | Both models listed, each greyed out until it has a deployment; in the dialog, the way to Settings until Foundry is set up, no key field (also after a refusal) and Microsoft named; a saved Foundry that isn't set up stays chosen. |
 | `SettingsView` | The band's place, and About's words and links in both builds: what goes to Microsoft, the temporary copy, where the key is. |
 | `foundry-web` (e2e, Phase 44) | The built HTML file, on a made-up resource. It fails if a page asks any host but the resource's two and ElevenLabs. Settings and Verify; a WAV transcribed, with the form that was sent; an M4A and a video refused on Setup and taken with ElevenLabs, and a renamed M4A refused before anything is sent; a 403, then **Try again** with another key; translation, **Add to project** and the chat; a Foundry that isn't set up stays chosen and leads to Settings; the key with and without **Remember keys**, across a reload and in a new tab; the resource's name on Setup at 375 and 320 px; a summary made with Foundry opens. |
@@ -414,7 +422,7 @@ below the table.
 | 15 | A real OneDrive project: **New project…** in a synced folder → Brief → close the browser → **Reconnect** → a colleague's new session appears on focus, and within two minutes with the window left in front → search → **Copy** pastes the turn with its citation | ☐ | ☐ |
 | 16 | On a Demant-managed laptop with `OneDrive - Demant`: run F1–F4 of [reference/file-system-access.md](reference/file-system-access.md#how-to-run-the-checklist), and note any `FileSystem` policies in `edge://policy` / `chrome://policy` | ☐ | ☐ |
 | 17 | A real German session and a real English one → **Add to project** in a OneDrive project → the German one is translated, both are summarised → read each summary, **Copy** a quote → rename a speaker on Output → the session is out of date → **Regenerate** → close the browser, reopen, edit → **Reconnect** saves it (records **S1**–**S3**) | ☐ | ☐ |
-| 18 | A real OneDrive project with summaries → ask a question you know the answer to → the activity and cost look right, the quotes are checked and **Copy** pastes with the citation → a follow-up, then a third heavy question, one asked after more than 5 minutes: each costs about what the first did (D47) → **Stop** mid-answer → **New chat** → with Opus 5.5 too (records **A1** and **A2**, run in Phase 18) | ☐ | ☐ |
+| 18 | A real OneDrive project with summaries → ask a question you know the answer to → the activity and cost look right, the quotes are checked and **Copy** pastes with the citation → a follow-up, then a third heavy question, one asked after more than 5 minutes: each costs about what the first did (D47) → **Stop** mid-answer → **New chat** → with Opus too (records **A1** and **A2**, run in Phase 18) | ☐ | ☐ |
 | 19 | With **Gemini 4 Carbon** selected in Analyse mode: **Add to project** on a real German session → the dialog asks for the Gemini key and names Google → it is translated and summarised → the summary's details say "Made with Gemini 4 Carbon" → **Copy** a quote (records **G1**–**G3**) | ☐ | ☐ |
 | 20 | Row 18 with **Gemini 4 Hydrogen**, then **Gemini 4 Carbon**: the same questions, the activity and cost, the quotes checked, a follow-up, **Stop**, **New chat** (records **A1**–**A4** for Gemini) | ☐ | ☐ |
 | 21 | A short Spanish recording with language = Spanish, and a Japanese one with Auto-detect → each header names the language → **Translate to English** → export both versions → add both to a project → search a word of each original (records **V7**) | ☐ | ☐ |

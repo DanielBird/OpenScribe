@@ -11,9 +11,9 @@ deployment is never lost.
   Gemma. Each is updated in its own way; the checklist says where.
 
 **Status of the plan:** planned on 2026-12-31 from the maintainer's question ("what can be done to make the codebase as easy as
-possible to extend to serve new models?"). Not started. The decisions below are the planner's; the maintainer can change them. They
-become DECISIONS.md **D95**, the next free number. Amended on 2026-12-31 after an audit, which repeated both trials with the same results
-and added trial C, P6 to P9 and what follows from them.
+possible to extend to serve new models?"), and amended the same day after an audit, which repeated both trials with the same
+results and added trial C, P6 to P9 and what follows from them. Built the same day; DECISIONS.md **D95**. Where D95 differs from
+this file, D95 counts. The decisions below are the planner's; the maintainer can change them.
 
 **Depends on:** Phases 41 (`RETIRED_MODELS`), 42 and 44 (Claude in Foundry). Branch `phase-50-model-updates` from `main`, once
 Phase 49 is committed and merged.
@@ -136,18 +136,18 @@ P1 to P3 and P6 don't affect anyone now, since no Claude model has been retired 
 
 ## Acceptance criteria
 
-- [ ] With Opus 5.5 retired everywhere, a saved `foundry:claude-opus-5-5` loads as a `foundry:` model.
-- [ ] With Opus 5.5 retired at Anthropic only, a saved Foundry translation with it stays on it, and a saved Anthropic one moves.
-- [ ] No saved choice of any provider loads as another provider's, for every entry in `RETIRED_MODELS`. Gemma in the web build stays
+- [x] With Opus 5.5 retired everywhere, a saved `foundry:claude-opus-5-5` loads as a `foundry:` model.
+- [x] With Opus 5.5 retired at Anthropic only, a saved Foundry translation with it stays on it, and a saved Anthropic one moves.
+- [x] No saved choice of any provider loads as another provider's, for every entry in `RETIRED_MODELS`. Gemma in the web build stays
       the exception it is.
-- [ ] A saved deployment of an unknown model is still in the preferences after another deployment or the endpoint changes.
-- [ ] With an endpoint, a key and only a deployment of an unknown model, Foundry still transcribes, **Verify** checks it, and a Claude
+- [x] A saved deployment of an unknown model is still in the preferences after another deployment or the endpoint changes.
+- [x] With an endpoint, a key and only a deployment of an unknown model, Foundry still transcribes, **Verify** checks it, and a Claude
       model in Foundry says that it has no deployment.
-- [ ] A structured reply that stops for an unknown reason is `bad_output`, even when its text parses, from Claude and from Gemini.
-- [ ] A version's name is written once in the app's code, in its record. A model offered only in Foundry is shown by its label everywhere.
-- [ ] Trials A, B and C, repeated in a throwaway copy, fail only in `models.spec.ts` and in specs that decision 10 names, and have no
+- [x] A structured reply that stops for an unknown reason is `bad_output`, even when its text parses, from Claude and from Gemini.
+- [x] A version's name is written once in the app's code, in its record. A model offered only in Foundry is shown by its label everywhere.
+- [x] Trials A, B and C, repeated in a throwaway copy, fail only in `models.spec.ts` and in specs that decision 10 names, and have no
       type error in the app's code.
-- [ ] The lists, labels, prices and defaults are the same as before.
+- [x] The lists, labels, prices and defaults are the same as before.
 
 ## Tests
 
@@ -184,4 +184,53 @@ Other models, one line each:
 
 ## Handoff
 
-*(empty: not started)*
+Built on 2026-12-31 on `phase-50-model-updates`. Typecheck, lint, 4,830 unit tests, the build, `verify:single-file`, 283 e2e tests and
+315 `cargo` tests pass; two runs that didn't are under *For the next agent*. Nothing was run against a real API.
+
+**Where it differs from the decisions above:**
+- **Decision 1:** an entry in `RETIRED_MODELS` also has a `provider`, what the id alone means once its record is gone. Its `label` is
+  there only then.
+- **Decision 3:** an unknown translation model becomes the default of the provider saved with it, not always Anthropic's. A retired
+  model without a replacement that can be used there, such as Gemini 4 Argon for translation, still loads as the default, but the
+  default is no longer saved over it.
+- **Decision 8:** which provider offers a model (`OFFERED`) is in `modelFacts.ts` too, so that the roles for specs can be made without
+  `models.ts`. ESLint keeps the stores from the file, as it already kept the features and the UI.
+- **Decision 10:** `scripts/modelNames.spec.ts` is new. It fails when a spec names a current version, except in five files it lists
+  with a reason.
+- **Decision 11:** the Gemini agent isn't as strict as it says: it also keeps a text answer cut off at `MAX_TOKENS`, as a limit.
+- **Technical details** of a cut-off reply now read "stop reason: max_tokens" or "finish reason: MAX_TOKENS". Nothing else that a user
+  can see changed, so the CHANGELOG has no entry.
+
+**The trials,** repeated in throwaway copies with the finished code:
+
+| | Unit tests that failed, of 4,830 | Type errors | E2e | Unit, before Task 5 |
+|---|---|---|---|---|
+| **A.** A new Opus everywhere | 8 | 1 | 283 pass | 82, in 15 files |
+| **B.** A new Opus from Anthropic only | 4 | 0 | 283 pass | 22, in 7 files |
+| **C.** A made-up Gemini model for 4 Hydrogen | 9 | 0 | 283 pass | 30, in 10 files |
+| **D.** Sonnet and 4 Carbon replaced everywhere, with new prices | 13 | 0 | 283 pass | 93, in 18 files |
+
+Every failure and the type error are in `models.spec.ts`, which says what is offered. D was added because A to C never replace the
+project's default model.
+
+**Left alone:**
+- **Claude's agent** takes an unknown stop reason, or none, as a finished answer (`readReply`).
+- **A stream that ends cleanly but too early** is `unknown`, and isn't tried again.
+- **Gemini's `ESCALATION` and `PUP_LIMITED_DISABLED`** are `bad_output`, not refusals
+  ([llm-providers.md](../reference/llm-providers.md#gemini-google)).
+- **An older DeScribe on the same storage** still reads a `foundry:` model it doesn't know as Sonnet at Anthropic, and drops
+  deployments it doesn't know when Foundry's settings change.
+- **A chat made in Foundry** and continued under an Anthropic project model sends its questions and answers to Anthropic, as before:
+  a reopened chat uses the project's model (D29).
+- **A deployment of an unknown model** isn't shown, so it can't be unticked. **Clear saved data** removes it.
+
+**For the next agent:**
+- [model-updates.md](../reference/model-updates.md) hasn't been used for a real update yet: correct it where it is wrong.
+- No Claude model is retired, so the specs retire a made-up one (`src/testing/retireModel.ts`).
+- Read deployments through `settings.foundryDeployments` or `settings.foundry`, never from the preferences: the compiler accepts the
+  unfiltered ones too.
+- The checks of stop reasons have run only against mocked replies. The first live translation or summary with each provider tests them.
+- **One `cargo test` run failed,** beside the e2e run, in `keys::credentials::win::tests::only_a_ticked_key_is_in_windows_after_a_restart`
+  (`credentials.rs:232`): Windows had no key just after it was written. Five full runs passed. The cause wasn't found; `src-tauri/`
+  is unchanged in this phase.
+- **One unit run under load had 7 failures** that weren't identified. They didn't come back.

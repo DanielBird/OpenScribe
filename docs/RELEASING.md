@@ -92,7 +92,7 @@ model files the app downloads (DECISIONS.md D50, D54, D63). Changing either is a
 **A new Gemma file** (another quantisation, or Google's update of this one):
 - It is a **new pack id** (`google-gemma-4-26b-a4b-it-q4_0-<n>`), so every colleague who has Gemma downloads another
   14.4 GB. Say so in CHANGELOG.md.
-- **The model id stays `gemma-4-26b-a4b`** (`LOCAL_MODEL.id` in `src/providers/llm/models.ts`), so saved choices of
+- **The model id stays `gemma-4-26b-a4b`** (`LOCAL_MODEL.id` in `src/providers/llm/modelFacts.ts`), so saved choices of
   Gemma survive. A different model is a new id and a new entry, never the same one.
 - **Check its chat template:** print it with `describe.exe --llm-worker --template <gguf>`. If it differs from
   `fixtures/local-llm/chat-template.jinja`, replace the fixture, update its hash in `scripts/make-gemma-fixtures.mjs`,

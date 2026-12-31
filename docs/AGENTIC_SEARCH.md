@@ -81,7 +81,7 @@ sequenceDiagram
 | [features/summary/themes.ts](../src/features/summary/themes.ts) | `themeVocabulary()`: theme names merged across summaries, for `list_themes` |
 | [providers/llm/agentLoop.ts](../src/providers/llm/agentLoop.ts) | The tool-use loop, shared by both providers |
 | [providers/llm/claudeAgent.ts](../src/providers/llm/claudeAgent.ts), [geminiAgent.ts](../src/providers/llm/geminiAgent.ts) | One streamed request each, and reading its reply |
-| [providers/llm/types.ts](../src/providers/llm/types.ts), [models.ts](../src/providers/llm/models.ts) | The `AgentProvider` contract and events; the project models, effort and list prices |
+| [providers/llm/types.ts](../src/providers/llm/types.ts), [models.ts](../src/providers/llm/models.ts), [modelFacts.ts](../src/providers/llm/modelFacts.ts) | The `AgentProvider` contract and events; the project models and effort; their list prices and limits |
 | [domain/corpus/query.ts](../src/domain/corpus/query.ts) | The keyword query parser |
 | [domain/corpus/search.ts](../src/domain/corpus/search.ts) | The search scan, ranking, paging and snippets |
 | [domain/corpus/normalize.ts](../src/domain/corpus/normalize.ts) | What a word is, and how text is normalised for matching |
@@ -398,8 +398,8 @@ are Medium, the default.
 
 Both providers implement the same `AgentProvider` contract ([providers/llm/types.ts](../src/providers/llm/types.ts))
 on the same loop, so the tools, budgets, instructions and answer handling are the same with Claude and Gemini
-(D26). The project model is chosen in Project mode: Sonnet 5.5 by default, or Opus 5.5, Gemini 4 Hydrogen or Gemini
-4 Carbon ([models.ts](../src/providers/llm/models.ts)). The request details are in
+(D26). The project model is chosen in Project mode: Sonnet by default, or Opus or a Gemini
+model ([models.ts](../src/providers/llm/models.ts)). The request details are in
 [reference/llm-providers.md](reference/llm-providers.md) ("Project agent", "Project agent with Gemini").
 
 - **Manual, streamed loops,** not the SDKs' tool runners or automatic function calling. For Claude, this is what
@@ -463,7 +463,7 @@ model ever becomes HTML: the CSP allows inline script, so `v-html` is never used
     **Copy** button. A summary drops such quotes and counts them with the ones not found.
 - **Activity:** under each answer, a collapsed list: "6 searches · 5 reads · ≈ $0.40", opening to one line per
   tool call ([ChatActivity.vue](../src/ui/components/ChatActivity.vue)). Reads count `read_transcript` and
-  `get_summaries`. The cost is an estimate from the usage events and the list prices in `models.ts`.
+  `get_summaries`. The cost is an estimate from the usage events and the list prices in `modelFacts.ts`.
 
 ## Across questions
 

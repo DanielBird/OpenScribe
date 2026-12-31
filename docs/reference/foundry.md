@@ -22,7 +22,7 @@ Where this file and `phases/42-foundry.md` disagree, this file is right.
 | The diarization length is in a note that a summarising fetch drops | The note **isn't published**. The page refers to it twice, but it is missing from the markdown, the HTML, and the German, French and Japanese pages. |
 | Whether `words[].text` carries punctuation is unknown | The REST reference: "The recognized word, including punctuation." Microsoft's own LLM Speech sample has words without it, so FY2 still checks MAI. |
 | Whether MAI takes `profanityFilterMode` is unknown | Microsoft's feature table ticks profanity filtering for MAI-Transcribe-2. It isn't in MAI's parameter table. FY2 checks 2.5. |
-| `MODEL_PRICES` fit Foundry | Only for a **Global** deployment. **US Data Zone costs 1.1 times as much**, on every kind of token. And `MODEL_PRICES` had Sonnet 5.5's cache reads at $0.20 until 2026-12-15; the price is **$0.10** ([Price](#price)). |
+| `MODEL_PRICES` fit Foundry | Only for a **Global** deployment. **US Data Zone costs 1.1 times as much**, on every kind of token. And DeScribe's prices (now in `modelFacts.ts`) had Sonnet 5.5's cache reads at $0.20 until 2026-12-15; the price is **$0.10** ([Price](#price)). |
 | The Foundry SDK's licence is Apache-2.0 | 1.x is. **0.6.0 is MIT.** |
 | The notices gain `@opentelemetry/api` | 0.6.0 depends on it, but the client never imports it, so the build doesn't bundle it. `npm run notices` lists what is bundled. |
 | FY1's list of Claude headers | One is missing: `x-stainless-helper-method`, on streamed requests ([Headers](#headers-from-a-browser)). |
@@ -246,7 +246,7 @@ then converted at $0.01 a unit. Dollars per million tokens, from Anthropic's pri
 | Sonnet 5.5 | 2 | 10 | **0.10** | 2.50 |
 | Opus 5.5 | 4 | 20 | 0.20 | 5 |
 
-- The prices in `models.ts` agree. Until the audit of task 3 they had Sonnet 5.5's cache reads at 0.20, which overstated the chat's
+- The prices in `modelFacts.ts` agree. Until the audit of task 3 they had Sonnet 5.5's cache reads at 0.20, which overstated the chat's
   cost in both builds.
 - **US Data Zone: 1.1 times every price.** DeScribe doesn't know the deployment type, so its estimate is 9% low there.
   An organisation's negotiated discount isn't in it either.

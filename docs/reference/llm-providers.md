@@ -51,8 +51,9 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
 - **SDK:** `@anthropic-ai/sdk`, constructed with `new Anthropic({ apiKey, dangerouslyAllowBrowser: true })`. That
   option sends the header above. The "dangerous" warning is about exposing a server key to website visitors; here
   each user supplies their own key in their own browser, which is the accepted use.
-- **Models** (`src/providers/llm/models.ts`): default `claude-opus-5-5`; alternative `claude-sonnet-5-5`, which
-  is cheaper. Use these exact strings with no date suffix.
+- **Models:** the records are in `src/providers/llm/modelFacts.ts`, and the lists and defaults in `models.ts` (D95). The
+  Translate dialog's default is `claude-opus-5-5`; project work's is `claude-sonnet-5-5`, which is cheaper. Use these
+  exact strings with no date suffix.
 - **Structured output (as built, SDK 0.133, streamed since Phase 13):** `client.beta.messages.stream({ model,
   max_tokens, system, messages, output_config: { effort, format: { type, schema } }, betas:
   ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal })`, then `await stream.finalMessage()`.
@@ -91,7 +92,10 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
     and the final message's `stop_reason` is `refusal`; any partial text is discarded.
   - A fallback part-way through keeps the declined partial text, adds a `fallback` block, and continues in a new
     text block. Joining the text blocks gives the whole reply.
-  - `stop_reason === 'max_tokens'` is mapped to `bad_output` too, so the batch is retried once.
+- **Only `end_turn` is a finished reply** (D95). At `max_tokens`, any other reason or none, the text isn't read, even if
+  it parses: `bad_output`, with the reason in `detail`. Translation and summaries then ask once more. One such reason is
+  `schema_enforcement_failed`, which Opus 5.6 and Sonnet 5.6 can return and SDK 0.133 doesn't have in its types
+  (`claude-api` skill, 2026-12-31).
 - **Errors:** the SDK throws typed errors (`Anthropic.AuthenticationError`, `RateLimitError`, `APIConnectionError`,
   …). Map them most-specific-first. Do not match on message strings.
   - Running out of credit is a 400 whose typed `APIError.type` is `billing_error`; it maps to `quota`.
@@ -130,8 +134,8 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
     yields one response per event. `src/testing/geminiSse.ts` builds this for the tests.
   - **Reading the stream:** the text of `candidates[0].content.parts` is joined, leaving out parts marked `thought`
     (`chunk.text` isn't used: its getter warns about other parts). The last finish reason, prompt feedback and usage
-    are kept. Then the checks run as before: a blocked prompt, a refusal finish, `MAX_TOKENS`, the JSON parse, the zod
-    parse.
+    are kept. Then the checks run: a blocked prompt, a refusal finish, any other finish reason than `STOP`, the JSON
+    parse, the zod parse.
   - **Errors inside the stream:** the SDK reads a network read that is exactly a `{ "error": … }` object as an error
     and throws an `ApiError` whose message is `got status: <STATUS>. <the JSON>`, so the adapter parses from the first
     `{`. An event it can't parse throws a `SyntaxError` (or `Error("exception parsing stream chunk …")`), mapped to
@@ -164,7 +168,7 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
 - **Prices** (Google's pricing page, standard paid tier, 2026-12-02, $ per million tokens): 4 Hydrogen $1.50 in,
   $7.50 out, $0.075 cache read, no change announced; 4 Carbon $4 in, $20 out, $0.20 cache read since 2026-12-01
   (introductory $2 and $10 before), paid tier only. Output includes thinking. Implicit caching only (Hydrogen's from
-  4,096 prompt tokens), and no higher price above a prompt size for either. `models.ts` holds these prices (see
+  4,096 prompt tokens), and no higher price above a prompt size for either. `modelFacts.ts` holds these prices (see
   "Project agent with Gemini"). Google says Argon spent fewer tokens per turn than Carbon does, at the same prices, so
   a Carbon answer may cost more than an Argon one did (G2, A1).
 - **Errors:** 400 with `API_KEY_INVALID` → `auth`; 402 → `quota`; 429 `RESOURCE_EXHAUSTED` → `rate_limit`, or
@@ -179,8 +183,11 @@ cancelled, like ElevenLabs' `verifyKey`. Only the Settings view shows the button
   - The SDK's `ApiError` has `status`, and its `message` is the JSON error body. The adapter parses the body and
     reads `error.details[].reason` (`API_KEY_INVALID`); it does not match on the message text.
   - 401/403 → `auth`; 404 → the model isn't available to this key.
-  - Finish reasons `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` and `SPII` → `refused`; `MAX_TOKENS`
-    → `bad_output`.
+  - Finish reasons `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` and `SPII` → `refused`. Any other
+    than `STOP`, such as `MAX_TOKENS`, or none → `bad_output`, with the reason in `detail` (D95).
+  - Google's API reference (2026-12-31) also lists `ESCALATION` (filtered by a rule) and `PUP_LIMITED_DISABLED` (an
+    account limited for policy violations). They aren't among DeScribe's refusals, so they are `bad_output` too. SDK
+    2.29.1 doesn't have them in its types.
   - **Network failures (audit BUG-10):** the SDK has no connection error class. It passes fetch's rejection through
     as it is, a `TypeError`, and a fault in the SDK or the adapter is a `TypeError` too. So only Chromium's two fetch
     messages are `network`: "Failed to fetch" before a response (offline, DNS, a blocked host) and "network error"
@@ -195,7 +202,7 @@ One structured-output request per session, with the project model: Claude, or Ge
 `src/features/summary/`; `summariseSession(session, provider, { brief, projectName, themeVocabulary, signal })` is
 the entry point.
 
-- **Model and limits:** the project model (`PROJECT_MODELS`: Sonnet 5.5 by default, Opus 5.5), effort `medium`,
+- **Model and limits:** the project model (`PROJECT_MODELS`: Sonnet by default), effort `medium`,
   `max_tokens` 32,000 (`SUMMARY_MAX_OUTPUT_TOKENS`, room for thinking), streamed. Even a 10-hour session (~130k
   tokens) fits in one request.
 - **Input** (`prompt.ts`): a fixed system prompt, and a user message with tagged parts. Parts with nothing to say
@@ -313,8 +320,10 @@ its reply (`AgentAdapter`).
   are never sent back.
 - **Stop reasons:** `tool_use` runs the tools; `pause_turn` resends; `end_turn` ends with `stopped: 'done'`;
   `max_tokens` on a text answer ends with `stopped: 'limit'` and the text so far; `max_tokens` with a tool call is
-  `bad_output` (the input may be cut off, so the call never runs); `refusal` is `refused` with
-  `stop_details.category` in `detail`, and the partial reply isn't kept. After `maxIterations` (35) requests with
+  `bad_output` (the input may be cut off, so the call never runs); `model_context_window_exceeded` is treated as
+  `max_tokens`; `refusal` is `refused` with `stop_details.category` in `detail`, and the partial reply isn't kept. Any
+  other reason, or none, also ends with `stopped: 'done'`: the agent sends no output schema or strict tools, so
+  `schema_enforcement_failed` can't reach it. After `maxIterations` (35) requests with
   tools still running, the run ends with `stopped: 'limit'`; the conversation then ends with the tool results, and
   a follow-up question would join that user turn. The chat never sends one: its next question starts from the text
   (D47).
@@ -326,8 +335,9 @@ its reply (`AgentAdapter`).
 - **Errors:** `toProviderError` from `claude.ts`, then `withoutSecret`. An abort is `aborted`, also between tool
   calls. A connection that drops part-way through a reply is `network`, and the request isn't sent again: the SDK's
   stream throws it as a plain `AnthropicError` whose `cause` is the browser's `TypeError` (`connectionDropped`).
-- **Cost:** `estimateCostUsd(model, usage)` in `models.ts`, from the model's `prices` (per million tokens; D83): Sonnet 5.5
-  $2 in, $10 out, $0.10 cache read, $2.50 cache write; Opus 5.5 $4, $20, $0.20, $5. Unknown models give `null`.
+- **Cost:** `estimateCostUsd(model, usage)` in `models.ts`, from the model's `prices` in `modelFacts.ts` (per million
+  tokens; D83): Sonnet 5.5 $2 in, $10 out, $0.10 cache read, $2.50 cache write; Opus 5.5 $4, $20, $0.20, $5.
+  Unknown models give `null`.
 
 ## Project agent with Gemini (Phase 20)
 
@@ -403,7 +413,7 @@ tools, the caps, the instructions and `parseAnswer` are shared and unchanged.
 - **Conversation:** an opaque `AgentConversation` with the model id; the contents live in a `WeakMap` that belongs
   to the provider module, as Claude's do. A conversation from another model, another provider (a Claude conversation is unknown here) or one the
   provider didn't make throws an `Error`.
-- **Cost:** `models.ts` (per million tokens) has 4 Hydrogen $1.50 in, $7.50 out, $0.075 cache read and 4 Carbon
+- **Cost:** `modelFacts.ts` (per million tokens) has 4 Hydrogen $1.50 in, $7.50 out, $0.075 cache read and 4 Carbon
   $4, $20, $0.20, no cache writes: the prices of 2026-12-02 (D65). Until Phase 41 it had 3.8 Flash and 4 Argon at the
   prices they were to rise to; 3.8 Flash and Argon now have none, since nothing sends them requests, and a saved chat
   keeps the cost it was given.
@@ -506,10 +516,10 @@ in its live checks FY1 and FY4, and FH4 for the HTML file.
     (`settings.foundry.deployments`), and the factories throw for a model without one;
   - no `betas` and no `fallbacks`, so a refusal ends as `refused`;
   - the errors' words (`llm/foundry/errors.ts`).
-- **Ids:** work records the provider `foundry` and the Claude model (`claude-sonnet-5-5` or `claude-opus-5-5`), never the
+- **Ids:** work records the provider `foundry` and the Claude model (such as `claude-sonnet-5-5`), never the
   deployment's name. The project model's id is `foundry:<model>` (`foundryModelId`), which a chat keeps from its start.
   `recordedModel` gives the Claude model that work records.
-- **Prices** are those of that model in `models.ts`. A US Data Zone deployment costs 1.1 times as much.
+- **Prices** are those of that model in `modelFacts.ts`. A US Data Zone deployment costs 1.1 times as much.
 - **The factories** take `{ foundry: settings.foundry }` in their fourth argument.
 
 ## Data-flow statement (shown to users)

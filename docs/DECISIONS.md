@@ -134,7 +134,9 @@ cannot be bundled into the single file, or adds more than 1 MB, the fallback is 
 ### T7 — Model lists live in one file
 `src/providers/llm/models.ts` lists the selectable models and the defaults: Claude `claude-opus-5-5`
 (alternative `claude-sonnet-5-5`), Gemini `gemini-4-hydrogen` (the only one since D65). Changing a model is an
-edit in that file alone (D83).
+edit in that file alone (D83). *Changed by D95: the models' records and which provider offers each are in `modelFacts.ts`
+beside it, and an update also changes `models.spec.ts` and the documents. The steps are in
+[reference/model-updates.md](reference/model-updates.md).*
 
 ### T8 — zod runs in jitless mode, imported only via `src/lib/zod.ts`
 zod 4 speeds up object parsing by compiling code with `new Function`. It checks whether eval is allowed when an
@@ -1494,7 +1496,7 @@ summarise them.
   Argon is being deprecated (maintainer, 2026-12-02); Carbon has its prices, limits and thinking levels.
 - **Consequences:**
   - `models.ts` gains `RETIRED_MODELS`: a model no longer offered, the model a saved choice moves to, and its label.
-    The next model swap adds a line there.
+    The next model swap adds a line there. *By provider since D95.*
   - The Translate dialog's Gemini **Model** select has one option, as Gemma's does.
   - 3.8 Flash and Argon have no price in `MODEL_PRICES`: nothing sends them requests after the update.
   - Live checks G2, A1–A4 (Gemini), H2 and C1 are run with Hydrogen and Carbon. HY1 and CB1 check that each takes
@@ -1787,7 +1789,8 @@ summarise them.
 ### D83 — A model's facts are one record, and an error says whether it lasts (2026-12-23; language model audit DES-1)
 - **Decision:**
   - `models.ts` has one record per model: its id, provider, label, prices, reading levels and the size at which a chat is long.
-    Every field is required. The lists the user chooses from are made from the records.
+    Every field is required. The lists the user chooses from are made from the records. *The records are in `modelFacts.ts`
+    since D95.*
   - `ProviderError.lasting` says that every later request would fail too, until something is put right. The provider that knows
     sets it. A bad key, a spent quota and whatever is fixed in Settings always last. **Summarise all** stops on a lasting error.
   - `stores/modelReady.ts` has the one rule for whether a model can be chosen now.
@@ -2026,3 +2029,34 @@ summarise them.
   - A pasted `@` doesn't open the list. Escape, a choice, or an edit before the `@` closes it until another `@` is typed, also
     after Ctrl+Z.
   - Holding Enter down chooses a session but doesn't then send the question.
+
+### D95 — A model update is one record, one replacement and a checklist (2026-12-31; Phase 50)
+- **Decision** (the planner's; the maintainer can change it):
+  - **Records:** `modelFacts.ts` has each model's record and `OFFERED`, the models each provider offers. `models.ts` makes the lists
+    and labels from them, and has the defaults and `RETIRED_MODELS`. Features, stores and the UI import only `models.ts`; ESLint
+    checks it.
+  - **A replacement belongs to a provider.** An entry in `RETIRED_MODELS` has the `provider` that the id alone means, and
+    `replacedBy` with one id for each provider that dropped the model. It has a `label` only once the model's record is gone.
+  - **A saved choice stays while its provider offers the model.** A retired one moves to the replacement at the same provider, and
+    that is saved. A `foundry:` choice never leaves Foundry, whether DeScribe knows the model or not: without a replacement it
+    becomes Foundry's default.
+  - **Any other unknown id** is read as the default: the project's, which is Anthropic's, or for translation that of the saved
+    provider. A default that stands in for an unknown id isn't saved over it at start, since a newer DeScribe may know the model.
+  - **A Foundry deployment stays with its model.** Its name never moves to the new version, which it doesn't run. Deployments are
+    saved under any model id, and one of a model this version doesn't know still counts as Foundry being set up, so transcription
+    goes on.
+  - **A structured reply is read only if it ended with `end_turn` (Claude) or `STOP` (Gemini).** A refusal keeps its own error. Any
+    other reason, or none, is `bad_output`.
+  - **Specs ask for a role,** such as the default Claude (`src/testing/modelRoles.ts`), or for `SAVED_MODEL` in old data.
+    `scripts/modelNames.spec.ts` fails for a spec that names a current version, except in the files it lists.
+- **Why:** replacing Opus 5.5 in a trial moved project work from Foundry to Anthropic without a word, lost the deployment's name,
+  stopped transcription in Foundry, and broke 76 unit tests, most of which didn't test the version.
+- **Consequences:**
+  - The steps are in [reference/model-updates.md](reference/model-updates.md).
+  - Replacements aren't followed from one to the next, so every entry names a model that is offered now. An entry that names
+    another model doesn't compile.
+  - `settings.foundry.deployments` can be empty. `foundryDeployments` in `settings.ts` is the one filter for what is shown or
+    requested; the types don't enforce it.
+  - If a maker adds a reason that a good reply can end with, translation and summaries fail until the code knows it.
+  - Request settings per model, and prices that rise with the prompt's size, wait for a model that needs them.
+  - Nothing changes for the user but the wording of a cut-off reply's **Technical details**.

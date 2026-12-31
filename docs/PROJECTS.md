@@ -299,8 +299,8 @@ This is the agent's search tool. The same engine drives the researchers' search 
 - It is a manual streamed loop, not the SDK's tool runner: after a mid-output refusal fallback, the API wants some
   blocks left out when the turn is sent back, and the runner would send them (reference/llm-providers.md). The loop
   is shared with Gemini, in `providers/llm/agentLoop.ts`.
-- The model is the project model: Sonnet 5.5 by default, or Opus 5.5 (A17). The effort is set explicitly to
-  `medium`, because the two models have different API defaults.
+- The model is the project model (A17). The effort is set explicitly to `medium`, because API defaults differ
+  between models.
 - A conversation keeps the model it started with. Thinking blocks belong to one model, and switching would also
   invalidate the cache.
 - It sends the server-side refusal fallback, as T9 does for translation.
@@ -405,7 +405,7 @@ Two notices cover the rest:
 
 **Activity.** Under each answer, a collapsed `<details>` lists the tool activity, for example "Searched
 *charg\* night* · 23 hits in 9 sessions" and "Read P07 00:38–00:47". It also gives the approximate cost, worked out
-from the usage events and a price table in `models.ts`.
+from the usage events and the model's prices in `modelFacts.ts`.
 
 **Stop** cancels a running answer. **New chat** clears the conversation.
 
@@ -444,8 +444,8 @@ DeScribe                                                    Hearing at home 2026
   line taller than the snippet), and the turn before them is above, a scroll up. One hit is open at a time. **Chat**
   goes back; the search stays as it was, and so it does after a hit's **Open** and a return to Analyse. (Until
   2026-10-28 the box was above the summaries list.)
-- **Model:** a select in the Project header, **Sonnet 5.5** (default) or **Opus 5.5** (A17), saved on this
-  computer. From Phase 19 it lists Gemini models too, grouped by provider (D26).
+- **Model:** a select in the Project header (A17), saved on this computer. From Phase 19 it lists
+  Gemini models too, grouped by provider (D26).
 - **Session summary:** selecting a session shows its summary in the right-hand pane:
   - metadata, synopsis, overview, research questions, themes, key moments, and quotes with **Copy** and **Open**;
   - **Open transcript**, which loads the transcript on the Output tab and saves edits back to the folder (§5.2);
@@ -480,8 +480,9 @@ src/
     geminiAgent.ts the same for Gemini (Phase 20)
     claude.ts      generateStructured streams internally
     gemini.ts      generateStructured streams internally too (Phase 19)
-    models.ts      + PROJECT_MODELS (Sonnet 5.5 default, Opus 5.5; Gemini from Phase 19), project effort and
-                   Gemini thinking level, price table
+    models.ts      + PROJECT_MODELS (Sonnet by default; Gemini from Phase 19), project effort and Gemini
+                   thinking level
+    modelFacts.ts  each model's record, with its prices (Phase 50, D95)
   features/
     summary/       schema.ts, prompt.ts, check.ts, themes.ts, summarise.ts
     agent/         instructions.ts, context.ts (brief + session cards), corpus.ts (CorpusReader), tools.ts,

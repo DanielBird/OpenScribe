@@ -200,10 +200,11 @@ src/
                                 (words + speaker segments → tokens, the clean-up), limits.ts (from pack.json),
                                 errors.ts, wording.ts, provider.ts
     llm/types.ts                LlmProvider.generateStructured; the agent contract (AgentProvider, AgentTool, …)
-    llm/models.ts               one record of facts per model: provider, label, prices, chat limits (D83). The lists made
-                                from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Gemma in the
-                                desktop build only), FOUNDRY_CLAUDE_MODELS. LOCAL_MODEL is Gemma's record, with
-                                its caps. Also projectProviderOf, projectModelLabel, and how much each model thinks
+    llm/modelFacts.ts           one record of facts per model: provider, label, prices, chat limits (D83), and OFFERED, the
+                                models each provider has (D95). LOCAL_MODEL is Gemma's record, with its caps
+    llm/models.ts               the lists made from them, with their defaults: TRANSLATION_MODELS, PROJECT_MODELS (Gemma in
+                                the desktop build only), FOUNDRY_CLAUDE_MODELS; RETIRED_MODELS. Also projectProviderOf,
+                                projectModelLabel, and how much each model thinks
     llm/claude.ts, llm/gemini.ts  both stream generateStructured
     llm/claudeService.ts        what differs between Claude on Anthropic's API and in Foundry: the client, the model's
                                 name, the fallback, the errors
@@ -295,6 +296,8 @@ src/
     agentCorpus.ts              test only: a three-session corpus (English, German translated, French untranslated)
     localLlmBridge.ts           test only: a scriptable fake of Gemma's bridge
     foundry.ts                  test only: sets Microsoft Foundry up
+    modelRoles.ts               test only: the cloud models by role (DEFAULT_CLAUDE, STRONG_GEMINI, …), for e2e specs too (D95)
+    retireModel.ts              test only: a made-up Claude model, retired everywhere or at Anthropic only
     foundrySpeech.ts            test only: conversations as MAI-Transcribe replies
     gbnf.ts                     test only: a small GBNF matcher, to check what Gemma's grammars accept
 fixtures/
@@ -308,6 +311,7 @@ tests/e2e/                      Playwright specs (file:// + route mocks): *.e2e.
                                 projectFolder.ts (the fake project folder)
 scripts/                        postbuild.mjs, verify-single-file.mjs, release.mjs, live-check-elevenlabs.mjs,
                                 releaseChecks.mjs (the rules release.mjs and pack-desktop.mjs share, D84), layering.spec.ts (AGENTS.md rule 4, D85),
+                                modelNames.spec.ts (no model versions in specs, D95),
                                 rustConstants.spec.ts (the values Rust and the page both have),
                                 make-elevenlabs-fixtures.mjs, make-foundry-fixtures.mjs, make-test-audio.mjs,
                                 make-large-fixture.mjs,
@@ -509,7 +513,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 47 | [Delete turns](phases/47-delete-turns.md) | 4, 9, 45 | – | ☑ Done (2026-12-18, D77; manual row 30 open, not yet committed) |
 | 48 | [One session from several recordings](phases/48-multi-file-session.md) | 34, 42, 44, 45 | – | ◐ Built (2026-12-28, D92); the maintainer's checks MS1–MS4 open |
 | 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ◐ Built (2026-12-29, D94); the maintainer's checks SM1–SM3 and manual row 33 open |
-| 50 | [Make a model update routine](phases/50-model-updates.md) | 41, 42, 44 | – | ☐ Not started (planned 2026-12-31) |
+| 50 | [Make a model update routine](phases/50-model-updates.md) | 41, 42, 44 | – | ◐ Built (2026-12-31, D95). Checked with mocks only: nothing has run against a real API |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 
