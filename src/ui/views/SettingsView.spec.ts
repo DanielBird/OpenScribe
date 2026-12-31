@@ -17,6 +17,7 @@ import { fakeKeyBridge } from '../../testing/keyBridge';
 import { fakeLocalBridge } from '../../testing/localBridge';
 import { fakeLlmBridge, TEST_LLM_PACK } from '../../testing/localLlmBridge';
 import { makeDoc } from '../../testing/transcriptDoc';
+import { DEFAULT_FOUNDRY, STRONG_FOUNDRY } from '../../testing/modelRoles';
 import SettingsView from './SettingsView.vue';
 
 const mocks = vi.hoisted(() => ({ verifyFoundry: vi.fn<typeof verifyFoundry>() }));
@@ -69,8 +70,8 @@ describe('SettingsView', () => {
       'Gemini (Google) API key',
       'Endpoint',
       'API key',
-      'Sonnet 5.5',
-      'Opus 5.5',
+      DEFAULT_FOUNDRY.label,
+      STRONG_FOUNDRY.label,
       'Your name',
     ]);
   });
@@ -645,8 +646,8 @@ describe('SettingsView', () => {
         mocks.verifyFoundry.mockReset().mockResolvedValue({
           speech: WORKS,
           claude: [
-            { model: 'claude-sonnet-5-5', result: WORKS },
-            { model: 'claude-opus-5-5', result: WORKS },
+            { model: DEFAULT_FOUNDRY.id, result: WORKS },
+            { model: STRONG_FOUNDRY.id, result: WORKS },
           ],
         });
       });
@@ -672,15 +673,15 @@ describe('SettingsView', () => {
       async function setUpAndVerify() {
         await byLabel('Endpoint').setValue('https://contoso.cognitiveservices.azure.com/');
         await byLabel('API key').setValue('test-key-f');
-        await deployment('Sonnet 5.5').setValue(true);
-        await deployment('Opus 5.5').setValue(true);
+        await deployment(DEFAULT_FOUNDRY.label).setValue(true);
+        await deployment(STRONG_FOUNDRY.label).setValue(true);
         await buttonNamed('Verify')!.trigger('click');
         await settle();
         const checks = wrapper!.findAll('[data-testid="foundry-check"]').map((c) => c.text());
         expect(checks).toEqual([
           '✓ Transcription: It works.',
-          '✓ Sonnet 5.5: It works.',
-          '✓ Opus 5.5: It works.',
+          `✓ ${DEFAULT_FOUNDRY.label}: It works.`,
+          `✓ ${STRONG_FOUNDRY.label}: It works.`,
         ]);
         expect(useSettingsStore().foundry).not.toBeNull();
       }
@@ -689,8 +690,8 @@ describe('SettingsView', () => {
       const left = () => ({
         endpoint: byLabel('Endpoint').element.value,
         deployments: [
-          deployment('Sonnet 5.5').element.checked,
-          deployment('Opus 5.5').element.checked,
+          deployment(DEFAULT_FOUNDRY.label).element.checked,
+          deployment(STRONG_FOUNDRY.label).element.checked,
         ],
         key: byLabel('API key').element.value,
         ready: useSettingsStore().foundry !== null,

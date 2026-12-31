@@ -4,6 +4,7 @@
 // the stream is seen).
 import type { SeenRequest } from './agent';
 import { geminiSseEvents, type GeminiSseOptions } from './geminiSse';
+import { DEFAULT_GEMINI } from './modelRoles';
 
 type Json = Record<string, unknown>;
 
@@ -105,7 +106,7 @@ export function geminiTurn(
     ],
     usageMetadata: opts.usage ?? geminiUsage(100, 50),
     ...(opts.promptFeedback ? { promptFeedback: opts.promptFeedback } : {}),
-    modelVersion: 'gemini-4-hydrogen',
+    modelVersion: DEFAULT_GEMINI.id,
   };
 }
 

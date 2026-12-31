@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from '../../lib/zod';
 import { droppedReply } from '../../testing/agent';
 import { claudeSse, type ClaudeSseOptions } from '../../testing/claudeSse';
+import { STRONG_CLAUDE } from '../../testing/modelRoles';
 import { ProviderError } from '../errors';
 import {
   CLAUDE_FALLBACK_BETA,
@@ -35,7 +36,7 @@ const message = (overrides: Record<string, unknown> = {}) => ({
   id: 'msg_1',
   type: 'message',
   role: 'assistant',
-  model: 'claude-opus-5-5',
+  model: STRONG_CLAUDE.id,
   content: [{ type: 'text', text: TEXT }],
   stop_reason: 'end_turn',
   stop_sequence: null,
@@ -46,7 +47,7 @@ const message = (overrides: Record<string, unknown> = {}) => ({
 
 const FALLBACK = {
   type: 'fallback',
-  from: { model: 'claude-opus-5-5' },
+  from: { model: STRONG_CLAUDE.id },
   to: { model: 'claude-opus-5' },
 };
 
@@ -68,7 +69,7 @@ function setup(
   });
   const provider = createClaudeProvider({
     apiKey: ` ${KEY} `,
-    model: 'claude-opus-5-5',
+    model: STRONG_CLAUDE.id,
     fetch,
     maxRetries: 0,
   });
@@ -97,7 +98,7 @@ describe('createClaudeProvider', () => {
   it('returns the parsed output', async () => {
     const { provider } = setup(() => sse(message()));
     expect(provider.id).toBe('claude');
-    expect(provider.model).toBe('claude-opus-5-5');
+    expect(provider.model).toBe(STRONG_CLAUDE.id);
     await expect(provider.generateStructured(request())).resolves.toEqual(OUTPUT);
   });
 
@@ -111,7 +112,7 @@ describe('createClaudeProvider', () => {
     expect(req!.headers.get('anthropic-dangerous-direct-browser-access')).toBe('true');
     expect(req!.headers.get('anthropic-beta')).toContain(CLAUDE_FALLBACK_BETA);
     expect(req!.body).toMatchObject({
-      model: 'claude-opus-5-5',
+      model: STRONG_CLAUDE.id,
       max_tokens: 4000,
       stream: true,
       system: 'Translate.',
@@ -274,7 +275,7 @@ describe('createClaudeProvider', () => {
     const missing = setup(() => json(404, apiError('not_found_error', 'model: x')));
     const missingErr = await errorOf(missing.provider.generateStructured(request()));
     expect(missingErr.kind).toBe('validation');
-    expect(missingErr.userMessage).toContain('"claude-opus-5-5"');
+    expect(missingErr.userMessage).toContain(`"${STRONG_CLAUDE.id}"`);
   });
 
   it('never puts the key in an error', async () => {

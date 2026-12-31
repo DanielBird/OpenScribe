@@ -9,6 +9,13 @@ import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry } from '../../testing/foundry';
 import { fakeLlmBridge, TEST_LLM_PACK, type FakeLlmBridge } from '../../testing/localLlmBridge';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+} from '../../testing/modelRoles';
 import { useTranslationStore } from '../../stores/translation';
 import ApiKeyField from './ApiKeyField.vue';
 import TranslateDialog from './TranslateDialog.vue';
@@ -62,12 +69,15 @@ describe('TranslateDialog', () => {
     expect(dialog().element.open).toBe(true);
     expect(dialog().get('h2').text()).toBe('Translate to English');
     expect(radio('Claude').element.checked).toBe(true);
-    expect(modelSelect().element.value).toBe('claude-opus-5-5');
+    expect(modelSelect().element.value).toBe(STRONG_CLAUDE.id);
     expect(
       modelSelect()
         .findAll('option')
         .map((o) => o.text()),
-    ).toEqual(['Claude Opus 5.5 (best quality)', 'Claude Sonnet 5.5 (faster, cheaper)']);
+    ).toEqual([
+      `Claude ${STRONG_CLAUDE.label} (best quality)`,
+      `Claude ${DEFAULT_CLAUDE.label} (faster, cheaper)`,
+    ]);
     expect(wrapper!.get(`label[for="${modelSelect().attributes('id')}"]`).text()).toBe('Model');
     expect(confirm().text()).toBe('Translate');
     expect(keyField().exists()).toBe(false); // the key is there
@@ -80,21 +90,21 @@ describe('TranslateDialog', () => {
     await open();
 
     await radio('Gemini').setValue(true);
-    expect(modelSelect().element.value).toBe('gemini-4-hydrogen');
+    expect(modelSelect().element.value).toBe(DEFAULT_GEMINI.id);
     expect(
       modelSelect()
         .findAll('option')
         .map((o) => o.text()),
-    ).toEqual(['Gemini 4 Hydrogen']);
+    ).toEqual([DEFAULT_GEMINI.label]);
     await confirm().trigger('click');
 
     await radio('Claude').setValue(true);
-    expect(modelSelect().element.value).toBe('claude-opus-5-5');
-    await modelSelect().setValue('claude-sonnet-5-5');
+    expect(modelSelect().element.value).toBe(STRONG_CLAUDE.id);
+    await modelSelect().setValue(DEFAULT_CLAUDE.id);
     await confirm().trigger('click');
     expect(wrapper!.emitted('translate')).toEqual([
-      ['gemini', 'gemini-4-hydrogen'],
-      ['claude', 'claude-sonnet-5-5'],
+      ['gemini', DEFAULT_GEMINI.id],
+      ['claude', DEFAULT_CLAUDE.id],
     ]);
   });
 
@@ -102,10 +112,10 @@ describe('TranslateDialog', () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key';
     settings.translationProvider = 'claude';
-    settings.translationModel = 'claude-sonnet-5-5';
+    settings.translationModel = DEFAULT_CLAUDE.id;
     await open();
     expect(radio('Claude').element.checked).toBe(true);
-    expect(modelSelect().element.value).toBe('claude-sonnet-5-5');
+    expect(modelSelect().element.value).toBe(DEFAULT_CLAUDE.id);
   });
 
   it('asks for a missing key in place and keeps the field while it is typed', async () => {
@@ -130,7 +140,7 @@ describe('TranslateDialog', () => {
     useSettingsStore().claudeKey = 'wrong-key';
     const translation = useTranslationStore();
     translation.error = new ProviderError('auth', 'Bad key.');
-    translation.target = { docId: 'd', providerId: 'claude', model: 'claude-opus-5-5' };
+    translation.target = { docId: 'd', providerId: 'claude', model: STRONG_CLAUDE.id };
     await open();
     expect(keyField().exists()).toBe(true);
   });
@@ -252,7 +262,7 @@ describe('TranslateDialog', () => {
       settings.translationModel = 'gemma-4-26b-a4b';
       await openWith('missing');
       expect(radio('Claude').element.checked).toBe(true);
-      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(modelSelect().element.value).toBe(STRONG_CLAUDE.id);
       expect(dialog().text()).toContain('Only the transcript text goes to Anthropic (Claude)');
     });
 
@@ -311,7 +321,7 @@ describe('TranslateDialog', () => {
     });
 
     it('once set up, greys out a model without a deployment, has no key field, and names Microsoft', async () => {
-      setUpFoundry(useSettingsStore(), 'claude-opus-5-5');
+      setUpFoundry(useSettingsStore(), STRONG_FOUNDRY.id);
       await open();
       expect(radio('Claude').element.checked).toBe(true);
       expect(radio(NAME).attributes('aria-describedby')).toBeUndefined();
@@ -322,32 +332,32 @@ describe('TranslateDialog', () => {
           .findAll('option')
           .map((o) => [o.text(), o.element.disabled]),
       ).toEqual([
-        ['Sonnet 5.5 in Foundry', true],
-        ['Opus 5.5 in Foundry', false],
+        [DEFAULT_FOUNDRY.projectLabel, true],
+        [STRONG_FOUNDRY.projectLabel, false],
       ]);
-      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(modelSelect().element.value).toBe(STRONG_FOUNDRY.id);
       expect(keyField().exists()).toBe(false);
       expect(dialog().text()).toContain(
         'Only the transcript text goes to Microsoft (Claude in Foundry), not the audio.',
       );
       await confirm().trigger('click');
-      expect(wrapper!.emitted('translate')).toEqual([['foundry', 'claude-opus-5-5']]);
+      expect(wrapper!.emitted('translate')).toEqual([['foundry', STRONG_FOUNDRY.id]]);
     });
 
     it('opens on the last model used in Foundry, or the one still deployed', async () => {
       const settings = useSettingsStore();
       setUpFoundry(settings);
-      settings.setFoundryDeployed('claude-opus-5-5', true);
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, true);
       settings.translationProvider = 'foundry';
-      settings.translationModel = 'claude-opus-5-5';
+      settings.translationModel = STRONG_FOUNDRY.id;
       await open();
       expect(radio(NAME).element.checked).toBe(true);
-      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(modelSelect().element.value).toBe(STRONG_FOUNDRY.id);
 
-      settings.setFoundryDeployed('claude-opus-5-5', false);
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, false);
       await wrapper!.setProps({ open: false });
       await wrapper!.setProps({ open: true });
-      expect(modelSelect().element.value).toBe('claude-sonnet-5-5');
+      expect(modelSelect().element.value).toBe(DEFAULT_FOUNDRY.id);
       expect(confirm().attributes('disabled')).toBeUndefined();
     });
 
@@ -367,7 +377,7 @@ describe('TranslateDialog', () => {
       );
 
       await radio('Claude').setValue(true);
-      expect(modelSelect().element.value).toBe('claude-opus-5-5');
+      expect(modelSelect().element.value).toBe(STRONG_CLAUDE.id);
       expect(confirm().attributes('disabled')).toBeUndefined();
     });
 
@@ -377,7 +387,7 @@ describe('TranslateDialog', () => {
       settings.translationProvider = 'foundry';
       const translation = useTranslationStore();
       translation.error = new ProviderError('auth', 'Refused.', { status: 403 });
-      translation.target = { docId: 'd', providerId: 'foundry', model: 'claude-sonnet-5-5' };
+      translation.target = { docId: 'd', providerId: 'foundry', model: DEFAULT_FOUNDRY.id };
       await open();
       expect(keyField().exists()).toBe(false);
       expect(confirm().attributes('disabled')).toBeUndefined();

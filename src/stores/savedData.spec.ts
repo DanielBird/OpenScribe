@@ -13,6 +13,7 @@ import * as idb from '../storage/idb';
 import { probedRecording } from '../testing/recording';
 import { makeDoc } from '../testing/transcriptDoc';
 import { rememberForTest } from '../testing/projectSessions';
+import { STRONG_FOUNDRY } from '../testing/modelRoles';
 import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
@@ -67,7 +68,7 @@ describe('savedData store', () => {
     const { settings } = await withEverythingSaved();
     settings.foundryKey = 'test-key-f';
     settings.foundryResource = 'contoso';
-    settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
+    settings.setFoundryDeployment(STRONG_FOUNDRY.id, 'my-claude');
     await useSavedDataStore().clearSavedData();
 
     expect(settings.foundryResource).toBe('');

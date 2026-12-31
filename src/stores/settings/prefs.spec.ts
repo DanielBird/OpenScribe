@@ -8,6 +8,12 @@ import {
   OLD_CLAUDE,
   type RetiredAt,
 } from '../../testing/retireModel';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+} from '../../testing/modelRoles';
 import { createPrefs, type Prefs } from './prefs';
 
 const KEY = 'describe.v1.prefs';
@@ -19,10 +25,10 @@ const CHANGED: Required<Prefs> = {
   languageAutoReplaced: true,
   zeroRetention: true,
   translationProvider: 'gemini',
-  translationModel: 'claude-sonnet-5-5',
+  translationModel: DEFAULT_CLAUDE.id,
   hideTranslationNotice: true,
   followPlayback: false,
-  projectModel: 'claude-opus-5-5',
+  projectModel: STRONG_CLAUDE.id,
   agentEffort: 'high',
   agentToolBudget: 'low',
   agentReadingBudget: 'high',
@@ -31,7 +37,7 @@ const CHANGED: Required<Prefs> = {
   localTextCleanUp: false,
   localDevice: { name: 'Test card', nth: 1 },
   llmDevice: { name: 'Test card', nth: 1 },
-  foundry: { resource: 'contoso', deployments: { 'claude-opus-5-5': 'my-claude' } },
+  foundry: { resource: 'contoso', deployments: { [STRONG_FOUNDRY.id]: 'my-claude' } },
 };
 const NAMES = Object.keys(CHANGED) as (keyof Prefs)[];
 
@@ -39,7 +45,7 @@ const NAMES = Object.keys(CHANGED) as (keyof Prefs)[];
 function storedAfter(name: keyof Prefs): Partial<Prefs> {
   const translation = {
     translationProvider: 'claude',
-    translationModel: 'claude-opus-5-5',
+    translationModel: STRONG_CLAUDE.id,
   } as const;
   const isTranslation = name === 'translationProvider' || name === 'translationModel';
   return { ...(isTranslation ? translation : {}), [name]: CHANGED[name] };
@@ -86,10 +92,10 @@ describe('preferences', () => {
 
   // Each provider has its own default model, so one of the two alone loads as another choice.
   it.each([
-    ['claude', 'claude-opus-5-5'],
-    ['claude', 'claude-sonnet-5-5'],
-    ['foundry', 'claude-opus-5-5'],
-    ['foundry', 'claude-sonnet-5-5'],
+    ['claude', STRONG_CLAUDE.id],
+    ['claude', DEFAULT_CLAUDE.id],
+    ['foundry', STRONG_FOUNDRY.id],
+    ['foundry', DEFAULT_FOUNDRY.id],
   ] as const)('keeps a first translation with %s and %s', (provider, model) => {
     const { refs } = open();
     refs.translationProvider.value = provider;
@@ -100,7 +106,7 @@ describe('preferences', () => {
   });
 
   it.each([
-    ['the web build reads it as Claude', false, 'claude', 'claude-opus-5-5'],
+    ['the web build reads it as Claude', false, 'claude', STRONG_CLAUDE.id],
     ['the desktop app keeps it', true, 'local', 'gemma-4-26b-a4b'],
   ])('a saved Gemma: %s', (_, desktop, provider, model) => {
     vi.stubGlobal('__DESKTOP__', desktop);
@@ -116,9 +122,9 @@ describe('preferences', () => {
   it('keeps the model when only the provider changes', () => {
     localStorage.setItem(KEY, JSON.stringify({ translationProvider: 'foundry' }));
     const { refs } = open();
-    expect(refs.translationModel.value).toBe('claude-sonnet-5-5');
+    expect(refs.translationModel.value).toBe(DEFAULT_FOUNDRY.id);
     refs.translationProvider.value = 'claude';
-    expect(open().refs.translationModel.value).toBe('claude-sonnet-5-5');
+    expect(open().refs.translationModel.value).toBe(DEFAULT_CLAUDE.id);
   });
 
   it('stores nothing when it loads, or before saving starts', async () => {

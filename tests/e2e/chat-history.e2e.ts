@@ -9,6 +9,7 @@ import {
   projectFiles,
   summaryFileText,
   summaryPath,
+  SAVED_MODEL,
 } from '../../src/testing/projectSeed';
 import {
   enterProject,
@@ -140,7 +141,7 @@ test("a colleague's chat is listed with their name, and asking in it saves a cop
         status: 'done',
         activity: [],
         costUsd: 0.3,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
     ],
   });
@@ -206,7 +207,7 @@ test('selecting the open chat again shows what a colleague added to it since (au
         status: 'done',
         activity: [],
         costUsd: 0.3,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
     ],
   };

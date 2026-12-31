@@ -4,6 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { PROJECT_FILE } from '../../src/domain/sessionFiles';
 import { makeCorpus } from '../../src/testing/corpus';
 import { projectFiles } from '../../src/testing/projectSeed';
+import { DEFAULT_GEMINI } from '../../src/testing/modelRoles';
 import {
   clickInHeader,
   enterProject,
@@ -439,7 +440,7 @@ test.describe('Verify key (mocked Claude and Gemini)', () => {
       label: 'Gemini (Google) API key',
       url: 'https://generativelanguage.googleapis.com/**',
       keyHeader: 'x-goog-api-key',
-      models: { models: [{ name: 'models/gemini-4-hydrogen' }] },
+      models: { models: [{ name: `models/${DEFAULT_GEMINI.id}` }] },
       badKey: {
         error: {
           code: 400,

@@ -27,6 +27,7 @@ import { PROJECT_FILE } from '../../src/domain/sessionFiles';
 import { agentMessage, textBlock, toolUseBlock } from '../../src/testing/agent';
 import { makeCorpus } from '../../src/testing/corpus';
 import { projectFiles, summaryFileText, summaryPath } from '../../src/testing/projectSeed';
+import { DEFAULT_FOUNDRY, DEFAULT_GEMINI, STRONG_CLAUDE } from '../../src/testing/modelRoles';
 import { germanSession, translated } from './sessionDocs';
 
 // The whole flow with the keyboard only (Phase 8): Tab to each control, use Enter or typing, and check
@@ -182,7 +183,7 @@ test('several recordings are ordered, removed and named from the keyboard', asyn
 test('the engine is chosen from the keyboard, also when Foundry is the choice and isn’t set up', async ({
   page,
 }) => {
-  const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
+  const foundry = { resource: 'contoso', deployments: { [DEFAULT_FOUNDRY.id]: '' } };
   await page.addInitScript(
     (prefs) => localStorage.setItem('describe.v1.prefs', prefs),
     JSON.stringify({ transcriptionEngine: 'foundry', foundry }),
@@ -266,12 +267,12 @@ test('Project works from the keyboard: open, the Brief, the model, search, Copy,
   // on macOS they open the list instead of changing the value.)
   const model = page.getByRole('combobox', { name: 'Model' });
   await tabTo(page, model);
-  await page.keyboard.type('Opus');
-  await expect(model).toHaveValue('claude-opus-5-5');
+  await page.keyboard.type(STRONG_CLAUDE.label);
+  await expect(model).toHaveValue(STRONG_CLAUDE.id);
   await page.keyboard.press('Tab');
   await tabTo(page, model, { backwards: true });
-  await page.keyboard.type('Gemini 4 H');
-  await expect(model).toHaveValue('gemini-4-hydrogen');
+  await page.keyboard.type(DEFAULT_GEMINI.label);
+  await expect(model).toHaveValue(DEFAULT_GEMINI.id);
 
   // Search, under the question box: it puts focus in its box. Then Copy the last hit, just above the box (and More).
   await tabTo(page, modeButton(page, 'Search'));

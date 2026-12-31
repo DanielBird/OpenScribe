@@ -2,6 +2,7 @@
 // assertions. Replies are Messages API responses, streamed as server-sent events by `claudeSse`.
 import type { AgentEvent } from '../providers/llm/types';
 import { claudeSse, type ClaudeSseOptions } from './claudeSse';
+import { DEFAULT_CLAUDE } from './modelRoles';
 
 export interface SeenRequest {
   url: string;
@@ -97,7 +98,7 @@ export function agentMessage(
     id: `msg_${++messageCount}`,
     type: 'message',
     role: 'assistant',
-    model: opts.model ?? 'claude-sonnet-5-5',
+    model: opts.model ?? DEFAULT_CLAUDE.id,
     content,
     stop_reason: opts.stop_reason ?? (toolUse ? 'tool_use' : 'end_turn'),
     stop_sequence: null,
@@ -113,7 +114,7 @@ export function agentMessage(
 
 export const textBlock = (text: string): Json => ({ type: 'text', text });
 
-/** A thinking block as Sonnet 5.5 and Opus 5.5 send it by default: no text, only a signature. */
+/** A thinking block as Claude sends it by default: no text, only a signature. */
 export const thinkingBlock = (signature: string): Json => ({
   type: 'thinking',
   thinking: '',

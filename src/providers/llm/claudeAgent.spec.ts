@@ -14,6 +14,7 @@ import {
   toolUseBlock,
   type ScriptedReply,
 } from '../../testing/agent';
+import { DEFAULT_CLAUDE, STRONG_CLAUDE } from '../../testing/modelRoles';
 import { ProviderError } from '../errors';
 import { CLAUDE_FALLBACK_BETA, CLAUDE_MESSAGES } from './claude';
 import { createClaudeAgent } from './claudeAgent';
@@ -26,7 +27,7 @@ import {
 } from './types';
 
 const KEY = 'test-key-agent-123';
-const MODEL = 'claude-sonnet-5-5';
+const MODEL: string = DEFAULT_CLAUDE.id;
 
 /** A tool that echoes its query, and records what it was called with. */
 function searchTool(calls: string[] = []): AgentTool<{ query: string }> {
@@ -461,7 +462,7 @@ describe('createClaudeAgent', () => {
         message: agentMessage([
           thinkingBlock('sig-declined'),
           toolUseBlock('tu_old', 'search_transcripts', { query: 'declined' }),
-          fallbackBlock(MODEL, 'claude-opus-5-5'),
+          fallbackBlock(MODEL, STRONG_CLAUDE.id),
           textBlock('Searching.'),
           toolUseBlock('tu_new', 'search_transcripts', { query: 'charger' }),
         ]),
@@ -503,7 +504,7 @@ describe('createClaudeAgent', () => {
     expect(result.text).toBe('Yes, at night.');
 
     // A resumed conversation keeps its model, as any other.
-    const opus = setup([], 'claude-opus-5-5').agent;
+    const opus = setup([], STRONG_CLAUDE.id).agent;
     await expect(opus.run(request({ conversation }))).rejects.toThrow("can't continue on");
   });
 
@@ -518,9 +519,9 @@ describe('createClaudeAgent', () => {
   it("refuses a conversation started on another model, or one it didn't make", async () => {
     const { agent } = setup(threeReplies());
     const { conversation } = await agent.run(request());
-    const opus = setup([], 'claude-opus-5-5').agent;
+    const opus = setup([], STRONG_CLAUDE.id).agent;
     await expect(opus.run(request({ conversation }))).rejects.toThrow(
-      "a conversation started on claude-sonnet-5-5 can't continue on claude-opus-5-5",
+      `a conversation started on ${MODEL} can't continue on ${STRONG_CLAUDE.id}`,
     );
     const forged = { model: MODEL } as unknown as AgentConversation;
     await expect(agent.run(request({ conversation: forged }))).rejects.toThrow(

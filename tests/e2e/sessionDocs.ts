@@ -1,6 +1,7 @@
 // Small project sessions for the Phase 15 specs. `src/testing/transcriptDoc.ts` imports a fixture JSON, which
 // Playwright's loader can't, and a generated corpus session is hours long.
 import type { TranscriptDoc } from '../../src/domain/transcript';
+import { SAVED_MODEL } from '../../src/testing/projectSeed';
 
 const GERMAN = [
   ['Wie laden Sie Ihre Hörgeräte?', 'How do you charge your hearing aids?'],
@@ -65,7 +66,7 @@ export function translated(doc: TranscriptDoc): TranscriptDoc {
   return {
     ...doc,
     translations: {
-      en: { provider: 'claude', model: 'claude-sonnet-5-5', createdAt: doc.createdAt, texts },
+      en: { provider: 'claude', model: SAVED_MODEL.id, createdAt: doc.createdAt, texts },
     },
   };
 }

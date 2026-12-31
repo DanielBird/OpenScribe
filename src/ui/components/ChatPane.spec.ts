@@ -15,6 +15,13 @@ import { askedFor } from '../../testing/llmSetup';
 import { setUpFoundry } from '../../testing/foundry';
 import { COLLEAGUE, makeChatFile, makeProjectFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText, openForTest } from '../../testing/projectSessions';
+import {
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+  STRONG_GEMINI,
+} from '../../testing/modelRoles';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import ChatPane from './ChatPane.vue';
 
@@ -216,13 +223,13 @@ describe('ChatPane', () => {
   it('with a Gemini model, asks Gemini: the box shows and no notice', async () => {
     const settings = useSettingsStore();
     settings.setKey('gemini', 'gemini-key');
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
     runs = [done('Answered by Gemini.')];
     show();
     expect(wrapper!.find('.notice').exists()).toBe(false);
     await ask('Who charges?');
     expect(wrapper!.text()).toContain('Answered by Gemini.');
-    expect(made).toEqual([{ id: 'gemini', model: 'gemini-4-hydrogen' }]);
+    expect(made).toEqual([{ id: 'gemini', model: DEFAULT_GEMINI.id }]);
   });
 
   it('keeps a Claude chat going after a switch to Gemini, until New chat', async () => {
@@ -230,7 +237,7 @@ describe('ChatPane', () => {
     useSettingsStore().setKey('gemini', 'gemini-key');
     show();
     await ask('Who charges?');
-    useSettingsStore().projectModel = 'gemini-4-carbon';
+    useSettingsStore().projectModel = STRONG_GEMINI.id;
     await flushPromises();
     expect(wrapper!.text()).toContain('The model change applies to your next chat.');
     useChatStore().newChat();
@@ -258,7 +265,7 @@ describe('ChatPane', () => {
   });
 
   it('asks for a missing Gemini key with a Gemini model, and names Google', async () => {
-    useSettingsStore().projectModel = 'gemini-4-hydrogen';
+    useSettingsStore().projectModel = DEFAULT_GEMINI.id;
     runs = [done('Answered.')];
     show();
     await ask('Who charges?');
@@ -322,7 +329,7 @@ describe('ChatPane', () => {
       '2 sessions added, changed or removed since this chat started.',
     );
 
-    useSettingsStore().projectModel = 'claude-opus-5-5';
+    useSettingsStore().projectModel = STRONG_CLAUDE.id;
     await flushPromises();
     expect(wrapper!.text()).toContain('The model change applies to your next chat.');
 
@@ -357,12 +364,12 @@ describe('ChatPane', () => {
     vi.stubGlobal('__DESKTOP__', true);
     const settings = useSettingsStore();
     setUpFoundry(settings);
-    settings.setFoundryDeployed('claude-opus-5-5', true);
-    settings.projectModel = 'foundry:claude-sonnet-5-5';
+    settings.setFoundryDeployed(STRONG_FOUNDRY.id, true);
+    settings.projectModel = DEFAULT_FOUNDRY.projectId;
     runs = [() => Promise.reject(new ProviderError('server', 'Busy.'))];
     show();
     await ask('Who charges?');
-    settings.projectModel = 'foundry:claude-opus-5-5';
+    settings.projectModel = STRONG_FOUNDRY.projectId;
     await flushPromises();
     expect(wrapper!.findAll('.notice').map((n) => n.text())).toEqual([
       'The model change applies to your next chat.',
@@ -494,7 +501,7 @@ describe('ChatPane', () => {
       runs = [done('Answered.')];
       show();
       await ask('Who charges?');
-      useSettingsStore().projectModel = 'claude-opus-5-5';
+      useSettingsStore().projectModel = STRONG_CLAUDE.id;
       await flushPromises();
       expect(wrapper!.find('.notice').isVisible()).toBe(true);
 

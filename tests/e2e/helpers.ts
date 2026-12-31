@@ -4,6 +4,7 @@ import { test as base, expect, type Locator, type Page, type Route } from '@play
 import { claudeSse } from '../../src/testing/claudeSse';
 import { geminiSse } from '../../src/testing/geminiSse';
 import { summaryReplyForInput } from '../../src/testing/summary';
+import { STRONG_CLAUDE } from '../../src/testing/modelRoles';
 
 /** The built single file, opened the way colleagues open it: over file://. */
 export const APP_URL = new URL('../../dist/describe.html', import.meta.url).href;
@@ -322,7 +323,7 @@ export const mockAnthropic = (
         id: 'msg_e2e',
         type: 'message',
         role: 'assistant',
-        model: 'claude-opus-5-5',
+        model: STRONG_CLAUDE.id,
         content: [{ type: 'text', text }],
         stop_reason: 'end_turn',
         stop_sequence: null,

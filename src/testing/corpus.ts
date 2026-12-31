@@ -2,6 +2,7 @@
 // Deterministic and seeded like scripts/make-large-fixture.mjs. Not imported by the app. It imports only domain
 // types, so Playwright can import it too.
 import type { Speaker, TranscriptDoc, Turn, Word } from '../domain/transcript';
+import { SAVED_MODEL } from './projectSeed';
 
 export type CorpusLanguage = 'en' | 'de' | 'fr';
 
@@ -278,7 +279,7 @@ function makeSession(
       language === 'en'
         ? {}
         : {
-            en: { provider: 'claude', model: 'claude-sonnet-5-5', createdAt, texts: translation },
+            en: { provider: 'claude', model: SAVED_MODEL.id, createdAt, texts: translation },
           },
   };
 }

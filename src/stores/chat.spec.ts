@@ -36,9 +36,18 @@ import {
   FUTURE_FIELD,
   makeChatFile,
   withFutureChatFields,
+  SAVED_MODEL,
 } from '../testing/projectSeed';
 import { makeProjectSession, makeSessionText, openForTest } from '../testing/projectSessions';
 import { makeSummaryReply } from '../testing/summary';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+  STRONG_GEMINI,
+} from '../testing/modelRoles';
 import {
   CHAT_MESSAGES,
   useChatStore,
@@ -71,9 +80,12 @@ const USAGE: AgentUsage = {
   cacheReadTokens: 0,
   cacheWriteTokens: 0,
 };
+/** What `USAGE` costs on a model, in dollars. */
+const costOf = ({ prices }: { prices: { input: number; output: number } }) =>
+  (1000 * prices.input + 200 * prices.output) / 1e6;
 
 const conversationOf = (n: number) =>
-  ({ model: 'claude-sonnet-5-5', n }) as unknown as AgentConversation;
+  ({ model: DEFAULT_CLAUDE.id, n }) as unknown as AgentConversation;
 
 type Run = (req: AgentRunRequest) => Promise<AgentRunResult>;
 
@@ -167,7 +179,7 @@ function summaryFile(text: SessionText, createdAt: string): SessionSummaryFile {
     schemaVersion: 1,
     sessionId: text.sessionId,
     createdAt,
-    model: 'claude-sonnet-5-5',
+    model: SAVED_MODEL.id,
     transcriptHash: text.transcriptHash,
     briefHash: 'brief',
     droppedQuotes: 0,
@@ -244,9 +256,9 @@ describe('chat store', () => {
     expect(answer(chat).activity).toEqual([
       { tool: 'search_transcripts', line: 'Searched "charg*"', isError: false },
     ]);
-    expect(answer(chat).costUsd).toBeCloseTo((1000 * 2 + 200 * 10) / 1e6);
-    expect(chat.model).toBe('claude-sonnet-5-5');
-    expect(made[0]).toEqual({ id: 'claude', apiKey: 'test-key', model: 'claude-sonnet-5-5' });
+    expect(answer(chat).costUsd).toBeCloseTo(costOf(DEFAULT_CLAUDE));
+    expect(chat.model).toBe(DEFAULT_CLAUDE.id);
+    expect(made[0]).toEqual({ id: 'claude', apiKey: 'test-key', model: DEFAULT_CLAUDE.id });
 
     const context = requests[0]!.context;
     expect(context).toContain('Project: Hearing at home');
@@ -408,7 +420,7 @@ describe('chat store', () => {
     const chat = useChatStore();
     await chat.ask('One');
     const settings = useSettingsStore();
-    settings.projectModel = 'claude-opus-5-5';
+    settings.projectModel = STRONG_CLAUDE.id;
     const three = makeSessionText(3);
     project.corpus = [...project.corpus, three];
     project.sessions = [...project.sessions, makeProjectSession(three)];
@@ -422,7 +434,7 @@ describe('chat store', () => {
     await chat.ask('One again');
     expect(requests[1]!.conversation).toBeNull();
     expect(requests[1]!.context).toContain('Sessions (3)');
-    expect(chat.model).toBe('claude-opus-5-5');
+    expect(chat.model).toBe(STRONG_CLAUDE.id);
   });
 
   it('tells the agent that a summary is older than its transcript, but not that the brief changed', async () => {
@@ -568,11 +580,11 @@ describe('chat store', () => {
     fakeAgent([answers('First.')]);
     const chat = useChatStore();
     const settings = useSettingsStore();
-    settings.projectModel = 'claude-opus-5-5';
+    settings.projectModel = STRONG_CLAUDE.id;
     expect(chat.modelChanged).toBe(false); // No chat yet.
     await chat.ask('One');
-    expect(chat.model).toBe('claude-opus-5-5');
-    settings.projectModel = 'claude-sonnet-5-5';
+    expect(chat.model).toBe(STRONG_CLAUDE.id);
+    settings.projectModel = DEFAULT_CLAUDE.id;
     expect(chat.modelChanged).toBe(true);
   });
 
@@ -582,19 +594,18 @@ describe('chat store', () => {
     const chat = useChatStore();
     const settings = useSettingsStore();
     settings.setKey('gemini', 'gemini-key');
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
     expect(chat.provider).toBe('gemini');
 
     await chat.ask('One');
-    expect(made[0]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-4-hydrogen' });
-    // 1000 in × $1.50 + 200 out × $7.50, per million.
-    expect(answer(chat).costUsd).toBeCloseTo((1000 * 1.5 + 200 * 7.5) / 1e6);
+    expect(made[0]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: DEFAULT_GEMINI.id });
+    expect(answer(chat).costUsd).toBeCloseTo(costOf(DEFAULT_GEMINI));
 
-    settings.projectModel = 'claude-opus-5-5';
+    settings.projectModel = STRONG_CLAUDE.id;
     expect(chat.modelChanged).toBe(true);
     expect(chat.provider).toBe('gemini');
     await chat.ask('Two');
-    expect(made[1]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: 'gemini-4-hydrogen' });
+    expect(made[1]).toEqual({ id: 'gemini', apiKey: 'gemini-key', model: DEFAULT_GEMINI.id });
 
     chat.newChat();
     expect(chat.provider).toBe('claude');
@@ -691,12 +702,12 @@ describe('chat store', () => {
   });
 
   describe('with Claude in Foundry (Phase 42)', () => {
-    const SONNET = 'foundry:claude-sonnet-5-5';
+    const SONNET = DEFAULT_FOUNDRY.projectId;
 
     beforeEach(() => {
       const settings = useSettingsStore();
       settings.claudeKey = '';
-      settings.projectModel = 'foundry:claude-sonnet-5-5';
+      settings.projectModel = DEFAULT_FOUNDRY.projectId;
     });
 
     /** A chat on Sonnet with one answer. `runs` are what follows it. */
@@ -716,10 +727,10 @@ describe('chat store', () => {
       expect(made[0]).toEqual({ id: 'foundry', apiKey: '', model: SONNET });
       expect(chat.model).toBe(SONNET);
       expect(answer(chat).model).toBe(SONNET);
-      expect(answer(chat).costUsd).toBeCloseTo((1000 * 2 + 200 * 10) / 1e6);
+      expect(answer(chat).costUsd).toBeCloseTo(costOf(DEFAULT_FOUNDRY));
 
       // The same model under a new name.
-      settings.setFoundryDeployment('claude-sonnet-5-5', 'renamed');
+      settings.setFoundryDeployment(DEFAULT_FOUNDRY.id, 'renamed');
       expect(chat.modelChanged).toBe(false);
       await chat.ask('Two');
       expect(setups.map((s) => s?.deployment.name)).toEqual([TEST_DEPLOYMENT, 'renamed']);
@@ -740,8 +751,8 @@ describe('chat store', () => {
 
     it('goes on when the other model in Foundry is chosen, which the next chat starts on', async () => {
       const { chat, settings, made, setups } = await started(answers('Second.'), answers('New.'));
-      settings.setFoundryDeployment('claude-opus-5-5', 'team-opus');
-      settings.projectModel = 'foundry:claude-opus-5-5';
+      settings.setFoundryDeployment(STRONG_FOUNDRY.id, 'team-opus');
+      settings.projectModel = STRONG_FOUNDRY.projectId;
       expect(chat.modelChanged).toBe(true);
       await chat.ask('Two');
       expect(made[1]?.model).toBe(SONNET);
@@ -749,27 +760,27 @@ describe('chat store', () => {
       chat.newChat();
       expect(chat.modelChanged).toBe(false);
       await chat.ask('Three');
-      expect(made[2]?.model).toBe('foundry:claude-opus-5-5');
-      expect(setups[2]?.deployment).toEqual({ name: 'team-opus', model: 'claude-opus-5-5' });
+      expect(made[2]?.model).toBe(STRONG_FOUNDRY.projectId);
+      expect(setups[2]?.deployment).toEqual({ name: 'team-opus', model: STRONG_FOUNDRY.id });
     });
 
     it('offers Settings when its model’s deployment goes, and goes on once it is back', async () => {
       const { chat, settings, requests } = await started(answers('Second.'));
-      setUpFoundry(settings, 'claude-opus-5-5');
+      setUpFoundry(settings, STRONG_FOUNDRY.id);
       await chat.ask('Two');
       expect(requests).toHaveLength(1);
       expect(answer(chat).error).toMatchObject({
         userMessage: NO_FOUNDRY_DEPLOYMENT,
         opts: { fixIn: 'settings' },
       });
-      settings.setFoundryDeployed('claude-sonnet-5-5', true);
+      settings.setFoundryDeployed(DEFAULT_FOUNDRY.id, true);
       await chat.retry();
       expect(answer(chat).text).toBe('Second.');
     });
 
     it('goes on when another project model is chosen, as any chat does', async () => {
       const { chat, settings, made } = await started(answers('Second.'));
-      settings.projectModel = 'claude-opus-5-5';
+      settings.projectModel = STRONG_CLAUDE.id;
       expect(chat.modelChanged).toBe(true);
       await chat.ask('Two');
       expect(made[1]?.model).toBe(SONNET);
@@ -797,14 +808,14 @@ describe('chat store', () => {
       });
 
       const settings = useSettingsStore();
-      setUpFoundry(settings, 'claude-opus-5-5');
+      setUpFoundry(settings, STRONG_FOUNDRY.id);
       await chat.retry(); // Sonnet, still the project's model, has no deployment
       expect(answer(chat).error?.userMessage).toBe(NO_FOUNDRY_DEPLOYMENT);
       expect(chat.model).toBeNull();
 
-      settings.projectModel = 'foundry:claude-opus-5-5';
+      settings.projectModel = STRONG_FOUNDRY.projectId;
       await chat.retry();
-      expect(made[0]?.model).toBe('foundry:claude-opus-5-5');
+      expect(made[0]?.model).toBe(STRONG_FOUNDRY.projectId);
       expect(answer(chat).text).toBe('First.');
     });
 
@@ -822,10 +833,10 @@ describe('chat store', () => {
       fakeAgent([answers('First.')]);
       const settings = useSettingsStore();
       settings.claudeKey = 'test-key';
-      settings.projectModel = 'claude-sonnet-5-5';
+      settings.projectModel = DEFAULT_CLAUDE.id;
       const chat = useChatStore();
       await chat.ask('One');
-      settings.projectModel = 'foundry:claude-sonnet-5-5';
+      settings.projectModel = DEFAULT_FOUNDRY.projectId;
       expect(chat.modelChanged).toBe(true);
     });
 
@@ -903,7 +914,7 @@ describe('chat store', () => {
   it('needs the Gemini key for a Gemini model, whatever the Claude key', () => {
     const chat = useChatStore();
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-4-carbon';
+    settings.projectModel = STRONG_GEMINI.id;
     expect(chat.needsKey).toBe(true);
     settings.setKey('gemini', 'gemini-key');
     expect(chat.needsKey).toBe(false);
@@ -971,7 +982,7 @@ function savedChat(overrides: Partial<ChatFile> = {}) {
         status: 'done',
         activity: [{ tool: 'read_transcript', line: 'Read s7', isError: false }],
         costUsd: 0.2,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
       { role: 'user', id: 'q2', at: '2026-10-20T14:04:00.000Z', text: 'And at work?' },
       {
@@ -982,7 +993,7 @@ function savedChat(overrides: Partial<ChatFile> = {}) {
         status: 'stopped',
         activity: [],
         costUsd: 0.01,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
     ],
     ...overrides,
@@ -1006,7 +1017,7 @@ function newerVersion(chat: ReturnType<typeof savedChat>) {
         status: 'done',
         activity: [],
         costUsd: 0.1,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
     ],
   };
@@ -1040,7 +1051,7 @@ describe('saved chats (D29)', () => {
         role: 'assistant',
         text: 'First.',
         status: 'done',
-        model: 'claude-sonnet-5-5',
+        model: DEFAULT_CLAUDE.id,
         activity: [{ tool: 'search_transcripts', line: 'Searched "charg*"', isError: false }],
       },
     ]);
@@ -1669,7 +1680,7 @@ describe('/compact (D33)', () => {
     expect(chat.isLong).toBe(false);
     expect(chat.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'compaction']);
     expect(compaction(chat)).toMatchObject({ status: 'done', summary: SUMMARY, error: null });
-    expect(compaction(chat)!.costUsd).toBeCloseTo((1000 * 2 + 200 * 10) / 1e6);
+    expect(compaction(chat)!.costUsd).toBeCloseTo(costOf(DEFAULT_CLAUDE));
     expect(compaction(chat)!.blocks.map((b) => b.kind)).toEqual(['paragraph']);
     expect(resumed).toEqual([compactedHistory(SUMMARY)]);
 
@@ -1680,7 +1691,7 @@ describe('/compact (D33)', () => {
       role: 'compaction',
       summary: SUMMARY,
       focus: 'keep the quotes',
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
     });
     expect(saves[2]!.file.messages.map((m) => m.role)).toEqual([
       'user',
@@ -1766,7 +1777,7 @@ describe('/compact (D33)', () => {
           summary: 'Old summary.',
           focus: '',
           costUsd: 0.02,
-          model: 'claude-sonnet-5-5',
+          model: SAVED_MODEL.id,
         },
         { role: 'user', id: 'q2', at: '2026-10-20T14:05:00.000Z', text: 'At work?' },
         { ...(a1 as ChatFileAnswer), id: 'a2', text: 'In a drawer.' },

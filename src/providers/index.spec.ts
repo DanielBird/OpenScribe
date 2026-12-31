@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeLlmBridge, textTokens } from '../testing/localLlmBridge';
 import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_FOUNDRY,
+} from '../testing/modelRoles';
+import {
   getAgentProvider,
   getLlmProvider,
   getLocalLlmBridge,
@@ -29,9 +35,9 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
   const foundry: FoundrySetup = {
     resource: 'contoso',
     auth: { kind: 'key', key: 'test-key' },
-    deployments: { 'claude-sonnet-5-5': 'team-claude' },
+    deployments: { [DEFAULT_FOUNDRY.id]: 'team-claude' },
   };
-  const MODEL = 'claude-sonnet-5-5';
+  const MODEL = DEFAULT_FOUNDRY.id;
   const setup: FoundryClaudeSetup = {
     resource: foundry.resource,
     auth: foundry.auth,
@@ -63,7 +69,7 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     const provider = getLlmProvider({ id: 'foundry', setup });
     expect([provider.id, provider.model]).toEqual(['foundry', MODEL]);
     // A chat's model says that it runs in Foundry, so it can't go on at Anthropic.
-    expect(getAgentProvider({ id: 'foundry', setup }).model).toBe('foundry:claude-sonnet-5-5');
+    expect(getAgentProvider({ id: 'foundry', setup }).model).toBe(DEFAULT_FOUNDRY.projectId);
   });
 
   it('can’t be asked for without its own setup: `npm run typecheck` fails if one of these compiles', () => {
@@ -89,8 +95,8 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     const { z } = await import('../lib/zod');
     const request = { system: 's', input: 'i', schema: z.object({}), schemaName: 'x' };
     for (const deployment of [
-      { name: 'team-opus', model: 'claude-opus-5-5' },
-      { name: 'team-sonnet', model: 'claude-sonnet-5-5' },
+      { name: 'team-opus', model: STRONG_FOUNDRY.id },
+      { name: 'team-sonnet', model: DEFAULT_FOUNDRY.id },
     ] as const) {
       const provider = getLlmProvider({ id: 'foundry', setup: { ...setup, deployment } });
       await expect(provider.generateStructured(request)).rejects.toThrow();
@@ -105,13 +111,13 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
         ? Response.json({}, { status: 404 })
         : Response.json({ input_tokens: 8 }),
     );
-    const deployments = { 'claude-opus-5-5': 'team-opus', 'claude-sonnet-5-5': 'team-sonnet' };
+    const deployments = { [STRONG_FOUNDRY.id]: 'team-opus', [DEFAULT_FOUNDRY.id]: 'team-sonnet' };
     const { signal } = new AbortController();
     expect(await verifyFoundry({ ...foundry, deployments }, signal)).toEqual({
       speech: { ok: true, message: speechWorks() },
       claude: [
-        { model: 'claude-sonnet-5-5', result: { ok: true, message: FOUNDRY_CLAUDE_OK } },
-        { model: 'claude-opus-5-5', result: { ok: false, message: noDeployment('team-opus') } },
+        { model: DEFAULT_FOUNDRY.id, result: { ok: true, message: FOUNDRY_CLAUDE_OK } },
+        { model: STRONG_FOUNDRY.id, result: { ok: false, message: noDeployment('team-opus') } },
       ],
     });
   });
@@ -236,8 +242,8 @@ describe('Gemma in the provider factories', () => {
 
   it('still builds Claude and Gemini by their ids', () => {
     for (const [id, name] of [
-      ['claude', 'claude-sonnet-5-5'],
-      ['gemini', 'gemini-4-hydrogen'],
+      ['claude', DEFAULT_CLAUDE.id],
+      ['gemini', DEFAULT_GEMINI.id],
     ] as const) {
       const llm = { id, setup: { apiKey: 'test-key', model: name } };
       const provider = getLlmProvider(llm);

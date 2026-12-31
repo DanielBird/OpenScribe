@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FoundryCheckResults, verifyFoundry } from '../providers';
 import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry } from '../testing/foundry';
+import { DEFAULT_FOUNDRY, STRONG_FOUNDRY } from '../testing/modelRoles';
 import { useFoundryCheckStore } from './foundryCheck';
 import { useSettingsStore } from './settings';
 
@@ -15,11 +16,11 @@ vi.mock('../providers', async (original) => ({
 const OK = { ok: true, message: 'It works.' };
 const WORKS: FoundryCheckResults = {
   speech: OK,
-  claude: [{ model: 'claude-sonnet-5-5', result: OK }],
+  claude: [{ model: DEFAULT_FOUNDRY.id, result: OK }],
 };
 const FAILS: FoundryCheckResults = {
   speech: OK,
-  claude: [{ model: 'claude-sonnet-5-5', result: { ok: false, message: 'No such deployment.' } }],
+  claude: [{ model: DEFAULT_FOUNDRY.id, result: { ok: false, message: 'No such deployment.' } }],
 };
 
 describe('foundryCheck store (Phase 42)', () => {
@@ -70,7 +71,7 @@ describe('foundryCheck store (Phase 42)', () => {
     const failed = { ok: false, message: "Microsoft Foundry couldn't be checked. Try again." };
     expect(checker.results).toEqual({
       speech: failed,
-      claude: [{ model: 'claude-sonnet-5-5', result: failed }],
+      claude: [{ model: DEFAULT_FOUNDRY.id, result: failed }],
     });
   });
 
@@ -78,8 +79,8 @@ describe('foundryCheck store (Phase 42)', () => {
     const { settings, checker } = start();
     const changes = [
       () => settings.setFoundryEndpoint('fabrikam'),
-      () => settings.setFoundryDeployment('claude-sonnet-5-5', 'other'),
-      () => settings.setFoundryDeployed('claude-opus-5-5', true),
+      () => settings.setFoundryDeployment(DEFAULT_FOUNDRY.id, 'other'),
+      () => settings.setFoundryDeployed(STRONG_FOUNDRY.id, true),
       () => (settings.foundryKey = 'test-key-2'),
       () => settings.forgetAllKeys(),
     ];
@@ -104,7 +105,7 @@ describe('foundryCheck store (Phase 42)', () => {
     const { settings, checker } = start();
     const answer = held();
     const running = checker.check();
-    settings.setFoundryDeployment('claude-sonnet-5-5', 'other');
+    settings.setFoundryDeployment(DEFAULT_FOUNDRY.id, 'other');
     expect(mocks.verifyFoundry.mock.calls[0]![1].aborted).toBe(true);
     expect(checker.status).toBe('idle');
     answer(WORKS);

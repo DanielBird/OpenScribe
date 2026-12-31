@@ -8,6 +8,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { makeSummaryFile } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
 import { makeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { DEFAULT_CLAUDE } from '../../testing/modelRoles';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import SessionList from './SessionList.vue';
 
@@ -125,7 +126,9 @@ describe('SessionList', () => {
     await flushPromises();
     expect(wrapper.get('.foot button').text()).toBe('Summarise all (2)');
     const dialog = wrapper.get('dialog');
-    expect(dialog.text()).toContain('Summarise 2 sessions, about 3 hours, with Sonnet 5.5?');
+    expect(dialog.text()).toContain(
+      `Summarise 2 sessions, about 3 hours, with ${DEFAULT_CLAUDE.label}?`,
+    );
     // The key is there: no key field.
     expect(dialog.find('input').exists()).toBe(false);
     await dialog

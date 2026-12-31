@@ -6,6 +6,7 @@ import { resetKeysForTests } from '../../storage/secrets';
 import { useSettingsStore } from '../../stores/settings';
 import ApiKeyField from './ApiKeyField.vue';
 import SummariseDialog from './SummariseDialog.vue';
+import { DEFAULT_CLAUDE, DEFAULT_FOUNDRY, STRONG_GEMINI } from '../../testing/modelRoles';
 
 describe('SummariseDialog', () => {
   let wrapper: VueWrapper | null = null;
@@ -28,7 +29,7 @@ describe('SummariseDialog', () => {
       props: {
         open: false,
         title: 'Summarise all',
-        message: 'Summarise 12 sessions, about 18 hours, with Sonnet 5.5?',
+        message: `Summarise 12 sessions, about 18 hours, with ${DEFAULT_CLAUDE.label}?`,
         confirmLabel: 'Summarise',
         translates,
       },
@@ -45,7 +46,9 @@ describe('SummariseDialog', () => {
     useSettingsStore().claudeKey = 'test-key';
     await open();
     expect(wrapper!.get('h2').text()).toBe('Summarise all');
-    expect(wrapper!.text()).toContain('Summarise 12 sessions, about 18 hours, with Sonnet 5.5?');
+    expect(wrapper!.text()).toContain(
+      `Summarise 12 sessions, about 18 hours, with ${DEFAULT_CLAUDE.label}?`,
+    );
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
     await confirm().trigger('click');
     expect(wrapper!.emitted('confirm')).toHaveLength(1);
@@ -66,7 +69,7 @@ describe('SummariseDialog', () => {
   });
 
   it('asks for no key with a Foundry that isn’t set up: the summary says where to set it up', async () => {
-    useSettingsStore().projectModel = 'foundry:claude-sonnet-5-5';
+    useSettingsStore().projectModel = DEFAULT_FOUNDRY.projectId;
     await open();
     expect(wrapper!.text()).not.toContain(PROVIDER_NAMES.foundry.keyLabel);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
@@ -76,7 +79,7 @@ describe('SummariseDialog', () => {
   it('with a Gemini model, asks for the Gemini key and says the text goes to Google', async () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key';
-    settings.projectModel = 'gemini-4-carbon';
+    settings.projectModel = STRONG_GEMINI.id;
     await open();
     expect(wrapper!.findComponent(ApiKeyField).props()).toMatchObject({
       provider: 'gemini',

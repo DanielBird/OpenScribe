@@ -14,6 +14,13 @@ import { resetKeysForTests } from '../storage/secrets';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../testing/foundry';
 import { askedFor } from '../testing/llmSetup';
 import { makeDoc, makeLargeDoc, withSourceHashes, withTranslation } from '../testing/transcriptDoc';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+} from '../testing/modelRoles';
 import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
 import { useSettingsStore } from './settings';
 import { useTranscriptStore } from './transcript';
@@ -116,16 +123,16 @@ describe('translation store', () => {
     const doc = await withDoc();
     const store = useTranslationStore();
 
-    const running = store.start('claude', 'claude-sonnet-5-5');
+    const running = store.start('claude', DEFAULT_CLAUDE.id);
     expect(store.status).toBe('running'); // synchronously
     expect(store.isRunning).toBe(true);
     await answerAll(calls);
     await running;
 
-    expect(created).toEqual([{ id: 'claude', apiKey: 'test-key', model: 'claude-sonnet-5-5' }]);
+    expect(created).toEqual([{ id: 'claude', apiKey: 'test-key', model: DEFAULT_CLAUDE.id }]);
     const transcript = useTranscriptStore();
     const en = transcript.doc?.translations.en;
-    expect(en).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-5' });
+    expect(en).toMatchObject({ provider: 'claude', model: DEFAULT_CLAUDE.id });
     expect(en?.texts).toEqual(Object.fromEntries(doc.turns.map((t) => [t.id, `EN ${t.id}`])));
     expect(new Date(en!.createdAt).toISOString()).toBe(en!.createdAt);
     expect(transcript.view).toBe('en');
@@ -143,7 +150,7 @@ describe('translation store', () => {
       translations: doc.turns.map((t) => ({ id: t.id, text: t.id === 't2' ? '' : `EN ${t.id}` })),
     };
 
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
     for (let i = 0; i < 2; i++) {
       await flushPromises();
       calls[i]!.answer(emptyT2);
@@ -163,10 +170,10 @@ describe('translation store', () => {
     useSettingsStore().claudeKey = 'test-key';
     await withDoc();
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-sonnet-5-5');
+    const running = store.start('claude', DEFAULT_CLAUDE.id);
     const settings = useSettingsStore();
     expect(settings.translationProvider).toBe('claude');
-    expect(settings.translationModel).toBe('claude-sonnet-5-5');
+    expect(settings.translationModel).toBe(DEFAULT_CLAUDE.id);
     await answerAll(calls);
     await running;
   });
@@ -175,7 +182,7 @@ describe('translation store', () => {
     const { calls } = fakeProviders();
     await withDoc(makeLargeDoc(130));
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
 
     await flushPromises();
     expect(store.progress).toEqual({ batch: 1, totalBatches: 3 });
@@ -192,7 +199,7 @@ describe('translation store', () => {
     useSettingsStore().claudeKey = '';
     await withDoc();
     const store = useTranslationStore();
-    await store.start('claude', 'claude-opus-5-5');
+    await store.start('claude', STRONG_CLAUDE.id);
 
     expect(store.status).toBe('error');
     expect(store.error?.kind).toBe('validation');
@@ -254,23 +261,23 @@ describe('translation store', () => {
     it('sends the setup and records the Claude model, never the deployment', async () => {
       const { calls, created, setups } = fakeProviders();
       const settings = useSettingsStore();
-      setUpFoundry(settings, 'claude-opus-5-5');
+      setUpFoundry(settings, STRONG_FOUNDRY.id);
       await withDoc();
       const store = useTranslationStore();
-      const running = store.start('foundry', 'claude-opus-5-5');
+      const running = store.start('foundry', STRONG_FOUNDRY.id);
       await answerAll(calls);
       await running;
 
-      expect(created).toEqual([{ id: 'foundry', apiKey: '', model: 'claude-opus-5-5' }]);
+      expect(created).toEqual([{ id: 'foundry', apiKey: '', model: STRONG_FOUNDRY.id }]);
       expect(setups).toEqual([
         {
           resource: 'contoso',
           auth: { kind: 'key', key: 'test-key-foundry' },
-          deployment: { name: TEST_DEPLOYMENT, model: 'claude-opus-5-5' },
+          deployment: { name: TEST_DEPLOYMENT, model: STRONG_FOUNDRY.id },
         },
       ]);
       const doc = useTranscriptStore().doc!;
-      expect(doc.translations.en).toMatchObject({ provider: 'foundry', model: 'claude-opus-5-5' });
+      expect(doc.translations.en).toMatchObject({ provider: 'foundry', model: STRONG_FOUNDRY.id });
       expect(JSON.stringify(doc)).not.toContain(TEST_DEPLOYMENT);
     });
 
@@ -278,7 +285,7 @@ describe('translation store', () => {
       const { calls, created } = fakeProviders();
       await withDoc();
       const store = useTranslationStore();
-      await store.start('foundry', 'claude-sonnet-5-5');
+      await store.start('foundry', DEFAULT_FOUNDRY.id);
       expect(created).toEqual([]);
       expect(store.error?.userMessage).toBe('Set up Microsoft Foundry in Settings first.');
       expect(store.error?.opts.fixIn).toBe('settings');
@@ -287,35 +294,35 @@ describe('translation store', () => {
       const resumed = store.resume();
       await answerAll(calls);
       await resumed;
-      expect(useTranscriptStore().doc?.translations.en?.model).toBe('claude-sonnet-5-5');
+      expect(useTranscriptStore().doc?.translations.en?.model).toBe(DEFAULT_FOUNDRY.id);
     });
 
     it('Resume goes on with the model it started on, once that has a deployment again', async () => {
       const { calls, created } = fakeProviders();
       const settings = useSettingsStore();
-      setUpFoundry(settings, 'claude-sonnet-5-5');
+      setUpFoundry(settings, DEFAULT_FOUNDRY.id);
       await withDoc(makeLargeDoc(130));
       const store = useTranslationStore();
-      const running = store.start('foundry', 'claude-sonnet-5-5');
+      const running = store.start('foundry', DEFAULT_FOUNDRY.id);
       await flushPromises();
       calls[0]!.answer();
       await flushPromises();
       calls[1]!.fail(new ProviderError('server', 'Busy.'));
       await running;
 
-      setUpFoundry(settings, 'claude-opus-5-5');
+      setUpFoundry(settings, STRONG_FOUNDRY.id);
       await store.resume();
       expect(store.error?.userMessage).toBe(NO_FOUNDRY_DEPLOYMENT);
       expect(store.error?.opts.fixIn).toBe('settings');
       expect(created).toHaveLength(1);
 
-      settings.setFoundryDeployed('claude-sonnet-5-5', true);
+      settings.setFoundryDeployed(DEFAULT_FOUNDRY.id, true);
       const resumed = store.resume();
       await answerAll(calls, 2);
       await resumed;
       expect(calls.map((c) => c.segments[0])).toEqual(['t1', 't61', 't61', 't121']);
       const en = useTranscriptStore().doc?.translations.en;
-      expect(en).toMatchObject({ provider: 'foundry', model: 'claude-sonnet-5-5' });
+      expect(en).toMatchObject({ provider: 'foundry', model: DEFAULT_FOUNDRY.id });
       expect(Object.keys(en?.texts ?? {})).toHaveLength(130);
     });
   });
@@ -324,7 +331,7 @@ describe('translation store', () => {
     const { calls, created } = fakeProviders();
     await withDoc(makeLargeDoc(130));
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
 
     await flushPromises();
     calls[0]!.answer();
@@ -345,7 +352,7 @@ describe('translation store', () => {
     await answerAll(calls, 2);
     await resumed;
 
-    expect(created.at(-1)).toEqual({ id: 'claude', apiKey: 'new-key', model: 'claude-opus-5-5' });
+    expect(created.at(-1)).toEqual({ id: 'claude', apiKey: 'new-key', model: STRONG_CLAUDE.id });
     expect(calls.map((c) => c.segments[0])).toEqual(['t1', 't61', 't61', 't121']);
     expect(Object.keys(useTranscriptStore().doc?.translations.en?.texts ?? {})).toHaveLength(130);
     expect(store.status).toBe('idle');
@@ -364,7 +371,7 @@ describe('translation store', () => {
       expect(transcript.staleTurnIds).toEqual(['t70']);
 
       const store = useTranslationStore();
-      const running = store.start('claude', 'claude-sonnet-5-5');
+      const running = store.start('claude', DEFAULT_CLAUDE.id);
       await answerAll(calls);
       await running;
 
@@ -374,7 +381,7 @@ describe('translation store', () => {
       expect(en?.texts.t70).toBe('EN t70');
       expect(en?.texts.t121).toBe('Old t121');
       expect(en?.sourceHashes).toEqual(turnSourceHashes(transcript.doc!.turns));
-      expect(en?.model).toBe('claude-sonnet-5-5');
+      expect(en?.model).toBe(DEFAULT_CLAUDE.id);
       expect(transcript.staleTurnIds).toEqual([]);
     });
 
@@ -382,7 +389,7 @@ describe('translation store', () => {
       const { calls } = fakeProviders();
       await withDoc(withSourceHashes(withTranslation(makeLargeDoc(130), english(130))));
       const store = useTranslationStore();
-      const running = store.start('claude', 'claude-opus-5-5');
+      const running = store.start('claude', STRONG_CLAUDE.id);
       await answerAll(calls);
       await running;
       expect(calls.map((c) => c.segments[0])).toEqual(['t1', 't61', 't121']);
@@ -392,7 +399,7 @@ describe('translation store', () => {
       const { calls } = fakeProviders();
       await withDoc(makeLargeDoc(130));
       const store = useTranslationStore();
-      const running = store.start('claude', 'claude-opus-5-5');
+      const running = store.start('claude', STRONG_CLAUDE.id);
       await flushPromises();
       calls[0]!.answer();
       await flushPromises();
@@ -415,7 +422,7 @@ describe('translation store', () => {
       const settings = useSettingsStore();
       settings.claudeKey = '';
       const store = useTranslationStore();
-      await store.start('claude', 'claude-opus-5-5');
+      await store.start('claude', STRONG_CLAUDE.id);
       expect(store.status).toBe('error');
 
       settings.claudeKey = 'test-key';
@@ -430,7 +437,7 @@ describe('translation store', () => {
     const { calls } = fakeProviders();
     await withDoc();
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
     await flushPromises();
 
     store.cancel();
@@ -452,7 +459,7 @@ describe('translation store', () => {
     const { calls } = fakeProviders();
     await withDoc();
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
     await flushPromises();
 
     await useTranscriptStore().setDoc(makeDoc({ id: 'next' }));
@@ -468,7 +475,7 @@ describe('translation store', () => {
     const { calls } = fakeProviders();
     await withDoc();
     const store = useTranslationStore();
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
     await flushPromises();
     calls[0]!.fail(new ProviderError('server', 'Down.'));
     await running;
@@ -488,8 +495,8 @@ describe('translation store', () => {
     await store.resume();
     expect(created).toHaveLength(0);
 
-    const running = store.start('claude', 'claude-opus-5-5');
-    await store.start('gemini', 'gemini-4-hydrogen');
+    const running = store.start('claude', STRONG_CLAUDE.id);
+    await store.start('gemini', DEFAULT_GEMINI.id);
     expect(created).toHaveLength(1);
     await answerAll(calls);
     await running;
@@ -498,7 +505,7 @@ describe('translation store', () => {
   it('does nothing without a doc', async () => {
     const { created } = fakeProviders();
     const store = useTranslationStore();
-    await store.start('claude', 'claude-opus-5-5');
+    await store.start('claude', STRONG_CLAUDE.id);
     expect(store.status).toBe('idle');
     expect(created).toHaveLength(0);
   });
@@ -509,7 +516,7 @@ describe('translation store', () => {
     });
     await withDoc();
     const store = useTranslationStore();
-    await store.start('claude', 'claude-opus-5-5');
+    await store.start('claude', STRONG_CLAUDE.id);
     expect(store.status).toBe('error');
     expect(store.error?.kind).toBe('unknown');
   });
@@ -519,13 +526,13 @@ describe('translation store', () => {
     await withDoc();
     const store = useTranslationStore();
     expect(beforeUnloadPrevented()).toBe(false);
-    const running = store.start('claude', 'claude-opus-5-5');
+    const running = store.start('claude', STRONG_CLAUDE.id);
     expect(beforeUnloadPrevented()).toBe(true);
     await answerAll(calls);
     await running;
     expect(beforeUnloadPrevented()).toBe(false);
 
-    const again = store.start('claude', 'claude-opus-5-5');
+    const again = store.start('claude', STRONG_CLAUDE.id);
     await flushPromises();
     store.cancel();
     expect(beforeUnloadPrevented()).toBe(false);

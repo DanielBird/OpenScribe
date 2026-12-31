@@ -9,7 +9,12 @@ import { NO_USAGE } from '../../providers/llm/types';
 import { FolderError, type FileStat } from '../../storage/folder';
 import { handleFor, folderMocks, pickNext, resetFolderMocks } from '../../testing/folderMocks';
 import { memoryFolder } from '../../testing/memoryFolder';
-import { makeChatFile, projectFiles, withFutureChatFields } from '../../testing/projectSeed';
+import {
+  makeChatFile,
+  projectFiles,
+  withFutureChatFields,
+  SAVED_MODEL,
+} from '../../testing/projectSeed';
 import { useProjectStore, type ProjectChat } from '../project';
 import { messagesFromFile, type ChatMessage } from './messages';
 import { createChatSaver } from './saving';
@@ -36,7 +41,7 @@ const exchange = (n: number): ChatMessage[] => [
     status: 'done',
     error: null,
     at: AT,
-    model: 'claude-sonnet-5-5',
+    model: SAVED_MODEL.id,
   },
 ];
 

@@ -24,6 +24,7 @@ import { makeProjectFile, projectFiles, summaryPath } from '../testing/projectSe
 import { makeProjectSession, makeSessionText, openForTest } from '../testing/projectSessions';
 import { summaryReplyForInput } from '../testing/summary';
 import { makeDoc, withTranslation } from '../testing/transcriptDoc';
+import { DEFAULT_GEMINI, STRONG_CLAUDE, STRONG_FOUNDRY } from '../testing/modelRoles';
 import { useChatStore, type ChatAssistantMessage } from './chat';
 import { usePipelineStore } from './pipeline';
 import { useProjectStore } from './project';
@@ -115,28 +116,28 @@ const NO_KEYS = { anthropic: null, google: null, bearer: null };
 const CASES: Case[] = [
   {
     id: 'claude',
-    projectModel: 'claude-opus-5-5',
-    model: 'claude-opus-5-5',
+    projectModel: STRONG_CLAUDE.id,
+    model: STRONG_CLAUDE.id,
     sent: {
       url: ANTHROPIC_URL,
       keys: { ...NO_KEYS, anthropic: 'test-key-claude' },
-      model: 'claude-opus-5-5',
+      model: STRONG_CLAUDE.id,
     },
   },
   {
     id: 'gemini',
-    projectModel: 'gemini-4-hydrogen',
-    model: 'gemini-4-hydrogen',
+    projectModel: DEFAULT_GEMINI.id,
+    model: DEFAULT_GEMINI.id,
     sent: {
-      url: `${GEMINI_URL}v1beta/models/gemini-4-hydrogen:streamGenerateContent`,
+      url: `${GEMINI_URL}v1beta/models/${DEFAULT_GEMINI.id}:streamGenerateContent`,
       keys: { ...NO_KEYS, google: 'test-key-gemini' },
-      model: 'gemini-4-hydrogen',
+      model: DEFAULT_GEMINI.id,
     },
   },
   {
     id: 'foundry',
-    projectModel: 'foundry:claude-opus-5-5',
-    model: 'claude-opus-5-5',
+    projectModel: STRONG_FOUNDRY.projectId,
+    model: STRONG_FOUNDRY.id,
     sent: {
       url: `${claudeBaseUrl('contoso')}/v1/messages`,
       keys: { ...NO_KEYS, anthropic: 'test-key-foundry' },
@@ -151,7 +152,7 @@ function setUpAll() {
   const settings = useSettingsStore();
   settings.setKey('claude', ' test-key-claude ');
   settings.setKey('gemini', ' test-key-gemini ');
-  setUpFoundry(settings, 'claude-opus-5-5');
+  setUpFoundry(settings, STRONG_FOUNDRY.id);
   settings.setLlmDevice(CARD);
   return settings;
 }
@@ -337,9 +338,9 @@ describe('a failure in the middle of the queue', () => {
 
 describe('a provider that can’t be asked', () => {
   const UNREADY: [LlmProviderId, string, string][] = [
-    ['claude', 'claude-opus-5-5', 'Enter your Claude API key first.'],
-    ['gemini', 'gemini-4-hydrogen', 'Enter your Gemini API key first.'],
-    ['foundry', 'claude-opus-5-5', 'Set up Microsoft Foundry in Settings first.'],
+    ['claude', STRONG_CLAUDE.id, 'Enter your Claude API key first.'],
+    ['gemini', DEFAULT_GEMINI.id, 'Enter your Gemini API key first.'],
+    ['foundry', STRONG_FOUNDRY.id, 'Set up Microsoft Foundry in Settings first.'],
   ];
 
   it.each(UNREADY)(

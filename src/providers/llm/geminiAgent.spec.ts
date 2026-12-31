@@ -12,6 +12,7 @@ import {
   thoughtPart,
   type GeminiScriptedReply,
 } from '../../testing/geminiAgent';
+import { DEFAULT_CLAUDE, DEFAULT_GEMINI, STRONG_GEMINI } from '../../testing/modelRoles';
 import { ProviderError } from '../errors';
 import { createClaudeAgent } from './claudeAgent';
 import { GEMINI_MESSAGES } from './gemini';
@@ -25,7 +26,7 @@ import {
 } from './types';
 
 const KEY = 'test-key-gemini-agent-123';
-const MODEL = 'gemini-4-hydrogen';
+const MODEL: string = DEFAULT_GEMINI.id;
 
 /** A tool that echoes its query, and records what it was called with. */
 function searchTool(calls: string[] = []): AgentTool<{ query: string }> {
@@ -435,16 +436,16 @@ describe('createGeminiAgent', () => {
     ]);
     expect(result.text).toBe('Yes, at night.');
 
-    const carbon = setup([], 'gemini-4-carbon').agent;
+    const carbon = setup([], STRONG_GEMINI.id).agent;
     await expect(carbon.run(request({ conversation }))).rejects.toThrow("can't continue on");
   });
 
   it("refuses a conversation started on another model or provider, or one it didn't make", async () => {
     const { agent } = setup(threeReplies());
     const { conversation } = await agent.run(request());
-    const carbon = setup([], 'gemini-4-carbon').agent;
+    const carbon = setup([], STRONG_GEMINI.id).agent;
     await expect(carbon.run(request({ conversation }))).rejects.toThrow(
-      "a conversation started on gemini-4-hydrogen can't continue on gemini-4-carbon",
+      `a conversation started on ${MODEL} can't continue on ${STRONG_GEMINI.id}`,
     );
 
     const forged = { model: MODEL } as unknown as AgentConversation;
@@ -454,7 +455,7 @@ describe('createGeminiAgent', () => {
 
     const claude = createClaudeAgent({
       apiKey: KEY,
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
       fetch: scriptedFetch([{ message: agentMessage([textBlock('Hi.')]) }]).fetch,
       maxRetries: 0,
     });

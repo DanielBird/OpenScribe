@@ -6,6 +6,7 @@ import { LOCAL_LLM_MESSAGES } from '../../providers/llm/local/errors';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useTranslationStore } from '../../stores/translation';
 import { makeDoc, withSourceHashes, withTranslation } from '../../testing/transcriptDoc';
+import { DEFAULT_GEMINI, STRONG_CLAUDE } from '../../testing/modelRoles';
 import TranslateButton from './TranslateButton.vue';
 import TranslateDialog from './TranslateDialog.vue';
 
@@ -58,9 +59,9 @@ describe('TranslateButton', () => {
     await flushPromises();
     expect(wrapper!.get<HTMLDialogElement>('dialog').element.open).toBe(true);
 
-    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'gemini', 'gemini-4-hydrogen');
+    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'gemini', DEFAULT_GEMINI.id);
     await flushPromises();
-    expect(start).toHaveBeenCalledExactlyOnceWith('gemini', 'gemini-4-hydrogen');
+    expect(start).toHaveBeenCalledExactlyOnceWith('gemini', DEFAULT_GEMINI.id);
     expect(wrapper!.get<HTMLDialogElement>('dialog').element.open).toBe(false);
   });
 
@@ -213,7 +214,7 @@ describe('TranslateButton', () => {
     await setup();
     await button('Translate to English')!.trigger('click');
     await flushPromises();
-    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'claude', 'claude-opus-5-5');
+    wrapper!.getComponent(TranslateDialog).vm.$emit('translate', 'claude', STRONG_CLAUDE.id);
     await flushPromises();
     expect(document.activeElement).toBe(wrapper!.get('.status-line').element);
   });

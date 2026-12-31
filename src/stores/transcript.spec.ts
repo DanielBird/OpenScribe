@@ -14,6 +14,7 @@ import {
   withSourceHashes,
   withTranslation,
 } from '../testing/transcriptDoc';
+import { STRONG_CLAUDE } from '../testing/modelRoles';
 import { SAVE_DELAY_MS, useTranscriptStore } from './transcript';
 
 // The real IndexedDB code (on fake-indexeddb), with the save and load counted.
@@ -824,7 +825,7 @@ describe('transcript store', () => {
   describe('setTranslation', () => {
     const translation = {
       provider: 'claude' as const,
-      model: 'claude-opus-5-5',
+      model: STRONG_CLAUDE.id,
       createdAt: '2026-10-13T12:30:00Z',
       texts: TEST_TRANSLATION_TEXTS,
     };

@@ -12,6 +12,15 @@ import { fakeKeyBridge } from '../testing/keyBridge';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
+import { SAVED_MODEL } from '../testing/projectSeed';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+  STRONG_GEMINI,
+} from '../testing/modelRoles';
 
 const mocks = vi.hoisted(() => ({
   verifyKey: vi.fn<(apiKey: string, signal?: AbortSignal) => Promise<KeyCheckResult>>(),
@@ -27,7 +36,7 @@ const localKey = (p: string) => localStorage.getItem(`describe.v1.key.${p}`);
 const sessionKey = (p: string) => sessionStorage.getItem(`describe.v1.key.${p}`);
 const save = (prefs: Record<string, unknown>) =>
   localStorage.setItem('describe.v1.prefs', JSON.stringify(prefs));
-const SAVED_FOUNDRY = { resource: 'contoso', deployments: { 'claude-opus-5-5': 'my-claude' } };
+const SAVED_FOUNDRY = { resource: 'contoso', deployments: { [STRONG_FOUNDRY.id]: 'my-claude' } };
 const storedPrefs = () =>
   JSON.parse(localStorage.getItem('describe.v1.prefs') ?? 'null') as unknown;
 
@@ -696,7 +705,7 @@ describe('settings store', () => {
     it('defaults the translation choice to Claude with its default model, notice shown', () => {
       const settings = useSettingsStore();
       expect(settings.translationProvider).toBe('claude');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.translationModel).toBe(STRONG_CLAUDE.id);
       expect(settings.hideTranslationNotice).toBe(false);
       expect(storedPrefs()).toBeNull(); // nothing written until something changes
     });
@@ -705,19 +714,19 @@ describe('settings store', () => {
       const settings = useSettingsStore();
       settings.languageHint = 'de';
       settings.translationProvider = 'claude';
-      settings.translationModel = 'claude-sonnet-5-5';
+      settings.translationModel = DEFAULT_CLAUDE.id;
       settings.hideTranslationNotice = true;
       expect(storedPrefs()).toEqual({
         languageHint: 'de',
         translationProvider: 'claude',
-        translationModel: 'claude-sonnet-5-5',
+        translationModel: DEFAULT_CLAUDE.id,
         hideTranslationNotice: true,
       });
 
       setActivePinia(createPinia());
       const reloaded = useSettingsStore();
       expect(reloaded.translationProvider).toBe('claude');
-      expect(reloaded.translationModel).toBe('claude-sonnet-5-5');
+      expect(reloaded.translationModel).toBe(DEFAULT_CLAUDE.id);
       expect(reloaded.hideTranslationNotice).toBe(true);
       expect(reloaded.languageHint).toBe('de');
     });
@@ -726,11 +735,11 @@ describe('settings store', () => {
       ['an unknown model', { translationProvider: 'gemini', translationModel: 'gemini-1.0' }],
       [
         "another provider's model",
-        { translationProvider: 'gemini', translationModel: 'claude-opus-5-5' },
+        { translationProvider: 'gemini', translationModel: STRONG_CLAUDE.id },
       ],
     ])("falls back to the provider's default model for %s", (_, stored) => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify(stored));
-      expect(useSettingsStore().translationModel).toBe('gemini-4-hydrogen');
+      expect(useSettingsStore().translationModel).toBe(DEFAULT_GEMINI.id);
     });
 
     it('follows playback by default and saves the choice', () => {
@@ -748,40 +757,37 @@ describe('settings store', () => {
       expect(useSettingsStore().followPlayback).toBe(true);
     });
 
-    it('defaults the project model to Sonnet 5.5, and saves and loads Opus 5.5', () => {
+    it('has a default project model, and saves and loads another', () => {
       const settings = useSettingsStore();
-      expect(settings.projectModel).toBe('claude-sonnet-5-5');
-      settings.projectModel = 'claude-opus-5-5';
-      expect(storedPrefs()).toMatchObject({ projectModel: 'claude-opus-5-5' });
+      expect(settings.projectModel).toBe(DEFAULT_CLAUDE.id);
+      settings.projectModel = STRONG_CLAUDE.id;
+      expect(storedPrefs()).toMatchObject({ projectModel: STRONG_CLAUDE.id });
 
       setActivePinia(createPinia());
-      expect(useSettingsStore().projectModel).toBe('claude-opus-5-5');
+      expect(useSettingsStore().projectModel).toBe(STRONG_CLAUDE.id);
     });
 
     it.each([
-      ['an unknown model', { projectModel: 'claude-haiku-5-5' }],
+      ['an unknown model', { projectModel: 'claude-made-up-9' }],
       ['a value that is not a string', { projectModel: 5 }],
     ])('falls back to the default project model for %s', (_, stored) => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify(stored));
-      expect(useSettingsStore().projectModel).toBe('claude-sonnet-5-5');
+      expect(useSettingsStore().projectModel).toBe(DEFAULT_CLAUDE.id);
     });
 
     it('keeps a Gemini project model, and its provider follows the model', () => {
-      localStorage.setItem(
-        'describe.v1.prefs',
-        JSON.stringify({ projectModel: 'gemini-4-carbon' }),
-      );
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: STRONG_GEMINI.id }));
       const settings = useSettingsStore();
-      expect(settings.projectModel).toBe('gemini-4-carbon');
+      expect(settings.projectModel).toBe(STRONG_GEMINI.id);
       expect(settings.projectProvider).toBe('gemini');
-      settings.projectModel = 'claude-opus-5-5';
+      settings.projectModel = STRONG_CLAUDE.id;
       expect(settings.projectProvider).toBe('claude');
     });
 
     describe('retired models (D65)', () => {
       it.each([
-        ['gemini-3.8-flash', 'gemini-4-hydrogen'],
-        ['gemini-4-argon', 'gemini-4-carbon'],
+        ['gemini-3.8-flash', DEFAULT_GEMINI.id],
+        ['gemini-4-argon', STRONG_GEMINI.id],
       ])('moves a saved %s project model to %s, and saves it at once', (saved, replacement) => {
         localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: saved }));
         const settings = useSettingsStore();
@@ -794,7 +800,7 @@ describe('settings store', () => {
       });
 
       it.each(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])(
-        'moves a saved %s translation model to Hydrogen, and saves it at once',
+        'moves a saved %s translation model to Gemini’s default, and saves it at once',
         (saved) => {
           localStorage.setItem(
             'describe.v1.prefs',
@@ -802,16 +808,16 @@ describe('settings store', () => {
           );
           const settings = useSettingsStore();
           expect(settings.translationProvider).toBe('gemini');
-          expect(settings.translationModel).toBe('gemini-4-hydrogen');
+          expect(settings.translationModel).toBe(DEFAULT_GEMINI.id);
           expect(storedPrefs()).toEqual({
             translationProvider: 'gemini',
-            translationModel: 'gemini-4-hydrogen',
+            translationModel: DEFAULT_GEMINI.id,
           });
         },
       );
 
       it('writes nothing when no retired model is saved', () => {
-        const stored = JSON.stringify({ projectModel: 'claude-haiku-5-5', translationModel: 'x' });
+        const stored = JSON.stringify({ projectModel: 'claude-made-up-9', translationModel: 'x' });
         localStorage.setItem('describe.v1.prefs', stored);
         useSettingsStore();
         expect(localStorage.getItem('describe.v1.prefs')).toBe(stored);
@@ -865,7 +871,7 @@ describe('settings store', () => {
       );
       const settings = useSettingsStore();
       expect(settings.translationProvider).toBe('claude');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.translationModel).toBe(STRONG_CLAUDE.id);
       expect(settings.hideTranslationNotice).toBe(false);
     });
 
@@ -876,10 +882,10 @@ describe('settings store', () => {
       settings.languageHint = 'de';
       settings.zeroRetention = true;
       settings.translationProvider = 'claude';
-      settings.translationModel = 'claude-sonnet-5-5';
+      settings.translationModel = DEFAULT_CLAUDE.id;
       settings.hideTranslationNotice = true;
       settings.followPlayback = false;
-      settings.projectModel = 'claude-opus-5-5';
+      settings.projectModel = STRONG_CLAUDE.id;
       settings.agentEffort = 'high';
       settings.agentToolBudget = 'high';
       settings.agentReadingBudget = 'low';
@@ -888,10 +894,10 @@ describe('settings store', () => {
       expect(settings.languageHint).toBe('auto');
       expect(settings.zeroRetention).toBe(false);
       expect(settings.translationProvider).toBe('claude');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.translationModel).toBe(STRONG_CLAUDE.id);
       expect(settings.hideTranslationNotice).toBe(false);
       expect(settings.followPlayback).toBe(true);
-      expect(settings.projectModel).toBe('claude-sonnet-5-5');
+      expect(settings.projectModel).toBe(DEFAULT_CLAUDE.id);
       expect(settings.agentEffort).toBe('medium');
       expect(settings.agentToolBudget).toBe('medium');
       expect(settings.agentReadingBudget).toBe('medium');
@@ -1216,14 +1222,14 @@ describe('settings store', () => {
       settings.foundryKey = ' test-key ';
       expect(settings.foundryDeployments).toEqual({}); // the user says what is deployed
       expect(settings.foundry).toBeNull();
-      settings.setFoundryDeployed('claude-sonnet-5-5', true);
+      settings.setFoundryDeployed(DEFAULT_FOUNDRY.id, true);
       expect(settings.foundry).toEqual({
         resource: 'contoso',
         auth: { kind: 'key', key: 'test-key' },
-        deployments: { 'claude-sonnet-5-5': 'claude-sonnet-5-5' },
+        deployments: { [DEFAULT_FOUNDRY.id]: DEFAULT_FOUNDRY.id },
       });
-      settings.setFoundryDeployment('claude-sonnet-5-5', ' my-claude ');
-      expect(settings.foundry?.deployments).toEqual({ 'claude-sonnet-5-5': 'my-claude' });
+      settings.setFoundryDeployment(DEFAULT_FOUNDRY.id, ' my-claude ');
+      expect(settings.foundry?.deployments).toEqual({ [DEFAULT_FOUNDRY.id]: 'my-claude' });
       settings.foundryKey = '  ';
       expect(settings.foundry).toBeNull();
     });
@@ -1231,36 +1237,36 @@ describe('settings store', () => {
     it('keeps a name for each deployment, but not a key in its place', () => {
       const settings = useSettingsStore();
       settings.foundryKey = 'test-key';
-      settings.setFoundryDeployed('claude-sonnet-5-5', true);
-      expect(settings.setFoundryDeployment('claude-opus-5-5', ' my-opus ')).toBe(true);
+      settings.setFoundryDeployed(DEFAULT_FOUNDRY.id, true);
+      expect(settings.setFoundryDeployment(STRONG_FOUNDRY.id, ' my-opus ')).toBe(true);
       for (const key of ['test-key', '0123456789ABCDEF0123456789abcdef', 'aB3'.repeat(28)]) {
-        expect(settings.setFoundryDeployment('claude-opus-5-5', key)).toBe(false);
+        expect(settings.setFoundryDeployment(STRONG_FOUNDRY.id, key)).toBe(false);
       }
       settings.setFoundryEndpoint('contoso');
       expect(settings.foundry?.deployments).toEqual({
-        'claude-sonnet-5-5': 'claude-sonnet-5-5',
-        'claude-opus-5-5': 'my-opus',
+        [DEFAULT_FOUNDRY.id]: DEFAULT_FOUNDRY.id,
+        [STRONG_FOUNDRY.id]: 'my-opus',
       });
     });
 
     it('forgets a deployment’s name once it is no longer deployed, and keeps the other', () => {
       const settings = useSettingsStore();
-      settings.setFoundryDeployment('claude-sonnet-5-5', 'my-sonnet');
-      settings.setFoundryDeployment('claude-opus-5-5', 'my-opus');
-      settings.setFoundryDeployed('claude-opus-5-5', true); // it is already: the name stays
-      expect(settings.foundryDeployments['claude-opus-5-5']).toBe('my-opus');
-      settings.setFoundryDeployed('claude-opus-5-5', false);
+      settings.setFoundryDeployment(DEFAULT_FOUNDRY.id, 'my-sonnet');
+      settings.setFoundryDeployment(STRONG_FOUNDRY.id, 'my-opus');
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, true); // it is already: the name stays
+      expect(settings.foundryDeployments[STRONG_FOUNDRY.id]).toBe('my-opus');
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, false);
       expect(storedPrefs()).toEqual({
-        foundry: { resource: '', deployments: { 'claude-sonnet-5-5': 'my-sonnet' } },
+        foundry: { resource: '', deployments: { [DEFAULT_FOUNDRY.id]: 'my-sonnet' } },
       });
-      settings.setFoundryDeployed('claude-opus-5-5', true);
-      expect(settings.foundryDeployments['claude-opus-5-5']).toBe('');
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, true);
+      expect(settings.foundryDeployments[STRONG_FOUNDRY.id]).toBe('');
     });
 
     it('saves the resource and the deployments, and never the key with them', () => {
       const settings = useSettingsStore();
       settings.setFoundryEndpoint('contoso');
-      settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
+      settings.setFoundryDeployment(STRONG_FOUNDRY.id, 'my-claude');
       settings.foundryKey = 'test-key';
       expect(storedPrefs()).toEqual({ foundry: SAVED_FOUNDRY });
 
@@ -1268,7 +1274,7 @@ describe('settings store', () => {
       expect(useSettingsStore().foundry).toEqual({
         resource: 'contoso',
         auth: { kind: 'key', key: 'test-key' },
-        deployments: { 'claude-opus-5-5': 'my-claude' },
+        deployments: { [STRONG_FOUNDRY.id]: 'my-claude' },
       });
     });
 
@@ -1290,14 +1296,14 @@ describe('settings store', () => {
 
     it('ignores a saved deployment of another model, and a name that is not text', () => {
       const deployments = {
-        'claude-haiku-5-5': 'h',
-        'claude-sonnet-5-5': 3,
-        'claude-opus-5-5': '',
+        'claude-made-up-9': 'h',
+        [DEFAULT_FOUNDRY.id]: 3,
+        [STRONG_FOUNDRY.id]: '',
       };
       save({ foundry: { ...SAVED_FOUNDRY, deployments } });
       const settings = useSettingsStore();
       settings.foundryKey = 'test-key';
-      expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
+      expect(settings.foundry?.deployments).toEqual({ [STRONG_FOUNDRY.id]: STRONG_FOUNDRY.id });
       expect(settings.foundryResource).toBe('contoso');
     });
 
@@ -1311,28 +1317,28 @@ describe('settings store', () => {
       expect(missing('local')).toBeNull();
       settings.foundryKey = 'test-key';
       settings.setFoundryEndpoint('contoso');
-      expect(missing('foundry', 'claude-opus-5-5')).toBe('setup'); // it has no deployment
-      settings.setFoundryDeployed('claude-opus-5-5', true);
-      expect(missing('foundry', 'claude-opus-5-5')).toBeNull();
-      expect(missing('foundry', 'foundry:claude-opus-5-5')).toBeNull();
-      expect(missing('foundry', 'foundry:claude-sonnet-5-5')).toBe('setup');
+      expect(missing('foundry', STRONG_FOUNDRY.id)).toBe('setup'); // it has no deployment
+      settings.setFoundryDeployed(STRONG_FOUNDRY.id, true);
+      expect(missing('foundry', STRONG_FOUNDRY.id)).toBeNull();
+      expect(missing('foundry', STRONG_FOUNDRY.projectId)).toBeNull();
+      expect(missing('foundry', DEFAULT_FOUNDRY.projectId)).toBe('setup');
       expect(missing('foundry', 'toString')).toBe('setup');
     });
 
     it('keeps the Translate dialog’s model in Foundry, whatever is deployed now', () => {
-      save({ translationProvider: 'foundry', translationModel: 'claude-opus-5-5' });
+      save({ translationProvider: 'foundry', translationModel: STRONG_FOUNDRY.id });
       const settings = useSettingsStore();
       expect(settings.translationProvider).toBe('foundry');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.translationModel).toBe(STRONG_FOUNDRY.id);
 
       setActivePinia(createPinia());
       save({ translationProvider: 'foundry', translationModel: 'anything' });
-      expect(useSettingsStore().translationModel).toBe('claude-sonnet-5-5');
+      expect(useSettingsStore().translationModel).toBe(DEFAULT_FOUNDRY.id);
     });
 
     describe('in two open tabs (audit FND-3)', () => {
-      const SONNET = 'claude-sonnet-5-5';
-      const OPUS = 'claude-opus-5-5';
+      const SONNET = DEFAULT_FOUNDRY.id;
+      const OPUS = STRONG_FOUNDRY.id;
       const openTab = () => useSettingsStore(createPinia());
       const OLD = { resource: 'old-res', deployments: { [SONNET]: '' } };
 
@@ -1534,13 +1540,13 @@ describe('settings store', () => {
     it('keeps a saved provider and project model that aren’t set up, and says so', () => {
       save({
         translationProvider: 'foundry',
-        translationModel: 'claude-opus-5-5',
-        projectModel: 'foundry:claude-opus-5-5',
+        translationModel: STRONG_FOUNDRY.id,
+        projectModel: STRONG_FOUNDRY.projectId,
       });
       const settings = useSettingsStore();
       settings.claudeKey = 'test-key';
       expect(settings.translationProvider).toBe('foundry');
-      expect(settings.projectModel).toBe('foundry:claude-opus-5-5');
+      expect(settings.projectModel).toBe(STRONG_FOUNDRY.projectId);
       expect(settings.llmMissing('foundry', settings.projectModel)).toBe('setup');
     });
 
@@ -1548,7 +1554,7 @@ describe('settings store', () => {
       const saved = {
         transcriptionEngine: 'foundry',
         translationProvider: 'foundry',
-        projectModel: 'foundry:claude-opus-5-5',
+        projectModel: STRONG_FOUNDRY.projectId,
         foundry: SAVED_FOUNDRY,
         languageHint: 'no',
       };
@@ -1569,7 +1575,7 @@ describe('settings store', () => {
       ['a resource that isn’t valid', { ...SAVED_FOUNDRY, resource: 'example.com/' }, ''],
       [
         'one deployment for all, as an older build saved it',
-        { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
+        { resource: 'contoso', deployment: '', model: SAVED_MODEL.id },
         'contoso',
       ],
     ])('stays the engine with %s saved', (_what, foundry, resource) => {
@@ -1630,7 +1636,7 @@ describe('settings store', () => {
       localStorage.setItem('describe.v1.prefs', JSON.stringify({ translationProvider: 'local' }));
       const settings = useSettingsStore();
       expect(settings.translationProvider).toBe('claude');
-      expect(settings.translationModel).toBe('claude-opus-5-5');
+      expect(settings.translationModel).toBe(STRONG_CLAUDE.id);
     });
 
     it('offers the cards with no processor, a dedicated card first by default', async () => {
@@ -1675,7 +1681,7 @@ describe('settings store', () => {
     });
 
     it('gives the cloud models their reading levels', () => {
-      const limits = useSettingsStore().agentLimitsFor('claude-sonnet-5-5');
+      const limits = useSettingsStore().agentLimitsFor(DEFAULT_CLAUDE.id);
       expect(limits).toEqual(useSettingsStore().agentLimits);
       expect(limits.transcriptTokens + limits.summaryTokens).toBe(325_000);
     });

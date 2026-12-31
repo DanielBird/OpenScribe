@@ -40,6 +40,7 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../../src/testing/projectSeed';
+import { DEFAULT_FOUNDRY, DEFAULT_GEMINI, STRONG_CLAUDE } from '../../src/testing/modelRoles';
 import { germanSession, translated } from './sessionDocs';
 
 // axe-core on Home, every step, every dialog, every Project state and the chat (Phases 8, 11, 14 and 17). Serious and critical violations fail the test;
@@ -158,7 +159,7 @@ test('The order window, and Setup with several recordings', async ({ page }, tes
 test('Setup with Microsoft Foundry: not set up, set up, and a file it can’t take', async ({
   page,
 }, testInfo) => {
-  const foundry = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': '' } };
+  const foundry = { resource: 'contoso', deployments: { [DEFAULT_FOUNDRY.id]: '' } };
   await page.addInitScript(
     (prefs) => localStorage.setItem('describe.v1.prefs', prefs),
     JSON.stringify({ transcriptionEngine: 'foundry', foundry }),
@@ -662,7 +663,7 @@ test('the chat: empty, the key dialog, answering, an answer, an error, and the n
   const added = translated(germanSession(3));
   await folder.put('Hearing at home', transcriptPath(added), transcriptFileText(added));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.getByLabel('Model').selectOption({ label: 'Opus 5.5' });
+  await page.getByLabel('Model').selectOption({ label: STRONG_CLAUDE.label });
   await expect(page.locator('.chat-pane .notice')).toHaveCount(2);
   await expectAccessible(page, testInfo, 'Chat, the notices');
   // Chromium logs the mocked 429 as a failed resource load.
@@ -695,7 +696,7 @@ test('Analyse with a Gemini model: the grouped model select and the Gemini key d
   await page.getByRole('button', { name: /^Analyse/ }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
   await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
+  await page.getByLabel('Model').selectOption({ label: DEFAULT_GEMINI.label });
   await expectAccessible(page, testInfo, 'Analyse, a Gemini model');
 
   const question = page.getByRole('textbox', { name: 'Question' });

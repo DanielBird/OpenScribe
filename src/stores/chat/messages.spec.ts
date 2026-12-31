@@ -5,7 +5,7 @@ import { createCorpusReader } from '../../features/agent/corpus';
 import { questionForAgent } from '../../features/agent/question';
 import { ProviderError } from '../../providers/errors';
 import { NO_USAGE } from '../../providers/llm/types';
-import { makeChatFile } from '../../testing/projectSeed';
+import { makeChatFile, SAVED_MODEL } from '../../testing/projectSeed';
 import {
   CHAT_MESSAGES,
   chatError,
@@ -33,7 +33,7 @@ const answer = (id: string, status: ChatAssistantMessage['status']): ChatMessage
   status,
   error: null,
   at: AT,
-  model: 'claude-sonnet-5-5',
+  model: SAVED_MODEL.id,
 });
 const compaction = (id: string, status: ChatCompactionMessage['status']): ChatMessage => ({
   role: 'compaction',
@@ -46,7 +46,7 @@ const compaction = (id: string, status: ChatCompactionMessage['status']): ChatMe
   status,
   error: null,
   at: AT,
-  model: 'claude-sonnet-5-5',
+  model: SAVED_MODEL.id,
 });
 
 const ids = (list: readonly { id: string }[]) => list.map((m) => m.id);

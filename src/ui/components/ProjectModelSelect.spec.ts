@@ -8,6 +8,12 @@ import { useLocalModelStore } from '../../stores/localModel';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry } from '../../testing/foundry';
 import { fakeLlmBridge, TEST_LLM_PACK, type FakeLlmBridge } from '../../testing/localLlmBridge';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  PROJECT_LABELS,
+  STRONG_FOUNDRY,
+} from '../../testing/modelRoles';
 import ProjectModelSelect from './ProjectModelSelect.vue';
 
 // The desktop app's list (Phase 40, decision 11; Phase 42, decision 4): `PROJECT_MODELS` is made when its module loads, so the whole file is
@@ -49,12 +55,8 @@ describe('ProjectModelSelect in the desktop app', () => {
   it('offers Gemma last, disabled with where to get it, until it is downloaded', async () => {
     await mountSelect();
     expect(options()).toEqual([
-      { text: 'Sonnet 5.5', disabled: false },
-      { text: 'Opus 5.5', disabled: false },
-      { text: 'Gemini 4 Hydrogen', disabled: false },
-      { text: 'Gemini 4 Carbon', disabled: false },
-      { text: 'Sonnet 5.5 in Foundry', disabled: true },
-      { text: 'Opus 5.5 in Foundry', disabled: true },
+      // Foundry isn't set up.
+      ...PROJECT_LABELS.map((text) => ({ text, disabled: text.endsWith(' in Foundry') })),
       { text: 'Gemma 4 (download in Settings)', disabled: true },
     ]);
     bridge.next = { state: 'ready', pack: TEST_LLM_PACK };
@@ -66,21 +68,21 @@ describe('ProjectModelSelect in the desktop app', () => {
   it('offers each model in Foundry once it has a deployment, and only greys out the other', async () => {
     await mountSelect();
     const settings = useSettingsStore();
-    setUpFoundry(settings, 'claude-opus-5-5');
+    setUpFoundry(settings, STRONG_FOUNDRY.id);
     await flushPromises();
     expect(options().slice(4, 6)).toEqual([
-      { text: 'Sonnet 5.5 in Foundry', disabled: true },
-      { text: 'Opus 5.5 in Foundry', disabled: false },
+      { text: DEFAULT_FOUNDRY.projectLabel, disabled: true },
+      { text: STRONG_FOUNDRY.projectLabel, disabled: false },
     ]);
-    settings.setFoundryDeployed('claude-sonnet-5-5', true);
+    settings.setFoundryDeployed(DEFAULT_FOUNDRY.id, true);
     await flushPromises();
-    expect(options()[4]).toEqual({ text: 'Sonnet 5.5 in Foundry', disabled: false });
-    await wrapper!.get('select').setValue('foundry:claude-opus-5-5');
+    expect(options()[4]).toEqual({ text: DEFAULT_FOUNDRY.projectLabel, disabled: false });
+    await wrapper!.get('select').setValue(STRONG_FOUNDRY.projectId);
     expect(settings.projectProvider).toBe('foundry');
   });
 
   it('keeps a saved Foundry model while it isn’t set up, as after a restart without its key', async () => {
-    const saved = 'foundry:claude-sonnet-5-5';
+    const saved = DEFAULT_FOUNDRY.projectId;
     localStorage.setItem('describe.v1.prefs', JSON.stringify({ projectModel: saved }));
     await mountSelect();
     expect(useSettingsStore().projectModel).toBe(saved);
@@ -107,7 +109,7 @@ describe('ProjectModelSelect in the desktop app', () => {
       '2.2 h of transcript',
     ]);
     expect(wrapper!.get('.hint').text()).toBe('Per question. Higher takes longer.');
-    await wrapper!.get('select').setValue('claude-sonnet-5-5');
+    await wrapper!.get('select').setValue(DEFAULT_CLAUDE.id);
     expect(reading.findAll('.level-face').map((l) => l.text())[0]).toBe('10 h of transcript');
     expect(wrapper!.get('.hint').text()).toBe('Per question. Higher costs more.');
   });

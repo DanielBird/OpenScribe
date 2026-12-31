@@ -10,6 +10,7 @@ import {
   toolUseBlock,
   type ScriptedReply,
 } from '../../../testing/agent';
+import { DEFAULT_FOUNDRY, STRONG_FOUNDRY } from '../../../testing/modelRoles';
 import { ProviderError, technicalDetails } from '../../errors';
 import { FOUNDRY_MESSAGES } from '../../foundry/errors';
 import { claudeBaseUrl } from '../../foundry/resource';
@@ -22,7 +23,7 @@ import { FOUNDRY_CLAUDE_BILLING, noDeployment } from './errors';
 import { FOUNDRY_CLAUDE_OK, foundryService, verifyFoundryClaude } from './service';
 
 const KEY = 'test-key-foundry-123';
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = DEFAULT_FOUNDRY.id;
 const SETUP: FoundryConnection = {
   resource: 'contoso',
   auth: { kind: 'key', key: ` ${KEY} ` },
@@ -153,12 +154,12 @@ describe('Claude in Foundry: requests', () => {
 
   it('keeps a conversation to the chat’s model, on Foundry', async () => {
     const { agent } = setup({ message: agentMessage([textBlock('Yes.')]) });
-    expect(agent.model).toBe('foundry:claude-sonnet-5-5');
+    expect(agent.model).toBe(DEFAULT_FOUNDRY.projectId);
     const { conversation } = await agent.run(question());
 
     const service = foundryService(SETUP, DEPLOYMENT);
     const others: AgentProvider[] = [
-      claudeAgentOn(service, foundryModelId('claude-opus-5-5')),
+      claudeAgentOn(service, foundryModelId(STRONG_FOUNDRY.id)),
       createClaudeAgent({ apiKey: KEY, model: MODEL }),
     ];
     for (const other of others) {

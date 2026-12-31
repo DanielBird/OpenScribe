@@ -12,6 +12,7 @@ import { setUpFoundry } from '../../testing/foundry';
 import { fakeLocalBridge, TEST_PACK } from '../../testing/localBridge';
 import { probedRecording } from '../../testing/recording';
 import SetupView from './SetupView.vue';
+import { SAVED_MODEL } from '../../testing/projectSeed';
 
 const probeDuration = vi.hoisted(() => vi.fn<() => Promise<number | null>>());
 vi.mock('../../media/probeDuration', () => ({ probeDuration }));
@@ -399,7 +400,7 @@ describe('SetupView', () => {
         'describe.v1.prefs',
         JSON.stringify({
           transcriptionEngine: 'foundry',
-          foundry: { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' },
+          foundry: { resource: 'contoso', deployment: '', model: SAVED_MODEL.id },
         }),
       );
       wrapper = mount(SetupView);

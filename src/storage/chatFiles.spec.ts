@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatFile } from '../domain/chat';
 import { memoryFolder } from '../testing/memoryFolder';
-import { chatFileText, chatPath, makeChatFile, withFutureChatFields } from '../testing/projectSeed';
+import {
+  chatFileText,
+  chatPath,
+  makeChatFile,
+  withFutureChatFields,
+  SAVED_MODEL,
+} from '../testing/projectSeed';
 import { PROJECT_FILE } from '../domain/sessionFiles';
 import { chatFileNameOf, listChatFiles, readChatFile, writeChatFile } from './chatFiles';
 
@@ -38,7 +44,7 @@ describe('chat files', () => {
       summary: 'They charge overnight.',
       focus: 'charging',
       costUsd: 0.05,
-      model: 'claude-sonnet-5-5',
+      model: SAVED_MODEL.id,
     });
     const folder = memoryFolder();
     const { name, stat } = await writeChatFile(folder, compacted, null);
@@ -84,7 +90,7 @@ describe('chat files', () => {
       summary: 'They charge overnight.',
       focus: '',
       costUsd: null,
-      model: 'claude-sonnet-5-5',
+      model: SAVED_MODEL.id,
     });
     const file = withFutureChatFields(base);
     const folder = memoryFolder('P', { [chatPath(file)]: chatFileText(file) });

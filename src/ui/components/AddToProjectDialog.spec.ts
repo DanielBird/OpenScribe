@@ -23,6 +23,14 @@ import { memoryFolder } from '../../testing/memoryFolder';
 import { projectFiles } from '../../testing/projectSeed';
 import { rememberForTest } from '../../testing/projectSessions';
 import { makeDoc } from '../../testing/transcriptDoc';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  PROJECT_LABELS,
+  STRONG_CLAUDE,
+  STRONG_GEMINI,
+} from '../../testing/modelRoles';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import AddToProjectDialog from './AddToProjectDialog.vue';
 import ApiKeyField from './ApiKeyField.vue';
@@ -120,7 +128,7 @@ describe('AddToProjectDialog', () => {
 
   it('with Foundry, starts ticked only once it is set up, and asks for no key', async () => {
     const settings = useSettingsStore();
-    settings.projectModel = 'foundry:claude-sonnet-5-5';
+    settings.projectModel = DEFAULT_FOUNDRY.projectId;
     settings.foundryKey = 'test-key'; // not the endpoint or a deployment
     await open('ready');
     expect(summariseBox().element.checked).toBe(false);
@@ -136,7 +144,7 @@ describe('AddToProjectDialog', () => {
     await open('ready');
     await summariseBox().setValue(true);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
-    useSettingsStore().projectModel = 'foundry:claude-sonnet-5-5';
+    useSettingsStore().projectModel = DEFAULT_FOUNDRY.projectId;
     await flushPromises();
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
   });
@@ -157,7 +165,7 @@ describe('AddToProjectDialog', () => {
   it('with a Gemini model, asks for the Gemini key and says the text goes to Google', async () => {
     const settings = useSettingsStore();
     settings.claudeKey = 'test-key';
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
     await open('ready');
     await summariseBox().setValue(true);
     const field = wrapper!.findComponent(ApiKeyField);
@@ -174,18 +182,11 @@ describe('AddToProjectDialog', () => {
     await open('ready');
     const select = wrapper!.get<HTMLSelectElement>('select');
     expect(wrapper!.get(`label[for="${select.attributes('id')}"]`).text()).toBe('Model');
-    expect(select.element.value).toBe('claude-sonnet-5-5');
+    expect(select.element.value).toBe(DEFAULT_CLAUDE.id);
     // The chat's settings are in the Analyse header only (D48).
     expect(wrapper!.find('[popover]').exists()).toBe(false);
     expect(select.find('optgroup').exists()).toBe(false);
-    expect(select.findAll('option').map((o) => o.text())).toEqual([
-      'Sonnet 5.5',
-      'Opus 5.5',
-      'Gemini 4 Hydrogen',
-      'Gemini 4 Carbon',
-      'Sonnet 5.5 in Foundry',
-      'Opus 5.5 in Foundry',
-    ]);
+    expect(select.findAll('option').map((o) => o.text())).toEqual(PROJECT_LABELS);
   });
 
   it('switching to a Gemini model asks for its key, names Google, and is saved', async () => {
@@ -194,10 +195,10 @@ describe('AddToProjectDialog', () => {
     await open('ready');
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
 
-    await wrapper!.get('select').setValue('gemini-4-carbon');
-    expect(settings.projectModel).toBe('gemini-4-carbon');
+    await wrapper!.get('select').setValue(STRONG_GEMINI.id);
+    expect(settings.projectModel).toBe(STRONG_GEMINI.id);
     expect(JSON.parse(localStorage.getItem('describe.v1.prefs') ?? '{}')).toMatchObject({
-      projectModel: 'gemini-4-carbon',
+      projectModel: STRONG_GEMINI.id,
     });
     expect(wrapper!.findComponent(ApiKeyField).props()).toMatchObject({
       provider: 'gemini',
@@ -211,7 +212,7 @@ describe('AddToProjectDialog', () => {
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(true);
 
     // Back to Claude, whose key is there: Add stays possible.
-    await wrapper!.get('select').setValue('claude-opus-5-5');
+    await wrapper!.get('select').setValue(STRONG_CLAUDE.id);
     expect(wrapper!.get('.data-notice').text()).toContain('sent to Anthropic');
     expect(add().attributes('disabled')).toBeUndefined();
   });
@@ -221,7 +222,7 @@ describe('AddToProjectDialog', () => {
     settings.claudeKey = 'test-key';
     settings.geminiKey = 'test-key-gemini';
     await open('ready');
-    await wrapper!.get('select').setValue('gemini-4-hydrogen');
+    await wrapper!.get('select').setValue(DEFAULT_GEMINI.id);
     expect(wrapper!.findComponent(ApiKeyField).exists()).toBe(false);
     expect(add().attributes('disabled')).toBeUndefined();
   });

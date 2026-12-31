@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import type { SessionSummaryFile } from '../../src/domain/summary';
 import { agentMessage, apiError, textBlock } from '../../src/testing/agent';
-import { projectFiles, summaryFileText, summaryPath } from '../../src/testing/projectSeed';
+import {
+  projectFiles,
+  summaryFileText,
+  summaryPath,
+  SAVED_MODEL,
+} from '../../src/testing/projectSeed';
+import { DEFAULT_FOUNDRY, PROJECT_LABELS, STRONG_FOUNDRY } from '../../src/testing/modelRoles';
 import {
   enterProject,
   expect,
@@ -36,7 +42,7 @@ const CLAUDE = 'https://contoso.services.ai.azure.com';
 const CLAUDE_ROUTE = `${CLAUDE}/anthropic/**`;
 const DEPLOYMENT = 'contoso-deployment-7';
 const KEY = 'test-key-foundry';
-const FOUNDRY = { resource: 'contoso', deployments: { 'claude-sonnet-5-5': DEPLOYMENT } };
+const FOUNDRY = { resource: 'contoso', deployments: { [DEFAULT_FOUNDRY.id]: DEPLOYMENT } };
 const ROOT = 'Hearing at home';
 
 /**
@@ -86,9 +92,9 @@ async function setUpInSettings(page: Page) {
   await openFoundryBand(page);
   await endpoint(page).fill('https://contoso.openai.azure.com/');
   await foundryKey(page).fill(KEY);
-  await page.getByRole('checkbox', { name: 'Sonnet 5.5' }).check();
-  await page.getByLabel('Sonnet 5.5 deployment name').fill(DEPLOYMENT);
-  await page.getByLabel('Sonnet 5.5 deployment name').blur();
+  await page.getByRole('checkbox', { name: DEFAULT_FOUNDRY.label }).check();
+  await page.getByLabel(`${DEFAULT_FOUNDRY.label} deployment name`).fill(DEPLOYMENT);
+  await page.getByLabel(`${DEFAULT_FOUNDRY.label} deployment name`).blur();
 }
 
 const engine = (page: Page, name: string) => page.getByRole('radio', { name });
@@ -247,7 +253,7 @@ test('Settings sets Foundry up, and Verify checks both halves', async ({ page })
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await expect(page.getByTestId('foundry-check')).toHaveText([
     /Transcription: The key and MAI-Transcribe-2\.5 work\./,
-    /Sonnet 5\.5: The key and the deployment work\./,
+    `✓ ${DEFAULT_FOUNDRY.label}: The key and the deployment work.`,
   ]);
   expect(checked.sort()).toEqual([
     ['/anthropic/v1/messages/count_tokens', KEY],
@@ -372,7 +378,7 @@ test('a chosen Foundry that isn’t set up stays chosen, whatever else has a key
   hosts,
 }) => {
   // As an older build saved it: one deployment for all.
-  const foundry = { resource: 'contoso', deployment: '', model: 'claude-sonnet-5-5' };
+  const foundry = { resource: 'contoso', deployment: '', model: SAVED_MODEL.id };
   await startWith(page, { transcriptionEngine: 'foundry', foundry }, KEY);
   await openApp(page);
   await page.locator('input[type="file"]').setInputFiles(TONE_WAV);
@@ -435,7 +441,7 @@ test('Claude in Foundry is greyed out until it is set up, then translates', asyn
 });
 
 test('Add to project translates and summarises with Claude in Foundry', async ({ page }) => {
-  await startWith(page, { projectModel: 'foundry:claude-sonnet-5-5', foundry: FOUNDRY }, KEY);
+  await startWith(page, { projectModel: DEFAULT_FOUNDRY.projectId, foundry: FOUNDRY }, KEY);
   const folder = await useProjectFolder(page, { [ROOT]: projectFiles([]) });
   const calls = await mockAnthropic(page, projectAnswer, CLAUDE_ROUTE);
   await transcribe(page);
@@ -459,7 +465,7 @@ test('Add to project translates and summarises with Claude in Foundry', async ({
   const files = folder.files(ROOT);
   const text = files[Object.keys(files).find((p) => p.endsWith('.summary.json'))!]!;
   const summary = JSON.parse(text) as SessionSummaryFile;
-  expect(summary).toMatchObject({ provider: 'foundry', model: 'claude-sonnet-5-5' });
+  expect(summary).toMatchObject({ provider: 'foundry', model: DEFAULT_FOUNDRY.id });
   expect(text).not.toContain('contoso');
 });
 
@@ -467,7 +473,7 @@ test('the chat asks Claude in Foundry, and Try again works once a refusal is fix
   page,
   consoleErrors,
 }) => {
-  await startWith(page, { projectModel: 'foundry:claude-sonnet-5-5', foundry: FOUNDRY }, KEY);
+  await startWith(page, { projectModel: DEFAULT_FOUNDRY.projectId, foundry: FOUNDRY }, KEY);
   const calls = await mockAgent(
     page,
     (n) =>
@@ -491,7 +497,7 @@ test('the chat asks Claude in Foundry, and Try again works once a refusal is fix
 test('once its key is removed, a chat in Foundry asks nobody and leads to Settings', async ({
   page,
 }) => {
-  await startWith(page, { projectModel: 'foundry:claude-sonnet-5-5', foundry: FOUNDRY }, KEY);
+  await startWith(page, { projectModel: DEFAULT_FOUNDRY.projectId, foundry: FOUNDRY }, KEY);
   const calls = await mockAgent(page, () => says('At night.'), CLAUDE_ROUTE);
   await openProject(page);
   await ask(page, 'When do people charge?');
@@ -510,7 +516,7 @@ test('once its key is removed, a chat in Foundry asks nobody and leads to Settin
 test('a saved Foundry that isn’t set up stays the translation provider, and leads to Settings', async ({
   page,
 }) => {
-  await startWith(page, { translationProvider: 'foundry', translationModel: 'claude-opus-5-5' });
+  await startWith(page, { translationProvider: 'foundry', translationModel: STRONG_FOUNDRY.id });
   await transcribe(page);
   await openTranslateDialog(page);
   await expect(inFoundry(page)).toBeChecked();
@@ -525,21 +531,14 @@ test('a saved Foundry that isn’t set up stays the translation provider, and le
 test('a saved Foundry model that isn’t set up stays the project model, and leads to Settings', async ({
   page,
 }) => {
-  await startWith(page, { projectModel: 'foundry:claude-opus-5-5' });
+  await startWith(page, { projectModel: STRONG_FOUNDRY.projectId });
   await openProject(page);
   const model = page.getByRole('combobox', { name: 'Model' });
-  await expect(model).toHaveValue('foundry:claude-opus-5-5');
-  await expect(model.locator('option')).toHaveText([
-    'Sonnet 5.5',
-    'Opus 5.5',
-    'Gemini 4 Hydrogen',
-    'Gemini 4 Carbon',
-    'Sonnet 5.5 in Foundry',
-    'Opus 5.5 in Foundry',
-  ]);
+  await expect(model).toHaveValue(STRONG_FOUNDRY.projectId);
+  await expect(model.locator('option')).toHaveText(PROJECT_LABELS);
   await expect(model.locator('option:disabled')).toHaveText([
-    'Sonnet 5.5 in Foundry',
-    'Opus 5.5 in Foundry',
+    DEFAULT_FOUNDRY.projectLabel,
+    STRONG_FOUNDRY.projectLabel,
   ]);
   await ask(page, 'When do people charge?');
   const answer = page.locator('.chat-message.answer');
@@ -579,7 +578,9 @@ for (const remember of [false, true]) {
     );
     await openFoundryBand(newTab);
     await expect(endpoint(newTab)).toHaveValue('contoso');
-    await expect(newTab.getByLabel('Sonnet 5.5 deployment name')).toHaveValue(DEPLOYMENT);
+    await expect(newTab.getByLabel(`${DEFAULT_FOUNDRY.label} deployment name`)).toHaveValue(
+      DEPLOYMENT,
+    );
     await expect(foundryKey(newTab)).toHaveValue(remember ? KEY : '');
     await foundryKey(newTab).fill(KEY);
     await newTab.getByRole('button', { name: 'Back' }).click();
@@ -603,5 +604,7 @@ test('a session summary made with Claude in Foundry opens and names its model', 
   await page.getByRole('button', { name: 'Open project…' }).click();
   await page.getByRole('listbox').getByRole('option').filter({ hasText: 'P07' }).click();
   await page.locator('summary', { hasText: 'Details' }).click();
-  await expect(page.getByText(/^Made with Sonnet 5\.5/)).toBeVisible();
+  await expect(
+    page.getByText(`Made with ${SAVED_MODEL.label} on 15 Oct 2026`, { exact: true }),
+  ).toBeVisible();
 });

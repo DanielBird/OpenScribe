@@ -1,4 +1,5 @@
 import { projectFiles } from '../../src/testing/projectSeed';
+import { PROJECT_LABELS } from '../../src/testing/modelRoles';
 import {
   enterProject,
   expect,
@@ -46,12 +47,5 @@ test('the project model list has no Gemma', async ({ page }) => {
   await page.getByRole('button', { name: 'Open project…' }).click();
   await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   const options = page.getByRole('combobox', { name: 'Model' }).locator('option');
-  await expect(options).toHaveText([
-    'Sonnet 5.5',
-    'Opus 5.5',
-    'Gemini 4 Hydrogen',
-    'Gemini 4 Carbon',
-    'Sonnet 5.5 in Foundry',
-    'Opus 5.5 in Foundry',
-  ]);
+  await expect(options).toHaveText(PROJECT_LABELS);
 });

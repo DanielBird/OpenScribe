@@ -3,6 +3,7 @@ import { ProviderError } from '../../providers/errors';
 import type { LlmProvider, StructuredRequest } from '../../providers/llm/types';
 import { turnSourceHashes } from '../../domain/translation';
 import { makeDoc, makeLargeDoc, withEditedTurn } from '../../testing/transcriptDoc';
+import { STRONG_CLAUDE } from '../../testing/modelRoles';
 import { makeBatches } from './batching';
 import {
   checkReply,
@@ -24,7 +25,7 @@ function fakeProvider(reply?: Reply) {
   const requests: (StructuredRequest<unknown> & { parsed: Input })[] = [];
   const provider: LlmProvider = {
     id: 'claude',
-    model: 'claude-opus-5-5',
+    model: STRONG_CLAUDE.id,
     async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
       const parsed = JSON.parse(req.input) as Input;
       requests.push({ ...(req as StructuredRequest<unknown>), parsed });

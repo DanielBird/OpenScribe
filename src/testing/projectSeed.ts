@@ -21,6 +21,12 @@ import type { SessionSummaryFile } from '../domain/summary';
 import type { TranscriptDoc } from '../domain/transcript';
 import { makeSummaryReply } from './summary';
 
+/**
+ * The model of work that an earlier version saved, and the name that work still shows (D65). Never update it: when this
+ * model is retired, the specs with it check that old files still read.
+ */
+export const SAVED_MODEL = { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' } as const;
+
 export const TEST_PROJECT_ID = '11111111-2222-4333-8444-555555555555';
 
 export function makeProjectFile(overrides: Partial<ProjectFile> = {}): ProjectFile {
@@ -81,7 +87,7 @@ export function makeSummaryFile(
     schemaVersion: 1,
     sessionId: doc.id,
     createdAt: '2026-10-15T10:00:00.000Z',
-    model: 'claude-sonnet-5-5',
+    model: SAVED_MODEL.id,
     provider: 'claude',
     transcriptHash: text.transcriptHash,
     briefHash: briefHash(brief),
@@ -133,7 +139,7 @@ export function makeChatFile(overrides: Partial<ChatFile> = {}): ChatFile {
         status: 'done',
         activity: [{ tool: 'search_transcripts', line: 'Searched "charg*"', isError: false }],
         costUsd: 0.12,
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
       },
     ],
     ...overrides,

@@ -15,6 +15,7 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../../src/testing/projectSeed';
+import { DEFAULT_CLAUDE, DEFAULT_GEMINI } from '../../src/testing/modelRoles';
 import {
   enterProject,
   expect,
@@ -43,7 +44,10 @@ const SEEDED = {
 const QUOTE = 'I put them on the charger by the bed every evening.';
 const CITATION = `"${QUOTE}" — Speaker 2, 00:00:10, Summary of P01 Hamburg home visit.m4a (translated from German)`;
 
-/** About $0.30 a request with Sonnet 5.5. */
+/** What two requests with `USAGE` cost, as an answer shows it: "$0.60". */
+const costOfTwo = ({ prices }: { prices: { input: number; output: number } }) =>
+  `$${(2 * (0.1 * prices.input + 0.01 * prices.output)).toFixed(2)}`;
+
 const USAGE = {
   input_tokens: 100_000,
   output_tokens: 10_000,
@@ -111,7 +115,7 @@ test('a question streams an answer with its activity, cost and a checked quote t
 
   // The details: collapsed, with the summary line, opening to the activity.
   const details = answer.locator('details');
-  await expect(details.locator('summary')).toHaveText('1 search · ≈ $0.60');
+  await expect(details.locator('summary')).toHaveText(`1 search · ≈ ${costOfTwo(DEFAULT_CLAUDE)}`);
   await expect(details.locator('li')).toBeHidden();
   await details.locator('summary').click();
   await expect(details.locator('li')).toHaveText([/^Searched "charg\*"/]);
@@ -135,7 +139,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
     localStorage.setItem('describe.v1.key.gemini', JSON.stringify('test-key-gemini')),
   );
   const claude = await mockAgent(page, () => says('Not Claude.'));
-  // About $0.23 a request with Gemini 4 Hydrogen: 0.1M in × $1.50 + 0.01M out × $7.50.
+  // As many tokens as `USAGE`.
   const usage = geminiUsage(100_000, 10_000);
   const calls = await mockGeminiAgent(page, (n) =>
     n === 0
@@ -153,7 +157,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
         },
   );
   await openChat(page, false);
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
+  await page.getByLabel('Model').selectOption({ label: DEFAULT_GEMINI.label });
 
   await ask(page, 'Where do people charge?');
   const answer = answers(page).first();
@@ -162,7 +166,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
   expect(claude).toHaveLength(0);
   expect(calls).toHaveLength(2);
   expect(calls[0]!.key).toBe('test-key-gemini');
-  expect(calls[0]!.url).toContain('/models/gemini-4-hydrogen:streamGenerateContent?alt=sse');
+  expect(calls[0]!.url).toContain(`/models/${DEFAULT_GEMINI.id}:streamGenerateContent?alt=sse`);
   expect(calls[0]!.body.tools[0]!.functionDeclarations.map((f) => f.name)).toContain(
     'search_transcripts',
   );
@@ -178,7 +182,7 @@ test('with Gemini, a question runs a function call, streams a checked quote that
   });
 
   const details = answer.locator('details');
-  await expect(details.locator('summary')).toHaveText('1 search · ≈ $0.45');
+  await expect(details.locator('summary')).toHaveText(`1 search · ≈ ${costOfTwo(DEFAULT_GEMINI)}`);
   await details.locator('summary').click();
   await expect(details.locator('li')).toHaveText([/^Searched "charg\*"/]);
 

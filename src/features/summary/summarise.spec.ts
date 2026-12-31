@@ -6,6 +6,7 @@ import { ProviderError } from '../../providers/errors';
 import type { LlmProvider, StructuredRequest } from '../../providers/llm/types';
 import { makeSummaryReply, quoteOf } from '../../testing/summary';
 import { makeDoc, makeLargeDoc, withTranslation } from '../../testing/transcriptDoc';
+import { DEFAULT_CLAUDE } from '../../testing/modelRoles';
 import { SummaryOutputSchema } from './schema';
 import {
   SUMMARY_MAX_OUTPUT_TOKENS,
@@ -36,7 +37,7 @@ function scripted(...steps: Step[]) {
   const requests: StructuredRequest<unknown>[] = [];
   const provider: LlmProvider = {
     id: 'claude',
-    model: 'claude-sonnet-5-5',
+    model: DEFAULT_CLAUDE.id,
     async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
       requests.push(req as StructuredRequest<unknown>);
       const step = steps[requests.length - 1];

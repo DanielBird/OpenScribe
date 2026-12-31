@@ -7,10 +7,11 @@ import {
   type LlmMissing,
   type LlmSettings,
 } from './llmRequest';
+import { DEFAULT_FOUNDRY, DEFAULT_GEMINI, STRONG_FOUNDRY } from '../testing/modelRoles';
 
 const CARD = { name: 'NVIDIA GeForce RTX 2070 SUPER', nth: 0 };
-const SONNET = 'claude-sonnet-5-5';
-const OPUS = 'claude-opus-5-5';
+const SONNET = DEFAULT_FOUNDRY.id;
+const OPUS = STRONG_FOUNDRY.id;
 const FOUNDRY: FoundrySetup = {
   resource: 'contoso',
   auth: { kind: 'key', key: 'test-key-foundry' },
@@ -67,7 +68,7 @@ describe('what each language model provider takes from Settings', () => {
       missing: 'setup',
       message: 'Set up Microsoft Foundry in Settings first.',
     });
-    for (const model of [OPUS, `foundry:${OPUS}`, 'gemini-4-hydrogen', 'toString', '']) {
+    for (const model of [OPUS, `foundry:${OPUS}`, DEFAULT_GEMINI.id, 'toString', '']) {
       expect(llmSetupFor('foundry', model, settings())).toEqual({
         setup: null,
         missing: 'setup',

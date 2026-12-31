@@ -5,6 +5,7 @@ import type { SessionSummaryFile } from '../../domain/summary';
 import { makeSummaryReply } from '../../testing/summary';
 import { makeProjectSession, makeSessionText } from '../../testing/projectSessions';
 import { createChatSnapshot, type SnapshotSource } from './snapshot';
+import { SAVED_MODEL } from '../../testing/projectSeed';
 
 function source(...texts: SessionText[]) {
   const project = shallowReactive<SnapshotSource>({ project: null, corpus: [], sessions: [] });
@@ -82,7 +83,7 @@ describe('createChatSnapshot', () => {
         schemaVersion: 1,
         sessionId: one.sessionId,
         createdAt: '2026-10-02T00:00:00.000Z',
-        model: 'claude-sonnet-5-5',
+        model: SAVED_MODEL.id,
         transcriptHash: one.transcriptHash,
         briefHash: 'brief',
         droppedQuotes: 0,

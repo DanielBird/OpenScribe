@@ -9,6 +9,7 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../../src/testing/projectSeed';
+import { DEFAULT_CLAUDE, DEFAULT_GEMINI, STRONG_GEMINI } from '../../src/testing/modelRoles';
 import {
   clickInHeader,
   enterProject,
@@ -103,7 +104,7 @@ test('Add to project on a new transcript: saved, translated, summarised, and its
   const summary = JSON.parse(files[summaryName!]!) as SessionSummaryFile;
   expect(summary).toMatchObject({
     kind: 'describe.summary',
-    model: 'claude-sonnet-5-5',
+    model: DEFAULT_CLAUDE.id,
     droppedQuotes: 0,
   });
   expect(calls.map((c) => (isSummaryCall(c) ? 'summary' : 'translation'))).toEqual([
@@ -340,8 +341,8 @@ test('Add to project can switch to a Gemini model in its dialog, which asks for 
     .click();
   const ready = page.getByRole('dialog', { name: /^Add to Hearing at home/ });
   await ready.getByRole('checkbox').check();
-  await expect(ready.getByLabel('Model')).toHaveValue('claude-sonnet-5-5');
-  await ready.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
+  await expect(ready.getByLabel('Model')).toHaveValue(DEFAULT_CLAUDE.id);
+  await ready.getByLabel('Model').selectOption({ label: DEFAULT_GEMINI.label });
   await expect(ready).toContainText('The transcript text is sent to Google.');
   await ready.getByLabel('Gemini (Google) API key').fill('test-key-gemini');
   await ready.getByRole('button', { name: 'Add', exact: true }).click();
@@ -353,12 +354,12 @@ test('Add to project can switch to a Gemini model in its dialog, which asks for 
   const files = folder.files(ROOT);
   const [summaryName] = sessionsDir(files, '.summary.json');
   const summary = JSON.parse(files[summaryName!]!) as SessionSummaryFile;
-  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-4-hydrogen' });
+  expect(summary).toMatchObject({ provider: 'gemini', model: DEFAULT_GEMINI.id });
 
   // The same setting as the Analyse header.
   await clickInHeader(page, 'Home');
   await enterProject(page);
-  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue('gemini-4-hydrogen');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue(DEFAULT_GEMINI.id);
 });
 
 test('with a Gemini model, a German session is translated and summarised by Gemini, and its quotes copy', async ({
@@ -371,7 +372,7 @@ test('with a Gemini model, a German session is translated and summarised by Gemi
   const claude = await mockAnthropic(page, projectAnswer);
   const gemini = await mockGemini(page, projectAnswer);
   await openProject(page);
-  await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Carbon' });
+  await page.getByLabel('Model').selectOption({ label: STRONG_GEMINI.label });
 
   await sessions(page).first().click();
   await page.getByRole('button', { name: 'Summarise', exact: true }).click();
@@ -389,12 +390,14 @@ test('with a Gemini model, a German session is translated and summarised by Gemi
     'summary',
   ]);
   expect(gemini.every((c) => c.key === 'test-key-gemini')).toBe(true);
-  expect(gemini[0]!.url).toContain('/models/gemini-4-carbon:streamGenerateContent?alt=sse');
+  expect(gemini[0]!.url).toContain(`/models/${STRONG_GEMINI.id}:streamGenerateContent?alt=sse`);
   const saved = JSON.parse(folder.files(ROOT)[transcriptPath(doc)]!) as { doc: TranscriptDoc };
-  expect(saved.doc.translations.en).toMatchObject({ provider: 'gemini', model: 'gemini-4-carbon' });
+  expect(saved.doc.translations.en).toMatchObject({ provider: 'gemini', model: STRONG_GEMINI.id });
   const summary = JSON.parse(folder.files(ROOT)[summaryPath(doc)]!) as SessionSummaryFile;
-  expect(summary).toMatchObject({ provider: 'gemini', model: 'gemini-4-carbon', droppedQuotes: 0 });
-  await expect(page.locator('details', { hasText: 'Made with Gemini 4 Carbon' })).toHaveCount(1);
+  expect(summary).toMatchObject({ provider: 'gemini', model: STRONG_GEMINI.id, droppedQuotes: 0 });
+  await expect(
+    page.locator('details', { hasText: `Made with ${STRONG_GEMINI.label}` }),
+  ).toHaveCount(1);
 
   await page.locator('.quote-card').first().getByRole('button', { name: /^Copy/ }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());

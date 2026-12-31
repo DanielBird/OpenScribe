@@ -4,6 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useSettingsStore } from '../../stores/settings';
 import { resetProjectUi, useProjectUi } from '../composables/useProjectUi';
 import ProjectHeader from './ProjectHeader.vue';
+import {
+  DEFAULT_CLAUDE,
+  PROJECT_LABELS,
+  STRONG_CLAUDE,
+  STRONG_GEMINI,
+} from '../../testing/modelRoles';
 
 describe('ProjectHeader', () => {
   let wrapper: VueWrapper | null = null;
@@ -29,27 +35,20 @@ describe('ProjectHeader', () => {
     const select = wrapper.get('select');
     expect(wrapper.get(`label[for="${select.attributes('id')}"]`).text()).toBe('Model');
     expect(select.find('optgroup').exists()).toBe(false);
-    expect(select.findAll('option').map((o) => o.text())).toEqual([
-      'Sonnet 5.5',
-      'Opus 5.5',
-      'Gemini 4 Hydrogen',
-      'Gemini 4 Carbon',
-      'Sonnet 5.5 in Foundry',
-      'Opus 5.5 in Foundry',
-    ]);
+    expect(select.findAll('option').map((o) => o.text())).toEqual(PROJECT_LABELS);
   });
 
   it('shows and saves the project model', async () => {
     wrapper = mount(ProjectHeader);
     const settings = useSettingsStore();
     const select = wrapper.get<HTMLSelectElement>('select');
-    expect(select.element.value).toBe('claude-sonnet-5-5');
-    await select.setValue('claude-opus-5-5');
-    expect(settings.projectModel).toBe('claude-opus-5-5');
+    expect(select.element.value).toBe(DEFAULT_CLAUDE.id);
+    await select.setValue(STRONG_CLAUDE.id);
+    expect(settings.projectModel).toBe(STRONG_CLAUDE.id);
     expect(JSON.parse(localStorage.getItem('describe.v1.prefs') ?? '{}')).toMatchObject({
-      projectModel: 'claude-opus-5-5',
+      projectModel: STRONG_CLAUDE.id,
     });
-    await select.setValue('gemini-4-carbon');
+    await select.setValue(STRONG_GEMINI.id);
     expect(settings.projectProvider).toBe('gemini');
   });
 

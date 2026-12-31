@@ -22,6 +22,7 @@ import {
 import { makeAgentCorpus } from '../../testing/agentCorpus';
 import { geminiTurn, scriptedGeminiFetch, textPart } from '../../testing/geminiAgent';
 import { fakeLlmBridge, textTokens } from '../../testing/localLlmBridge';
+import { DEFAULT_CLAUDE, DEFAULT_GEMINI } from '../../testing/modelRoles';
 import { askProject } from './ask';
 import {
   COMPACT_MESSAGES,
@@ -44,7 +45,7 @@ function claude(replies: readonly ScriptedReply[]) {
   const scripted = scriptedFetch(replies);
   const provider = createClaudeAgent({
     apiKey: 'test-key',
-    model: 'claude-sonnet-5-5',
+    model: DEFAULT_CLAUDE.id,
     fetch: scripted.fetch,
     maxRetries: 0,
   });
@@ -186,7 +187,7 @@ describe('compactChat', () => {
     ]);
     const provider = createGeminiAgent({
       apiKey: 'test-key',
-      model: 'gemini-4-hydrogen',
+      model: DEFAULT_GEMINI.id,
       fetch,
       maxRetries: 0,
     });

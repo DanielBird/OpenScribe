@@ -36,6 +36,14 @@ import {
   withSourceHashes,
   withTranslation,
 } from '../testing/transcriptDoc';
+import {
+  DEFAULT_CLAUDE,
+  DEFAULT_FOUNDRY,
+  DEFAULT_GEMINI,
+  STRONG_CLAUDE,
+  STRONG_FOUNDRY,
+  STRONG_GEMINI,
+} from '../testing/modelRoles';
 import { PIPELINE_MESSAGES, usePipelineStore, usesModel } from './pipeline';
 import { useProjectStore } from './project';
 import { NO_FOUNDRY_DEPLOYMENT } from './llmRequest';
@@ -535,7 +543,7 @@ describe('Add to project', () => {
       kind: 'describe.summary',
       schemaVersion: 1,
       sessionId: doc.id,
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
       transcriptHash: toSessionText(doc).transcriptHash,
       briefHash: briefHash(TEST_BRIEF),
       droppedQuotes: 0,
@@ -561,7 +569,7 @@ describe('Add to project', () => {
     ]);
     expect(transcript.doc?.translations.en).toMatchObject({
       provider: 'claude',
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
       texts: { t1: 'EN t1', t5: 'EN t5' },
     });
     expect(transcript.view).toBe('en');
@@ -604,16 +612,16 @@ describe('Add to project', () => {
     const folder = memoryFolder('P', projectFiles([]));
     const claude = fakeClaude(folder);
     await readyProject(folder);
-    useSettingsStore().projectModel = 'claude-opus-5-5';
+    useSettingsStore().projectModel = STRONG_CLAUDE.id;
     const doc = english('en-1');
     await useTranscriptStore().setDoc(doc);
     await usePipelineStore().addCurrentTranscript({ summarise: true });
     expect(claude.requests[0]).toMatchObject({
       provider: 'claude',
-      model: 'claude-opus-5-5',
+      model: STRONG_CLAUDE.id,
       apiKey: 'test-key',
     });
-    expect(summaryOf(folder, doc)).toMatchObject({ model: 'claude-opus-5-5', provider: 'claude' });
+    expect(summaryOf(folder, doc)).toMatchObject({ model: STRONG_CLAUDE.id, provider: 'claude' });
   });
 
   it('with a Gemini model, translates and summarises with Gemini and its key, and records it', async () => {
@@ -621,7 +629,7 @@ describe('Add to project', () => {
     const llm = fakeClaude(folder);
     await readyProject(folder);
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-4-carbon';
+    settings.projectModel = STRONG_GEMINI.id;
     settings.geminiKey = 'test-key-gemini';
     const doc = german('de-1');
     await useTranscriptStore().setDoc(doc);
@@ -629,14 +637,14 @@ describe('Add to project', () => {
     await usePipelineStore().addCurrentTranscript({ summarise: true });
 
     expect(llm.requests.map((r) => [r.schemaName, r.provider, r.model, r.apiKey])).toEqual([
-      ['translation_batch', 'gemini', 'gemini-4-carbon', 'test-key-gemini'],
-      ['session_summary', 'gemini', 'gemini-4-carbon', 'test-key-gemini'],
+      ['translation_batch', 'gemini', STRONG_GEMINI.id, 'test-key-gemini'],
+      ['session_summary', 'gemini', STRONG_GEMINI.id, 'test-key-gemini'],
     ]);
     expect(docOf(folder, doc).translations.en).toMatchObject({
       provider: 'gemini',
-      model: 'gemini-4-carbon',
+      model: STRONG_GEMINI.id,
     });
-    expect(summaryOf(folder, doc)).toMatchObject({ model: 'gemini-4-carbon', provider: 'gemini' });
+    expect(summaryOf(folder, doc)).toMatchObject({ model: STRONG_GEMINI.id, provider: 'gemini' });
   });
 
   it('asks for the Gemini key when a Gemini model has none, and stops', async () => {
@@ -644,15 +652,15 @@ describe('Add to project', () => {
     const llm = fakeClaude(folder);
     await readyProject(folder);
     const settings = useSettingsStore();
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
     settings.geminiKey = '';
     const doc = english('en-1');
     await useTranscriptStore().setDoc(doc);
     const pipeline = usePipelineStore();
     expect(pipeline.needsKey).toBe(true);
-    settings.projectModel = 'claude-sonnet-5-5';
+    settings.projectModel = DEFAULT_CLAUDE.id;
     expect(pipeline.needsKey).toBe(false);
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
 
     await pipeline.addCurrentTranscript({ summarise: true });
     expect(llm.requests).toEqual([]);
@@ -1124,7 +1132,7 @@ describe('Summarise in Project mode', () => {
 
   describe('with Claude in Foundry (Phase 42)', () => {
     /** The project on Foundry, with no Claude key. */
-    function useFoundry(model = 'claude-sonnet-5-5') {
+    function useFoundry(model: string = DEFAULT_FOUNDRY.id) {
       const settings = useSettingsStore();
       settings.claudeKey = '';
       settings.projectModel = `foundry:${model}`;
@@ -1136,22 +1144,22 @@ describe('Summarise in Project mode', () => {
       const folder = memoryFolder('P', projectFiles([doc]));
       const llm = fakeClaude(folder);
       await readyProject(folder);
-      const settings = useFoundry('claude-opus-5-5');
-      setUpFoundry(settings, 'claude-opus-5-5');
+      const settings = useFoundry(STRONG_FOUNDRY.id);
+      setUpFoundry(settings, STRONG_FOUNDRY.id);
       const pipeline = usePipelineStore();
       expect(pipeline.needsKey).toBe(false);
       await pipeline.summarise([doc.id]);
 
       expect(llm.requests.map((r) => [r.provider, r.model, r.apiKey])).toEqual([
-        ['foundry', 'claude-opus-5-5', ''],
-        ['foundry', 'claude-opus-5-5', ''],
+        ['foundry', STRONG_FOUNDRY.id, ''],
+        ['foundry', STRONG_FOUNDRY.id, ''],
       ]);
       expect(llm.state.foundry).toEqual({
         resource: 'contoso',
         auth: { kind: 'key', key: 'test-key-foundry' },
-        deployment: { name: TEST_DEPLOYMENT, model: 'claude-opus-5-5' },
+        deployment: { name: TEST_DEPLOYMENT, model: STRONG_FOUNDRY.id },
       });
-      const made = { provider: 'foundry', model: 'claude-opus-5-5' };
+      const made = { provider: 'foundry', model: STRONG_FOUNDRY.id };
       expect(docOf(folder, doc).translations.en).toMatchObject(made);
       expect(summaryOf(folder, doc)).toMatchObject(made);
       for (const path of [transcriptPath(doc), summaryPath(doc)]) {
@@ -1164,8 +1172,8 @@ describe('Summarise in Project mode', () => {
       const folder = memoryFolder('P', projectFiles([doc]));
       const llm = fakeClaude(folder);
       await readyProject(folder);
-      const settings = useFoundry('claude-opus-5-5');
-      setUpFoundry(settings, 'claude-sonnet-5-5');
+      const settings = useFoundry(STRONG_FOUNDRY.id);
+      setUpFoundry(settings, DEFAULT_FOUNDRY.id);
       const pipeline = usePipelineStore();
       await pipeline.summarise([doc.id]);
       expect(llm.requests).toEqual([]);
@@ -1174,9 +1182,9 @@ describe('Summarise in Project mode', () => {
         opts: { fixIn: 'settings' },
       });
 
-      settings.projectModel = 'foundry:claude-sonnet-5-5';
+      settings.projectModel = DEFAULT_FOUNDRY.projectId;
       await pipeline.resume();
-      expect(llm.requests.map((r) => r.model)).toEqual(['claude-sonnet-5-5']);
+      expect(llm.requests.map((r) => r.model)).toEqual([DEFAULT_FOUNDRY.id]);
     });
 
     it('offers Settings while Foundry isn’t set up, asks for no key, and Resume goes on once it is', async () => {
@@ -1221,7 +1229,7 @@ describe('Summarise in Project mode', () => {
       expect(pipeline.needsKey).toBe(false);
       // Nor does it say anything about Claude's key after a switch to Claude.
       settings.claudeKey = 'test-key';
-      settings.projectModel = 'claude-sonnet-5-5';
+      settings.projectModel = DEFAULT_CLAUDE.id;
       expect(pipeline.needsKey).toBe(false);
     });
 
@@ -1254,12 +1262,12 @@ describe('Summarise in Project mode', () => {
     };
     const pipeline = usePipelineStore();
 
-    settings.projectModel = 'gemini-4-hydrogen';
+    settings.projectModel = DEFAULT_GEMINI.id;
     await pipeline.summarise(docs.map((d) => d.id));
     expect(docs.map((d) => pipeline.statusOf(d.id))).toEqual(['ok', 'failed', 'none']);
     expect(pipeline.stopped).toMatchObject({ kind: 'rate_limit' });
 
-    settings.projectModel = 'claude-sonnet-5-5';
+    settings.projectModel = DEFAULT_CLAUDE.id;
     llm.requests.length = 0;
     llm.state.respond = (_req, n) => {
       if (n === 0) throw new ProviderError('rate_limit', 'Busy.');

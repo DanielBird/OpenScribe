@@ -4,6 +4,7 @@ import { createAgentTools, createBudget } from '../../features/agent/tools';
 import { SummaryOutputSchema } from '../../features/summary/schema';
 import { z } from '../../lib/zod';
 import { geminiSseEvents, type GeminiSseOptions } from '../../testing/geminiSse';
+import { DEFAULT_GEMINI } from '../../testing/modelRoles';
 import { ProviderError } from '../errors';
 import { createGeminiProvider, GEMINI_MESSAGES, toGeminiSchema, verifyGeminiKey } from './gemini';
 
@@ -78,7 +79,7 @@ function setup(answer: (seen: Seen) => Response | Promise<Response>) {
   });
   const provider = createGeminiProvider({
     apiKey: ` ${KEY} `,
-    model: 'gemini-4-hydrogen',
+    model: DEFAULT_GEMINI.id,
     fetch,
     maxRetries: 0,
   });
@@ -140,7 +141,7 @@ describe('createGeminiProvider', () => {
 
     const [req] = seen;
     expect(req!.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse',
+      `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI.id}:streamGenerateContent?alt=sse`,
     );
     expect(req!.headers.get('x-goog-api-key')).toBe(KEY);
     expect(req!.url).not.toContain(KEY);
@@ -427,7 +428,7 @@ describe('createGeminiProvider', () => {
 });
 
 describe('verifyGeminiKey', () => {
-  const MODELS = { models: [{ name: 'models/gemini-4-hydrogen' }] };
+  const MODELS = { models: [{ name: `models/${DEFAULT_GEMINI.id}` }] };
 
   function check(answer: () => Response | Promise<Response>, key = ` ${KEY} `) {
     const seen: { url: string; method: string; headers: Headers }[] = [];

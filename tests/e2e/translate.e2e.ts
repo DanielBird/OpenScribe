@@ -19,6 +19,7 @@ import {
   test,
   type LlmAnswer,
 } from './helpers';
+import { DEFAULT_GEMINI, STRONG_CLAUDE } from '../../src/testing/modelRoles';
 
 const translateButton = (page: Page) => page.getByRole('button', { name: 'Translate to English' });
 const translateDialog = (page: Page) => page.getByRole('dialog', { name: 'Translate to English' });
@@ -83,7 +84,7 @@ test('translates a German transcript with Claude, switches versions and exports 
   expect(calls).toHaveLength(1);
   expect(calls[0]!.key).toBe('test-key');
   expect(calls[0]!.body).toMatchObject({
-    model: 'claude-opus-5-5',
+    model: STRONG_CLAUDE.id,
     stream: true,
     fallbacks: 'default',
     output_config: { effort: 'medium', format: { type: 'json_schema' } },
@@ -110,7 +111,7 @@ test('translates a German transcript with Claude, switches versions and exports 
     .file('word/document.xml')!
     .async('string');
   expect(xml).toContain('English t1.');
-  expect(xml).toContain('English (translated from German with Claude, claude-opus-5-5)');
+  expect(xml).toContain(`English (translated from German with Claude, ${STRONG_CLAUDE.id})`);
   expect(xml).not.toContain('Guten Tag');
 });
 
@@ -170,9 +171,9 @@ test('translates with Gemini', async ({ page }) => {
   await translateButton(page).click();
   const dialog = translateDialog(page);
   await dialog.getByRole('radio', { name: 'Gemini' }).check();
-  // Gemini 4 Hydrogen is Gemini's only model (D65).
-  await expect(dialog.getByLabel('Model')).toHaveValue('gemini-4-hydrogen');
-  await expect(dialog.getByLabel('Model').locator('option')).toHaveText(['Gemini 4 Hydrogen']);
+  // Gemini has one model here (D65).
+  await expect(dialog.getByLabel('Model')).toHaveValue(DEFAULT_GEMINI.id);
+  await expect(dialog.getByLabel('Model').locator('option')).toHaveText([DEFAULT_GEMINI.label]);
   await dialog.getByLabel('Gemini (Google) API key').fill('test-key');
   await dialog.getByRole('checkbox', { name: "Don't show again" }).check();
   await dialog.getByRole('button', { name: 'Translate', exact: true }).click();
@@ -180,14 +181,14 @@ test('translates with Gemini', async ({ page }) => {
   await expect(turnTexts(page).first()).toHaveText('English t1.');
   expect(calls).toHaveLength(1);
   // Every Gemini request streams (DECISIONS.md T15).
-  expect(calls[0]!.url).toContain('/models/gemini-4-hydrogen:streamGenerateContent?alt=sse');
+  expect(calls[0]!.url).toContain(`/models/${DEFAULT_GEMINI.id}:streamGenerateContent?alt=sse`);
   expect(calls[0]!.key).toBe('test-key');
   expect(calls[0]!.url).not.toContain('test-key');
 
   // The next time, the dialog remembers Gemini and the model, has the key and skips the notice.
   await page.getByRole('button', { name: 'Re-translate…' }).click();
   await expect(dialog.getByRole('radio', { name: 'Gemini' })).toBeChecked();
-  await expect(dialog.getByLabel('Model')).toHaveValue('gemini-4-hydrogen');
+  await expect(dialog.getByLabel('Model')).toHaveValue(DEFAULT_GEMINI.id);
   await expect(dialog.getByText('This replaces the English translation.')).toBeVisible();
   await expect(dialog.getByText('Only the transcript text')).toHaveCount(0);
   await expect(dialog.getByLabel('Gemini (Google) API key')).toHaveCount(0);

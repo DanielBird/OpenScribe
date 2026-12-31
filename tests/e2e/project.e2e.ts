@@ -9,6 +9,7 @@ import {
   transcriptFileText,
   transcriptPath,
 } from '../../src/testing/projectSeed';
+import { DEFAULT_CLAUDE, STRONG_CLAUDE } from '../../src/testing/modelRoles';
 import {
   clickInHeader,
   enterProject,
@@ -369,16 +370,14 @@ test('two versions of the brief are compared, and the one chosen is used from th
   await expect(notice).toBeHidden();
 });
 
-test('the model defaults to Sonnet 5.5 and remembers Opus 5.5 across a reload', async ({
-  page,
-}) => {
+test('the project has a default model, and remembers another across a reload', async ({ page }) => {
   await useProjectFolder(page, { [ROOT]: projectFiles([]) });
   await openSeeded(page);
   const model = page.getByRole('combobox', { name: 'Model' });
-  await expect(model).toHaveValue('claude-sonnet-5-5');
-  await model.selectOption({ label: 'Opus 5.5' });
+  await expect(model).toHaveValue(DEFAULT_CLAUDE.id);
+  await model.selectOption({ label: STRONG_CLAUDE.label });
   await reloadProject(page);
-  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue('claude-opus-5-5');
+  await expect(page.getByRole('combobox', { name: 'Model' })).toHaveValue(STRONG_CLAUDE.id);
 });
 
 test('search finds planted phrases in English and in the original, and Copy copies the turn with its citation', async ({

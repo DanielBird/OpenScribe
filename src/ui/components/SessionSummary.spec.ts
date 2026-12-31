@@ -12,10 +12,11 @@ import { useProjectStore, type FileSummaryStatus } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
-import { makeProjectFile } from '../../testing/projectSeed';
+import { makeProjectFile, SAVED_MODEL } from '../../testing/projectSeed';
 import { makeProjectSession, makeSessionText, openForTest } from '../../testing/projectSessions';
 import { makeSummaryReply } from '../../testing/summary';
 import { makeDoc } from '../../testing/transcriptDoc';
+import { DEFAULT_GEMINI } from '../../testing/modelRoles';
 import { useOpenTranscript } from '../composables/useOpenTranscript';
 import ConfirmDialog from './ConfirmDialog.vue';
 import QuoteCard from './QuoteCard.vue';
@@ -101,7 +102,7 @@ function summaryFile(
     schemaVersion: 1,
     sessionId: text.sessionId,
     createdAt: '2026-10-15T10:00:00.000Z',
-    model: 'claude-sonnet-5-5',
+    model: SAVED_MODEL.id,
     transcriptHash: text.transcriptHash,
     briefHash: 'brief',
     droppedQuotes: 2,
@@ -273,7 +274,7 @@ describe('SessionSummary', () => {
     expect(wrapper!.find('.questions .muted').text()).toBe(NOT_DISCUSSED);
     expect(wrapper!.get('.themes dt').text()).toBe('charging routines');
     const details = wrapper!.get('details').text();
-    expect(details).toContain('Made with Sonnet 5.5 on 15 Oct 2026');
+    expect(details).toContain(`Made with ${SAVED_MODEL.label} on 15 Oct 2026`);
     expect(details).toContain(
       "2 quotes couldn't be verified against the transcript and were left out.",
     );
@@ -350,7 +351,7 @@ describe('SessionSummary', () => {
   });
 
   it.each([
-    ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+    [DEFAULT_GEMINI.id, DEFAULT_GEMINI.label],
     // Retired models keep their names (D65).
     ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
     ['gemini-4-argon', 'Gemini 4 Argon'],

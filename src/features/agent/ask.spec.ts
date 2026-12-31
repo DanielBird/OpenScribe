@@ -15,6 +15,7 @@ import {
   toolUseBlock,
 } from '../../testing/agent';
 import { makeAgentCorpus } from '../../testing/agentCorpus';
+import { DEFAULT_CLAUDE } from '../../testing/modelRoles';
 import { askProject } from './ask';
 import { AGENT_INSTRUCTIONS } from './instructions';
 import { agentBudgetLimits, DEFAULT_AGENT_LIMITS } from './limits';
@@ -175,7 +176,7 @@ describe('askProject', () => {
     ]);
     const provider = createClaudeAgent({
       apiKey: 'test-key',
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
       fetch,
       maxRetries: 0,
     });
@@ -221,7 +222,7 @@ describe('askProject', () => {
     const { fetch, requests } = scriptedFetch([{ message: agentMessage([textBlock(ANSWER)]) }]);
     const provider = createClaudeAgent({
       apiKey: 'test-key',
-      model: 'claude-sonnet-5-5',
+      model: DEFAULT_CLAUDE.id,
       fetch,
       maxRetries: 0,
     });

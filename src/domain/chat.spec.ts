@@ -12,6 +12,7 @@ import {
   type ChatFileMessage,
   type ChatMention,
 } from './chat';
+import { SAVED_MODEL } from '../testing/projectSeed';
 
 const question = (text: string, mentions?: ChatMention[]): ChatFileMessage => ({
   role: 'user',
@@ -29,7 +30,7 @@ const answer = (text: string, status: ChatFileAnswer['status'] = 'done'): ChatFi
   status,
   activity: [],
   costUsd: null,
-  model: 'claude-sonnet-5-5',
+  model: SAVED_MODEL.id,
 });
 
 const compaction = (summary: string): ChatFileMessage => ({
@@ -39,7 +40,7 @@ const compaction = (summary: string): ChatFileMessage => ({
   summary,
   focus: '',
   costUsd: null,
-  model: 'claude-sonnet-5-5',
+  model: SAVED_MODEL.id,
 });
 
 describe('chatBaseName', () => {

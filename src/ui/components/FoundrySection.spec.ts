@@ -5,6 +5,7 @@ import type { FoundryCheckResults, verifyFoundry } from '../../providers';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useSettingsStore } from '../../stores/settings';
 import { setUpFoundry, TEST_DEPLOYMENT } from '../../testing/foundry';
+import { DEFAULT_FOUNDRY, STRONG_FOUNDRY } from '../../testing/modelRoles';
 import FoundrySection from './FoundrySection.vue';
 
 const mocks = vi.hoisted(() => ({ verifyFoundry: vi.fn<typeof verifyFoundry>() }));
@@ -14,8 +15,8 @@ vi.mock('../../providers', async (original) => ({
 }));
 
 const WORKS = { ok: true, message: 'It works.' };
-const SONNET_NAME = 'Sonnet 5.5 deployment name';
-const OPUS_NAME = 'Opus 5.5 deployment name';
+const SONNET_NAME = `${DEFAULT_FOUNDRY.label} deployment name`;
+const OPUS_NAME = `${STRONG_FOUNDRY.label} deployment name`;
 const REFUSED = "Paste the endpoint from your resource's Keys and Endpoint page.";
 
 describe('FoundrySection (Phase 42)', () => {
@@ -65,13 +66,13 @@ describe('FoundrySection (Phase 42)', () => {
   it('has a labelled control for each part, and presumes no deployment', () => {
     mountSection();
     expect(wrapper!.get('h2').text()).toBe('Microsoft Foundry');
-    expect(labels()).toEqual(['Endpoint', 'API key', 'Sonnet 5.5', 'Opus 5.5']);
+    expect(labels()).toEqual(['Endpoint', 'API key', DEFAULT_FOUNDRY.label, STRONG_FOUNDRY.label]);
     const group = wrapper!.get('[role="group"]');
     expect(wrapper!.get(`#${group.attributes('aria-labelledby')}`).text()).toBe(
       'Claude deployments',
     );
-    expect(tickBox('Sonnet 5.5').element.checked).toBe(false);
-    expect(tickBox('Opus 5.5').element.checked).toBe(false);
+    expect(tickBox(DEFAULT_FOUNDRY.label).element.checked).toBe(false);
+    expect(tickBox(STRONG_FOUNDRY.label).element.checked).toBe(false);
   });
 
   it('keeps the resource’s name from a pasted address, and shows it', async () => {
@@ -116,19 +117,19 @@ describe('FoundrySection (Phase 42)', () => {
     await enterEndpoint('contoso');
     await field('API key').setValue('test-key');
     expect(labels()).not.toContain(OPUS_NAME);
-    await tickBox('Opus 5.5').setValue(true);
-    expect(field(OPUS_NAME).attributes('placeholder')).toBe('claude-opus-5-5');
-    expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
+    await tickBox(STRONG_FOUNDRY.label).setValue(true);
+    expect(field(OPUS_NAME).attributes('placeholder')).toBe(STRONG_FOUNDRY.id);
+    expect(settings.foundry?.deployments).toEqual({ [STRONG_FOUNDRY.id]: STRONG_FOUNDRY.id });
 
-    await tickBox('Sonnet 5.5').setValue(true);
+    await tickBox(DEFAULT_FOUNDRY.label).setValue(true);
     await field(SONNET_NAME).setValue('team-sonnet');
     expect(settings.foundry?.deployments).toEqual({
-      'claude-sonnet-5-5': 'team-sonnet',
-      'claude-opus-5-5': 'claude-opus-5-5',
+      [DEFAULT_FOUNDRY.id]: 'team-sonnet',
+      [STRONG_FOUNDRY.id]: STRONG_FOUNDRY.id,
     });
 
-    await tickBox('Sonnet 5.5').setValue(false);
-    expect(settings.foundry?.deployments).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' });
+    await tickBox(DEFAULT_FOUNDRY.label).setValue(false);
+    expect(settings.foundry?.deployments).toEqual({ [STRONG_FOUNDRY.id]: STRONG_FOUNDRY.id });
   });
 
   it('never saves a key pasted as the deployment’s name, and Verify goes to it', async () => {
@@ -137,19 +138,19 @@ describe('FoundrySection (Phase 42)', () => {
     mountSection();
     const box = field(SONNET_NAME);
     await box.setValue('0123456789abcdef0123456789abcdef');
-    expect(settings.foundryDeployments['claude-sonnet-5-5']).toBe(TEST_DEPLOYMENT);
+    expect(settings.foundryDeployments[DEFAULT_FOUNDRY.id]).toBe(TEST_DEPLOYMENT);
     expect(localStorage.getItem('describe.v1.prefs')).not.toContain('0123');
     expect(box.attributes('aria-invalid')).toBe('true');
     expect(wrapper!.get(`#${box.attributes('aria-describedby')}`).text()).toBe(
-      "Sonnet 5.5: this looks like an API key. Enter the deployment's name.",
+      `${DEFAULT_FOUNDRY.label}: this looks like an API key. Enter the deployment's name.`,
     );
     await verify().trigger('click');
     expect(mocks.verifyFoundry).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(box.element);
 
     // Once unticked, the refused text is gone with its box.
-    await tickBox('Sonnet 5.5').setValue(false);
-    await tickBox('Sonnet 5.5').setValue(true);
+    await tickBox(DEFAULT_FOUNDRY.label).setValue(false);
+    await tickBox(DEFAULT_FOUNDRY.label).setValue(true);
     expect(field(SONNET_NAME).element.value).toBe('');
     expect(field(SONNET_NAME).attributes('aria-invalid')).toBe('false');
   });
@@ -160,12 +161,12 @@ describe('FoundrySection (Phase 42)', () => {
     mountSection();
     expect(field('Endpoint').element.value).toBe('contoso');
     expect(field(SONNET_NAME).element.value).toBe(TEST_DEPLOYMENT);
-    expect(tickBox('Sonnet 5.5').element.checked).toBe(true);
+    expect(tickBox(DEFAULT_FOUNDRY.label).element.checked).toBe(true);
     settings.resetPrefs();
     await flushPromises();
     expect(field('Endpoint').element.value).toBe('');
     expect(labels()).not.toContain(SONNET_NAME);
-    expect(tickBox('Sonnet 5.5').element.checked).toBe(false);
+    expect(tickBox(DEFAULT_FOUNDRY.label).element.checked).toBe(false);
   });
 
   it('offers Verify once there is an endpoint, a key and a deployment, also before the endpoint is saved', async () => {
@@ -173,7 +174,7 @@ describe('FoundrySection (Phase 42)', () => {
     const disabled = () => verify().attributes('disabled') !== undefined;
     expect(disabled()).toBe(true);
     await field('API key').setValue('test-key');
-    await tickBox('Sonnet 5.5').setValue(true);
+    await tickBox(DEFAULT_FOUNDRY.label).setValue(true);
     expect(disabled()).toBe(true);
     await typeEndpoint('https://contoso.services.ai.azure.com/api/projects/x');
     expect(settings.foundryResource).toBe('');
@@ -181,7 +182,7 @@ describe('FoundrySection (Phase 42)', () => {
 
     mocks.verifyFoundry.mockResolvedValueOnce({
       speech: WORKS,
-      claude: [{ model: 'claude-sonnet-5-5', result: WORKS }],
+      claude: [{ model: DEFAULT_FOUNDRY.id, result: WORKS }],
     });
     await verify().trigger('click');
     await flushPromises();
@@ -223,7 +224,7 @@ describe('FoundrySection (Phase 42)', () => {
   it('shows a result for transcription and each deployment, until something changes', async () => {
     const settings = useSettingsStore();
     setUpFoundry(settings);
-    settings.setFoundryDeployed('claude-opus-5-5', true);
+    settings.setFoundryDeployed(STRONG_FOUNDRY.id, true);
     mountSection();
     let answer!: (r: FoundryCheckResults) => void;
     mocks.verifyFoundry.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
@@ -237,24 +238,27 @@ describe('FoundrySection (Phase 42)', () => {
     answer({
       speech: WORKS,
       claude: [
-        { model: 'claude-sonnet-5-5', result: WORKS },
-        { model: 'claude-opus-5-5', result: { ok: false, message: 'No such deployment.' } },
+        { model: DEFAULT_FOUNDRY.id, result: WORKS },
+        { model: STRONG_FOUNDRY.id, result: { ok: false, message: 'No such deployment.' } },
       ],
     });
     await flushPromises();
     expect(checks()).toEqual([
       '✓ Transcription: It works.',
-      '✓ Sonnet 5.5: It works.',
-      '✗ Opus 5.5: No such deployment.',
+      `✓ ${DEFAULT_FOUNDRY.label}: It works.`,
+      `✗ ${STRONG_FOUNDRY.label}: No such deployment.`,
     ]);
 
     mocks.verifyFoundry.mockResolvedValueOnce({
       speech: { ok: false, message: 'No such resource.' },
-      claude: [{ model: 'claude-sonnet-5-5', result: WORKS }],
+      claude: [{ model: DEFAULT_FOUNDRY.id, result: WORKS }],
     });
     await verify().trigger('click');
     await flushPromises();
-    expect(checks()).toEqual(['✗ Transcription: No such resource.', '✓ Sonnet 5.5: It works.']);
+    expect(checks()).toEqual([
+      '✗ Transcription: No such resource.',
+      `✓ ${DEFAULT_FOUNDRY.label}: It works.`,
+    ]);
     expect(wrapper!.text()).not.toContain('test-key-foundry');
 
     await typeEndpoint('fabrika');
