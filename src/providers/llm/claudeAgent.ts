@@ -22,6 +22,7 @@ import {
   CLAUDE_MESSAGES,
   connectionDropped,
   fallbackParams,
+  stopDetail,
   type ClaudeProviderOptions,
 } from './claude';
 import type { ClaudeService } from './claudeService';
@@ -118,6 +119,11 @@ function readReply(message: BetaMessage): AgentAttempt<BetaMessageParam, BetaToo
     throw new ProviderError('bad_output', CLAUDE_MESSAGES.badOutput, {
       detail: `tool input cut off (${stop})`,
     });
+  }
+  // Any other reason, one this SDK doesn't know, or none may leave part of an answer: it isn't kept, and its calls never
+  // run. `/compact` relies on it too: what it accepts replaces the whole chat.
+  if (!cutOff && stop !== 'end_turn' && stop !== 'tool_use' && stop !== 'pause_turn') {
+    throw new ProviderError('bad_output', CLAUDE_MESSAGES.incomplete, { detail: stopDetail(stop) });
   }
 
   const next =

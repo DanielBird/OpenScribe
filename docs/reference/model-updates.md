@@ -20,7 +20,9 @@ Claude, load the `claude-api` skill first.
 - **What changes in a request or a reply:** the maker's migration guide, read against `claude.ts` and `claudeAgent.ts`, or `gemini.ts`
   and `geminiAgent.ts`.
 - **Stop reasons:** translation and summaries read a reply only if it ended with `end_turn` (Claude) or `STOP` (Gemini). If a good
-  reply can end with another reason, they fail until the code knows it.
+  reply can end with another reason, they fail until the code knows it. The chat and `/compact` also take tool calls, Claude's
+  `pause_turn`, and a text answer cut off at a limit, which the chat marks as such and `/compact` refuses. They too fail at any other
+  reason: see `readReply` in `claudeAgent.ts`, and `send` in `geminiAgent.ts`.
 - **Where it is offered:** at Anthropic, and in Foundry with its regions and hosting. They can differ. The user guide tells users to
   keep **Hosted on Azure**, so a model that is only hosted on Anthropic changes that advice and what *Privacy* says.
 - **What it asks of the user's account:** data retention (Opus 5.6 needs 30 days, in Foundry too), access, rate limits.

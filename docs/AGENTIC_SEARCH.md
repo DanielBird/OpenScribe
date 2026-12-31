@@ -417,7 +417,7 @@ model ([models.ts](../src/providers/llm/models.ts)). The request details are in
   one of the 35 replies.
 - **How a run ends:** a reply without tool calls ends it (`done`). A text answer cut off at the output limit (for
   Claude, also at the context window) ends it with the text so far (`limit`). A refusal, a blocked prompt (Gemini),
-  a tool call cut off at the output limit, a Gemini reply that isn't finished, or an API error throws a
+  a tool call cut off at the output limit, a reply that ends for a reason DeScribe doesn't know, or an API error throws a
   `ProviderError`, and the chat drops the partial answer. **Stop** aborts the run, also between tool calls. The chat
   keeps the text so far, marked as stopped, and saves it, but the conversation goes on from before that question.
 - **Events:** `text` deltas (a blank line between the text of two replies), a `tool` event as each call finishes,

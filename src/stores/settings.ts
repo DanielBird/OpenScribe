@@ -313,6 +313,7 @@ export const useSettingsStore = defineStore('settings', () => {
     zeroRetention: prefs.refs.zeroRetention,
     translationProvider: prefs.refs.translationProvider,
     translationModel: prefs.refs.translationModel,
+    chooseTranslation: prefs.chooseTranslation,
     hideTranslationNotice: prefs.refs.hideTranslationNotice,
     followPlayback: prefs.refs.followPlayback,
     projectModel,

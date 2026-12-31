@@ -235,6 +235,16 @@ export function createPrefs() {
     }
   }
 
+  /**
+   * The provider and model of a translation that starts, saved even if both stay as they are: the default may be shown in
+   * place of a stored model that can't be used, and the watchers don't see that it has been chosen (audit UPD-1).
+   */
+  function chooseTranslation(translationProvider: LlmProviderId, translationModel: string): void {
+    refs.translationProvider.value = translationProvider;
+    refs.translationModel.value = translationModel;
+    savePrefs({ translationProvider, translationModel });
+  }
+
   /** Goes back to the defaults, and deletes what is saved. */
   function reset(): void {
     const defaults = usable(PrefsSchema.parse({}));
@@ -243,5 +253,5 @@ export function createPrefs() {
     removeKey('local', PREFS_KEY);
   }
 
-  return { refs, startSaving, reset };
+  return { refs, startSaving, chooseTranslation, reset };
 }

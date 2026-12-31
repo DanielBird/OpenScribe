@@ -132,8 +132,7 @@ export const useTranslationStore = defineStore('translation', () => {
   function start(providerId: LlmProviderId, model: string): Promise<void> {
     const doc = transcript.doc;
     if (isRunning.value || !doc) return Promise.resolve();
-    settings.translationProvider = providerId;
-    settings.translationModel = model;
+    settings.chooseTranslation(providerId, model);
     partial.value = null;
     return run({ docId: doc.id, providerId, model }, toUpdate());
   }

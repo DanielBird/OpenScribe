@@ -178,6 +178,26 @@ describe('translation store', () => {
     await running;
   });
 
+  it('saves the default it translates with in place of an unknown model (audit UPD-1)', async () => {
+    const KEY = 'describe.v1.prefs';
+    const saved = { translationProvider: 'claude', translationModel: 'claude-newer' };
+    localStorage.setItem(KEY, JSON.stringify(saved));
+    setActivePinia(createPinia());
+    const settings = useSettingsStore();
+    settings.claudeKey = 'test-key';
+    const { calls } = fakeProviders();
+    await withDoc();
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(saved);
+
+    const running = useTranslationStore().start('claude', settings.translationModel);
+    await answerAll(calls);
+    await running;
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({
+      translationProvider: 'claude',
+      translationModel: STRONG_CLAUDE.id,
+    });
+  });
+
   it('reports progress batch by batch', async () => {
     const { calls } = fakeProviders();
     await withDoc(makeLargeDoc(130));

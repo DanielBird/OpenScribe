@@ -322,7 +322,8 @@ its reply (`AgentAdapter`).
   `max_tokens` on a text answer ends with `stopped: 'limit'` and the text so far; `max_tokens` with a tool call is
   `bad_output` (the input may be cut off, so the call never runs); `model_context_window_exceeded` is treated as
   `max_tokens`; `refusal` is `refused` with `stop_details.category` in `detail`, and the partial reply isn't kept. Any
-  other reason, or none, also ends with `stopped: 'done'`: the agent sends no output schema or strict tools, so
+  other reason, or none, is `bad_output` with the reason in `detail`: the partial reply isn't kept and its tools don't run,
+  as with Gemini. No such reason is known for these requests: the agent sends no output schema or strict tools, so
   `schema_enforcement_failed` can't reach it. After `maxIterations` (35) requests with
   tools still running, the run ends with `stopped: 'limit'`; the conversation then ends with the tool results, and
   a follow-up question would join that user turn. The chat never sends one: its next question starts from the text

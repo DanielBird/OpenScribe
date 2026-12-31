@@ -201,6 +201,12 @@ Built on 2026-12-31 on `phase-50-model-updates`. Typecheck, lint, 4,830 unit tes
 - **Technical details** of a cut-off reply now read "stop reason: max_tokens" or "finish reason: MAX_TOKENS". Nothing else that a user
   can see changed, so the CHANGELOG has no entry.
 
+**Changed after the audit** ([AUDIT-2026-12-31-model-updates.md](../audits/AUDIT-2026-12-31-model-updates.md), all three findings):
+- **Decision 11:** Claude's agent now refuses an unknown stop reason, or none, as Gemini's does: `bad_output`, "Claude stopped before
+  its answer was finished. Try again." Before, a cut-off answer counted as finished, and `/compact` could go on from half a summary.
+- **A default that is shown for a stored model that can't be used** is saved when the user translates with it (`chooseTranslation`).
+- **`scripts/modelNames.spec.ts`** also looks at the specs in `scripts/` and the benchmarks.
+
 **The trials,** repeated in throwaway copies with the finished code:
 
 | | Unit tests that failed, of 4,830 | Type errors | E2e | Unit, before Task 5 |
@@ -214,7 +220,6 @@ Every failure and the type error are in `models.spec.ts`, which says what is off
 project's default model.
 
 **Left alone:**
-- **Claude's agent** takes an unknown stop reason, or none, as a finished answer (`readReply`).
 - **A stream that ends cleanly but too early** is `unknown`, and isn't tried again.
 - **Gemini's `ESCALATION` and `PUP_LIMITED_DISABLED`** are `bad_output`, not refusals
   ([llm-providers.md](../reference/llm-providers.md#gemini-google)).
@@ -234,3 +239,5 @@ project's default model.
   (`credentials.rs:232`): Windows had no key just after it was written. Five full runs passed. The cause wasn't found; `src-tauri/`
   is unchanged in this phase.
 - **One unit run under load had 7 failures** that weren't identified. They didn't come back.
+- **One e2e run after the audit's fixes had a failure** in `summary-edit.e2e.ts:210`: after text from an input method, one **Ctrl+Z**
+  brought back only part of the synopsis. The test then passed 30 times of 30, with the fixes and without them. The cause wasn't found.

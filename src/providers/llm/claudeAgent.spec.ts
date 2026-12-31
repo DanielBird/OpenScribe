@@ -14,6 +14,7 @@ import {
   toolUseBlock,
   type ScriptedReply,
 } from '../../testing/agent';
+import { claudeSse } from '../../testing/claudeSse';
 import { DEFAULT_CLAUDE, STRONG_CLAUDE } from '../../testing/modelRoles';
 import { ProviderError } from '../errors';
 import { CLAUDE_FALLBACK_BETA, CLAUDE_MESSAGES } from './claude';
@@ -574,6 +575,42 @@ describe('createClaudeAgent', () => {
     const err = await errorOf(agent.run(request({ tools: [searchTool(calls) as AgentTool] })));
     expect(err.kind).toBe('bad_output');
     expect(calls).toEqual([]);
+  });
+
+  describe.each([
+    ['schema_enforcement_failed', 'schema_enforcement_failed'],
+    ['a reason this SDK does not know', 'something_new'],
+    ['no stop reason', null],
+  ])('a reply that ends with %s (audit UPD-3)', (_, stopReason) => {
+    const endingSo = (block: Record<string, unknown>): ScriptedReply => {
+      const events = claudeSse(agentMessage([block], { stop_reason: 'the_reason' }));
+      return () =>
+        new Response(events.replace('"the_reason"', JSON.stringify(stopReason)), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+
+    it('is an error, not a finished answer, and its usage counts', async () => {
+      const { agent, requests } = setup([endingSo(textBlock('The three main findings are'))]);
+      const req = request();
+      const err = await errorOf(agent.run(req));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(CLAUDE_MESSAGES.incomplete);
+      expect(err.opts.detail).toBe(`stop reason: ${stopReason ?? 'none'}`);
+      expect(requests).toHaveLength(1);
+      expect(req.events.filter((e) => e.type === 'usage')).toHaveLength(1);
+    });
+
+    it('never runs its tool calls', async () => {
+      const calls: string[] = [];
+      const { agent } = setup([
+        endingSo(toolUseBlock('tu_1', 'search_transcripts', { query: 'cha' })),
+      ]);
+      const err = await errorOf(agent.run(request({ tools: [searchTool(calls) as AgentTool] })));
+      expect(err.kind).toBe('bad_output');
+      expect(calls).toEqual([]);
+    });
   });
 
   it('maps an abort part-way through the stream to `aborted`', async () => {

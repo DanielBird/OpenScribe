@@ -38,6 +38,7 @@ export const CLAUDE_MESSAGES = {
   aborted: 'Cancelled.',
   refused: 'Claude declined to process this text.',
   badOutput: "Claude sent a reply that DeScribe couldn't read. Try again.",
+  incomplete: 'Claude stopped before its answer was finished. Try again.',
   validation: "Claude couldn't process the request.",
   unexpected: 'Something went wrong while talking to Claude. Try again.',
   keyOk: 'The key works with Claude.',
@@ -69,6 +70,11 @@ export function anthropicService(opts: ClaudeProviderOptions): ClaudeService {
     serverFallback: true,
     toError: (err) => withoutSecret(toProviderError(err, opts.model), apiKey),
   };
+}
+
+/** The technical detail of a reply that didn't finish: why it stopped, as the API says it. */
+export function stopDetail(reason: string | null): string {
+  return `stop reason: ${reason ?? 'none'}`.slice(0, MAX_REASON_CHARS);
 }
 
 /** The refusal fallback's part of a request: nothing on a service without it, which would reject the request. */
@@ -122,7 +128,7 @@ export function claudeProviderOn(service: ClaudeService, model: string): LlmProv
         // not match the schema even if it parses, so it isn't read.
         if (message.stop_reason !== 'end_turn') {
           throw new ProviderError('bad_output', CLAUDE_MESSAGES.badOutput, {
-            detail: `stop reason: ${message.stop_reason ?? 'none'}`.slice(0, MAX_REASON_CHARS),
+            detail: stopDetail(message.stop_reason),
           });
         }
 

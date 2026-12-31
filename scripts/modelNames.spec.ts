@@ -8,7 +8,15 @@ import { MODELS } from '../src/providers/llm/modelFacts';
 // (Phase 50, P4). Only the models that DeScribe has a record of now count: a retired one's name is old data's.
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const FILES = ['src/**/*.spec.ts', 'src/testing/**/*.ts', 'tests/e2e/**/*.ts'];
+const FILES = [
+  'src/**/*.spec.ts',
+  'src/**/*.bench.ts',
+  'src/testing/**/*.ts',
+  'tests/e2e/**/*.ts',
+  'scripts/**/*.spec.ts',
+];
+/** Other projects' sources, which aren't our specs (as in vite.config.ts). */
+const SPIKES = 'scripts/spikes/';
 
 /** The files that may name them, and why. One that no longer does can stay. */
 const ALLOWED: Readonly<Record<string, string>> = {
@@ -21,15 +29,15 @@ const ALLOWED: Readonly<Record<string, string>> = {
 
 const NAMES = MODELS.filter((m) => m.provider !== 'local').flatMap((m) => [m.id, m.label]);
 
-/** The names in `text`, a regular expression's too ("Sonnet 5\.5"). */
+/** The names in `text`, a regular expression's too, whose dots have a backslash. */
 const namesIn = (text: string) => {
   const plain = text.replaceAll('\\', '');
   return NAMES.filter((name) => plain.includes(name));
 };
 
-const files = FILES.flatMap((pattern) => globSync(pattern, { cwd: ROOT })).map((file) =>
-  file.replaceAll('\\', '/'),
-);
+const files = FILES.flatMap((pattern) => globSync(pattern, { cwd: ROOT }))
+  .map((file) => file.replaceAll('\\', '/'))
+  .filter((file) => !file.startsWith(SPIKES));
 
 describe('model versions in specs', () => {
   it('finds a name in a string, a Foundry id and a regular expression', () => {
@@ -37,6 +45,17 @@ describe('model versions in specs', () => {
     expect(namesIn(`'foundry:${id}'`)).toEqual([id]);
     expect(namesIn(`/^${label.replace('.', '\\.')}/`)).toEqual([label]);
     expect(namesIn('DEFAULT_CLAUDE.id')).toEqual([]);
+  });
+
+  it('looks at every kind of spec', () => {
+    expect(files).toEqual(
+      expect.arrayContaining([
+        'scripts/modelNames.spec.ts',
+        'src/domain/corpus/search.bench.ts',
+        'src/testing/modelRoles.ts',
+        'tests/e2e/helpers.ts',
+      ]),
+    );
   });
 
   it('are only in the files that need them', () => {

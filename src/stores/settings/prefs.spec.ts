@@ -208,6 +208,30 @@ describe('a saved model that is retired or unknown (Phase 50)', () => {
     expect(load(saved)).toMatchObject({ translation: ['foundry', FOUNDRY_DEFAULT], stored: saved });
   });
 
+  // Gemini 4 Argon is retired, and its replacement isn't offered for translation.
+  it.each([
+    ['foundry', 'claude-newer', 'foundry'],
+    ['gemini', 'gemini-4-argon', 'gemini'],
+    ['local', 'gemma-4-26b-a4b', 'claude'],
+  ] as const)(
+    'saves the default once it is chosen in place of %s with %s (audit UPD-1)',
+    (translationProvider, translationModel, shown) => {
+      vi.stubGlobal('__DESKTOP__', false);
+      const saved = { translationProvider, translationModel, userName: 'Dana' };
+      localStorage.setItem(KEY, JSON.stringify(saved));
+      const { refs, chooseTranslation } = open();
+      expect(refs.translationProvider.value).toBe(shown);
+      expect(refs.translationModel.value).toBe(TRANSLATION_MODELS[shown].default);
+      expect(stored()).toEqual(saved);
+      chooseTranslation(refs.translationProvider.value, refs.translationModel.value);
+      expect(stored()).toEqual({
+        translationProvider: shown,
+        translationModel: TRANSLATION_MODELS[shown].default,
+        userName: 'Dana',
+      });
+    },
+  );
+
   it.each([
     ['gemma-4-26b-a4b', TRANSLATION_MODELS.claude.default],
     [OLD_CLAUDE.id, NEW_CLAUDE.id],

@@ -2041,12 +2041,13 @@ summarise them.
     that is saved. A `foundry:` choice never leaves Foundry, whether DeScribe knows the model or not: without a replacement it
     becomes Foundry's default.
   - **Any other unknown id** is read as the default: the project's, which is Anthropic's, or for translation that of the saved
-    provider. A default that stands in for an unknown id isn't saved over it at start, since a newer DeScribe may know the model.
+    provider. A default that stands in for an unknown id isn't saved over it at start, since a newer DeScribe may know the model. It is
+    saved once the user translates with it.
   - **A Foundry deployment stays with its model.** Its name never moves to the new version, which it doesn't run. Deployments are
     saved under any model id, and one of a model this version doesn't know still counts as Foundry being set up, so transcription
     goes on.
   - **A structured reply is read only if it ended with `end_turn` (Claude) or `STOP` (Gemini).** A refusal keeps its own error. Any
-    other reason, or none, is `bad_output`.
+    other reason, or none, is `bad_output`. The chat's agents and `/compact` refuse a reason they don't know too.
   - **Specs ask for a role,** such as the default Claude (`src/testing/modelRoles.ts`), or for `SAVED_MODEL` in old data.
     `scripts/modelNames.spec.ts` fails for a spec that names a current version, except in the files it lists.
 - **Why:** replacing Opus 5.5 in a trial moved project work from Foundry to Anthropic without a word, lost the deployment's name,
@@ -2057,6 +2058,6 @@ summarise them.
     another model doesn't compile.
   - `settings.foundry.deployments` can be empty. `foundryDeployments` in `settings.ts` is the one filter for what is shown or
     requested; the types don't enforce it.
-  - If a maker adds a reason that a good reply can end with, translation and summaries fail until the code knows it.
+  - If a maker adds a reason that a good reply can end with, translation, summaries and the chat fail until the code knows it.
   - Request settings per model, and prices that rise with the prompt's size, wait for a model that needs them.
   - Nothing changes for the user but the wording of a cut-off reply's **Technical details**.

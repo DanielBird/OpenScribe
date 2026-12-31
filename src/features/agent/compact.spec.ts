@@ -179,6 +179,21 @@ describe('compactChat', () => {
     }
   });
 
+  it('refuses a summary that stopped for a reason it does not know (audit UPD-3)', async () => {
+    const { provider } = claude([
+      { message: agentMessage([textBlock('Mary.')]) },
+      { message: agentMessage([textBlock('Half a summ')], { stop_reason: 'something_new' }) },
+      { message: agentMessage([textBlock(SUMMARY)]) },
+    ]);
+    const first = await ask(provider, null, 'Who?');
+
+    const error = await compact(provider, first.conversation).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ kind: 'bad_output' });
+    // The chat is as it was, so it can be compacted again.
+    expect((await compact(provider, first.conversation)).summary).toBe(SUMMARY);
+  });
+
   it('goes on from the summary alone with Gemini, its turns still alternating', async () => {
     const { fetch, requests } = scriptedGeminiFetch([
       { response: geminiTurn([textPart('Mary, by the bed.', 'sig-a')]) },
