@@ -1,5 +1,5 @@
 // The project agent's caps, in one place (PROJECTS.md §5.5, A18). Tuned after the live checks A1–A3.
-// What depends on the model is in its facts (`ChatLimits` in providers/llm/models.ts).
+// What depends on the model is in its facts (`ChatLimits` in providers/llm/modelFacts.ts).
 import { CLOUD_CHAT } from '../../providers/llm/models';
 
 /** How much a question may use, as the user sets it in the chat settings (DECISIONS.md D48). */

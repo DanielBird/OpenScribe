@@ -1,104 +1,21 @@
-// What DeScribe knows about each model, once per model, and the lists the user chooses from, which are made from those
-// facts (DECISIONS.md T7, D83). A new model is one `ModelFacts`, and an entry in each list that should offer it.
+// The lists of models the user chooses from, with their defaults, and what is looked up by a model's id. All of it is made
+// from the records in modelFacts.ts (DECISIONS.md T7, D83), where a new model is added first; here it gets an entry in
+// each list that should offer it.
 import type { LlmProviderId } from '../../domain/transcript';
+import {
+  CARBON,
+  CLOUD_CHAT,
+  HYDROGEN,
+  LOCAL_MODEL,
+  MODELS,
+  OPUS,
+  SONNET,
+  type ChatLimits,
+  type ModelFacts,
+} from './modelFacts';
 import type { AgentEffort, AgentUsage } from './types';
 
-/**
- * US dollars per million tokens. Claude's cache writes are the 5-minute ones (1.25 × input), the only kind Describe
- * makes; Gemini's implicit caching has no write price.
- */
-export interface ModelPrices {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
-
-/** Tokens a question may read at each level the user can set (D48). */
-export type ReadingLevels = Readonly<Record<'low' | 'medium' | 'high', number>>;
-
-/** What fits in a model's context when it answers questions about a project. */
-export interface ChatLimits {
-  /** Reading per question: transcript and summary text together, in estimated tokens. */
-  readingTokens: ReadingLevels;
-  /** Past this many tokens in a request, the chat suggests `/compact` or a new chat (Phases 17, 22). */
-  longChatTokens: number;
-}
-
-/** Everything that differs between models. Each field is required, so a new model can't fall back to another's. */
-interface ModelFacts {
-  id: string;
-  provider: LlmProviderId;
-  /** Its name in the project's lists and beside its work: "Sonnet 5.5". */
-  label: string;
-  /**
-   * List prices for an answer's approximate cost (PROJECTS.md §5.5, DECISIONS.md D26); `null` when it costs nothing.
-   * - Claude: from the `claude-api` skill (2026-11-03) and Anthropic's pricing page (2026-12-15).
-   * - Gemini: Google's pricing page, standard paid tier (2026-12-02). Neither model costs more above some prompt size.
-   *   Output includes thinking.
-   */
-  prices: ModelPrices | null;
-  chat: ChatLimits;
-}
-
-/** Every cloud model has room for these. */
-export const CLOUD_CHAT = {
-  readingTokens: { low: 162_500, medium: 325_000, high: 650_000 },
-  longChatTokens: 600_000,
-} as const satisfies ChatLimits;
-
-const SONNET = {
-  id: 'claude-sonnet-5-5',
-  provider: 'claude',
-  label: 'Sonnet 5.5',
-  prices: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  chat: CLOUD_CHAT,
-} as const satisfies ModelFacts;
-
-const OPUS = {
-  id: 'claude-opus-5-5',
-  provider: 'claude',
-  label: 'Opus 5.5',
-  prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  chat: CLOUD_CHAT,
-} as const satisfies ModelFacts;
-
-const HYDROGEN = {
-  id: 'gemini-4-hydrogen',
-  provider: 'gemini',
-  label: 'Gemini 4 Hydrogen',
-  prices: { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
-  chat: CLOUD_CHAT,
-} as const satisfies ModelFacts;
-
-const CARBON = {
-  id: 'gemini-4-carbon',
-  provider: 'gemini',
-  label: 'Gemini 4 Carbon',
-  prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },
-  chat: CLOUD_CHAT,
-} as const satisfies ModelFacts;
-
-/**
- * Gemma 4 26B A4B on this computer, in the desktop app (Phase 40, DECISIONS.md D63). Its id is stable: a new file of the
- * same model keeps it, so a saved choice survives the next pack (decision 10). The context and the reply caps repeat
- * `src-tauri/llm-pack/pack.json`, which Rust caps requests with (`models.spec.ts` checks they agree). The chat's limits
- * fit its 65,536-token context (decision 6).
- */
-export const LOCAL_MODEL = {
-  id: 'gemma-4-26b-a4b',
-  provider: 'local',
-  label: 'Gemma 4',
-  prices: null,
-  chat: {
-    readingTokens: { low: 12_000, medium: 24_000, high: 36_000 },
-    longChatTokens: 24_000,
-  },
-  contextTokens: 65_536,
-  replyTokens: { structured: 16_384, chat: 8_192 },
-} as const satisfies ModelFacts & { contextTokens: number; replyTokens: unknown };
-
-const MODELS: readonly ModelFacts[] = [SONNET, OPUS, HYDROGEN, CARBON, LOCAL_MODEL];
+export { CLOUD_CHAT, LOCAL_MODEL };
 
 /** The facts about a model under any of its ids; none for a retired or unknown one, which can't be chosen. */
 function factsOf(id: string): ModelFacts | undefined {
@@ -170,6 +87,9 @@ export function recordedModel(id: string): string {
   return id.startsWith(FOUNDRY_PREFIX) ? id.slice(FOUNDRY_PREFIX.length) : id;
 }
 
+/** The name of a model in Foundry, from its record's. */
+const inFoundry = (label: string): string => `${label} in Foundry`;
+
 export interface ProjectModel {
   id: string;
   provider: LlmProviderId;
@@ -183,7 +103,7 @@ const projectModel = ({ id, provider, label }: ModelFacts): ProjectModel => ({
 });
 
 /**
- * The model for project work: the pipeline's translation, summaries and chat (DECISIONS.md D23, D26). Sonnet 5.5 by
+ * The model for project work: the pipeline's translation, summaries and chat (DECISIONS.md D23, D26). Sonnet by
  * default, for cost. Claude models use `CLAUDE_EFFORT`, Gemini models `GEMINI_THINKING`, except in the chat, which
  * uses the effort the user set (D48). The Translate dialog has `TRANSLATION_MODELS`. Claude's models in Foundry
  * (Phase 42) come after the others, and Gemma (Phase 40, decision 11) last, in the desktop app only.
@@ -198,7 +118,7 @@ export const PROJECT_MODELS: {
     ...IN_FOUNDRY.map((m): ProjectModel => ({
       id: foundryModelId(m.id),
       provider: 'foundry',
-      label: `${m.label} in Foundry`,
+      label: inFoundry(m.label),
     })),
     ...(__DESKTOP__
       ? [{ ...projectModel(LOCAL_MODEL), label: `${LOCAL_MODEL.label} (this computer)` }]
@@ -236,14 +156,15 @@ export function projectProviderOf(model: string): LlmProviderId {
 }
 
 /**
- * A project model's label ("Sonnet 5.5"), a retired model's (D65), or the id itself for any other model. Gemma is
- * named in both builds, so the HTML file shows a desktop colleague's Gemma summary or chat as Gemma's (decision 10).
+ * A model's name from its record, whichever lists offer it, or a retired model's (D65); an unknown model's id. "in
+ * Foundry" is added for a project model there. Gemma's record is in both builds, so the HTML file shows a desktop
+ * colleague's Gemma summary as Gemma's (Phase 40, decision 10).
  */
 export function projectModelLabel(id: string): string {
-  if (id === LOCAL_MODEL.id) return LOCAL_MODEL.label;
-  const listed = (model: string) => PROJECT_MODELS.options.find((o) => o.id === model)?.label;
   const model = recordedModel(id);
-  return listed(id) ?? listed(model) ?? retired(model)?.label ?? model;
+  const label = factsOf(model)?.label ?? retired(model)?.label;
+  if (label === undefined) return model;
+  return id.startsWith(FOUNDRY_PREFIX) ? inFoundry(label) : label;
 }
 
 /** One provider's models in the Translate dialog. */
@@ -260,15 +181,15 @@ export const TRANSLATION_MODELS: Readonly<Record<LlmProviderId, TranslationModel
   claude: {
     default: OPUS.id,
     options: [
-      { id: OPUS.id, label: 'Claude Opus 5.5 (best quality)' },
-      { id: SONNET.id, label: 'Claude Sonnet 5.5 (faster, cheaper)' },
+      { id: OPUS.id, label: `Claude ${OPUS.label} (best quality)` },
+      { id: SONNET.id, label: `Claude ${SONNET.label} (faster, cheaper)` },
     ],
   },
   gemini: { default: HYDROGEN.id, options: [{ id: HYDROGEN.id, label: HYDROGEN.label }] },
   foundry: {
     default: SONNET.id,
     // Named as in the project's list.
-    options: IN_FOUNDRY.map(({ id }) => ({ id, label: projectModelLabel(foundryModelId(id)) })),
+    options: IN_FOUNDRY.map(({ id, label }) => ({ id, label: inFoundry(label) })),
   },
   local: { default: LOCAL_MODEL.id, options: [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }] },
 };

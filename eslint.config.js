@@ -39,6 +39,12 @@ const PROVIDER_IMPLEMENTATIONS = {
   message: `Features and the UI use only providers/errors, providers/*/types and providers/llm/models. ${LAYERING}`,
 };
 
+// The models' records, for the stores. PROVIDER_IMPLEMENTATIONS already keeps the features and the UI from them.
+const MODEL_FACTS = {
+  regex: '(?:^|/)modelFacts(?:\\.ts)?$',
+  message: `Use providers/llm/models, which makes the lists from these records. ${LAYERING}`,
+};
+
 // Gemma shares providers/packs/ with the speech models, and takes nothing from them (DECISIONS.md D88).
 const TRANSCRIPTION = {
   regex: '(?:^|/)transcription(?:/(?!types$)|$)',
@@ -225,7 +231,7 @@ export default withVueTs(
   {
     name: 'describe/layering-stores',
     files: ['src/stores/**/*.ts'],
-    rules: restrictImports([VUE_FILES, layers('ui')]),
+    rules: restrictImports([VUE_FILES, layers('ui'), MODEL_FACTS]),
   },
   {
     // Specs may set up storage and providers.

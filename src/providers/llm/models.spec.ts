@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
+import { MODELS, OPUS } from './modelFacts';
 import {
   chatLimitsOf,
   estimateCostUsd,
@@ -87,6 +88,7 @@ describe('project models', () => {
     expect(isProjectModel('gemini-9-ultra')).toBe(false);
     expect(projectProviderOf('gemini-9-ultra')).toBe('claude');
     expect(projectModelLabel('gemini-9-ultra')).toBe('gemini-9-ultra');
+    expect(projectModelLabel('foundry:claude-made-up-9')).toBe('claude-made-up-9');
   });
 });
 
@@ -185,6 +187,17 @@ describe('the facts behind every list (D83)', () => {
     }
   });
 
+  it.each([false, true])('names each by its record (desktop: %s)', async (desktop) => {
+    vi.stubGlobal('__DESKTOP__', desktop);
+    vi.resetModules();
+    const { TRANSLATION_MODELS: lists, PROJECT_MODELS: project } = await import('./models');
+    for (const { id, label } of [...Object.values(lists), project].flatMap((l) => l.options)) {
+      const record = MODELS.find((m) => m.id === recordedModel(id));
+      expect(record, id).toBeDefined();
+      expect(label).toContain(record?.label);
+    }
+  });
+
   it('gives each model the chat limits that fit it', () => {
     expect(chatLimitsOf('claude-sonnet-5-5')).toEqual(CLOUD);
     expect(chatLimitsOf('gemini-4-carbon')).toEqual(CLOUD);
@@ -199,6 +212,30 @@ describe('the facts behind every list (D83)', () => {
   it('asks only Claude and Gemini for a key where the work starts', () => {
     const providers = ['claude', 'gemini', 'foundry', 'local'] as const;
     expect(providers.filter(isCatalogProvider)).toEqual(['claude', 'gemini']);
+  });
+});
+
+describe('a model that the lists for the project leave out', () => {
+  const EXTRA = { ...OPUS, id: 'claude-made-up-9', label: 'Made-up 9' };
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doMock('./modelFacts', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./modelFacts')>();
+      return { ...actual, MODELS: [...actual.MODELS, EXTRA] };
+    });
+  });
+  afterEach(() => {
+    vi.doUnmock('./modelFacts');
+    vi.resetModules();
+  });
+
+  it('is still named by its record, in Foundry too', async () => {
+    const models = await import('./models');
+    expect(models.isProjectModel(EXTRA.id)).toBe(false);
+    expect(models.projectModelLabel(EXTRA.id)).toBe('Made-up 9');
+    expect(models.projectModelLabel(`foundry:${EXTRA.id}`)).toBe('Made-up 9 in Foundry');
+    expect(models.projectModelLabel(OPUS.id)).toBe(OPUS.label);
   });
 });
 
