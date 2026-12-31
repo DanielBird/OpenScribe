@@ -67,7 +67,7 @@ describe('savedData store', () => {
     const { settings } = await withEverythingSaved();
     settings.foundryKey = 'test-key-f';
     settings.foundryResource = 'contoso';
-    settings.foundryDeployments = { 'claude-opus-5-5': 'my-claude' };
+    settings.setFoundryDeployment('claude-opus-5-5', 'my-claude');
     await useSavedDataStore().clearSavedData();
 
     expect(settings.foundryResource).toBe('');

@@ -17,7 +17,6 @@ import {
   projectReplacementOf,
   replacementOf,
   TRANSLATION_MODELS,
-  type FoundryClaudeModel,
 } from '../../providers/llm/models';
 import { readJson, removeKey, writeJson } from '../../storage/local';
 
@@ -82,12 +81,8 @@ const PrefsSchema = z.object({
   foundry: z
     .object({
       resource: z.string().refine(isFoundryResourceName).catch(''),
-      deployments: z
-        .object({
-          'claude-sonnet-5-5': DeploymentNameSchema,
-          'claude-opus-5-5': DeploymentNameSchema,
-        } satisfies Record<FoundryClaudeModel, unknown>)
-        .catch({}),
+      /** By model id. One that this version doesn't know is kept too: a retired model's, or a newer DeScribe's. */
+      deployments: z.record(z.string(), DeploymentNameSchema).catch({}),
     })
     .optional()
     .catch(undefined),
@@ -177,12 +172,15 @@ const SAVED_WITH: { readonly [K in keyof Prefs]?: keyof Prefs } = {
 };
 
 type SavedFoundry = NonNullable<Prefs['foundry']>;
+/** The deployments of any model id. Only settings.ts reads them: what is shown or requested is in `FoundryDeployments`. */
+export type SavedDeployments = Readonly<SavedFoundry['deployments']>;
 const NO_FOUNDRY: SavedFoundry = { resource: '', deployments: {} };
 
 /**
  * What to store when this tab's Foundry goes from `before` to `value`: `stored`, with only the parts that changed. `null`
  * when none did. The user changes the endpoint and each deployment separately, and another tab may have saved the others
  * since this one read them. Its earlier endpoint must not come back: recordings, text and the key would go there.
+ * A deployment of a model this version doesn't know is never changed here, so it stays as it is stored.
  */
 function mergeFoundry(
   stored: SavedFoundry = NO_FOUNDRY,

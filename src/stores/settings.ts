@@ -21,7 +21,7 @@ import { readJson, removeKey, writeJson } from '../storage/local';
 import { llmSetupFor } from './llmRequest';
 import { createDevices } from './settings/devices';
 import { createApiKeys } from './settings/keys';
-import { createPrefs } from './settings/prefs';
+import { createPrefs, type SavedDeployments } from './settings/prefs';
 import { useSpeechPackStore } from './speechPack';
 import { setupFor, type MissingSetup } from './transcriptionRequest';
 
@@ -31,7 +31,7 @@ export type { KeyNotice } from './settings/keys';
 export { openKeys } from '../storage/secrets';
 
 /** One object, so that nothing seems to change while there are none. */
-const NO_DEPLOYMENTS: FoundryDeployments = {};
+const NO_DEPLOYMENTS: SavedDeployments = {};
 
 const CHAT_AUTHOR_KEY = 'chatAuthor';
 
@@ -106,19 +106,36 @@ export const useSettingsStore = defineStore('settings', () => {
   const foundryResource = computed<string>({
     get: () => prefs.refs.foundry.value?.resource ?? '',
     set: (resource) => {
-      prefs.refs.foundry.value = { resource, deployments: foundryDeployments.value };
+      prefs.refs.foundry.value = { resource, deployments: savedDeployments.value };
     },
   });
+  /**
+   * The deployments as saved, also of models this version doesn't know. Not returned from the store: those are neither
+   * shown nor requested. A computed of its own, so saving the same endpoint again changes nothing that is made from it.
+   */
+  const savedDeployments = computed<SavedDeployments>(
+    () => prefs.refs.foundry.value?.deployments ?? NO_DEPLOYMENTS,
+  );
+  /** Whether any deployment is saved. One of a model this version doesn't know counts, so transcription goes on. */
+  const hasFoundryDeployment = computed(() =>
+    Object.values(savedDeployments.value).some((name) => name !== undefined),
+  );
   /**
    * The Claude models the user says are deployed, each with its deployment's name. An empty name means the deployment is
    * named after its model, Foundry's default. None at first: prices, labels and saved work trust the user's word.
    */
-  const foundryDeployments = computed<FoundryDeployments>({
-    get: () => prefs.refs.foundry.value?.deployments ?? NO_DEPLOYMENTS,
-    set: (deployments) => {
-      prefs.refs.foundry.value = { resource: foundryResource.value, deployments };
-    },
+  const foundryDeployments = computed<FoundryDeployments>(() => {
+    const known: Partial<Record<FoundryClaudeModel, string>> = {};
+    for (const model of FOUNDRY_CLAUDE_MODELS) known[model] = savedDeployments.value[model];
+    return known;
   });
+  /** Saves the name of `model`'s deployment, or `undefined` for none, beside the others. */
+  function saveDeployment(model: FoundryClaudeModel, name: string | undefined): void {
+    prefs.refs.foundry.value = {
+      resource: foundryResource.value,
+      deployments: { ...savedDeployments.value, [model]: name },
+    };
+  }
   /** Keeps the resource's name from `text`. Empty removes it; anything else is refused (`false`) and changes nothing. */
   function setFoundryEndpoint(text: string): boolean {
     const resource = text.trim() === '' ? '' : parseFoundryResource(text);
@@ -129,19 +146,19 @@ export const useSettingsStore = defineStore('settings', () => {
   /** The user says whether `model` is deployed. One that no longer is loses its deployment's name. */
   function setFoundryDeployed(model: FoundryClaudeModel, deployed: boolean): void {
     if (deployed === (foundryDeployments.value[model] !== undefined)) return;
-    foundryDeployments.value = {
-      ...foundryDeployments.value,
-      [model]: deployed ? '' : undefined,
-    };
+    saveDeployment(model, deployed ? '' : undefined);
   }
   /** Keeps the name of `model`'s deployment. Empty means the model's id. A key is refused (`false`) and changes nothing. */
   function setFoundryDeployment(model: FoundryClaudeModel, text: string): boolean {
     const name = parseFoundryDeployment(text);
     if (name === null || (name !== '' && name === foundryKey.value.trim())) return false;
-    foundryDeployments.value = { ...foundryDeployments.value, [model]: name };
+    saveDeployment(model, name);
     return true;
   }
-  /** Foundry once it is set up: the endpoint, the key and a Claude deployment are saved (decision 4). */
+  /**
+   * Foundry once it is set up: the endpoint, the key and a deployment are saved (decision 4). `deployments` has only the
+   * models DeScribe offers, so it can be empty: transcription works, and Claude has no deployment.
+   */
   const foundry = computed<FoundrySetup | null>(() => {
     const resource = foundryResource.value;
     const key = foundryKey.value.trim();
@@ -150,8 +167,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const name = foundryDeployments.value[model];
       if (name !== undefined) deployments[model] = name.trim() || model;
     }
-    const none = Object.keys(deployments).length === 0;
-    if (resource === '' || key === '' || none) return null;
+    if (resource === '' || key === '' || !hasFoundryDeployment.value) return null;
     return { resource, auth: { kind: 'key', key }, deployments };
   });
 
@@ -275,6 +291,7 @@ export const useSettingsStore = defineStore('settings', () => {
     ...devices,
     foundryResource,
     foundryDeployments,
+    hasFoundryDeployment,
     setFoundryEndpoint,
     setFoundryDeployment,
     setFoundryDeployed,

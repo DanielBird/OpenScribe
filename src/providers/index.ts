@@ -279,7 +279,7 @@ async function withinLimit(
   }
 }
 
-/** What Verify found: transcription, and each Claude model that has a deployment. */
+/** What Verify found: transcription, and each Claude model DeScribe offers that has a deployment, if any. */
 export interface FoundryCheckResults {
   speech: KeyCheckResult;
   claude: readonly { model: FoundryClaudeModel; result: KeyCheckResult }[];

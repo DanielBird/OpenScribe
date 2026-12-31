@@ -152,7 +152,7 @@ describe('a saved model that is retired or unknown (Phase 50)', () => {
         stored: stored(),
       };
     }
-    return { models, load };
+    return { models, prefs, load };
   }
 
   beforeEach(() => localStorage.clear());
@@ -216,6 +216,18 @@ describe('a saved model that is retired or unknown (Phase 50)', () => {
       });
     },
   );
+
+  it('keeps the name of a retired model’s deployment, and never gives it to the new model', async () => {
+    const { prefs } = await fresh('everywhere');
+    const foundry = { resource: 'contoso', deployments: { [OLD_CLAUDE.id]: 'runs-the-old-model' } };
+    localStorage.setItem(KEY, JSON.stringify({ foundry }));
+    const { refs, startSaving } = prefs.createPrefs();
+    startSaving();
+    expect(refs.foundry.value).toEqual(foundry);
+    const deployments = { ...foundry.deployments, [NEW_CLAUDE.id]: '' };
+    refs.foundry.value = { ...foundry, deployments };
+    expect(stored()).toEqual({ foundry: { ...foundry, deployments } });
+  });
 
   it.each([null, 'everywhere', 'anthropic'] as const)(
     'never moves to another provider (a Claude model retired: %s)',

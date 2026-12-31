@@ -92,6 +92,14 @@ describe('foundryCheck store (Phase 42)', () => {
     }
   });
 
+  it('keeps a result when the same endpoint is saved again', async () => {
+    const { settings, checker } = start();
+    mocks.verifyFoundry.mockResolvedValueOnce(WORKS);
+    await checker.check();
+    settings.setFoundryEndpoint(settings.foundryResource);
+    expect([checker.status, checker.results]).toEqual(['done', WORKS]);
+  });
+
   it('stops a running check on a change, and drops its late answer', async () => {
     const { settings, checker } = start();
     const answer = held();

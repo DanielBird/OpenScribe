@@ -75,14 +75,19 @@ function setDeployed({ model, name }: (typeof deployments)[number], event: Event
 
 // --- Verify ---------------------------------------------------------------------------------------------------
 
-/** From the text in the box, which may not be saved yet. */
+/**
+ * From the text in the box, which may not be saved yet. With only a deployment of a model this version doesn't know,
+ * Verify checks transcription.
+ */
 const canVerify = computed(
   () =>
-    endpoint.text.trim() !== '' && settings.foundryKey.trim() !== '' && deployed.value.length > 0,
+    endpoint.text.trim() !== '' &&
+    settings.foundryKey.trim() !== '' &&
+    settings.hasFoundryDeployment,
 );
 const checking = computed(() => checker.status === 'checking');
 
-/** One line for transcription, and one for each deployment. */
+/** One line for transcription, and one for each ticked model. */
 const checks = computed(() => {
   if (!checker.results) return [];
   const { speech, claude } = checker.results;

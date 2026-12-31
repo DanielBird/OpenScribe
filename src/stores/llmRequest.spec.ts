@@ -73,6 +73,12 @@ describe('what each language model provider takes from Settings', () => {
         missing: 'setup',
         message: NO_FOUNDRY_DEPLOYMENT,
       });
+      // Set up with only a deployment of a model DeScribe doesn't know (Phase 50).
+      const foundry = { ...FOUNDRY, deployments: {} };
+      expect(llmSetupFor('foundry', model, settings({ foundry }))).toMatchObject({
+        setup: null,
+        message: NO_FOUNDRY_DEPLOYMENT,
+      });
     }
   });
 

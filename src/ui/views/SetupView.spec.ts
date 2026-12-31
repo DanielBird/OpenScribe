@@ -377,6 +377,23 @@ describe('SetupView', () => {
       expect(wrapper!.text()).not.toContain('ElevenLabs API key');
     });
 
+    it('can be chosen with only a deployment of a model DeScribe doesn’t know (Phase 50)', () => {
+      const deployments = { 'claude-from-a-newer-version': '' };
+      localStorage.setItem(
+        'describe.v1.prefs',
+        JSON.stringify({
+          transcriptionEngine: 'foundry',
+          foundry: { resource: 'contoso', deployments },
+        }),
+      );
+      useSettingsStore().foundryKey = 'test-key';
+      wrapper = mount(SetupView);
+      const { element } = radio('Microsoft Foundry');
+      expect([element.disabled, element.checked]).toEqual([false, true]);
+      expect(tooltip().exists()).toBe(false);
+      expect(wrapper.get('[data-testid="step-footer"]').text()).not.toContain('Set up Microsoft');
+    });
+
     it('stays chosen without its key, and Next waits for it', async () => {
       localStorage.setItem(
         'describe.v1.prefs',

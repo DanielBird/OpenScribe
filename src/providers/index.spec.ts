@@ -116,6 +116,18 @@ describe('Microsoft Foundry in the provider factories (D66)', () => {
     });
   });
 
+  it('verifies transcription alone without a deployment of a model it offers', async () => {
+    vi.mocked(postSpeech).mockResolvedValueOnce({ status: 200, bodyText: '{}', requestId: null });
+    const fetched = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetched);
+    const { signal } = new AbortController();
+    expect(await verifyFoundry({ ...foundry, deployments: {} }, signal)).toEqual({
+      speech: { ok: true, message: speechWorks() },
+      claude: [],
+    });
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it('verifies both halves, whatever the other one finds', async () => {
     const speech = (status: number) =>
       vi.mocked(postSpeech).mockResolvedValueOnce({ status, bodyText: '{}', requestId: null });

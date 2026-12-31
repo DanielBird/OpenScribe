@@ -16,11 +16,12 @@ export interface FoundryDeployment {
   model: FoundryClaudeModel;
 }
 
-/** The name of each Claude model's deployment. A model without one isn't deployed. */
+/** The name of each deployment of a Claude model that DeScribe offers. A model without one isn't deployed. */
 export type FoundryDeployments = Readonly<Partial<Record<FoundryClaudeModel, string>>>;
 
 /** A Foundry set up in Settings (decision 4): `settings.foundry`. */
 export interface FoundrySetup extends FoundryConnection {
+  /** Empty when the only deployment saved is of a model this version doesn't know (Phase 50, decision 6). */
   deployments: FoundryDeployments;
 }
 

@@ -6,7 +6,7 @@ import { createElevenLabsProvider } from '../providers/transcription/elevenlabs/
 import type { LocalSttBridge, LocalSttStatus } from '../providers/transcription/local/bridge';
 import { createLocalProvider } from '../providers/transcription/local/provider';
 import type { KeyCheckResult } from '../providers/transcription/types';
-import { LOCAL_MODEL } from '../providers/llm/models';
+import { FOUNDRY_CLAUDE_MODELS, foundryModelId, LOCAL_MODEL } from '../providers/llm/models';
 import { openKeys, resetKeysForTests } from '../storage/secrets';
 import { fakeKeyBridge } from '../testing/keyBridge';
 import { fakeLocalBridge, TEST_PACK } from '../testing/localBridge';
@@ -1383,6 +1383,30 @@ describe('settings store', () => {
         expect(storedPrefs()).toMatchObject({ foundry: { resource: '' } });
       });
 
+      it('a deployment of an unknown model survives a tab that was open before it was saved', () => {
+        save({ foundry: OLD });
+        const tab = openTab();
+        save({ foundry: { ...OLD, deployments: { ...OLD.deployments, 'claude-newer': '' } } });
+        tab.setFoundryDeployment(SONNET, 'my-sonnet');
+        tab.setFoundryEndpoint('new-res');
+        expect(storedPrefs()).toEqual({
+          foundry: {
+            resource: 'new-res',
+            deployments: { [SONNET]: 'my-sonnet', 'claude-newer': '' },
+          },
+        });
+      });
+
+      it('a deployment of an unknown model doesn’t come back after Clear saved data', () => {
+        save({ foundry: { ...OLD, deployments: { 'claude-newer': 'theirs' } } });
+        const [first, second] = [openTab(), openTab()];
+        first.resetPrefs();
+        second.setFoundryDeployed(OPUS, true);
+        expect(storedPrefs()).toEqual({
+          foundry: { resource: '', deployments: { [OPUS]: '' } },
+        });
+      });
+
       it('saving what a tab already has, as Verify does, writes nothing', () => {
         save({ foundry: OLD });
         const [first, second] = [openTab(), openTab()];
@@ -1417,6 +1441,88 @@ describe('settings store', () => {
         settings.setFoundryDeployed(OPUS, true);
         expect(storedPrefs()).toEqual({ foundry: { resource, deployments } });
       });
+    });
+
+    // A retired model's, or a newer DeScribe's.
+    describe('with a deployment of a model this version doesn’t know (Phase 50)', () => {
+      const UNKNOWN = 'claude-from-a-newer-version';
+      const KNOWN = FOUNDRY_CLAUDE_MODELS[0]!;
+      function openWith(deployments: Record<string, unknown>) {
+        save({ foundry: { resource: 'contoso', deployments } });
+        const settings = useSettingsStore();
+        settings.foundryKey = 'test-key';
+        return settings;
+      }
+      type Settings = ReturnType<typeof useSettingsStore>;
+
+      it.each<[string, (settings: Settings) => unknown, object]>([
+        [
+          'the endpoint changes',
+          (s) => s.setFoundryEndpoint('fabrikam'),
+          { resource: 'fabrikam', deployments: { [KNOWN]: 'mine', [UNKNOWN]: 'theirs' } },
+        ],
+        [
+          'another deployment gets a new name',
+          (s) => s.setFoundryDeployment(KNOWN, 'new'),
+          { resource: 'contoso', deployments: { [KNOWN]: 'new', [UNKNOWN]: 'theirs' } },
+        ],
+        [
+          'the only known one is unticked',
+          (s) => s.setFoundryDeployed(KNOWN, false),
+          { resource: 'contoso', deployments: { [UNKNOWN]: 'theirs' } },
+        ],
+      ])('keeps it when %s, in this tab and after a restart', (_what, change, expected) => {
+        const settings = openWith({ [KNOWN]: 'mine', [UNKNOWN]: 'theirs' });
+        change(settings);
+        expect(storedPrefs()).toEqual({ foundry: expected });
+        for (const s of [settings, useSettingsStore(createPinia())]) {
+          expect(s.foundry).not.toBeNull();
+          expect(Object.keys(s.foundry!.deployments)).not.toContain(UNKNOWN);
+          expect(Object.keys(s.foundryDeployments)).not.toContain(UNKNOWN);
+        }
+      });
+
+      it('keeps the other deployments beside one that isn’t text, whatever the ids are', () => {
+        const ids = `"__proto__":"p","bad":{"name":"x"},"toString":"t","${UNKNOWN}":"theirs","${KNOWN}":"mine"`;
+        const settings = openWith(JSON.parse(`{${ids}}`) as Record<string, unknown>);
+        settings.setFoundryEndpoint('fabrikam');
+        expect(storedPrefs()).toEqual({
+          foundry: {
+            resource: 'fabrikam',
+            deployments: { toString: 't', [UNKNOWN]: 'theirs', [KNOWN]: 'mine' },
+          },
+        });
+        expect(settings.foundry!.deployments).toEqual({ [KNOWN]: 'mine' });
+      });
+
+      it('isn’t set up by one that isn’t text', () => {
+        const settings = openWith({ [UNKNOWN]: 7 });
+        expect(settings.hasFoundryDeployment).toBe(false);
+        expect(settings.foundry).toBeNull();
+      });
+
+      it.each(['theirs', ''])(
+        'transcribes with only that one, named "%s", without Claude',
+        (name) => {
+          const settings = openWith({ [UNKNOWN]: name });
+          expect(settings.transcriptionMissing('foundry')).toBeNull();
+          expect(settings.foundry).toEqual({
+            resource: 'contoso',
+            auth: { kind: 'key', key: 'test-key' },
+            deployments: {},
+          });
+          for (const model of [...FOUNDRY_CLAUDE_MODELS, UNKNOWN]) {
+            expect(settings.llmMissing('foundry', model)).toBe('setup');
+            expect(settings.llmMissing('foundry', `foundry:${model}`)).toBe('setup');
+          }
+          // This tab goes on after a new endpoint, without a restart.
+          settings.setFoundryEndpoint('fabrikam');
+          expect(settings.transcriptionMissing('foundry')).toBeNull();
+          // Claude works once a model has a deployment of its own.
+          settings.setFoundryDeployed(KNOWN, true);
+          expect(settings.llmMissing('foundry', foundryModelId(KNOWN))).toBeNull();
+        },
+      );
     });
 
     it('refuses a key pasted as the endpoint, and saves nothing', () => {

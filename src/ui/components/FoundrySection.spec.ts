@@ -189,6 +189,27 @@ describe('FoundrySection (Phase 42)', () => {
     expect(mocks.verifyFoundry.mock.calls[0]![0].resource).toBe('contoso');
   });
 
+  it('checks transcription with only a deployment of a model it doesn’t know, and doesn’t show that one', async () => {
+    const deployments = { 'claude-from-a-newer-version': 'their-deployment' };
+    localStorage.setItem(
+      'describe.v1.prefs',
+      JSON.stringify({ foundry: { resource: 'contoso', deployments } }),
+    );
+    const settings = mountSection();
+    expect(verify().attributes('disabled')).toBeDefined();
+    settings.foundryKey = 'test-key';
+    await flushPromises();
+    expect(wrapper!.findAll('input:checked')).toEqual([]);
+    expect(verify().attributes('disabled')).toBeUndefined();
+
+    mocks.verifyFoundry.mockResolvedValueOnce({ speech: WORKS, claude: [] });
+    await verify().trigger('click');
+    await flushPromises();
+    expect(mocks.verifyFoundry.mock.calls[0]![0].deployments).toEqual({});
+    expect(checks()).toEqual(['✓ Transcription: It works.']);
+    expect(wrapper!.html()).not.toMatch(/claude-from-a-newer-version|their-deployment/);
+  });
+
   it('checks nothing with a refused endpoint, and goes to it', async () => {
     setUpFoundry(useSettingsStore());
     mountSection();
