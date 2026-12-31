@@ -21,7 +21,7 @@ import SummariseDialog from './SummariseDialog.vue';
 
 // The project's sessions, newest recording first (PROJECTS.md §5.6), each with its summary status. Selecting one
 // shows its summary. One Tab stop (`useRovingListbox`). Files that couldn't be read and conflict copies are listed
-// under a <details>; **Summarise all** is at the foot. The sidebar's Sessions tab names the list, so the heading is
+// under a <details>; **Summarise all** is at the foot. The sidebar's Summaries tab names the list, so the heading is
 // for screen readers only.
 const project = useProjectStore();
 const pipeline = usePipelineStore();
@@ -137,7 +137,7 @@ watch(
 
 <template>
   <section class="session-list" :aria-labelledby="`${id}-title`">
-    <h2 :id="`${id}-title`" class="visually-hidden">Sessions {{ project.sessions.length }}</h2>
+    <h2 :id="`${id}-title`" class="visually-hidden">Summaries {{ project.sessions.length }}</h2>
 
     <ul
       v-if="rows.length > 0"
@@ -206,7 +206,7 @@ watch(
 
 <style scoped>
 /*
- * Drawn for the tinted sessions pane in ProjectView: no lines, one line per session. The open session is lifted onto
+ * Drawn for the tinted summaries pane in ProjectView: no lines, one line per session. The open session is lifted onto
  * white and shows its whole name and its details (D13).
  */
 /* At least as tall as the pane, so the foot can sit at its bottom. */

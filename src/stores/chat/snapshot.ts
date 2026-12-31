@@ -97,7 +97,7 @@ export function createChatSnapshot(project: SnapshotSource) {
   });
 
   /**
-   * The sessions a question can name with `@` (Phase 49), as the Sessions list has them: all of them before the first
+   * The sessions a question can name with `@` (Phase 49), as the Summaries list has them: all of them before the first
    * question, then those the agent can read that are still in the project. One added since has no key in this chat.
    */
   const nameable = computed(() => {

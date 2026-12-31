@@ -76,7 +76,7 @@ async function openChat(page: Page, withKey = true) {
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 }
 
 const question = (page: Page) => page.getByRole('textbox', { name: 'Question' });
@@ -527,7 +527,7 @@ test("the chat settings set the next question's effort and budgets, and are reme
   // A reload opens the project again by itself.
   await page.reload();
   await enterProject(page);
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   await page.getByRole('button', { name: 'Chat settings' }).click();
   await expect(effort.getByRole('radio', { name: 'High' })).toBeChecked();
   await expect(

@@ -21,7 +21,7 @@ import {
 } from './helpers';
 
 // Project mode against the fake project folder (Phase 14): create and open, reconnect, the rescans (on focus and
-// every two minutes, D43), the brief, the model, the sessions list and the search in the chat pane (D30).
+// every two minutes, D43), the brief, the model, the summaries list and the search in the chat pane (D30).
 
 const ROOT = 'Hearing at home';
 const { docs, planted } = makeCorpus({ hours: 16, seed: 14 });
@@ -38,7 +38,7 @@ async function openSeeded(page: Page) {
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 }
 
 const sessionItems = (page: Page) => page.locator('li.session');
@@ -89,7 +89,7 @@ test("New project creates the project file and opens the Brief; a folder that is
       metadataFields: ['Age', 'Country'],
     },
   });
-  await expect(page.getByRole('heading', { name: 'Sessions 0' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Summaries 0' })).toBeVisible();
   await expect(page.getByText('No sessions yet.')).toBeVisible();
 
   // Change → Open project on a folder that isn't a project: refused, and Cancel goes back.
@@ -101,21 +101,21 @@ test("New project creates the project file and opens the Brief; a folder that is
   );
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Change' })).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Sessions 0' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Summaries 0' })).toBeVisible();
   expect(folder.files('Downloads')).toEqual({ 'notes.txt': 'x' });
 
   // New project on the same folder opens it, without the Brief.
   await page.getByRole('button', { name: 'Change' }).click();
   await folder.pickNext(ROOT);
   await page.getByRole('button', { name: 'New project…' }).click();
-  await expect(page.getByRole('heading', { name: 'Sessions 0' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Summaries 0' })).toBeVisible();
   await expect(dialog).toBeHidden();
 
   // After a reload, Home shows the project's name, and Project opens it again.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Analyse Hearing at home 2026' })).toBeVisible();
   await enterProject(page);
-  await expect(page.getByRole('heading', { name: 'Sessions 0' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Summaries 0' })).toBeVisible();
 });
 
 test('a folder the browser refuses gets its own message, without Reconnect', async ({ page }) => {
@@ -142,7 +142,7 @@ test('lists the sessions, and asks for one Reconnect click after the browser ses
 }) => {
   const folder = await useProjectFolder(page, { [ROOT]: projectFiles(docs) });
   await openSeeded(page);
-  await expect(page.getByRole('heading', { name: `Sessions ${docs.length}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `Summaries ${docs.length}` })).toBeVisible();
   await expect(sessionItems(page)).toHaveCount(docs.length);
   const newest = [...docs].sort((a, b) => b.source.lastModified - a.source.lastModified)[0]!;
   await expect(sessionItems(page).first().locator('.name')).toHaveText(newest.source.fileName);
@@ -399,7 +399,7 @@ test('search finds planted phrases in English and in the original, and Copy copi
     await expect(result).toBeVisible();
     await expect(result.locator('mark').first()).toBeVisible();
   }
-  // The results are in the chat pane; the sessions list stays.
+  // The results are in the chat pane; the summaries list stays.
   await expect(page.locator('.detail-pane li.result').first()).toBeVisible();
   await expect(page.locator('li.session')).toHaveCount(docs.length);
   await expect(

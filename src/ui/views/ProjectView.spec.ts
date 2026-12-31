@@ -149,7 +149,7 @@ describe('ProjectView', () => {
     expect(retry).toHaveBeenCalled();
   });
 
-  it('ready: the sessions list, with the chat on the right and the search in it', () => {
+  it('ready: the summaries list, with the chat on the right and the search in it', () => {
     readyProject();
     mountIn('ready');
     expect(wrapper!.find('.sessions-pane input[type="search"]').exists()).toBe(false);
@@ -158,12 +158,12 @@ describe('ProjectView', () => {
       'Chat',
       'Search',
     ]);
-    expect(wrapper!.get('.session-list h2').text()).toBe('Sessions 2');
+    expect(wrapper!.get('.session-list h2').text()).toBe('Summaries 2');
     expect(wrapper!.get('.detail-pane .chat-pane').isVisible()).toBe(true);
     expect(wrapper!.find('.session-summary').exists()).toBe(false);
   });
 
-  it('ready: Sessions and Chats are two tabs, by click and by the arrow keys', async () => {
+  it('ready: Summaries and Chats are two tabs, by click and by the arrow keys', async () => {
     const project = readyProject();
     project.chats = [
       {
@@ -176,7 +176,7 @@ describe('ProjectView', () => {
     mountIn('ready');
     const tabs = () => wrapper!.findAll('.sessions-pane [role="tab"]');
     const panel = (id: string) => wrapper!.get(`#sidebar-panel-${id}`);
-    expect(tabs().map((t) => t.text())).toEqual(['Sessions', 'Chats']);
+    expect(tabs().map((t) => t.text())).toEqual(['Summaries', 'Chats']);
     expect(tabs().map((t) => t.attributes('aria-selected'))).toEqual(['true', 'false']);
     expect(tabs().map((t) => t.attributes('tabindex'))).toEqual(['0', '-1']);
     expect(panel('sessions').attributes('aria-labelledby')).toBe(tabs()[0]!.attributes('id'));

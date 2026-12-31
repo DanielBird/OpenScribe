@@ -107,7 +107,7 @@ here is a draft (D13).
    - **Respondents** can't be added or removed (that's not in the maintainer's answer 4); only their label and
      details change.
 7. **Empty blocks when they're left** (blur, arrow out, Done):
-   - an empty **title** gets back the text it had when it was focused (the sessions list needs a title);
+   - an empty **title** gets back the text it had when it was focused (the summaries list needs a title);
    - an empty **finding** becomes "Not discussed in this session." (`NOT_DISCUSSED`), shown muted as now; its quotes
      stay;
    - an empty **theme name** with a description gets back its text; an empty **overview paragraph** disappears; an
@@ -305,7 +305,7 @@ flush(): Promise<void>; done(): Promise<void>; reload(): Promise<void>; keepMine
 - [ ] The session's status (up to date / out of date) doesn't change with an edit. **Regenerate** replaces the edits.
 - [ ] **Edit** is hidden while the pipeline works on the session; Regenerate / Summarise / Try again are hidden while
       editing.
-- [ ] The sessions list shows an edited title; the chat's next new chat sees the edit; a chat already open shows the
+- [ ] The summaries list shows an edited title; the chat's next new chat sees the edit; a chat already open shows the
       notice counting the edited session.
 - [ ] Escape inside a block doesn't close the summary.
 - [ ] Every block has an accessible name and the `textbox` role; the axe spec passes with Edit on; a keyboard-only
@@ -331,7 +331,7 @@ flush(): Promise<void>; done(): Promise<void>; reload(): Promise<void>; keepMine
   cleaning; Remove / Add quote; buttons hidden as decision 17 says; Escape leaves a block.
 - `ProjectView.spec.ts`: Escape in a block doesn't close the summary.
 - `tests/e2e/summary-edit.e2e.ts` (on the project folder fixture in `projectFolder.ts`): edit the title and a finding →
-  reload → the edits are there and the sessions list shows the new title; Enter in the overview → two paragraphs in
+  reload → the edits are there and the summaries list shows the new title; Enter in the overview → two paragraphs in
   the file; add a pasted quote → its card has speaker and time; a file changed behind the page → **Keep mine**.
 - `tests/e2e/a11y.e2e.ts`: a summary with Edit on.
 

@@ -183,7 +183,7 @@ newChat(): void;
   footer, measured in `ProjectView`. Messages scroll inside it, and the question box stays on screen. A summary
   scrolls inside the same pane.
 - **Narrow windows (≤48rem):** with no session selected, the list shows with the chat below it (80dvh). A selected
-  summary replaces both, as before. **Back to chat** shows on wide windows only; narrow windows keep **Sessions**.
+  summary replaces both, as before. **Back to chat** shows on wide windows only; narrow windows keep **Summaries**.
 
 **Changed from this file**
 - `ChatAssistantMessage.activity` is `{ tool, line, isError }[]`, not `string[]`. The details summary counts by tool,

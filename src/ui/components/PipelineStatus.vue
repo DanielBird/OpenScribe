@@ -8,7 +8,7 @@ import OpenSettingsButton from './OpenSettingsButton.vue';
 
 // The pipeline's progress, Cancel, and an error with Resume (PROJECTS.md §5.3), as translation shows its own
 // (DECISIONS.md D14). For one session (Output's actions row, a summary's notice), or for the whole queue (the foot of
-// the sessions list). It emits `needKey` when Resume needs the Claude key first.
+// the summaries list). It emits `needKey` when Resume needs the Claude key first.
 const props = withDefaults(
   defineProps<{
     /** One session's job and failure; leave it out for the whole queue. */

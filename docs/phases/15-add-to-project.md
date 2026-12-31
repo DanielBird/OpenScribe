@@ -252,7 +252,7 @@ resolveConflict(choice: 'reload' | 'keep'): Promise<void>;
   projectName, fileName, stat }` beside the last transcript. After a restart, Output says "In <project>" at once, a
   change asks for **Reconnect**, and the change check uses the remembered stat. Relinking by id (this file's plan)
   stays as the fallback for a transcript in the project with no link.
-- **Narrow windows:** a selected summary replaces the search box and the list, with a **Sessions** back button that
+- **Narrow windows:** a selected summary replaces the search box and the list, with a **Summaries** back button that
   returns to the session's item. **The maintainer approved the layout** at 1280 and 375 px (2026-10-20); the
   screenshot spec and contact sheets are in the gitignored `.claude/phase15-screens/`.
 
@@ -286,7 +286,7 @@ also set `TranscriptHeader`'s visually hidden label for "In <project>" to "Analy
   - When the session is open on Output and linked, the pipeline works through the transcript store; otherwise
     through the file, with the change check. **Open transcript** waits while that session's job runs.
   - Summary files are indented and written without a change check (the newest wins).
-  - **The sessions list** is a `listbox` with one roving Tab stop: ↑ ↓ Home End move, Enter, Space or a click
+  - **The summaries list** is a `listbox` with one roving Tab stop: ↑ ↓ Home End move, Enter, Space or a click
     selects. Selection doesn't follow focus. The summary heading takes focus only when a session is picked in the
     list, not when Analyse mode opens with one still selected.
   - **Status marks:** ✓ summarised, ◐ summarising, ◌ waiting, ⟳ out of date, **!** failed, and no mark for no summary,
@@ -331,7 +331,7 @@ also set `TranscriptHeader`'s visually hidden label for "In <project>" to "Analy
   **Back to chat** can clear `selected`.
 - E2E: `isSummaryCall`, `summaryFor` and `projectAnswer` in `helpers.ts`; `summaryReplyForInput` and
   `sessionFromSummaryInput` in `src/testing/summary.ts` read a summary request back.
-- `PipelineStatus` without `sessionId` shows the whole queue (the foot of the sessions list).
+- `PipelineStatus` without `sessionId` shows the whole queue (the foot of the summaries list).
 
 **Open**
 - Live checks S1–S3 and manual row 17 (a real German and English session in a OneDrive project) need the

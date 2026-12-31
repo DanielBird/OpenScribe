@@ -54,7 +54,7 @@ async function openProject(page: Page) {
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 }
 
 const sessions = (page: Page) => page.getByRole('listbox').getByRole('option');

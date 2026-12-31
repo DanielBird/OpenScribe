@@ -28,7 +28,7 @@ const chatPane = useTemplateRef<InstanceType<typeof ChatPane>>('chatPane');
 /** The panes stack at this width and below (see the CSS). */
 const NARROW = '(max-width: 48rem)';
 
-/** **Sessions** (in a narrow window) or Escape closes the summary. */
+/** **Summaries** (in a narrow window) or Escape closes the summary. */
 function back(): void {
   ui.selected = null;
 }
@@ -56,10 +56,10 @@ watch(
   },
 );
 
-// --- The sidebar's tabs: Sessions and Chats (D29) ------------------------------------------------
+// --- The sidebar's tabs: Summaries and Chats (D29) ------------------------------------------------
 
 const tabs = [
-  { id: 'sessions' as const, label: 'Sessions' },
+  { id: 'sessions' as const, label: 'Summaries' },
   { id: 'chats' as const, label: 'Chats' },
 ];
 

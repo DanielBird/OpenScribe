@@ -47,7 +47,7 @@ describe('SessionList', () => {
       ),
     );
     wrapper = mount(SessionList);
-    expect(wrapper.get('h2').text()).toBe('Sessions 2');
+    expect(wrapper.get('h2').text()).toBe('Summaries 2');
     const items = wrapper.findAll('li.session');
     expect(items.map((li) => li.get('.name').text())).toEqual([
       'P14 interview.m4a',
@@ -202,7 +202,7 @@ describe('SessionList', () => {
 
   it('says when there are no sessions yet', () => {
     wrapper = mount(SessionList);
-    expect(wrapper.get('h2').text()).toBe('Sessions 0');
+    expect(wrapper.get('h2').text()).toBe('Summaries 0');
     expect(wrapper.text()).toContain('No sessions yet.');
     expect(wrapper.find('details').exists()).toBe(false);
   });

@@ -325,7 +325,7 @@ test('Project works from the keyboard: open, the Brief, the model, search, Copy,
   await expect(page.locator('li.session')).toHaveCount(docs.length);
 });
 
-test('Analyse works from the keyboard: the sessions list, a summary, Summarise all, Open transcript', async ({
+test('Analyse works from the keyboard: the summaries list, a summary, Summarise all, Open transcript', async ({
   page,
 }) => {
   const docs = [7, 8].map((n) => translated(germanSession(n)));

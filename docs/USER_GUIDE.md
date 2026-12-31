@@ -399,7 +399,7 @@ Windows app, **Gemma 4 (this computer)** runs on your computer, with no key and 
 chat, go to that model's provider, with its key. The choice is saved on this
 computer, and the **Add to project** dialog shows and changes the same one.
 
-**Sessions** are listed newest recording first, with their language, length, date and summary: ✓ summarised,
+The **Summaries** tab lists the sessions, newest recording first, with their language, length, date and summary: ✓ summarised,
 ◐ summarising, ⟳ out of date, **!** failed, nothing yet when there's no summary.
 - The first time you open a project on a computer, DeScribe reads every transcript once, which can take a minute if
   the files are only in OneDrive. After that it opens quickly.
@@ -540,7 +540,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   the cost is at Anthropic's standard prices. A **US Data Zone** deployment costs 10% more.
 - **Stop** ends an answer at once and keeps what was written. Your next question carries on from before it.
 - **Follow-up questions** carry on the conversation. Selecting a session shows its summary; **Esc** returns.
-- **Chats are saved in the project folder,** after each answer. The **Chats** tab, next to **Sessions**, lists them,
+- **Chats are saved in the project folder,** after each answer. The **Chats** tab, next to **Summaries**, lists them,
   the last one added to first, with "You" or the colleague who asked. Select one to read it and go on asking; it
   carries on from its earlier questions and answers. An open chat doesn't change while you read it: select it again
   to see what was added since. In a colleague's chat, your question saves a copy as yours, and

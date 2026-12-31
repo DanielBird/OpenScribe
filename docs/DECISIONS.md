@@ -482,8 +482,9 @@ summarise them.
 - **Decision:** every chat with the project agent is saved as JSON in the project folder's `chats/`, one file per
   chat (`chats/<YYYY-MM-DD-HHmm>--<id8>.chat.json`, from when it started, in UTC). The file is written again after each
   answer that ends (`done`, `limit` or `stopped`); a failed answer isn't saved. Analyse's sidebar has two tabs,
-  **Sessions** and **Chats**; the Chats tab lists every chat in the folder, yours and colleagues', the last one added
-  to first, and selecting one opens it. The chat pane still opens on a new chat.
+  **Summaries** (called **Sessions** until 2026-12-31) and **Chats**; the Chats tab lists every chat in the folder,
+  yours and colleagues', the last one added to first, and selecting one opens it. The chat pane still opens on a new
+  chat.
   - **One writer per file.** Each browser has a chat identity: an id (not a person) and a made-up name ("Amber
     Heron"), under `describe.v1.chatAuthor`. **Your name** (Settings → Chats, optional) replaces the made-up name.
     A chat whose author id is yours is continued in place, with the change check; a colleague's chat can be read,
@@ -507,16 +508,16 @@ summarise them.
     it (opening it again shows the latest).
 
 ### D30 — Keyword search lives in the chat pane (2026-10-28)
-- **Decision:** the researchers' keyword search (A16) moves from the top of the Sessions tab into the chat pane. A
+- **Decision:** the researchers' keyword search (A16) moves from the top of the Summaries tab into the chat pane. A
   small **Chat | Search** toggle under the question box switches the pane: in Search the box searches the transcripts
   and the results (grouped by session, with **Copy**) fill the place of the conversation. Both modes stay mounted, so
   a search and the chat survive switching, and opening a summary. Opening a saved chat switches back to Chat. The
-  sidebar keeps the **Sessions** and **Chats** lists only.
+  sidebar keeps the **Summaries** and **Chats** lists only.
 - **Why:** both ways of asking the project something, by keyword or in a chat, start from the same box, and the
-  results get the wide pane instead of the narrow sidebar. The sessions list no longer disappears behind a query.
-- **Consequences:** the Sessions tab has no search box; the chat's notices show only in Chat mode. *(Later: **New chat** is at the
+  results get the wide pane instead of the narrow sidebar. The summaries list no longer disappears behind a query.
+- **Consequences:** the Summaries tab has no search box; the chat's notices show only in Chat mode. *(Later: **New chat** is at the
   top of the Chats tab, and switches back to Chat mode.)*
-  `npm run test:perf` no longer times the sessions list after clearing a search, since clearing it doesn't re-render
+  `npm run test:perf` no longer times the summaries list after clearing a search, since clearing it doesn't re-render
   the list.
 
 ### D31 — Full-width pages, except Transcribe (2026-10-28)

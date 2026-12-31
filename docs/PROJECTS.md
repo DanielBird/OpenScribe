@@ -419,7 +419,7 @@ from the usage events and a price table in `models.ts`.
 ```
 DeScribe                                                    Hearing at home 2026 · Brief · Change
 ┌─────────────────────────┬──────────────────────────────────────────────────────────────┐
-│ Sessions 42             │  You: quotes about charging at night                         │
+│ Summaries 42            │  You: quotes about charging at night                         │
 │ P01 Hamburg  DE   ✓     │  ▸ 6 searches · read 5 sessions · ≈ $0.40                    │
 │ P02 Lyon     FR   ✓     │  People who charge overnight describe it as a routine …      │
 │ P03 Leeds    EN   ◐     │  ┌──────────────────────────────────────────────────────┐    │
@@ -431,9 +431,9 @@ DeScribe                                                    Hearing at home 2026
 └─────────────────────────┴──────────────────────────────────────────────────────────────┘
 ```
 
-- **Sessions list:** each session shows its title (the file name until it's summarised), its language and its
+- **Summaries list:** each session shows its title (the file name until it's summarised), its language and its
   status. The statuses are: summarised ✓, summarising ◐, out of date ⟳, failed, and no summary.
-- **Sidebar tabs** (Phase 21, D29): **Sessions** and **Chats** above the list. The Chats tab lists the saved chats,
+- **Sidebar tabs** (Phase 21, D29): **Summaries** and **Chats** above the list. The Chats tab lists the saved chats,
   the last one added to first, each with its title, "You" or the colleague's name, and the time. Selecting one opens
   it in the chat pane; the pane opens on a new chat.
 - **Search** in the chat pane (A16, D30): **Chat | Search** under the question box switches the pane to the search box,
@@ -443,7 +443,7 @@ DeScribe                                                    Hearing at home 2026
   turn without moving the snippet's words: the rest of the turn follows them in a box at least three lines tall (and a
   line taller than the snippet), and the turn before them is above, a scroll up. One hit is open at a time. **Chat**
   goes back; the search stays as it was, and so it does after a hit's **Open** and a return to Analyse. (Until
-  2026-10-28 the box was above the sessions list.)
+  2026-10-28 the box was above the summaries list.)
 - **Model:** a select in the Project header, **Sonnet 5.5** (default) or **Opus 5.5** (A17), saved on this
   computer. From Phase 19 it lists Gemini models too, grouped by provider (D26).
 - **Session summary:** selecting a session shows its summary in the right-hand pane:
@@ -660,7 +660,7 @@ It produces `docs/reference/file-system-access.md` and a go/no-go decision.
   `corpusCache.ts`.
 - `stores/project.ts`: **New project**, **Open project**, **Reconnect** and **Change**; loading with progress; the
   rescan on focus.
-- The Project view: the brief dialog, the model select, the sessions list and the researchers' search box.
+- The Project view: the brief dialog, the model select, the summaries list and the researchers' search box.
 - The e2e folder harness, and the 300-hour perf test in the browser.
 
 **15 — Add to project and session summaries.**

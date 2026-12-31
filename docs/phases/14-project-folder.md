@@ -32,7 +32,7 @@ and 13 (`ProjectBrief`, `PROJECT_MODELS`). Phase 16 can run alongside.
 - **Open project** on a folder without one says: "This folder isn't a Describe project. Choose the project folder,
   or use New project."
 - After **New project**, the Brief dialog opens, with the name set to the folder's name.
-- **The sessions list is newest first** (recording date). In this phase the items aren't interactive. Phase 15
+- **The summaries list is newest first** (recording date). In this phase the items aren't interactive. Phase 15
   makes them selectable.
 - **Search results replace the list** while the box has a query. Each hit has a **Copy** button that copies the
   whole turn's English text (or the original, if there is no translation) with its citation (`formatCitation`).
@@ -147,7 +147,7 @@ and 13 (`ProjectBrief`, `PROJECT_MODELS`). Phase 16 can run alongside.
     - the first load (nothing cached);
     - a second load from the cache;
     - a search query (assert under 200 ms);
-    - rendering the sessions list.
+    - rendering the summaries list.
 
     Record the numbers in TESTING.md and in the Handoff.
 15. **Docs:** a "Projects" section in USER_GUIDE (open, create, reconnect, the brief, the model, search), and an
@@ -303,7 +303,7 @@ under D13.)*
   harness". Seeds are built in the specs from `makeCorpus` and the new `src/testing/projectSeed.ts`; Playwright
   imports both directly, so there's no generator script.
 - **Perf** (`npm run test:perf`, 300 hours with word timings: 148 sessions, 147,034 turns, 188 MB): first load
-  1,462 ms, load from the cache 206 ms, sessions list 12 ms, every bench query 49–60 ms (budget 200). TESTING.md has
+  1,462 ms, load from the cache 206 ms, summaries list 12 ms, every bench query 49–60 ms (budget 200). TESTING.md has
   the table. The 3-hour transcript still meets every target at 80rem (render 191 ms, rename max 28 ms, Edit text on
   118 ms).
 

@@ -35,7 +35,7 @@ a card for each. So the phase stays small.
 ### What a mention is
 
 1. **Only sessions.** Not themes, people, chats or single turns.
-2. **It shows the title,** as the Sessions list does. The list also finds a session by its recording's file name and its
+2. **It shows the title,** as the Summaries list does. The list also finds a session by its recording's file name and its
    respondents' names, which come from its summary. A session made from several recordings has the name typed on Setup in place of
    a file name (D92), and isn't found by the names of its files: `SessionText` doesn't have them.
 3. **It points; it doesn't restrict.** The agent starts with the sessions named, and may still look at others. A strict limit
@@ -91,7 +91,7 @@ a card for each. So the phase stays small.
     The titles are the current ones. The agent's card keeps the title from the snapshot, but the key is the same.
 16. **It opens above the box** as soon as `@` is typed where decision 6 allows one, and narrows as the typing goes on. Each
     word typed must start a word of the title, the file name or a respondent's name, ignoring case, accents and
-    punctuation (`matchString`). Title matches come first, then the Sessions list's order.
+    punctuation (`matchString`). Title matches come first, then the Summaries list's order.
 17. **It closes by itself** when nothing matches, when a space follows the `@`, when a row is chosen, or when a whole label has
     been typed and no longer one starts with it. After a choice it stays closed until another `@` is typed, also if a longer label
     starts with the chosen one: otherwise the next Enter would choose again and not send. There is no "No matches" line.

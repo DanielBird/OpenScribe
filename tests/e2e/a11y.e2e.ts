@@ -368,7 +368,7 @@ test('Project: the chat settings', async ({ page }, testInfo) => {
   await openHome(page);
   await page.getByRole('button', { name: 'Analyse' }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'Chat settings' }).click();
   await expect(page.getByRole('group', { name: 'Chat settings' })).toBeVisible();
@@ -402,7 +402,7 @@ test('Project: every state, search results and the Brief dialog', async ({ page 
   await release();
 
   // Ready, with the problems open.
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   await page.locator('details.problems summary').click();
   await expectAccessible(page, testInfo, 'Project, ready');
 
@@ -628,7 +628,7 @@ test('the chat: empty, the key dialog, answering, an answer, an error, and the n
   await openHome(page);
   await page.getByRole('button', { name: /^Analyse/ }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   await expectAccessible(page, testInfo, 'Analyse, the empty chat');
 
   const question = page.getByRole('textbox', { name: 'Question' });
@@ -651,7 +651,7 @@ test('the chat: empty, the key dialog, answering, an answer, an error, and the n
   await page.getByRole('tab', { name: /^Chats/ }).click();
   await expect(page.getByRole('option', { name: /^Where do people charge\?/ })).toBeVisible();
   await expectAccessible(page, testInfo, 'Analyse, the Chats tab');
-  await page.getByRole('tab', { name: /^Sessions/ }).click();
+  await page.getByRole('tab', { name: /^Summaries/ }).click();
 
   await question.fill('And who helps @Summary of P01 Hamburg home visit.m4a?');
   await question.press('Enter');
@@ -676,7 +676,7 @@ test('the chat, with the @ list open', async ({ page }, testInfo) => {
   await openHome(page);
   await page.getByRole('button', { name: /^Analyse/ }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 
   const question = page.getByRole('textbox', { name: 'Question' });
   await question.pressSequentially('Ask @');
@@ -694,7 +694,7 @@ test('Analyse with a Gemini model: the grouped model select and the Gemini key d
   await openHome(page);
   await page.getByRole('button', { name: /^Analyse/ }).click();
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   await page.getByLabel('Model').selectOption({ label: 'Gemini 4 Hydrogen' });
   await expectAccessible(page, testInfo, 'Analyse, a Gemini model');
 

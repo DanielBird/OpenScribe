@@ -46,6 +46,7 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Changed
 
+- **Summaries tab:** in Analyse, the **Sessions** tab beside **Chats** is now called **Summaries**. It lists the same sessions.
 - **Editing a summary works like a word processor:** in Analyse, **Edit** opens the whole summary as one document.
   - **Enter** starts a new paragraph and **Shift+Enter** a new line, where it used to move on.
   - Select from one part into another and delete, cut or type over it. The research questions and respondents always stay.

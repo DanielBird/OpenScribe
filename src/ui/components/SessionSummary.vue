@@ -199,7 +199,7 @@ watch(
 <template>
   <article v-if="session" class="session-summary" lang="en" :aria-labelledby="`${id}-title`">
     <button type="button" class="link-button back back-sessions" @click="emit('back')">
-      Sessions
+      Summaries
     </button>
 
     <header class="head">

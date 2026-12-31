@@ -580,9 +580,9 @@ describe('SessionSummary', () => {
     });
   });
 
-  it('Sessions goes back (narrow windows)', async () => {
+  it('Summaries goes back (narrow windows)', async () => {
     show();
-    await button('Sessions')!.trigger('click');
+    await button('Summaries')!.trigger('click');
     expect(wrapper!.getComponent(SessionSummary).emitted('back')).toHaveLength(1);
   });
 

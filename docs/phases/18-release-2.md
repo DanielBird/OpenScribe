@@ -42,7 +42,7 @@ the first that colleagues get with projects.
    and at 4× CPU:
    - **Project load:** first load and from the cache.
    - **Search:** a query, which must stay under 200 ms.
-   - **Sessions:** rendering the list; opening a summary.
+   - **Summaries:** rendering the list; opening a summary.
    - **Chat:** rendering a long streamed answer (about 3,000 words, 15 quotes) without dropping frames. The
      target is the p95 frame time under 50 ms at 1×.
 

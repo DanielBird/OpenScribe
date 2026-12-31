@@ -19,7 +19,7 @@ kept" (DECISIONS.md **D29**).
 
 ## Agreed with the maintainer (2026-10-27)
 
-- **Sidebar:** two tabs, **Sessions N | Chats N**. Search stays in the Sessions tab.
+- **Sidebar:** two tabs, **Summaries N | Chats N**. Search stays in the Summaries tab.
 - **On open:** the chat pane starts with a new, empty chat. The list is ordered by last activity. As before, the
   chat in memory survives a change of mode within the tab.
 - **Colleagues' chats** can be read in full. Asking a follow-up saves a **copy of your own** with the history, so two
@@ -140,7 +140,7 @@ all from the About text edit in 1ad83c9. Fixed first, in two `fix:` commits (tes
 - A `changed` error (the same person on another computer wrote the file) saves the chat as a copy too.
 - The model is frozen at the first question after a chat is opened, so a reopened chat may use another model or
   provider: the history is plain text.
-- `SessionList` keeps its "Sessions N" heading for screen readers (the e2e specs find it); the tab shows it.
+- `SessionList` keeps its "Summaries N" heading for screen readers (the e2e specs find it); the tab shows it.
 - `useRovingListbox` uses `data-item-id` (was `data-session-id` in `SessionList`).
 
 **Resuming and the APIs** (details in `reference/llm-providers.md`, "Resuming a saved chat"):

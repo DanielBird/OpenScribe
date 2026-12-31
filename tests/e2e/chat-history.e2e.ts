@@ -58,7 +58,7 @@ async function openProject(page: Page) {
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeAttached();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeAttached();
 }
 
 /** The chat files in the folder, read back as the app wrote them. */

@@ -105,7 +105,7 @@ test("Analyse's controls don't open the path; its name does", async ({ page }) =
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   const banner = page.getByRole('banner');
   const home = place(page, 'Home');
 
@@ -193,7 +193,7 @@ for (const width of [1280, 1153, 1152, 900, 700, 500, 375]) {
     await openHome(page);
     await enterProject(page);
     await page.getByRole('button', { name: 'Open project…' }).click();
-    await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
     await pointAway(page);
     await folded(place(page, 'Home'));
     const banner = page.getByRole('banner');

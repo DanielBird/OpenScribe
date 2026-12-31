@@ -50,7 +50,7 @@ test('Back closes a session summary in Project, and Forward opens it again', asy
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
 
   const question = page.getByRole('textbox', { name: 'Question' });
   const first = page.getByRole('listbox').getByRole('option').first();

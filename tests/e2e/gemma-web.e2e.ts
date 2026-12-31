@@ -44,7 +44,7 @@ test('the project model list has no Gemma', async ({ page }) => {
   await openHome(page);
   await enterProject(page);
   await page.getByRole('button', { name: 'Open project…' }).click();
-  await expect(page.getByRole('heading', { name: /^Sessions/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Summaries/ })).toBeVisible();
   const options = page.getByRole('combobox', { name: 'Model' }).locator('option');
   await expect(options).toHaveText([
     'Sonnet 5.5',

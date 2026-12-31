@@ -300,7 +300,7 @@ kbd {
 }
 
 /*
- * A small version of the sidebar's Sessions | Chats control under the box; the shown mode is lifted. ProjectView
+ * A small version of the sidebar's Summaries | Chats control under the box; the shown mode is lifted. ProjectView
  * lowers the pane by this control's height and the space above it: change both together.
  */
 .modes {
