@@ -178,11 +178,47 @@ describe('createClaudeProvider', () => {
     expect(err.opts.detail).toBe('refusal: cyber');
   });
 
-  it('maps a reply cut off at max_tokens to `bad_output`', async () => {
-    const { provider } = setup(() =>
-      sse(message({ content: [{ type: 'text', text: '{"transl' }], stop_reason: 'max_tokens' })),
-    );
-    expect((await errorOf(provider.generateStructured(request()))).kind).toBe('bad_output');
+  describe('a reply that stops for any reason but `end_turn` or a refusal is `bad_output`', () => {
+    const CUT_OFF = TEXT.slice(0, 15);
+
+    it.each([
+      ['max_tokens', 'text that parses', TEXT],
+      ['max_tokens', 'text that is cut off', CUT_OFF],
+      ['schema_enforcement_failed', 'text that parses', TEXT],
+      ['schema_enforcement_failed', 'text that is cut off', CUT_OFF],
+      ['made_up_reason', 'text that parses', TEXT],
+      ['made_up_reason', 'text that is cut off', CUT_OFF],
+    ])('%s, with %s', async (stop_reason, _, text) => {
+      const { provider } = setup(() =>
+        sse(message({ content: [{ type: 'text', text }], stop_reason })),
+      );
+      const err = await errorOf(provider.generateStructured(request()));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(CLAUDE_MESSAGES.badOutput);
+      expect(err.opts.detail).toBe(`stop reason: ${stop_reason}`);
+    });
+
+    it('no reason, with text that parses', async () => {
+      // `claudeSse` ends a message without a reason with `end_turn`, so it is taken out of the events.
+      const events = claudeSse(message());
+      const body = events.replace('"stop_reason":"end_turn"', '"stop_reason":null');
+      expect(body).not.toBe(events);
+      const { provider } = setup(
+        () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+      );
+      const err = await errorOf(provider.generateStructured(request()));
+      expect(err.kind).toBe('bad_output');
+      expect(err.opts.detail).toBe('stop reason: none');
+    });
+
+    it('a very long reason, which is shortened', async () => {
+      const { provider } = setup(() => sse(message({ stop_reason: 'x'.repeat(5000) })));
+      const err = await errorOf(provider.generateStructured(request()));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(CLAUDE_MESSAGES.badOutput);
+      expect(err.opts.detail).toMatch(/^stop reason: x+$/);
+      expect(err.opts.detail).toHaveLength(200);
+    });
   });
 
   it.each([

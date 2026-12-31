@@ -71,7 +71,7 @@ export function createGeminiProvider(opts: GeminiProviderOptions): LlmProvider {
     model: opts.model,
 
     // Streamed (DECISIONS.md T15), like Claude's: a long summary would otherwise wait on one silent request. The
-    // checks run once the stream has ended, in the order they did before streaming.
+    // checks run once the stream has ended: a blocked prompt, a refusal, an unfinished reply, then the text itself.
     async generateStructured<T>(req: StructuredRequest<T>): Promise<T> {
       try {
         const stream = await ai.models.generateContentStream({
@@ -102,9 +102,11 @@ export function createGeminiProvider(opts: GeminiProviderOptions): LlmProvider {
             detail: `finish reason: ${finish}`,
           });
         }
-        if (finish === FinishReason.MAX_TOKENS) {
+        // Only STOP is a finished reply. At any other reason, one this SDK doesn't know, or none (the stream ended
+        // early), the text isn't read, even if it parses.
+        if (finish !== FinishReason.STOP) {
           throw new ProviderError('bad_output', GEMINI_MESSAGES.badOutput, {
-            detail: 'stopped at MAX_TOKENS',
+            detail: `finish reason: ${finish ?? 'none'}`.slice(0, MAX_REASON_CHARS),
           });
         }
 

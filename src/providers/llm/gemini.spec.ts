@@ -209,9 +209,51 @@ describe('createGeminiProvider', () => {
     },
   );
 
-  it('maps a reply cut off at MAX_TOKENS to `bad_output`', async () => {
-    const { provider } = setup(() => sse(reply('{"transl', 'MAX_TOKENS')));
-    expect((await errorOf(provider.generateStructured(request()))).kind).toBe('bad_output');
+  describe('a reply that finishes for any reason but STOP or a refusal is `bad_output`', () => {
+    const TEXT = JSON.stringify(OUTPUT);
+    const CUT_OFF = TEXT.slice(0, 15);
+
+    /** A reply that ends with `finishReason`, or without one: `reply` would make that `STOP`. */
+    const ending = (text: string, finishReason: string | undefined) => ({
+      candidates: [
+        {
+          content: { role: 'model', parts: [{ text }] },
+          ...(finishReason === undefined ? {} : { finishReason }),
+        },
+      ],
+    });
+
+    it.each([
+      ['MAX_TOKENS', 'text that parses', TEXT],
+      ['MAX_TOKENS', 'text that is cut off', CUT_OFF],
+      ['MADE_UP_REASON', 'text that parses', TEXT],
+      ['MADE_UP_REASON', 'text that is cut off', CUT_OFF],
+      ['FINISH_REASON_UNSPECIFIED', 'text that parses', TEXT],
+      [undefined, 'text that parses', TEXT],
+      [undefined, 'text that is cut off', CUT_OFF],
+    ])('%s, with %s', async (finishReason, _, text) => {
+      const { provider } = setup(() => sse(ending(text, finishReason)));
+      const err = await errorOf(provider.generateStructured(request()));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(GEMINI_MESSAGES.badOutput);
+      expect(err.opts.detail).toBe(`finish reason: ${finishReason ?? 'none'}`);
+    });
+
+    it('a very long reason, which is shortened', async () => {
+      const { provider } = setup(() => sse(ending(TEXT, 'X'.repeat(5000))));
+      const err = await errorOf(provider.generateStructured(request()));
+      expect(err.kind).toBe('bad_output');
+      expect(err.userMessage).toBe(GEMINI_MESSAGES.badOutput);
+      expect(err.opts.detail).toMatch(/^finish reason: X+$/);
+      expect(err.opts.detail).toHaveLength(200);
+    });
+  });
+
+  it('reads a reply whose last chunk, after STOP, has only the usage', async () => {
+    const usage = 'data: {"usageMetadata":{"promptTokenCount":10}}\r\n\r\n';
+    const events = [...geminiSseEvents(reply(JSON.stringify(OUTPUT))), usage];
+    const { provider } = setup(() => sse(null, undefined, events));
+    await expect(provider.generateStructured(request())).resolves.toEqual(OUTPUT);
   });
 
   it.each([

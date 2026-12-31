@@ -118,9 +118,11 @@ export function claudeProviderOn(service: ClaudeService, model: string): LlmProv
             detail: category ? `refusal: ${category}` : 'refusal',
           });
         }
-        if (message.stop_reason === 'max_tokens') {
+        // Only `end_turn` is a finished reply. At any other reason, one this SDK doesn't know, or none, the text may
+        // not match the schema even if it parses, so it isn't read.
+        if (message.stop_reason !== 'end_turn') {
           throw new ProviderError('bad_output', CLAUDE_MESSAGES.badOutput, {
-            detail: 'stopped at max_tokens',
+            detail: `stop reason: ${message.stop_reason ?? 'none'}`.slice(0, MAX_REASON_CHARS),
           });
         }
 
