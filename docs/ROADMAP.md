@@ -572,6 +572,7 @@ dependency is merged.
 - [AGENTIC_SEARCH.md](AGENTIC_SEARCH.md) — how the Project chat's agent searches, reads and quotes: its tools and caps
 - [reference/elevenlabs-stt.md](reference/elevenlabs-stt.md) — ElevenLabs API facts, limits, open checks
 - [reference/llm-providers.md](reference/llm-providers.md) — Claude and Gemini usage from the browser
+- [reference/model-updates.md](reference/model-updates.md) — the checklist for replacing or adding a model
 - [reference/file-system-access.md](reference/file-system-access.md) — the project folder on `file://` and OneDrive
 - [reference/desktop.md](reference/desktop.md) — the desktop app: build, MSIX, the Store, the W1–W15 checklist
 - [reference/local-stt.md](reference/local-stt.md) — local speech models: NeMo-Speech.cpp, the models, the emulated laptop, downloads
