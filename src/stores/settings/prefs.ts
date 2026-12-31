@@ -10,10 +10,11 @@ import { isFoundryResourceName } from '../../providers/foundry/resource';
 import {
   AGENT_EFFORTS,
   DEFAULT_AGENT_EFFORT,
+  defaultProjectModelFor,
   FOUNDRY_CLAUDE_MODELS,
   isKnownModel,
   isProjectModel,
-  PROJECT_MODELS,
+  projectReplacementOf,
   replacementOf,
   TRANSLATION_MODELS,
   type FoundryClaudeModel,
@@ -108,39 +109,59 @@ function savePrefs(prefs: Partial<StoredPrefs>): void {
   writeJson('local', PREFS_KEY, { ...readJson('local', PREFS_KEY, {}, isRecord), ...prefs });
 }
 
-/**
- * The translation model offered for `provider`: the saved one if it's still offered, else the default. A retired one
- * moves to its replacement first (D65). Foundry's may have no deployment now: the Translate dialog looks at that.
- */
-function translationModelFor(provider: LlmProviderId, saved: string | undefined): string {
-  const model = saved === undefined ? undefined : replacementOf(saved);
-  return model && isKnownModel(provider, model) ? model : TRANSLATION_MODELS[provider].default;
-}
-
-/** Whether `saved` is a retired model that `replacementOf` moves (D65). */
-function wasRetired(saved: string | undefined): boolean {
-  return saved !== undefined && replacementOf(saved) !== saved;
+/** `saved` while it is offered, else what replaced it, or `undefined` for the default (D65). */
+function offeredModel(
+  saved: string | undefined,
+  isOffered: (id: string) => boolean,
+  replacementFor: (id: string) => string | undefined,
+): string | undefined {
+  if (saved === undefined || isOffered(saved)) return saved;
+  const replacement = replacementFor(saved);
+  return replacement !== undefined && isOffered(replacement) ? replacement : undefined;
 }
 
 /**
  * What the app uses for `stored`:
  * - **The translation provider:** Gemma only in the desktop app. The web build's storage is another browser's, but a
  *   saved Gemma reads as Claude.
- * - **The models:** a retired one moves to its replacement (D65), and a missing, unknown or outdated one is the default.
+ * - **The models:** one that its provider still offers stays. A retired one moves to its replacement at the same provider
+ *   (D65), and a missing or unknown one is the default: the provider's for translation, and Foundry's for a project model
+ *   in Foundry (D66). Foundry's may have no deployment: what needs one says so.
  *
  * Whether the language is offered depends on the engine, so settings.ts looks at that.
  */
 function usable(stored: StoredPrefs): Prefs {
   const translationProvider: LlmProviderId =
     __DESKTOP__ || stored.translationProvider !== 'local' ? stored.translationProvider : 'claude';
-  const projectModel = stored.projectModel && replacementOf(stored.projectModel);
   return {
     ...stored,
     translationProvider,
-    translationModel: translationModelFor(translationProvider, stored.translationModel),
+    translationModel:
+      offeredModel(
+        stored.translationModel,
+        (id) => isKnownModel(translationProvider, id),
+        (id) => replacementOf(translationProvider, id),
+      ) ?? TRANSLATION_MODELS[translationProvider].default,
     projectModel:
-      projectModel && isProjectModel(projectModel) ? projectModel : PROJECT_MODELS.default,
+      offeredModel(stored.projectModel, isProjectModel, projectReplacementOf) ??
+      defaultProjectModelFor(stored.projectModel),
   };
+}
+
+/**
+ * Saves a model that has moved to its replacement (D65), since the watchers don't run for the first value. A default in
+ * place of an unknown model isn't saved: a newer DeScribe may know that one. Nor is Claude in place of Gemma in the web
+ * build: the replacement is looked up at the provider that is stored.
+ */
+function saveReplaced(stored: StoredPrefs, loaded: Prefs): void {
+  const { translationProvider, translationModel, projectModel } = stored;
+  if (
+    translationModel !== undefined &&
+    loaded.translationModel === replacementOf(translationProvider, translationModel)
+  )
+    savePrefs({ translationModel: loaded.translationModel });
+  if (projectModel !== undefined && loaded.projectModel === projectReplacementOf(projectModel))
+    savePrefs({ projectModel: loaded.projectModel });
 }
 
 /** Every field of the schema, in its order. */
@@ -191,9 +212,7 @@ function saveFoundry(value: Prefs['foundry'], before: Prefs['foundry']): void {
 export function createPrefs() {
   const stored = PrefsSchema.parse(readJson('local', PREFS_KEY, {}, isRecord));
   const loaded = usable(stored);
-  // A retired saved model has moved (D65): save it now, since the watchers don't run for the first value.
-  if (wasRetired(stored.translationModel)) savePrefs({ translationModel: loaded.translationModel });
-  if (wasRetired(stored.projectModel)) savePrefs({ projectModel: loaded.projectModel });
+  saveReplaced(stored, loaded);
 
   // TypeScript can't follow which value belongs to which name through a loop, so the names and the refs meet in casts.
   const refs = Object.fromEntries(

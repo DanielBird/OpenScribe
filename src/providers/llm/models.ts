@@ -62,10 +62,24 @@ export const LOCAL_THINKING_FOR = {
   high: true,
 } as const satisfies Record<AgentEffort, boolean>;
 
-/** The models a Foundry deployment can run: DeScribe's own Claude models, which cost and hold there what they do here. */
-const IN_FOUNDRY = [SONNET, OPUS] as const;
-export type FoundryClaudeModel = (typeof IN_FOUNDRY)[number]['id'];
-export const FOUNDRY_CLAUDE_MODELS: readonly FoundryClaudeModel[] = IN_FOUNDRY.map((m) => m.id);
+/**
+ * The models each provider offers, in the order of the project's list. The Translate dialog offers some of them. A Foundry
+ * deployment runs DeScribe's own Claude models, which cost and hold there what they do at Anthropic.
+ */
+const OFFERED = {
+  claude: [SONNET, OPUS],
+  gemini: [HYDROGEN, CARBON],
+  foundry: [SONNET, OPUS],
+  local: [LOCAL_MODEL],
+} as const satisfies Record<LlmProviderId, readonly ModelFacts[]>;
+type OfferedId<P extends LlmProviderId> = (typeof OFFERED)[P][number]['id'];
+
+export type FoundryClaudeModel = OfferedId<'foundry'>;
+export const FOUNDRY_CLAUDE_MODELS: readonly FoundryClaudeModel[] = OFFERED.foundry.map(
+  (m) => m.id,
+);
+/** For translation, and for a saved project model in Foundry that can't be used (`defaultProjectModelFor`). */
+const FOUNDRY_DEFAULT: FoundryClaudeModel = SONNET.id;
 
 export function isFoundryClaudeModel(id: string): id is FoundryClaudeModel {
   return (FOUNDRY_CLAUDE_MODELS as readonly string[]).includes(id);
@@ -114,8 +128,8 @@ export const PROJECT_MODELS: {
 } = {
   default: SONNET.id,
   options: [
-    ...[SONNET, OPUS, HYDROGEN, CARBON].map(projectModel),
-    ...IN_FOUNDRY.map((m): ProjectModel => ({
+    ...[...OFFERED.claude, ...OFFERED.gemini].map(projectModel),
+    ...OFFERED.foundry.map((m): ProjectModel => ({
       id: foundryModelId(m.id),
       provider: 'foundry',
       label: inFoundry(m.label),
@@ -131,22 +145,81 @@ export function isProjectModel(id: string): boolean {
   return PROJECT_MODELS.options.some((o) => o.id === id);
 }
 
-/** Models DeScribe no longer offers (D65): what a saved choice moves to, and the name old work shows. */
-export const RETIRED_MODELS: Readonly<Record<string, { label: string; replacedBy: string }>> = {
-  'gemini-3.8-flash': { label: 'Gemini 3.8 Flash', replacedBy: HYDROGEN.id },
-  'gemini-4-argon': { label: 'Gemini 4 Argon', replacedBy: CARBON.id },
-  'gemini-3.6-flash': { label: 'Gemini 3.6 Flash', replacedBy: HYDROGEN.id },
-  'gemini-3.5-flash-lite': { label: 'Gemini 3.5 Flash-Lite', replacedBy: HYDROGEN.id },
+/**
+ * What a saved project model that can't be used becomes, when nothing says what replaced it: the default model, but
+ * Foundry's own for one in Foundry. Text meant for the user's resource must not go to Anthropic by default (D66).
+ */
+export function defaultProjectModelFor(saved: string | undefined): string {
+  return saved?.startsWith(FOUNDRY_PREFIX)
+    ? foundryModelId(FOUNDRY_DEFAULT)
+    : PROJECT_MODELS.default;
+}
+
+/**
+ * A model that a provider no longer offers (D65). `provider` is the one its id alone means, never Foundry, and
+ * `replacedBy` says what a saved choice moves to at each provider that has dropped it: always a model of the same
+ * provider, and one it offers, or it doesn't compile. So when a replacement is itself replaced, the older entries must
+ * name the new one: replacements aren't followed from one to the next.
+ *
+ * `label` is the name old work shows, only for a model whose record is gone: one that Foundry still offers has its own.
+ */
+type RetiredModel = { readonly label?: string } & (
+  | {
+      readonly provider: 'claude';
+      readonly replacedBy: {
+        readonly claude?: OfferedId<'claude'>;
+        readonly foundry?: OfferedId<'foundry'>;
+      };
+    }
+  | { readonly provider: 'gemini'; readonly replacedBy: { readonly gemini: OfferedId<'gemini'> } }
+  | { readonly provider: 'local'; readonly replacedBy: { readonly local: OfferedId<'local'> } }
+);
+
+export const RETIRED_MODELS: Readonly<Record<string, RetiredModel>> = {
+  'gemini-3.8-flash': {
+    provider: 'gemini',
+    label: 'Gemini 3.8 Flash',
+    replacedBy: { gemini: HYDROGEN.id },
+  },
+  'gemini-4-argon': {
+    provider: 'gemini',
+    label: 'Gemini 4 Argon',
+    replacedBy: { gemini: CARBON.id },
+  },
+  'gemini-3.6-flash': {
+    provider: 'gemini',
+    label: 'Gemini 3.6 Flash',
+    replacedBy: { gemini: HYDROGEN.id },
+  },
+  'gemini-3.5-flash-lite': {
+    provider: 'gemini',
+    label: 'Gemini 3.5 Flash-Lite',
+    replacedBy: { gemini: HYDROGEN.id },
+  },
 };
 
 /** `id`'s entry in `RETIRED_MODELS`. An own property only: a saved id could be `toString`. */
-function retired(id: string): { label: string; replacedBy: string } | undefined {
+function retired(id: string): RetiredModel | undefined {
   return Object.hasOwn(RETIRED_MODELS, id) ? RETIRED_MODELS[id] : undefined;
 }
 
-/** The model a saved `id` stands for now: its replacement if it's retired, else `id`. */
-export function replacementOf(id: string): string {
-  return retired(id)?.replacedBy ?? id;
+/**
+ * What replaces `id` at `provider`, or `undefined` when that isn't known or `provider` still offers it. Both are ids that
+ * work records, in Foundry too; `projectReplacementOf` takes a project model's.
+ */
+export function replacementOf(provider: LlmProviderId, id: string): string | undefined {
+  const replacedBy: Partial<Record<LlmProviderId, string>> | undefined = retired(id)?.replacedBy;
+  return replacedBy?.[provider];
+}
+
+/** `replacementOf` for a project model: one in Foundry stays there, and any other stays with its own provider. */
+export function projectReplacementOf(id: string): string | undefined {
+  if (id.startsWith(FOUNDRY_PREFIX)) {
+    const replacement = replacementOf('foundry', recordedModel(id));
+    return replacement && `${FOUNDRY_PREFIX}${replacement}`;
+  }
+  const provider = retired(id)?.provider;
+  return provider && replacementOf(provider, id);
 }
 
 /** The provider of a project model or a chat's. Claude for an unknown id, which can't be selected anyway. */
@@ -187,9 +260,9 @@ export const TRANSLATION_MODELS: Readonly<Record<LlmProviderId, TranslationModel
   },
   gemini: { default: HYDROGEN.id, options: [{ id: HYDROGEN.id, label: HYDROGEN.label }] },
   foundry: {
-    default: SONNET.id,
+    default: FOUNDRY_DEFAULT,
     // Named as in the project's list.
-    options: IN_FOUNDRY.map(({ id, label }) => ({ id, label: inFoundry(label) })),
+    options: OFFERED.foundry.map(({ id, label }) => ({ id, label: inFoundry(label) })),
   },
   local: { default: LOCAL_MODEL.id, options: [{ id: LOCAL_MODEL.id, label: LOCAL_MODEL.label }] },
 };

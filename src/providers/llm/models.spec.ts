@@ -1,19 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LlmProviderId } from '../../domain/transcript';
 import llmPack from '../../../src-tauri/llm-pack/pack.json';
+import {
+  addRetiredClaude,
+  NEW_CLAUDE,
+  OLD_CLAUDE,
+  type RetiredAt,
+} from '../../testing/retireModel';
 import { MODELS, OPUS } from './modelFacts';
 import {
   chatLimitsOf,
+  defaultProjectModelFor,
   estimateCostUsd,
   FOUNDRY_CLAUDE_MODELS,
   foundryModelId,
   isCatalogProvider,
-  isKnownModel,
   isProjectModel,
   LOCAL_MODEL,
   LOCAL_THINKING_FOR,
   PROJECT_MODELS,
   projectModelLabel,
   projectProviderOf,
+  projectReplacementOf,
   recordedModel,
   replacementOf,
   RETIRED_MODELS,
@@ -239,18 +247,61 @@ describe('a model that the lists for the project leave out', () => {
   });
 });
 
+const PROVIDERS = ['claude', 'gemini', 'foundry', 'local'] as const;
+
+/** A copy of the module of its own, as the web build or the desktop app makes it. */
+async function freshModels(desktop: boolean) {
+  vi.stubGlobal('__DESKTOP__', desktop);
+  vi.resetModules();
+  return import('./models');
+}
+
+/** The ids, as work records them, of the project models of `provider`. */
+const offeredBy = (models: Awaited<ReturnType<typeof freshModels>>, provider: LlmProviderId) =>
+  models.PROJECT_MODELS.options
+    .filter((o) => o.provider === provider)
+    .map((o) => recordedModel(o.id));
+
 describe('retired models (D65)', () => {
-  it('moves a retired id to its replacement', () => {
-    expect(replacementOf('gemini-3.8-flash')).toBe('gemini-4-hydrogen');
-    expect(replacementOf('gemini-4-argon')).toBe('gemini-4-carbon');
-    expect(replacementOf('gemini-3.6-flash')).toBe('gemini-4-hydrogen');
-    expect(replacementOf('gemini-3.5-flash-lite')).toBe('gemini-4-hydrogen');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
   });
 
-  it('leaves an offered or unknown id as it is', () => {
-    expect(replacementOf('claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
-    expect(replacementOf('gemini-9-ultra')).toBe('gemini-9-ultra');
-    expect(replacementOf('toString')).toBe('toString');
+  it('translates only with models that the project offers from the same provider', async () => {
+    const models = await freshModels(true);
+    for (const provider of PROVIDERS) {
+      const ids = models.TRANSLATION_MODELS[provider].options.map((o) => o.id);
+      expect(offeredBy(models, provider)).toEqual(expect.arrayContaining(ids));
+    }
+  });
+
+  it.each([
+    ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+    ['gemini-4-argon', 'gemini-4-carbon'],
+    ['gemini-3.6-flash', 'gemini-4-hydrogen'],
+    ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+  ])('replaces %s with %s at Gemini only', (id, replacement) => {
+    expect(replacementOf('gemini', id)).toBe(replacement);
+    expect(projectReplacementOf(id)).toBe(replacement);
+    for (const provider of ['claude', 'foundry', 'local'] as const)
+      expect(replacementOf(provider, id)).toBeUndefined();
+    expect(projectReplacementOf(`foundry:${id}`)).toBeUndefined();
+  });
+
+  it.each(['claude-sonnet-5-5', 'gemini-9-ultra', 'toString', 'constructor', '__proto__', ''])(
+    'has no replacement for an offered or unknown id: "%s"',
+    (id) => {
+      for (const provider of PROVIDERS) expect(replacementOf(provider, id)).toBeUndefined();
+      expect(projectReplacementOf(id)).toBeUndefined();
+      expect(projectReplacementOf(`foundry:${id}`)).toBeUndefined();
+    },
+  );
+
+  it('falls back to the default project model, and in Foundry to a model there', () => {
+    expect(defaultProjectModelFor(undefined)).toBe('claude-sonnet-5-5');
+    expect(defaultProjectModelFor('gemini-9-ultra')).toBe('claude-sonnet-5-5');
+    expect(defaultProjectModelFor('foundry:claude-made-up-9')).toBe('foundry:claude-sonnet-5-5');
   });
 
   it('still names a retired model, and any other unknown id by the id', () => {
@@ -261,13 +312,77 @@ describe('retired models (D65)', () => {
     expect(projectModelLabel('constructor')).toBe('constructor');
   });
 
-  it('replaces each with an offered model, and offers none of them', () => {
-    for (const [id, { replacedBy }] of Object.entries(RETIRED_MODELS)) {
-      expect(isProjectModel(replacedBy) || isKnownModel('gemini', replacedBy)).toBe(true);
-      expect(isProjectModel(id)).toBe(false);
-      expect(isKnownModel('gemini', id)).toBe(false);
-      expect(isKnownModel('claude', id)).toBe(false);
+  it('has a replacement wherever a retired model has gone, and only there', async () => {
+    const models = await freshModels(true);
+    for (const [id, { provider: own }] of Object.entries(models.RETIRED_MODELS)) {
+      // For a Claude model Foundry's is asked for too, even if it never was there: a forgotten one can't be told apart.
+      const providers = own === 'claude' ? (['claude', 'foundry'] as const) : [own];
+      for (const provider of providers) {
+        const offered = offeredBy(models, provider);
+        const replacement = models.replacementOf(provider, id);
+        if (offered.includes(id)) expect(replacement, `${id} at ${provider}`).toBeUndefined();
+        else expect(offered, `${id} at ${provider}`).toContain(replacement);
+      }
     }
+  });
+
+  it('has a label exactly when the record is gone, and the provider of the record', () => {
+    for (const [id, { label, provider }] of Object.entries(RETIRED_MODELS)) {
+      const record = MODELS.find((m) => m.id === id);
+      expect(label === undefined, id).toBe(record !== undefined);
+      if (record) expect(provider, id).toBe(record.provider);
+    }
+  });
+
+  describe('with a Claude model among them', () => {
+    async function retired(at: RetiredAt) {
+      const models = await freshModels(false);
+      addRetiredClaude(models, await import('./modelFacts'), at);
+      return models;
+    }
+
+    it('replaces one retired everywhere at each provider, and names old work by the entry', async () => {
+      const models = await retired('everywhere');
+      expect(models.replacementOf('claude', OLD_CLAUDE.id)).toBe(NEW_CLAUDE.id);
+      expect(models.replacementOf('foundry', OLD_CLAUDE.id)).toBe(NEW_CLAUDE.id);
+      expect(models.replacementOf('gemini', OLD_CLAUDE.id)).toBeUndefined();
+      expect(models.projectReplacementOf(OLD_CLAUDE.id)).toBe(NEW_CLAUDE.id);
+      expect(models.projectReplacementOf(`foundry:${OLD_CLAUDE.id}`)).toBe(
+        `foundry:${NEW_CLAUDE.id}`,
+      );
+      expect(models.projectModelLabel(OLD_CLAUDE.id)).toBe(OLD_CLAUDE.label);
+      expect(models.projectModelLabel(`foundry:${OLD_CLAUDE.id}`)).toBe(
+        `${OLD_CLAUDE.label} in Foundry`,
+      );
+      expect(models.estimateCostUsd(OLD_CLAUDE.id, usage)).toBeNull();
+    });
+
+    it('keeps one retired at Anthropic only in Foundry, with its record', async () => {
+      const models = await retired('anthropic');
+      expect(models.replacementOf('claude', OLD_CLAUDE.id)).toBe(NEW_CLAUDE.id);
+      expect(models.replacementOf('foundry', OLD_CLAUDE.id)).toBeUndefined();
+      expect(models.projectReplacementOf(OLD_CLAUDE.id)).toBe(NEW_CLAUDE.id);
+      expect(models.projectReplacementOf(`foundry:${OLD_CLAUDE.id}`)).toBeUndefined();
+      expect(models.isProjectModel(OLD_CLAUDE.id)).toBe(false);
+      expect(models.isProjectModel(`foundry:${OLD_CLAUDE.id}`)).toBe(true);
+      expect(models.projectModelLabel(`foundry:${OLD_CLAUDE.id}`)).toBe(
+        `${OLD_CLAUDE.label} in Foundry`,
+      );
+      expect(models.estimateCostUsd(`foundry:${OLD_CLAUDE.id}`, usage)).not.toBeNull();
+    });
+
+    it("leaves this spec's own imports as they are, and refuses to change them", async () => {
+      await retired('everywhere');
+      expect(isProjectModel(NEW_CLAUDE.id)).toBe(false);
+      expect(RETIRED_MODELS).not.toHaveProperty([OLD_CLAUDE.id]);
+      expect(MODELS.map((m) => m.id)).not.toContain(NEW_CLAUDE.id);
+      const shared = await vi.importActual<typeof import('../../testing/retireModel')>(
+        '../../testing/retireModel',
+      );
+      const models = await import('./models');
+      const facts = await import('./modelFacts');
+      expect(() => shared.addRetiredClaude(models, facts, 'everywhere')).toThrow('resetModules');
+    });
   });
 });
 

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import type { LlmProviderId } from '../../domain/transcript';
+import { PROJECT_MODELS, TRANSLATION_MODELS } from '../../providers/llm/models';
+import {
+  addRetiredClaude,
+  NEW_CLAUDE,
+  OLD_CLAUDE,
+  type RetiredAt,
+} from '../../testing/retireModel';
 import { createPrefs, type Prefs } from './prefs';
 
 const KEY = 'describe.v1.prefs';
@@ -120,4 +128,116 @@ describe('preferences', () => {
     prefs.startSaving();
     expect(stored()).toBeNull();
   });
+});
+
+describe('a saved model that is retired or unknown (Phase 50)', () => {
+  const DEFAULT = PROJECT_MODELS.default;
+  const FOUNDRY_DEFAULT = TRANSLATION_MODELS.foundry.default;
+  const inFoundry = (id: string) => `foundry:${id}`;
+
+  /** The preferences on tables of their own, with `OLD_CLAUDE` retired unless `at` is `null`. */
+  async function fresh(at: RetiredAt | null, desktop = false) {
+    vi.stubGlobal('__DESKTOP__', desktop);
+    vi.resetModules();
+    const models = await import('../../providers/llm/models');
+    if (at) addRetiredClaude(models, await import('../../providers/llm/modelFacts'), at);
+    const prefs = await import('./prefs');
+    /** Loads `saved`: the values in use, and what is stored after that. */
+    function load(saved: Partial<Prefs>) {
+      localStorage.setItem(KEY, JSON.stringify(saved));
+      const { refs } = prefs.createPrefs();
+      return {
+        projectModel: refs.projectModel.value,
+        translation: [refs.translationProvider.value, refs.translationModel.value],
+        stored: stored(),
+      };
+    }
+    return { models, load };
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it.each([
+    ['everywhere', OLD_CLAUDE.id, NEW_CLAUDE.id],
+    ['everywhere', inFoundry(OLD_CLAUDE.id), inFoundry(NEW_CLAUDE.id)],
+    ['anthropic', OLD_CLAUDE.id, NEW_CLAUDE.id],
+    ['anthropic', inFoundry(OLD_CLAUDE.id), inFoundry(OLD_CLAUDE.id)],
+  ] as const)('retired %s: project model %s loads and is saved as %s', async (at, id, expected) => {
+    const { load } = await fresh(at);
+    const loaded = load({ projectModel: id, userName: 'Dana' });
+    expect(loaded.projectModel).toBe(expected);
+    expect(loaded.stored).toEqual({ projectModel: expected, userName: 'Dana' });
+  });
+
+  it.each([
+    ['everywhere', 'claude', NEW_CLAUDE.id],
+    ['everywhere', 'foundry', NEW_CLAUDE.id],
+    ['anthropic', 'claude', NEW_CLAUDE.id],
+    ['anthropic', 'foundry', OLD_CLAUDE.id],
+  ] as const)('retired %s: a translation with it from %s is with %s', async (at, provider, id) => {
+    const { load } = await fresh(at);
+    const loaded = load({ translationProvider: provider, translationModel: OLD_CLAUDE.id });
+    expect(loaded.translation).toEqual([provider, id]);
+    expect(loaded.stored).toEqual({ translationProvider: provider, translationModel: id });
+  });
+
+  it.each([
+    [inFoundry('claude-from-a-newer-version'), inFoundry(FOUNDRY_DEFAULT)],
+    [inFoundry('gemini-3.8-flash'), inFoundry(FOUNDRY_DEFAULT)],
+    [inFoundry(''), inFoundry(FOUNDRY_DEFAULT)],
+    ['claude-from-a-newer-version', DEFAULT],
+  ])('project model "%s" is unknown: %s is used, and nothing is stored', async (id, expected) => {
+    const { load } = await fresh(null);
+    const saved = { projectModel: id };
+    expect(load(saved)).toMatchObject({ projectModel: expected, stored: saved });
+  });
+
+  it('uses the default for an unknown translation model, and stores nothing', async () => {
+    const { load } = await fresh(null);
+    const saved = { translationProvider: 'foundry', translationModel: 'claude-newer' } as const;
+    expect(load(saved)).toMatchObject({ translation: ['foundry', FOUNDRY_DEFAULT], stored: saved });
+  });
+
+  it.each([
+    ['gemma-4-26b-a4b', TRANSLATION_MODELS.claude.default],
+    [OLD_CLAUDE.id, NEW_CLAUDE.id],
+  ])(
+    'the web build reads a saved This computer with %s as Claude with %s, and stores nothing',
+    async (translationModel, expected) => {
+      const { load } = await fresh('everywhere');
+      const saved = { translationProvider: 'local', translationModel } as const;
+      expect(load(saved)).toMatchObject({
+        translation: ['claude', expected],
+        stored: saved,
+      });
+    },
+  );
+
+  it.each([null, 'everywhere', 'anthropic'] as const)(
+    'never moves to another provider (a Claude model retired: %s)',
+    async (at) => {
+      const { models, load } = await fresh(at, true);
+      const providerOf = (saved: string) =>
+        models.projectProviderOf(load({ projectModel: saved }).projectModel);
+      const providers = Object.keys(models.TRANSLATION_MODELS) as LlmProviderId[];
+      const entries = Object.entries(models.RETIRED_MODELS);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const [id, { provider }] of entries) {
+        expect(providerOf(id), id).toBe(provider);
+        expect(providerOf(inFoundry(id)), inFoundry(id)).toBe('foundry');
+        for (const p of providers) {
+          const [loadedWith, model] = load({
+            translationProvider: p,
+            translationModel: id,
+          }).translation;
+          expect(loadedWith).toBe(p);
+          expect(models.isKnownModel(p, model!), `${id} at ${p}`).toBe(true);
+        }
+      }
+    },
+  );
 });
