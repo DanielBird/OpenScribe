@@ -1,6 +1,7 @@
-// What DeScribe knows about each model, once per model (DECISIONS.md T7, D83). A new model starts here: one `ModelFacts`,
-// in `MODELS` too. models.ts makes the lists that offer it. Features, stores and the UI import models.ts, never this file
-// (D85). It doesn't read `__DESKTOP__`, nor import a value, so Playwright's specs can use the records.
+// What DeScribe knows about each model, once per model, and which provider offers it (DECISIONS.md T7, D83). A new model is
+// added here: one `ModelFacts`, in `MODELS` too, and in `OFFERED` at each provider that has it. models.ts makes the lists
+// the user sees from them. Features, stores and the UI import models.ts, never this file (D85). It doesn't read
+// `__DESKTOP__`, nor import a value, so Playwright's specs can use the records.
 import type { LlmProviderId } from '../../domain/transcript';
 
 /**
@@ -100,3 +101,17 @@ export const LOCAL_MODEL = {
 
 /** Every record. `models.ts` looks a model up here, so one that is missing here has no label or price. */
 export const MODELS: readonly ModelFacts[] = [SONNET, OPUS, HYDROGEN, CARBON, LOCAL_MODEL];
+
+/**
+ * The models each provider offers, in the order of the project's list. The Translate dialog offers some of them. A Foundry
+ * deployment runs DeScribe's own Claude models, which cost and hold there what they do at Anthropic.
+ *
+ * Keep each provider's default first (Claude's is the project's default; the Translate dialog has its own). models.ts
+ * names the defaults itself: `src/testing/modelRoles.spec.ts` fails if the two disagree.
+ */
+export const OFFERED = {
+  claude: [SONNET, OPUS],
+  gemini: [HYDROGEN, CARBON],
+  foundry: [SONNET, OPUS],
+  local: [LOCAL_MODEL],
+} as const satisfies Record<LlmProviderId, readonly ModelFacts[]>;

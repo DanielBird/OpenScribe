@@ -1,6 +1,6 @@
 // The lists of models the user chooses from, with their defaults, and what is looked up by a model's id. All of it is made
-// from the records in modelFacts.ts (DECISIONS.md T7, D83), where a new model is added first; here it gets an entry in
-// each list that should offer it.
+// from modelFacts.ts (DECISIONS.md T7, D83), where a new model gets its record and the providers that offer it. What stays
+// here is the defaults, the Translate dialog's choice of models, and what replaces a retired one (`RETIRED_MODELS`).
 import type { LlmProviderId } from '../../domain/transcript';
 import {
   CARBON,
@@ -8,6 +8,7 @@ import {
   HYDROGEN,
   LOCAL_MODEL,
   MODELS,
+  OFFERED,
   OPUS,
   SONNET,
   type ChatLimits,
@@ -62,16 +63,6 @@ export const LOCAL_THINKING_FOR = {
   high: true,
 } as const satisfies Record<AgentEffort, boolean>;
 
-/**
- * The models each provider offers, in the order of the project's list. The Translate dialog offers some of them. A Foundry
- * deployment runs DeScribe's own Claude models, which cost and hold there what they do at Anthropic.
- */
-const OFFERED = {
-  claude: [SONNET, OPUS],
-  gemini: [HYDROGEN, CARBON],
-  foundry: [SONNET, OPUS],
-  local: [LOCAL_MODEL],
-} as const satisfies Record<LlmProviderId, readonly ModelFacts[]>;
 type OfferedId<P extends LlmProviderId> = (typeof OFFERED)[P][number]['id'];
 
 export type FoundryClaudeModel = OfferedId<'foundry'>;
