@@ -15,10 +15,12 @@ questions there, with Google's Gemma: see [Gemma on this computer](#gemma-on-thi
 ## 1. Get the file
 
 1. Download `DeScribe-v<version>.html` from the team's SharePoint folder.
-2. Double-click it. If it opens in another program, right-click it and choose **Open with → Microsoft Edge** (or
-   Google Chrome).
+2. Open it:
+   - **Windows:** double-click it. If it opens in another program, right-click it and choose **Open with → Microsoft Edge**
+     (or Google Chrome).
+   - **Mac:** right-click it (or Control-click) and choose **Open With → Google Chrome**. A double-click usually opens Safari.
 
-Use Edge or Chrome. Firefox isn't supported.
+Use Edge or Chrome on Windows, and Chrome on a Mac. Safari and Firefox aren't supported.
 
 ## 2. Get your API keys
 
@@ -379,6 +381,7 @@ and search them together.
 - **Change**, at the top once a project is open: lists the other projects you've used on this computer, so one click
   opens any of them.
 - The browser doesn't let you choose Documents, Desktop or Downloads themselves. Use a folder inside them.
+- On a Mac, macOS may also ask whether Chrome can use the folder: allow it.
 
 **Reconnect.** DeScribe remembers the project, and Home shows its name. Each time you start the browser again,
 click **Reconnect "…"** once and allow access when the browser asks.
@@ -399,8 +402,9 @@ Windows app, **Gemma 4 (this computer)** runs on your computer, with no key and 
 chat, go to that model's provider, with its key. The choice is saved on this
 computer, and the **Add to project** dialog shows and changes the same one.
 
-The **Summaries** tab lists the sessions, newest recording first, with their language, length, date and summary: ✓ summarised,
-◐ summarising, ⟳ out of date, **!** failed, nothing yet when there's no summary.
+The **Summaries** tab lists the sessions that need a summary first, then the summarised ones under **Summarised**, each newest
+recording first. A session also says if its summary is out of date, failed, waiting or being made. Click one to see its language,
+length and date.
 - The first time you open a project on a computer, DeScribe reads every transcript once, which can take a minute if
   the files are only in OneDrive. After that it opens quickly.
 - A colleague's new session appears when you come back to the DeScribe window, once OneDrive has synced it.
@@ -425,7 +429,7 @@ Each hit has a copy button, which copies the whole turn (in English, if it was t
 the recording's name. The open button beside it opens the transcript on the Output step at that turn. **Esc** clears
 the box.
 
-**Working offline:** in File Explorer, right-click the project folder and choose **Always keep on this device**.
+**Working offline:** in File Explorer (Finder on a Mac), right-click the project folder and choose **Always keep on this device**.
 
 ### Add a session to a project
 
@@ -476,10 +480,10 @@ the summary into another, and delete, cut or type over it. Your changes are save
 Click **Done** (or press **Escape**) when you have finished.
 - **Enter** starts a new paragraph in the synopsis, the overview, a finding or a theme's description, and
   **Shift+Enter** a new line. In a name or a detail, Enter moves on; at the end of a respondent's detail it adds one.
-- The buttons beside **Done** make text **bold** or *italic* (**Ctrl+B**, **Ctrl+I**) and start a bulleted or numbered
+- The buttons beside **Done** make text **bold** or *italic* (**Ctrl+B**, **Ctrl+I**; on a Mac **⌘B**, **⌘I**) and start a bulleted or numbered
   list. You can also start a list by typing `- ` or `1. ` at the start of a line. **Enter** in an item starts the next
   one, and in an empty item ends the list. **Tab** and **Shift+Tab** move an item in and out.
-- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Y**) cover everything since you clicked **Edit**, including themes, details
+- **Undo** and **Redo** (**Ctrl+Z**, **Ctrl+Y**; on a Mac **⌘Z**, **⇧⌘Z**) cover everything since you clicked **Edit**, including themes, details
   and quotes you removed. Each **Edit** starts a new history.
 - The research questions are the brief's, and can only be changed there. They and the respondents stay, whatever you
   select and delete: only their text is cleared. An empty finding shows "Not discussed in this session." and is saved
@@ -509,10 +513,10 @@ Click **Done** (or press **Escape**) when you have finished.
 
 ### When a summary is out of date
 
-A summary is out of date (⟳) when its transcript or the project's brief has changed since it was made. It's still
+A summary is out of date when its transcript or the project's brief has changed since it was made. It's still
 shown, with **Regenerate**. If the change doesn't matter to the summary, **Dismiss** hides the notice on this computer
 until the transcript or the brief is edited again. **Regenerate** is then under **Details**. If you corrected a translated transcript, Regenerate first translates the turns you
-changed, so the summary and its quotes use the corrected English. **Summarise all (N)** at the foot of the list makes every missing, out-of-date or failed
+changed, so the summary and its quotes use the corrected English. **Summarise all (N)** at the top of the list makes every missing, out-of-date or failed
 summary, one session at a time; it asks first, with the number of sessions and hours. A missing or wrong key, or
 an exhausted quota, stops it, and so does a rate limit with a Gemini model or Claude in Foundry; any other failure is marked on that
 session and the rest carry on.
@@ -646,8 +650,8 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
 | "Microsoft Foundry couldn't transcribe this file in one piece" | In the Windows app: the file is Ogg Opus, which DeScribe can't cut into parts. Convert it to MP3 or M4A. |
 | "This computer doesn't have enough free space to prepare the recording" | Free about 115 MB for each hour of the recording, then click **Try again**. |
 | "This model has no deployment" | Tick the model under **Settings → Microsoft Foundry** if your resource has it, or choose another model. A chat keeps the model it started with: to change it, start a **New chat**. |
-| "This browser can't open project folders" | Open DeScribe in Edge or Chrome. |
+| "This browser can't open project folders" | Open DeScribe in Edge or Chrome. On a Mac, a double-click usually opens Safari: [open it in Chrome](#1-get-the-file). |
 | "This folder isn't a DeScribe project" | Choose the folder that has `describe-project.json` in it, or use **New project…**. |
 | "This file is only in OneDrive and the computer is offline" | Connect to the internet, or set the project folder to **Always keep on this device**. |
 | "DeScribe no longer has access to the project folder" | Click **Reconnect**, and allow access when the browser asks. |
-| "The browser didn't let DeScribe use this folder" | Try again, and allow access when the browser asks. On a company computer, a browser policy may block folder access: ask IT to check the `FileSystem…` policies in `edge://policy`. |
+| "The browser didn't let DeScribe use this folder" | Try again, and allow access when the browser asks. On a company computer, a browser policy may block folder access: ask IT to check the `FileSystem…` policies in `edge://policy` (`chrome://policy` in Chrome). |

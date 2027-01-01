@@ -63,22 +63,59 @@ describe('SessionList', () => {
     );
   });
 
-  it("reads out each summary status, with no mark on screen, and shows a summary's title", () => {
+  it('puts the sessions that need a summary first, then the summarised ones under a label', () => {
     const text = (n: number) => makeSessionText(n);
     withSessions(
       makeProjectSession(text(5), [], { file: summary, status: 'ok' }),
       makeProjectSession(text(4), [], { file: summary, status: 'stale' }),
       makeProjectSession(text(3)),
+      makeProjectSession(text(2), [], { file: summary, status: 'ok' }),
     );
     wrapper = mount(SessionList);
+    const rows = wrapper.findAll('[role="listbox"] > li');
+    expect(rows.map((li) => li.attributes('data-item-id') ?? li.text())).toEqual([
+      'session-4',
+      'session-3',
+      'Summarised',
+      'session-5',
+      'session-2',
+    ]);
+    // Each option says its status, so the label and the state on screen are for the eye.
+    expect(rows[2]!.attributes('aria-hidden')).toBe('true');
     const items = wrapper.findAll('li.session');
-    expect(items[0]!.get('.name').text()).toBe(summary.summary.title);
-    expect(wrapper.find('.mark').exists()).toBe(false);
+    expect(items[2]!.get('.name').text()).toBe(summary.summary.title);
+    expect(items[0]!.get('.state').text()).toBe('Out of date');
+    expect(wrapper.findAll('.state')).toHaveLength(1);
     expect(items.map((li) => li.get('.visually-hidden').text().split('. ')[1])).toEqual([
-      'Summarised.',
       'Summary out of date.',
       'No summary.',
+      'Summarised.',
+      'Summarised.',
     ]);
+  });
+
+  it('has no label when every session is in the same group', () => {
+    withSessions(...plain(makeSessionText(2), makeSessionText(1)));
+    wrapper = mount(SessionList);
+    expect(wrapper.find('.group').exists()).toBe(false);
+    wrapper.unmount();
+    withSessions(makeProjectSession(makeSessionText(1), [], { file: summary }));
+    wrapper = mount(SessionList);
+    expect(wrapper.find('.group').exists()).toBe(false);
+  });
+
+  it('keeps focus on a session that moves to the summarised ones', async () => {
+    const project = withSessions(...plain(makeSessionText(3), makeSessionText(2)));
+    wrapper = mount(SessionList, { attachTo: document.body });
+    wrapper.get<HTMLElement>('[data-item-id="session-3"]').element.focus();
+    project.sessions = [
+      makeProjectSession(makeSessionText(3), [], { file: summary }),
+      makeProjectSession(makeSessionText(2)),
+    ];
+    await flushPromises();
+    const options = wrapper.findAll('[role="option"]');
+    expect(options.map((o) => o.attributes('data-item-id'))).toEqual(['session-2', 'session-3']);
+    expect(document.activeElement).toBe(options[1]!.element);
   });
 
   it('selects a session by click, and by Enter or Space after the arrow keys move', async () => {
@@ -122,9 +159,9 @@ describe('SessionList', () => {
     useSettingsStore().claudeKey = 'test-key';
     const summarise = vi.spyOn(usePipelineStore(), 'summarise').mockResolvedValue(undefined);
     wrapper = mount(SessionList, { attachTo: document.body });
-    await wrapper.get('.foot button').trigger('click');
+    await wrapper.get('.summarise-all').trigger('click');
     await flushPromises();
-    expect(wrapper.get('.foot button').text()).toBe('Summarise all (2)');
+    expect(wrapper.get('.summarise-all').text()).toBe('Summarise all (2)');
     const dialog = wrapper.get('dialog');
     expect(dialog.text()).toContain(
       `Summarise 2 sessions, about 3 hours, with ${DEFAULT_CLAUDE.label}?`,
@@ -142,7 +179,7 @@ describe('SessionList', () => {
   it('asks for the Claude key when it is missing', async () => {
     withSessions(...plain(makeSessionText(1)));
     wrapper = mount(SessionList, { attachTo: document.body });
-    await wrapper.get('.foot button').trigger('click');
+    await wrapper.get('.summarise-all').trigger('click');
     await flushPromises();
     const dialog = wrapper.get('dialog');
     expect(dialog.get('input').attributes('type')).toBe('password');
@@ -163,10 +200,10 @@ describe('SessionList', () => {
     );
     wrapper = mount(SessionList);
     await flushPromises();
-    expect(wrapper.get('.foot [role="alert"]').text()).toBe(
+    expect(wrapper.get('.start [role="alert"]').text()).toBe(
       'Your Claude account is out of credit.',
     );
-    expect(wrapper.get('.foot details pre').text()).toContain(
+    expect(wrapper.get('.start details pre').text()).toContain(
       'quota · HTTP 400\nbilling_error: Your credit balance is too low',
     );
   });
@@ -175,7 +212,7 @@ describe('SessionList', () => {
     const text = makeSessionText(1);
     withSessions(makeProjectSession(text, [], { file: summary }));
     wrapper = mount(SessionList);
-    expect(wrapper.find('.foot').exists()).toBe(false);
+    expect(wrapper.find('.start').exists()).toBe(false);
   });
 
   it("leaves one session's progress to its summary pane, and shows the queue's", async () => {
@@ -196,11 +233,11 @@ describe('SessionList', () => {
     // One session: no status here, and no Summarise all while it runs.
     pipeline.queueProgress = { done: 0, total: 1 };
     await flushPromises();
-    expect(wrapper.find('.foot').exists()).toBe(false);
+    expect(wrapper.find('.start').exists()).toBe(false);
 
     pipeline.queueProgress = { done: 1, total: 3 };
     await flushPromises();
-    expect(wrapper.get('.foot .status-line').text()).toBe('Summarising 2 of 3');
+    expect(wrapper.get('.start .status-line').text()).toBe('Summarising 2 of 3');
   });
 
   it('says when there are no sessions yet', () => {

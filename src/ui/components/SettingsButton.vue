@@ -61,7 +61,7 @@ const nav = useNavStore();
   min-height: 2.25rem;
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface); /* as Setup's file drop and Analyse's sidebar */
-  /* The text of SessionList's Summarise all, just above it in Analyse. */
+  /* The text of ProjectView's inactive tab. */
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   letter-spacing: normal;

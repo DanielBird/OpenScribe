@@ -2061,3 +2061,15 @@ summarise them.
   - If a maker adds a reason that a good reply can end with, translation, summaries and the chat fail until the code knows it.
   - Request settings per model, and prices that rise with the prompt's size, wait for a model that needs them.
   - Nothing changes for the user but the wording of a cut-off reply's **Technical details**.
+
+### D96 — Sessions that need a summary come first (2026-12-31; at the maintainer's request)
+- **Decision:** in Analyse's Summaries list, the sessions without an up-to-date summary come first, then the summarised ones under
+  the label **Summarised**. Each group is newest recording first. **Summarise all** is above the list, drawn as **New chat** is in
+  the Chats tab, no longer at the sidebar's foot. The maintainer chose this from three versions tried in the app.
+- **Why:** nothing on screen told which sessions still needed a summary; only screen readers heard it.
+- **Consequences:**
+  - A row says so when its summary is out of date, failed, waiting, being made or couldn't be read. Having none needs no word.
+  - The label shows only when there are sessions in both groups.
+  - A session moves down once it is summarised, and up when its summary goes out of date. Keyboard focus follows it.
+  - A dismissed out-of-date notice (D73) doesn't move the session: **Summarise all** still includes it.
+  - **Summarise all** scrolls away with a long list.

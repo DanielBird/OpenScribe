@@ -426,7 +426,7 @@ onMounted(() => {
   --color-button: var(--color-bg);
 }
 
-/* Reaches across the pane's padding to its edges, so SessionList's foot can too; its own padding keeps the rows in place. */
+/* Reaches across the pane's padding to its edges, where its scrollbar sits; its own padding keeps the rows in place. */
 .tab-panel {
   flex: 1;
   margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
@@ -434,7 +434,7 @@ onMounted(() => {
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
-/* Across the pane's padding to its top and side edges, as SessionList's foot is at the bottom. */
+/* Across the pane's padding to its top and side edges. */
 .tabs {
   display: grid;
   grid-auto-columns: 1fr;

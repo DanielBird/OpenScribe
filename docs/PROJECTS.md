@@ -419,20 +419,21 @@ from the usage events and the model's prices in `modelFacts.ts`.
 ```
 DeScribe                                                    Hearing at home 2026 · Brief · Change
 ┌─────────────────────────┬──────────────────────────────────────────────────────────────┐
-│ Summaries 42            │  You: quotes about charging at night                         │
-│ P01 Hamburg  DE   ✓     │  ▸ 6 searches · read 5 sessions · ≈ $0.40                    │
-│ P02 Lyon     FR   ✓     │  People who charge overnight describe it as a routine …      │
-│ P03 Leeds    EN   ◐     │  ┌──────────────────────────────────────────────────────┐    │
-│ P04 Aarhus   EN   ⟳     │  │ "I just put them on the charger by the bed, like my  │    │
-│ …                       │  │  phone."  Anna (P02) · 00:41:12 · translated   [Copy] │    │
-│ [Summarise all (3)]     │  └──────────────────────────────────────────────────────┘    │
+│ Summaries | Chats       │  You: quotes about charging at night                         │
+│ Summarise all (2)       │  ▸ 6 searches · read 5 sessions · ≈ $0.40                    │
+│ P04 Aarhus.m4a          │  People who charge overnight describe it as a routine …      │
+│ P03 Leeds · Out of date │  ┌──────────────────────────────────────────────────────┐    │
+│ Summarised              │  │ "I just put them on the charger by the bed, like my  │    │
+│ P02 Lyon                │  │  phone."  Anna (P02) · 00:41:12 · translated   [Copy] │    │
+│ P01 Hamburg             │  └──────────────────────────────────────────────────────┘    │
 │                         │ [Ask about the project. Use @ to reference a session.] [Send]│
 │                         │ (Chat | Search)                                              │
 └─────────────────────────┴──────────────────────────────────────────────────────────────┘
 ```
 
-- **Summaries list:** each session shows its title (the file name until it's summarised), its language and its
-  status. The statuses are: summarised ✓, summarising ◐, out of date ⟳, failed, and no summary.
+- **Summaries list** (D96): **Summarise all**, the sessions without an up-to-date summary, then the summarised ones under
+  **Summarised**. Each shows its title (the file name until it's summarised), and says if its summary is out of date, failed,
+  waiting or being made. The open one also shows its language, length and date.
 - **Sidebar tabs** (Phase 21, D29): **Summaries** and **Chats** above the list. The Chats tab lists the saved chats,
   the last one added to first, each with its title, "You" or the colleague's name, and the time. Selecting one opens
   it in the chat pane; the pane opens on a new chat.

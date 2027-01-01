@@ -19,10 +19,10 @@ import OpenSettingsButton from './OpenSettingsButton.vue';
 import PipelineStatus from './PipelineStatus.vue';
 import SummariseDialog from './SummariseDialog.vue';
 
-// The project's sessions, newest recording first (PROJECTS.md §5.6), each with its summary status. Selecting one
-// shows its summary. One Tab stop (`useRovingListbox`). Files that couldn't be read and conflict copies are listed
-// under a <details>; **Summarise all** is at the foot. The sidebar's Summaries tab names the list, so the heading is
-// for screen readers only.
+// The project's sessions (PROJECTS.md §5.6): those without an up-to-date summary first, under **Summarise all**, then the
+// summarised ones, each newest recording first (D96). Selecting one shows its summary. One Tab stop
+// (`useRovingListbox`). Files that couldn't be read and conflict copies are listed under a <details>. The sidebar's
+// Summaries tab names the list, so the heading is for screen readers only.
 const project = useProjectStore();
 const pipeline = usePipelineStore();
 const settings = useSettingsStore();
@@ -41,10 +41,19 @@ const STATUS_TEXT: Record<SummaryStatus, string> = {
   unreadable: "Summary couldn't be read",
 };
 
+/** What a row shows of its status. The two groups already tell a summarised session from one with no summary. */
+const STATE_TEXT: Partial<Record<SummaryStatus, string>> = {
+  running: 'Summarising',
+  queued: 'Waiting',
+  stale: 'Out of date',
+  failed: 'Failed',
+  unreadable: "Couldn't be read",
+};
+
 // The line under the open session's name: "DE · 01:32:10 · 14 Sept 2026" on screen, "German, 01:32:10, 14 Sept 2026"
 // read out for every session.
-const rows = computed(() =>
-  project.sessions.map((s) => {
+const rows = computed(() => {
+  const all = project.sessions.map((s) => {
     const duration = s.text.durationSec === null ? null : formatTimestamp(s.text.durationSec);
     const date = formatDate(s.text.recordedAt);
     const code = normalizeLanguage(s.text.languageCode).toUpperCase();
@@ -56,9 +65,18 @@ const rows = computed(() =>
       shown: [code, duration, date].filter(Boolean).join(' · '),
       spoken: [language, duration, date].filter(Boolean).join(', '),
       text: STATUS_TEXT[status],
+      state: STATE_TEXT[status],
+      status,
     };
-  }),
-);
+  });
+  return [...all.filter((r) => r.status !== 'ok'), ...all.filter((r) => r.status === 'ok')];
+});
+
+/** The first summarised session, when others come before it: it gets the label. Else -1. */
+const doneFrom = computed(() => {
+  const first = rows.value.findIndex((r) => r.status === 'ok');
+  return first > 0 ? first : -1;
+});
 
 const copies = computed(() =>
   project.sessions.flatMap((s) => s.copies.map((copy) => ({ copy, of: s.transcriptFile.name }))),
@@ -90,6 +108,17 @@ const { focusId, tabStop, focusItem, onKeydown } = useRovingListbox({
   select,
 });
 
+// A session moves to the other group when its summary is made or goes out of date. Moving its element drops focus.
+watch(
+  () => rows.value.map((r) => r.id).join(),
+  () => {
+    const focused = document.activeElement?.closest<HTMLElement>('[data-item-id]');
+    if (focused?.dataset.itemId && listEl.value?.contains(focused)) {
+      void focusItem(focused.dataset.itemId);
+    }
+  },
+);
+
 /** Focuses a session's item (back from the summary in a narrow window). */
 defineExpose({ focusSession: focusItem });
 
@@ -97,7 +126,7 @@ defineExpose({ focusSession: focusItem });
 
 const confirming = ref(false);
 const pending = computed(() => pipeline.summariseAllIds);
-/** While summaries are being made, the foot hides the button. */
+/** While summaries are being made, the button is hidden. */
 const busy = computed(() => pipeline.current !== null);
 /** The queue's progress ("Summarising 2 of 5") shows here; one session's shows only in its summary pane. */
 const queueRunning = computed(() => busy.value && pipeline.queueProgress.total > 1);
@@ -139,6 +168,18 @@ watch(
   <section class="session-list" :aria-labelledby="`${id}-title`">
     <h2 :id="`${id}-title`" class="visually-hidden">Summaries {{ project.sessions.length }}</h2>
 
+    <div v-if="queueRunning" class="start queue">
+      <PipelineStatus />
+    </div>
+    <div v-else-if="!busy && pending.length > 0" class="start">
+      <p v-if="pipeline.stopped" class="error" role="alert">{{ pipeline.stopped.userMessage }}</p>
+      <ErrorDetails v-if="pipeline.stopped" :error="pipeline.stopped" />
+      <OpenSettingsButton :error="pipeline.stopped" />
+      <button type="button" class="summarise-all" @click="confirming = true">
+        Summarise all ({{ pending.length }})
+      </button>
+    </div>
+
     <ul
       v-if="rows.length > 0"
       ref="list"
@@ -146,23 +187,30 @@ watch(
       role="listbox"
       :aria-labelledby="`${id}-title`"
     >
-      <li
-        v-for="(row, index) in rows"
-        :key="row.id"
-        class="session"
-        :class="{ selected: ui.selected === row.id }"
-        role="option"
-        :aria-selected="ui.selected === row.id"
-        :tabindex="tabStop === row.id ? 0 : -1"
-        :data-item-id="row.id"
-        @click="select(row.id)"
-        @focus="focusId = row.id"
-        @keydown="onKeydown($event, index, row.id)"
-      >
-        <span class="name">{{ row.name }}</span>
-        <span class="meta" aria-hidden="true">{{ row.shown }}</span>
-        <span class="visually-hidden">{{ row.spoken }}. {{ row.text }}.</span>
-      </li>
+      <template v-for="(row, index) in rows" :key="row.id">
+        <!-- Each option says its own status, so the label is only for the eye. -->
+        <li v-if="index === doneFrom" class="group" role="presentation" aria-hidden="true">
+          Summarised
+        </li>
+        <li
+          class="session"
+          :class="{ selected: ui.selected === row.id }"
+          role="option"
+          :aria-selected="ui.selected === row.id"
+          :tabindex="tabStop === row.id ? 0 : -1"
+          :data-item-id="row.id"
+          @click="select(row.id)"
+          @focus="focusId = row.id"
+          @keydown="onKeydown($event, index, row.id)"
+        >
+          <span class="name">{{ row.name }}</span>
+          <span v-if="row.state" class="state" :class="row.status" aria-hidden="true">{{
+            row.state
+          }}</span>
+          <span class="meta" aria-hidden="true">{{ row.shown }}</span>
+          <span class="visually-hidden">{{ row.spoken }}. {{ row.text }}.</span>
+        </li>
+      </template>
     </ul>
     <p v-else class="empty">No sessions yet.</p>
 
@@ -180,18 +228,6 @@ watch(
       </ul>
     </details>
 
-    <div v-if="queueRunning" class="foot">
-      <PipelineStatus />
-    </div>
-    <div v-else-if="!busy && pending.length > 0" class="foot">
-      <p v-if="pipeline.stopped" class="error" role="alert">{{ pipeline.stopped.userMessage }}</p>
-      <ErrorDetails v-if="pipeline.stopped" :error="pipeline.stopped" />
-      <OpenSettingsButton :error="pipeline.stopped" />
-      <button type="button" class="button summarise-all" @click="confirming = true">
-        Summarise all ({{ pending.length }})
-      </button>
-    </div>
-
     <SummariseDialog
       :open="confirming"
       title="Summarise all"
@@ -206,15 +242,52 @@ watch(
 
 <style scoped>
 /*
- * Drawn for the tinted summaries pane in ProjectView: no lines, one line per session. The open session is lifted onto
- * white and shows its whole name and its details (D13).
+ * Drawn for the tinted summaries pane in ProjectView, as ChatList is: no lines, one line per session. The open session
+ * is lifted onto white and shows its whole name and its details (D13).
  */
-/* At least as tall as the pane, so the foot can sit at its bottom. */
 .session-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-2);
-  min-height: 100%;
+  padding-top: var(--space-2);
+}
+
+.start {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* A row like the sessions', in the accent colour, as ChatList's New chat. */
+.summarise-all {
+  padding: 0.4375rem var(--space-2);
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.summarise-all:hover {
+  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+
+/* Inside the button, so the scrolling pane doesn't clip the ring. */
+.summarise-all:focus-visible {
+  outline-offset: -2px;
+}
+
+.queue,
+.start .error,
+.start .error-details {
+  padding-inline: var(--space-2);
+}
+
+.start .button {
+  justify-content: center;
 }
 
 .sessions {
@@ -223,6 +296,14 @@ watch(
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Over the summarised sessions, when others come before them. */
+.group {
+  padding: var(--space-5) var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
 .session {
@@ -265,6 +346,20 @@ watch(
   white-space: normal;
 }
 
+.state {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.state.stale {
+  color: var(--color-warning);
+}
+
+.state.failed,
+.state.unreadable {
+  color: var(--color-danger);
+}
+
 .meta {
   display: none;
   color: var(--color-text-muted);
@@ -279,64 +374,6 @@ watch(
 .empty {
   padding-inline: var(--space-2);
   color: var(--color-text-muted);
-}
-
-/*
- * At the pane's bottom, across ProjectView's padding to its edges, with a line between it and the list. Wide, it stays
- * in view while a long list scrolls under it.
- */
-.foot {
-  display: grid;
-  gap: var(--space-2);
-  margin: auto calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
-  padding: var(--space-2);
-  border-top: 1px solid var(--color-border);
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  background: var(--color-surface);
-}
-
-.foot .button {
-  justify-content: center;
-}
-
-/* Fills the foot, in the pane's own colour, with the text of ProjectView's inactive tab, starting where
-   the footer's Settings does. */
-.foot .summarise-all {
-  margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
-  justify-content: flex-start;
-  padding: var(--space-3);
-  border-inline-width: 0;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  --color-button: var(--color-surface);
-}
-
-/* Pointed at, it takes every button's hover colour. */
-.foot .summarise-all:not(:hover) {
-  color: var(--color-text-muted);
-}
-
-.foot .summarise-all:first-child {
-  margin-top: calc(-1 * var(--space-2));
-}
-
-/* Inside the button, so the scrolling pane doesn't clip the ring. */
-.foot .summarise-all:focus-visible {
-  outline-offset: -2px;
-}
-
-.foot .error,
-.foot .error-details {
-  padding-inline: var(--space-2);
-}
-
-@media not (max-width: 48rem) {
-  .foot {
-    position: sticky;
-    /* Sticky stops at the scroll area's padding; this takes it to the edge. */
-    bottom: calc(-1 * var(--space-2));
-  }
 }
 
 .error {
@@ -388,6 +425,7 @@ watch(
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .summarise-all,
   .session,
   .problems summary::after {
     transition: none;

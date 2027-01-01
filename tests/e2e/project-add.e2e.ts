@@ -545,7 +545,12 @@ test('Summarise all asks first, runs one session at a time, and moves on past a 
   await confirm.getByRole('button', { name: 'Summarise' }).click();
 
   await expect(page.getByRole('button', { name: 'Summarise all (1)' })).toBeVisible();
-  await expect(sessions(page)).toHaveText([/Summarised/, /Summary failed/, /Summarised/]);
+  // The one still without a summary comes first (D96).
+  await expect(sessions(page)).toHaveText([
+    /P02.*Summary failed/,
+    /P03.*Summarised/,
+    /P01.*Summarised/,
+  ]);
   consoleErrors.length = 0;
 });
 
