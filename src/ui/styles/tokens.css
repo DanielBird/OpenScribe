@@ -1,4 +1,4 @@
-/* Design tokens. Light theme only for now; contrast is checked in tokens.spec.ts. */
+/* Design tokens. Contrast is checked in tokens.spec.ts, in both themes. */
 :root {
   color-scheme: light;
 
@@ -15,28 +15,30 @@
   --font-size-2xl: 1.75rem; /* the recording's name on Output */
   --line-height: 1.5;
 
-  /* Colours */
-  --color-bg: #ffffff;
-  --color-surface: #f6f8fa;
+  /* Colours: light-dark(<light theme>, <dark theme>) */
+  --color-bg: light-dark(#ffffff, #15191e);
+  --color-surface: light-dark(#f6f8fa, #1e242b);
   --color-button: var(--color-surface); /* default buttons; a grey panel sets it to --color-bg */
-  --color-button-hover: #e3eefa;
-  --color-text: #1f2328;
-  --color-text-muted: #59636e;
-  --color-text-subtle: #6e7781; /* lighter than muted, still >= 4.5:1 on --color-bg */
-  --color-border: #d1d9e0;
-  --color-border-strong: #6e7781; /* form control outlines: >= 3:1 on --color-bg */
-  --color-accent: #0b5cad;
-  --color-accent-hover: #094a8c;
-  --color-on-accent: #ffffff;
-  --color-danger: #b42318;
-  --color-danger-hover: #912018;
-  --color-warning: #9a6700;
-  --color-warning-bg: #fff8c5;
-  --color-success: #1a7f37;
-  --color-highlight: #fff8c5; /* behind search matches (<mark>) */
-  --color-focus: #0b5cad;
-  --color-disabled: #8c959f;
-  --color-backdrop: rgb(31 35 40 / 45%); /* behind modal dialogs */
+  --color-button-hover: light-dark(#e3eefa, #25364a);
+  --color-text: light-dark(#1f2328, #e6eaef);
+  --color-text-muted: light-dark(#59636e, #a3adb8);
+  /* lighter than muted, still >= 4.5:1 on --color-bg */
+  --color-text-subtle: light-dark(#6e7781, #8f9aa6);
+  --color-border: light-dark(#d1d9e0, #38424d);
+  /* form control outlines: >= 3:1 on --color-bg */
+  --color-border-strong: light-dark(#6e7781, #7d8894);
+  --color-accent: light-dark(#0b5cad, #7ab8f5);
+  --color-accent-hover: light-dark(#094a8c, #9ccaf8);
+  --color-on-accent: light-dark(#ffffff, #0b1a2b);
+  --color-danger: light-dark(#b42318, #ff8f85);
+  --color-danger-hover: light-dark(#912018, #ffaaa2);
+  --color-warning: light-dark(#9a6700, #e3b341);
+  --color-warning-bg: light-dark(#fff8c5, #33290f);
+  --color-success: light-dark(#1a7f37, #5cc977);
+  --color-highlight: light-dark(#fff8c5, #574500); /* behind search matches (<mark>) */
+  --color-focus: light-dark(#0b5cad, #7ab8f5);
+  --color-disabled: light-dark(#8c959f, #6b7682);
+  --color-backdrop: light-dark(rgb(31 35 40 / 45%), rgb(0 0 0 / 60%)); /* behind modal dialogs */
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -61,7 +63,7 @@
   --page-gutter: var(--space-4);
 
   /* Speaker palette (Tableau 10), assigned in order of first appearance. Used only for marks beside the
-     speaker's name (dots, swatches, the playing-turn bar), never for text: most are below 4.5:1 on white. */
+     speaker's name (dots, swatches, the playing-turn bar), never for text: most are below 4.5:1 in light. */
   --speaker-1: #5778a4;
   --speaker-2: #e49444;
   --speaker-3: #d1615d;
@@ -84,5 +86,23 @@
 @media not (max-width: 48rem) {
   :root {
     --page-gutter: var(--space-5);
+  }
+}
+
+/* Light is the default, and needs no attribute. The theme changes only through a color-scheme in our CSS: the build
+   turns light-dark() into variables that it sets beside each one, so one set from script or a <meta> does nothing. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root[data-theme='system'] {
+  color-scheme: light dark;
+}
+
+/* Browsers leave backgrounds out when they print, and dark's pale text would be on white paper. As specific as the two
+   rules above, so it must come after them. */
+@media print {
+  :root[data-theme] {
+    color-scheme: light;
   }
 }

@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { SPEAKER_COLOR_COUNT } from '../speakerColor';
 import tokens from './tokens.css?raw';
 
-function readColor(name: string): string {
-  const match = tokens.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\b`));
-  if (!match?.[1]) throw new Error(`Token --${name} is missing or not a #rrggbb colour`);
-  return match[1];
+type Theme = 'light' | 'dark';
+
+function readColor(name: string, theme: Theme): string {
+  const match = tokens.match(
+    new RegExp(`--${name}:\\s*light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\);`, 'i'),
+  );
+  const color = match?.[theme === 'light' ? 1 : 2];
+  if (!color) throw new Error(`Token --${name} is missing or not light-dark(#rrggbb, #rrggbb)`);
+  return color;
+}
+
+/** The speaker colours are the same in both themes. */
+function readSpeakerColor(number: number): string {
+  const color = tokens.match(new RegExp(`--speaker-${number}:\\s*(#[0-9a-f]{6});`, 'i'))?.[1];
+  if (!color) throw new Error(`Token --speaker-${number} is missing or not a #rrggbb colour`);
+  return color;
 }
 
 // WCAG 2 relative luminance and contrast ratio.
@@ -21,47 +34,75 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe('design tokens', () => {
-  const bg = readColor('color-bg');
+const TEXT_COLORS = [
+  'color-text',
+  'color-text-muted',
+  'color-text-subtle',
+  'color-accent',
+  'color-danger',
+  'color-warning',
+  'color-success',
+];
 
-  it.each([
-    'color-text',
-    'color-text-muted',
-    'color-text-subtle',
-    'color-accent',
-    'color-danger',
-    'color-warning',
-    'color-success',
-  ])('%s has >= 4.5:1 contrast on --color-bg', (name) => {
-    expect(contrast(readColor(name), bg)).toBeGreaterThanOrEqual(4.5);
+describe.each<Theme>(['light', 'dark'])('design tokens, %s theme', (theme) => {
+  const ratio = (a: string, b: string) => contrast(readColor(a, theme), readColor(b, theme));
+
+  it.each(TEXT_COLORS)('%s has >= 4.5:1 contrast on --color-bg', (name) => {
+    expect(ratio(name, 'color-bg')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('form control outlines have >= 3:1 contrast on --color-bg (WCAG 1.4.11)', () => {
-    expect(contrast(readColor('color-border-strong'), bg)).toBeGreaterThanOrEqual(3);
+    expect(ratio('color-border-strong', 'color-bg')).toBeGreaterThanOrEqual(3);
   });
 
   it.each(['color-accent', 'color-accent-hover', 'color-danger', 'color-danger-hover'])(
-    'white text on %s has >= 4.5:1 contrast',
+    '--color-on-accent text on %s has >= 4.5:1 contrast',
     (name) => {
-      expect(contrast(readColor('color-on-accent'), readColor(name))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio('color-on-accent', name)).toBeGreaterThanOrEqual(4.5);
     },
   );
 
   it('accent text on a hovered button has >= 4.5:1 contrast', () => {
-    expect(
-      contrast(readColor('color-accent'), readColor('color-button-hover')),
-    ).toBeGreaterThanOrEqual(4.5);
+    expect(ratio('color-accent', 'color-button-hover')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('warning text on the warning background has >= 4.5:1 contrast', () => {
-    expect(
-      contrast(readColor('color-warning'), readColor('color-warning-bg')),
-    ).toBeGreaterThanOrEqual(4.5);
+    expect(ratio('color-warning', 'color-warning-bg')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('text on the search highlight has >= 4.5:1 contrast', () => {
-    expect(contrast(readColor('color-text'), readColor('color-highlight'))).toBeGreaterThanOrEqual(
-      4.5,
-    );
+    expect(ratio('color-text', 'color-highlight')).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+// Not for light, where --color-text-subtle is 4.27:1 on --color-surface and several speaker colours are below 3:1.
+describe('design tokens, only in the dark theme', () => {
+  const surface = readColor('color-surface', 'dark');
+
+  it.each(TEXT_COLORS)('%s has >= 4.5:1 contrast on --color-surface', (name) => {
+    expect(contrast(readColor(name, 'dark'), surface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('form control outlines have >= 3:1 contrast on --color-surface', () => {
+    expect(contrast(readColor('color-border-strong', 'dark'), surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(Array.from({ length: SPEAKER_COLOR_COUNT }, (_, i) => i + 1))(
+    'speaker-%i has >= 3:1 contrast on --color-bg and --color-surface',
+    (number) => {
+      const color = readSpeakerColor(number);
+      expect(contrast(color, readColor('color-bg', 'dark'))).toBeGreaterThanOrEqual(3);
+      expect(contrast(color, surface)).toBeGreaterThanOrEqual(3);
+    },
+  );
+});
+
+it('each theme has its color-scheme, and the print rule comes last', () => {
+  const schemes = [...tokens.matchAll(/(:root\S*) \{\s*color-scheme: ([^;]+);/g)];
+  expect(schemes.map(([, selector, scheme]) => [selector, scheme])).toEqual([
+    [':root', 'light'],
+    [":root[data-theme='dark']", 'dark'],
+    [":root[data-theme='system']", 'light dark'],
+    [':root[data-theme]', 'light'],
+  ]);
 });
