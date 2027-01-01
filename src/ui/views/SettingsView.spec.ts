@@ -12,6 +12,7 @@ import { openKeys, resetKeysForTests } from '../../storage/secrets';
 import { useGlossaryStore } from '../../stores/glossary';
 import { useProjectStore } from '../../stores/project';
 import { useNavStore } from '../../stores/nav';
+import { useSavedDataStore } from '../../stores/savedData';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { fakeKeyBridge } from '../../testing/keyBridge';
@@ -41,6 +42,7 @@ describe('SettingsView', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    delete document.documentElement.dataset.theme;
   });
 
   function mountView() {
@@ -54,9 +56,10 @@ describe('SettingsView', () => {
     return wrapper!.get<HTMLInputElement>(`#${label?.attributes('for')}`);
   };
 
-  it('shows the sections in order: key storage, saved data, API keys, Foundry, chats, about', () => {
+  it('shows the sections in order: appearance, key storage, saved data, API keys, Foundry, chats, about', () => {
     mountView();
     expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
+      'Appearance',
       'Key storage',
       'Saved data',
       'API keys',
@@ -65,6 +68,9 @@ describe('SettingsView', () => {
       'About',
     ]);
     expect(wrapper!.findAll('label').map((l) => l.text())).toEqual([
+      'System',
+      'Light',
+      'Dark',
       'Remember keys on this computer',
       'ElevenLabs API key',
       'Claude (Anthropic) API key',
@@ -77,7 +83,7 @@ describe('SettingsView', () => {
     ]);
   });
 
-  it('keeps Key storage and Saved data open, and starts with the rest closed', async () => {
+  it('keeps Appearance, Key storage and Saved data open, and starts with the rest closed', async () => {
     mountView();
     const toggles = wrapper!.findAll('.band > h2 button');
     expect(toggles.map((t) => [t.text(), t.attributes('aria-expanded')])).toEqual([
@@ -120,6 +126,52 @@ describe('SettingsView', () => {
       const { labels } = input.element as HTMLInputElement;
       expect(labels?.[0]?.textContent?.trim(), input.html()).toBeTruthy();
     }
+  });
+
+  describe('Appearance', () => {
+    const group = () => wrapper!.get('fieldset[aria-labelledby="settings-appearance"]');
+    const radio = (name: string) =>
+      group()
+        .findAll('label')
+        .find((l) => l.text() === name)!
+        .get<HTMLInputElement>('input[type="radio"]');
+    const checked = () =>
+      group()
+        .findAll('label')
+        .filter((l) => l.get('input').element.checked)
+        .map((l) => l.text());
+
+    it('offers the three themes, Light at first, and applies a choice at once', async () => {
+      mountView();
+      expect(wrapper!.get('#settings-appearance').text()).toBe('Appearance');
+      expect(
+        group()
+          .findAll('label')
+          .map((l) => l.text()),
+      ).toEqual(['System', 'Light', 'Dark']);
+      expect(
+        new Set(
+          group()
+            .findAll('input')
+            .map((i) => i.attributes('name')),
+        ).size,
+      ).toBe(1);
+      expect(checked()).toEqual(['Light']);
+
+      await radio('Dark').setValue();
+      expect(useSettingsStore().theme).toBe('dark');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(checked()).toEqual(['Dark']);
+    });
+
+    it('shows the saved choice, and Light after Clear saved data', async () => {
+      localStorage.setItem('describe.v1.prefs', JSON.stringify({ theme: 'system' }));
+      mountView();
+      expect(checked()).toEqual(['System']);
+      await useSavedDataStore().clearSavedData();
+      await flushPromises();
+      expect(checked()).toEqual(['Light']);
+    });
   });
 
   describe('Remember keys on this computer', () => {
@@ -314,7 +366,7 @@ describe('SettingsView', () => {
       expect(text).toContain('The key needs Speech-to-Text access.');
       expect(text).toContain('Anthropic (Claude)Translation and analysis.');
       // The bands down to the keys have no help of their own: it's in About.
-      for (const band of wrapper!.findAll('.band').slice(0, 3)) {
+      for (const band of wrapper!.findAll('.band').slice(0, 4)) {
         expect(band.findAll('a')).toHaveLength(0);
       }
 
@@ -444,6 +496,7 @@ describe('SettingsView', () => {
     it('adds Microsoft Foundry, the speech models and Gemma after the keys', () => {
       mountView();
       expect(wrapper!.findAll('.band > h2').map((h) => h.text())).toEqual([
+        'Appearance',
         'Key storage',
         'Saved data',
         'API keys',

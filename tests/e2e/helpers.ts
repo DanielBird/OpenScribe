@@ -503,7 +503,7 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
 }
 
-/** Opens one of Settings' bands, which all start closed but Key storage and Saved data. */
+/** Opens one of Settings' bands, which all start closed but Appearance, Key storage and Saved data. */
 export async function openBand(page: Page, name: string): Promise<void> {
   const toggle = page.getByRole('heading', { level: 2, name, exact: true }).getByRole('button');
   await toggle.click();

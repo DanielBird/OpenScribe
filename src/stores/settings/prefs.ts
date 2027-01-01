@@ -26,6 +26,8 @@ const DeploymentNameSchema = z.string().optional().catch(undefined);
 
 /** Persisted preferences. Each field falls back on its own, so one bad value doesn't reset the rest. */
 const PrefsSchema = z.object({
+  /** The page's colours: light unless the user chooses otherwise, also after an update. `system` follows Windows (D99). */
+  theme: z.enum(['system', 'light', 'dark']).catch('light'),
   /** `'auto'` or a language code; the store falls back to Auto for one the provider doesn't offer. */
   languageHint: z.string().catch('auto'),
   /** Auto-detect was replaced by English for This computer, so ElevenLabs gives it back (D56). */
@@ -94,10 +96,16 @@ export type Prefs = Omit<StoredPrefs, 'translationModel' | 'projectModel'> & {
   translationModel: string;
   projectModel: string;
 };
+export type Theme = Prefs['theme'];
 export type PrefRefs = { [K in keyof Prefs]-?: ShallowRef<Prefs[K]> };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const readPrefs = (): StoredPrefs => PrefsSchema.parse(readJson('local', PREFS_KEY, {}, isRecord));
+
+/** The saved theme, for the start: the settings store must not exist yet (DECISIONS.md D67). */
+export const savedTheme = (): Theme => readPrefs().theme;
 
 /** Merges into the stored object, so prefs saved elsewhere survive. */
 function savePrefs(prefs: Partial<StoredPrefs>): void {
@@ -198,7 +206,7 @@ function mergeFoundry(
 }
 
 function saveFoundry(value: Prefs['foundry'], before: Prefs['foundry']): void {
-  const { foundry: stored } = PrefsSchema.parse(readJson('local', PREFS_KEY, {}, isRecord));
+  const { foundry: stored } = readPrefs();
   const foundry = mergeFoundry(stored, before, value);
   if (foundry) savePrefs({ foundry });
 }
@@ -208,7 +216,7 @@ function saveFoundry(value: Prefs['foundry'], before: Prefs['foundry']): void {
  * change it in place: the refs are shallow.
  */
 export function createPrefs() {
-  const stored = PrefsSchema.parse(readJson('local', PREFS_KEY, {}, isRecord));
+  const stored = readPrefs();
   const loaded = usable(stored);
   saveReplaced(stored, loaded);
 

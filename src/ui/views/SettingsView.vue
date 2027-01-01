@@ -3,7 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef 
 import { useNavStore } from '../../stores/nav';
 import { useProjectStore } from '../../stores/project';
 import { useSavedDataStore } from '../../stores/savedData';
-import { useSettingsStore, type KeyNotice, type KeyProvider } from '../../stores/settings';
+import {
+  useSettingsStore,
+  type KeyNotice,
+  type KeyProvider,
+  type Theme,
+} from '../../stores/settings';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
 import { useTranscriptStore } from '../../stores/transcript';
 import AccordionBand from '../components/AccordionBand.vue';
@@ -16,7 +21,7 @@ import SpeechPackSectionImpl from '../components/SpeechPackSection.vue';
 import StepFooter from '../components/StepFooter.vue';
 import { useConfirm } from '../composables/useConfirm';
 
-// Opened from Home, or from any other page's footer: the API keys, saved data, and what is sent where (D27).
+// Opened from Home, or from any other page's footer: the theme, the API keys, saved data, and what is sent where (D27).
 const settings = useSettingsStore();
 const savedData = useSavedDataStore();
 const transcript = useTranscriptStore();
@@ -27,12 +32,15 @@ const { confirm, dialog: confirmDialog } = useConfirm();
 
 const id = useId();
 const ids = {
+  theme: `${id}-theme`,
   rememberKeys: `${id}-remember-keys`,
   rememberKeysHelp: `${id}-remember-keys-help`,
   keyNotice: `${id}-key-notice`,
   userName: `${id}-user-name`,
   userNameHelp: `${id}-user-name-help`,
 };
+/** In the order shown. */
+const THEMES: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 /** The desktop app (D35) keeps its data in its own storage, not a browser's. */
 const desktop = __DESKTOP__;
 /** The API keys band. Like every band that opens, it starts closed each time Settings opens. */
@@ -134,6 +142,18 @@ async function clearSavedData(): Promise<void> {
     <h1 id="settings-title" class="visually-hidden" tabindex="-1">Settings</h1>
 
     <div class="sheet" :class="{ desktop }">
+      <section class="band" aria-labelledby="settings-appearance">
+        <h2 id="settings-appearance">Appearance</h2>
+        <div class="band-content">
+          <fieldset class="themes" aria-labelledby="settings-appearance">
+            <label v-for="(label, theme) in THEMES" :key="theme" class="choice">
+              <input v-model="settings.theme" type="radio" :name="ids.theme" :value="theme" />
+              {{ label }}
+            </label>
+          </fieldset>
+        </div>
+      </section>
+
       <section class="band" aria-labelledby="settings-key-storage">
         <h2 id="settings-key-storage">Key storage</h2>
         <div class="band-content">
@@ -261,6 +281,27 @@ async function clearSavedData(): Promise<void> {
 /* The desktop app's longest name, Transcribe on this computer, fits on one line. The HTML file's names are short. */
 .sheet.desktop {
   --band-name-width: 14rem;
+}
+
+.themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.choice input {
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 
 .remember {

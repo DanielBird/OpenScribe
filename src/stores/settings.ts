@@ -22,11 +22,13 @@ import { llmSetupFor } from './llmRequest';
 import { createDevices } from './settings/devices';
 import { createApiKeys } from './settings/keys';
 import { createPrefs, type SavedDeployments } from './settings/prefs';
+import { applyTheme } from './settings/theme';
 import { useSpeechPackStore } from './speechPack';
 import { setupFor, type MissingSetup } from './transcriptionRequest';
 
 export type { KeyProvider } from '../storage/secrets';
 export type { KeyNotice } from './settings/keys';
+export type { Theme } from './settings/prefs';
 /** `main.ts` calls it before any store is created. Only stores use src/storage/ (AGENTS.md rule 4). */
 export { openKeys } from '../storage/secrets';
 
@@ -214,6 +216,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // From here on every change is saved, also what the rules below do at once: the language and `autoReplaced` must agree
   // in storage, or the next start could replace a language chosen after this one.
   prefs.startSaving();
+  // Not `immediate`: main.ts has already applied the saved one.
+  watch(prefs.refs.theme, applyTheme, { flush: 'sync' });
   // When the engine changes, the language follows it (D37, Phase 36). One it doesn't offer becomes Auto-detect, or
   // English for an engine that can't report what it detected (this computer), which Setup then asks for. Auto-detect
   // replaced that way comes back with an engine that can, unless the language was changed in between. That is saved,
@@ -306,6 +310,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setTranscriptionEngine,
     transcription,
     limits,
+    theme: prefs.refs.theme,
     localTextCleanUp,
     localDevice,
     llmDevice,

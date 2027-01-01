@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const COPY = 'describe.v1.key.foundry';
 const shown = () => document.querySelector('#app')?.textContent;
+const theme = () => document.documentElement.dataset.theme;
+const saveDark = () => localStorage.setItem('describe.v1.prefs', JSON.stringify({ theme: 'dark' }));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** In place of App.vue: creates the settings store, as the real app does, and shows the key it found. */
@@ -33,11 +35,13 @@ describe('main.ts', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    delete document.documentElement.dataset.theme;
     document.body.innerHTML = '<div id="app"></div>';
     // Without Tauri, the speech models' and Gemma's status can't be read.
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => {
+    delete document.documentElement.dataset.theme;
     vi.doUnmock('./App.vue');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -60,6 +64,20 @@ describe('main.ts', () => {
       await settle();
       expect(bridge.calls).toEqual(['load']);
       expect(bridge.entries.get('foundry')).toBe('test-key-f');
+    });
+
+    it('applies the saved theme before the keys are read, without creating the settings store', async () => {
+      saveDark();
+      const { bridge, run } = await page({ foundry: 'test-key-f' });
+      const release = bridge.hold();
+      await run();
+      expect(theme()).toBe('dark');
+      expect(shown()).toBe('');
+
+      release();
+      // A store created before this would have no key.
+      await vi.waitFor(() => expect(shown()).toBe('key: test-key-f'));
+      expect(theme()).toBe('dark');
     });
 
     it('moves an old key only after the app is there', async () => {
@@ -95,5 +113,12 @@ describe('main.ts', () => {
     await run();
     expect(shown()).toBe('key: test-key-web');
     expect(bridge.calls).toEqual([]);
+  });
+
+  it('applies the saved theme in the HTML file', async () => {
+    saveDark();
+    const { run } = await page();
+    await run();
+    expect(theme()).toBe('dark');
   });
 });

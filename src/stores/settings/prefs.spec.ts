@@ -21,6 +21,7 @@ const stored = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as unknown;
 
 /** A value for every preference that isn't its default. A new preference doesn't compile until it has one here. */
 const CHANGED: Required<Prefs> = {
+  theme: 'dark',
   languageHint: 'de',
   languageAutoReplaced: true,
   zeroRetention: true,
@@ -125,6 +126,17 @@ describe('preferences', () => {
     expect(refs.translationModel.value).toBe(DEFAULT_FOUNDRY.id);
     refs.translationProvider.value = 'claude';
     expect(open().refs.translationModel.value).toBe(DEFAULT_CLAUDE.id);
+  });
+
+  it('is light by default', () => {
+    expect(open().refs.theme.value).toBe('light');
+  });
+
+  it.each(['blue', null])('a saved theme of %s is light, and the rest is kept', (theme) => {
+    localStorage.setItem(KEY, JSON.stringify({ theme, userName: 'Dana' }));
+    const { refs } = open();
+    expect(refs.theme.value).toBe('light');
+    expect(refs.userName.value).toBe('Dana');
   });
 
   it('stores nothing when it loads, or before saving starts', async () => {

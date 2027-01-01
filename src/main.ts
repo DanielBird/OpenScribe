@@ -3,6 +3,7 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { useLocalModelStore } from './stores/localModel';
 import { openKeys } from './stores/settings';
+import { applySavedTheme } from './stores/settings/theme';
 import { useSpeechPackStore } from './stores/speechPack';
 import { useTranscriptStore } from './stores/transcript';
 import '@fontsource-variable/dm-sans/wght.css';
@@ -21,6 +22,9 @@ function start(): void {
   // Gemma's, so the model lists know whether it can be chosen (Phase 40, decision 11). Read from its receipt: no hashing.
   if (__DESKTOP__) void useLocalModelStore(pinia).refresh();
 }
+
+// Before the keys, which can take 3 seconds in the desktop app.
+applySavedTheme();
 
 // The desktop app reads the saved keys first: the settings store takes them when it is created, and one created too early
 // would take them for empty (DECISIONS.md D67). At most 3 seconds. The HTML file starts at once.

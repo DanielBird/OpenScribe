@@ -906,6 +906,35 @@ describe('settings store', () => {
     });
   });
 
+  describe('the theme (Phase 52)', () => {
+    const { dataset } = document.documentElement;
+    afterEach(() => delete dataset.theme);
+
+    it('changes the page at once, and is saved', () => {
+      const settings = useSettingsStore();
+      settings.theme = 'dark';
+      expect(dataset.theme).toBe('dark');
+      expect(storedPrefs()).toEqual({ theme: 'dark' });
+      settings.theme = 'light';
+      expect(dataset.theme).toBeUndefined();
+    });
+
+    it('goes back to light with resetPrefs, which leaves nothing stored', () => {
+      const settings = useSettingsStore();
+      settings.theme = 'dark';
+      settings.resetPrefs();
+      expect(settings.theme).toBe('light');
+      expect(dataset.theme).toBeUndefined();
+      expect(storedPrefs()).toBeNull();
+    });
+
+    it('isn’t applied when the store is created: main.ts has done that', () => {
+      save({ theme: 'dark' });
+      expect(useSettingsStore().theme).toBe('dark');
+      expect(dataset.theme).toBeUndefined();
+    });
+  });
+
   describe('chat author', () => {
     const storedAuthor = () =>
       JSON.parse(localStorage.getItem('describe.v1.chatAuthor') ?? 'null') as {
