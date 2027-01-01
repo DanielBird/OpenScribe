@@ -316,7 +316,7 @@ onMounted(() => {
   padding: var(--space-6);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  --color-button: var(--color-bg);
+  --color-button: var(--color-raised);
 }
 
 .connect > p {
@@ -423,7 +423,7 @@ onMounted(() => {
   padding: var(--space-2);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  --color-button: var(--color-bg);
+  --color-button: var(--color-raised);
 }
 
 /* Reaches across the pane's padding to its edges, where its scrollbar sits; its own padding keeps the rows in place. */
@@ -443,7 +443,7 @@ onMounted(() => {
   margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
   padding: 3px;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
+  background: var(--color-track);
 }
 
 .tab {
@@ -468,11 +468,11 @@ onMounted(() => {
   color: var(--color-text);
 }
 
-/* The open tab is lifted onto white. */
+/* The open tab is lifted. */
 .tab[aria-selected='true'] {
-  background: var(--color-bg);
+  background: var(--color-raised);
   color: var(--color-accent);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
 
 .tab:focus-visible {

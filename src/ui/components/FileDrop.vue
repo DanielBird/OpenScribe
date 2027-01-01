@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
   transition:
     box-shadow 0.2s ease-out,
     background-color 0.2s ease-out;
-  --color-button: var(--color-bg);
+  --color-button: var(--color-raised);
 }
 
 .zone.is-dragging {

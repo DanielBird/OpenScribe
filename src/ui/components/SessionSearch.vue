@@ -351,7 +351,7 @@ defineExpose({ focus: () => input.value?.focus() });
 </template>
 
 <style scoped>
-/* Drawn for the white chat pane, laid out like ChatPane's Chat mode: the results scroll above the box. */
+/* Drawn for the chat pane, laid out like ChatPane's Chat mode: the results scroll above the box. */
 .session-search {
   display: flex;
   flex-direction: column;

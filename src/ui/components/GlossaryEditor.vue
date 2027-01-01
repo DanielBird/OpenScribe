@@ -411,7 +411,7 @@ async function clearAll(): Promise<void> {
    shortcut and Add sit in its bottom padding. While typing, the well rings in the accent colour. */
 .composer {
   position: relative;
-  --color-button: var(--color-bg);
+  --color-button: var(--color-raised);
 }
 
 .composer:focus-within {

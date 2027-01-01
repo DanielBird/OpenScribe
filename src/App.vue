@@ -8,6 +8,7 @@ import UnsavedGlossaryNotice from './ui/components/UnsavedGlossaryNotice.vue';
 import UnsavedSummaryNotice from './ui/components/UnsavedSummaryNotice.vue';
 import { provideFooterSteps } from './ui/composables/useFooterSteps';
 import { useBrowserHistory } from './ui/composables/useBrowserHistory';
+import { useLightCopy } from './ui/composables/useLightCopy';
 import GlossaryView from './ui/views/GlossaryView.vue';
 import HomeView from './ui/views/HomeView.vue';
 import OutputView from './ui/views/OutputView.vue';
@@ -36,6 +37,9 @@ void useProjectStore().init();
 
 // The browser's Back and Forward move between pages (DECISIONS.md D28).
 useBrowserHistory();
+
+// Text copied from a dark page has the light colours.
+useLightCopy();
 
 // After a mode or step change, move focus to the new view's heading so keyboard and screen-reader
 // users start at the top of the new content. Not on first load.

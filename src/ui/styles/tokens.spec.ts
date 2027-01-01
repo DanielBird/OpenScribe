@@ -70,18 +70,49 @@ describe.each<Theme>(['light', 'dark'])('design tokens, %s theme', (theme) => {
     expect(ratio('color-warning', 'color-warning-bg')).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(['color-text', 'color-text-muted', 'color-accent', 'color-danger'])(
+    '%s has >= 4.5:1 contrast on --color-raised',
+    (name) => {
+      expect(ratio(name, 'color-raised')).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(['color-text', 'color-text-muted'])(
+    '%s has >= 4.5:1 contrast on --color-track',
+    (name) => {
+      expect(ratio(name, 'color-track')).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it('placeholders have >= 4.5:1 contrast on --color-bg', () => {
+    expect(ratio('color-placeholder', 'color-bg')).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('text on the search highlight has >= 4.5:1 contrast', () => {
     expect(ratio('color-text', 'color-highlight')).toBeGreaterThanOrEqual(4.5);
   });
 });
 
-// Not for light, where --color-text-subtle is 4.27:1 on --color-surface and several speaker colours are below 3:1.
+// Not for light, where --color-text-subtle is 4.27:1 and --color-placeholder 4.33:1 on --color-surface, and several
+// speaker colours are below 3:1.
 describe('design tokens, only in the dark theme', () => {
   const surface = readColor('color-surface', 'dark');
 
-  it.each(TEXT_COLORS)('%s has >= 4.5:1 contrast on --color-surface', (name) => {
-    expect(contrast(readColor(name, 'dark'), surface)).toBeGreaterThanOrEqual(4.5);
-  });
+  it.each([...TEXT_COLORS, 'color-placeholder'])(
+    '%s has >= 4.5:1 contrast on --color-surface',
+    (name) => {
+      expect(contrast(readColor(name, 'dark'), surface)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(['color-bg', 'color-surface', 'color-track'])(
+    '--color-raised is lighter than %s',
+    (name) => {
+      const [raised, behind] = [readColor('color-raised', 'dark'), readColor(name, 'dark')];
+      expect(luminance(raised)).toBeGreaterThan(luminance(behind));
+      expect(contrast(raised, behind)).toBeGreaterThanOrEqual(1.2);
+    },
+  );
 
   it('form control outlines have >= 3:1 contrast on --color-surface', () => {
     expect(contrast(readColor('color-border-strong', 'dark'), surface)).toBeGreaterThanOrEqual(3);
@@ -97,12 +128,13 @@ describe('design tokens, only in the dark theme', () => {
   );
 });
 
-it('each theme has its color-scheme, and the print rule comes last', () => {
+it('each theme has its color-scheme, and the rules for copying and printing come after them', () => {
   const schemes = [...tokens.matchAll(/(:root\S*) \{\s*color-scheme: ([^;]+);/g)];
   expect(schemes.map(([, selector, scheme]) => [selector, scheme])).toEqual([
     [':root', 'light'],
     [":root[data-theme='dark']", 'dark'],
     [":root[data-theme='system']", 'light dark'],
+    [':root[data-copying]', 'light'],
     [':root[data-theme]', 'light'],
   ]);
 });

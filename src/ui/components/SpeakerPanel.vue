@@ -296,7 +296,7 @@ summary::after {
     0 0 0 4px var(--swatch-color);
 }
 
-/* Filled like Glossary's chips; white while typing. */
+/* Filled like Glossary's chips; the page's colour while typing. */
 .control {
   width: min(100%, 11rem);
   border-color: var(--color-border);

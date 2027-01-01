@@ -73,7 +73,7 @@ watch(
   color: var(--color-text);
   font-size: var(--font-size-sm);
   list-style: none;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-shadow) 14%, transparent);
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }

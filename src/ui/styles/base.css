@@ -213,6 +213,11 @@ a:hover {
   color: var(--color-text);
 }
 
+/* The browser's own grey is too faint in dark. */
+.control::placeholder {
+  color: var(--color-placeholder);
+}
+
 /* Focus draws an accent edge inside the field instead of the outline ring (as Glossary's composer does). */
 .control:focus-visible {
   outline: none;
@@ -241,7 +246,7 @@ a:hover {
   border-radius: var(--radius-md);
   background: var(--color-bg);
   color: var(--color-text);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
 
 .list-select option {

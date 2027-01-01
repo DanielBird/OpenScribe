@@ -18,12 +18,17 @@
   /* Colours: light-dark(<light theme>, <dark theme>) */
   --color-bg: light-dark(#ffffff, #15191e);
   --color-surface: light-dark(#f6f8fa, #1e242b);
-  --color-button: var(--color-surface); /* default buttons; a grey panel sets it to --color-bg */
+  /* lifted off a grey panel: its buttons, and the chosen tab or row */
+  --color-raised: light-dark(#ffffff, #2d3741);
+  --color-track: light-dark(#e7e9eb, #0f1215); /* behind the tabs of a switch */
+  /* default buttons; a grey panel sets it to --color-raised */
+  --color-button: var(--color-surface);
   --color-button-hover: light-dark(#e3eefa, #25364a);
   --color-text: light-dark(#1f2328, #e6eaef);
   --color-text-muted: light-dark(#59636e, #a3adb8);
   /* lighter than muted, still >= 4.5:1 on --color-bg */
   --color-text-subtle: light-dark(#6e7781, #8f9aa6);
+  --color-placeholder: light-dark(#757575, #8f9aa6); /* light is the browser's own */
   --color-border: light-dark(#d1d9e0, #38424d);
   /* form control outlines: >= 3:1 on --color-bg */
   --color-border-strong: light-dark(#6e7781, #7d8894);
@@ -37,8 +42,9 @@
   --color-success: light-dark(#1a7f37, #5cc977);
   --color-highlight: light-dark(#fff8c5, #574500); /* behind search matches (<mark>) */
   --color-focus: light-dark(#0b5cad, #7ab8f5);
-  --color-disabled: light-dark(#8c959f, #6b7682);
+  --color-disabled: light-dark(#8c959f, #7a8591);
   --color-backdrop: light-dark(rgb(31 35 40 / 45%), rgb(0 0 0 / 60%)); /* behind modal dialogs */
+  --color-shadow: light-dark(#1f2328, #000000); /* mixed with transparent */
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -97,6 +103,11 @@
 
 :root[data-theme='system'] {
   color-scheme: light dark;
+}
+
+/* While a selection is copied from a dark page (useLightCopy.ts). After the two rules above, as print's must be. */
+:root[data-copying] {
+  color-scheme: light;
 }
 
 /* Browsers leave backgrounds out when they print, and dark's pale text would be on white paper. As specific as the two

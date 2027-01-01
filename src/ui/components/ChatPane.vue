@@ -335,9 +335,9 @@ kbd {
 }
 
 .mode[aria-pressed='true'] {
-  background: var(--color-bg);
+  background: var(--color-raised);
   color: var(--color-accent);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
 
 .mode:focus-visible {

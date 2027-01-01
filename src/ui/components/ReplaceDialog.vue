@@ -462,7 +462,7 @@ watch(
   border-radius: var(--radius-md);
   background: var(--color-bg);
   color: var(--color-text);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-text) 16%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-shadow) 16%, transparent);
 }
 
 .replace-dialog::backdrop {
@@ -573,7 +573,7 @@ watch(
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
-/* A tray: the rows sit on the surface, and the current one is lifted onto the page's white. */
+/* A tray: the rows sit on the surface, and the current one is lifted. */
 .matches {
   position: relative;
   display: grid;
@@ -603,13 +603,13 @@ watch(
 }
 
 .match:hover {
-  background: color-mix(in srgb, var(--color-bg) 60%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 60%, transparent);
 }
 
 .match[aria-selected='true'] {
-  background: var(--color-bg);
+  background: var(--color-raised);
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--color-text) 10%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-shadow) 10%, transparent),
     0 0 0 1px var(--color-border);
 }
 

@@ -247,7 +247,7 @@ watch(
 <style scoped>
 /*
  * Drawn for the tinted summaries pane in ProjectView, as ChatList is: no lines, one line per session. The open session
- * is lifted onto white and shows its whole name and its details (D13).
+ * is lifted and shows its whole name and its details (D13).
  */
 .session-list {
   display: grid;
@@ -276,7 +276,7 @@ watch(
 }
 
 .summarise-all:hover {
-  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 70%, transparent);
 }
 
 /* Inside the button, so the scrolling pane doesn't clip the ring. */
@@ -322,14 +322,14 @@ watch(
 }
 
 .session:hover {
-  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 70%, transparent);
 }
 
 .session.selected {
   row-gap: 2px;
   padding-block: var(--space-2);
-  background: var(--color-bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 10%, transparent);
+  background: var(--color-raised);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 10%, transparent);
 }
 
 /* Inside the row, so the scrolling pane doesn't clip the ring. */

@@ -385,7 +385,7 @@ function onBlur(): void {
   cursor: pointer;
 }
 
-/* Black, as the tint around it is red. */
+/* The text colour, as the tint around it is red. */
 .select-cell input {
   accent-color: var(--color-text);
   cursor: inherit;

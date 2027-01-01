@@ -184,7 +184,7 @@ const groups = computed(
   background: var(--color-bg);
   color: var(--color-text);
   font-size: var(--font-size-sm);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-text) 14%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-shadow) 14%, transparent);
   opacity: 0;
   translate: 0 -4px;
   transition:

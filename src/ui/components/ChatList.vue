@@ -116,7 +116,7 @@ function newChat(): void {
 
 <style scoped>
 /*
- * Drawn like SessionList, for the tinted sidebar: no lines, one line per chat. The open chat is lifted onto white and
+ * Drawn like SessionList, for the tinted sidebar: no lines, one line per chat. The open chat is lifted and
  * shows its whole title, who saved it and when.
  */
 .chat-list {
@@ -144,7 +144,7 @@ function newChat(): void {
 }
 
 .new-chat:hover {
-  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 70%, transparent);
 }
 
 .new-chat:focus-visible {
@@ -175,14 +175,14 @@ function newChat(): void {
 }
 
 .chat:hover {
-  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 70%, transparent);
 }
 
 .chat.selected {
   row-gap: 2px;
   padding-block: var(--space-2);
-  background: var(--color-bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 10%, transparent);
+  background: var(--color-raised);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 10%, transparent);
 }
 
 /* Inside the row, so the scrolling pane doesn't clip the ring. */
