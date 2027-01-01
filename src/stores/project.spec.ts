@@ -16,7 +16,7 @@ import {
   rememberFolder,
   resetFolderMocks,
 } from '../testing/folderMocks';
-import { memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
+import { folderError, memoryFolder, type MemoryFolder } from '../testing/memoryFolder';
 import {
   chatFileText,
   chatPath,
@@ -434,8 +434,8 @@ describe('refresh', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS + 10);
     vi.useRealTimers();
     await vi.waitFor(() => expect(project.sessions).toHaveLength(2));
-    // One listing of sessions/, two of the project folder (copies of the glossary and of the brief) and one of chats/.
-    expect(folder.listCount).toBe(lists + 4);
+    // One listing each of the project folder (copies of the glossary and of the brief), sessions/ and chats/.
+    expect(folder.listCount).toBe(lists + 3);
   });
 
   describe('a conflict copy of the brief (D78)', () => {
@@ -453,6 +453,31 @@ describe('refresh', () => {
       await project.refresh();
       return { folder, project };
     }
+
+    it("is found with one listing of the folder, or with a second if the glossary's failed (GLO-10)", async () => {
+      const folder = memoryFolder('P', projectFiles([], { brief: TEST_BRIEF }));
+      folder.put(COPY, projectFileText({ brief: mine }));
+      const memoryList = folder.list.bind(folder);
+      const list = vi.spyOn(folder, 'list');
+      const rootLists = () => list.mock.calls.filter(([dir]) => !dir).length;
+      const project = await readyStore(folder);
+      expect(project.briefCopies).toHaveLength(1);
+      expect(rootLists()).toBe(1);
+
+      setActivePinia(createPinia());
+      let hasFailed = false;
+      list.mockClear();
+      list.mockImplementation(async (dir) => {
+        if (dir || hasFailed) return memoryList(dir);
+        hasFailed = true;
+        throw folderError('io');
+      });
+      const again = await readyStore(folder);
+      expect(again.glossaryStatus).toBe('ready');
+      expect(again.briefCopies).toHaveLength(1);
+      expect(again.chatsLoaded).toBe(true);
+      expect(rootLists()).toBe(2);
+    });
 
     it('is found by a rescan and by a load, and read once', async () => {
       const { folder, project } = await conflicted();
@@ -763,6 +788,47 @@ describe('recent projects', () => {
     expect(project.project?.id).toBe(A.id);
     expect(project.recentProjects).toEqual([A]);
     expect(mocks.recent.map((r) => r.projectId)).toEqual([A.id]);
+  });
+
+  it('keeps the open project in the list when its folder is gone, and opens it once it is back', async () => {
+    const { project, a } = await aOpenWithB();
+    a.failAll('not_found');
+    await project.refresh();
+    expect(project.status).toBe('error');
+    for (let click = 0; click < 2; click++) {
+      await expect(project.openRecent(A.id)).resolves.toBe(false);
+      expect(project.notice).toBe(PROJECT_MESSAGES.projectGone(A.name));
+      expect(project.recentProjects).toEqual([A, B]);
+    }
+
+    a.failAll(null);
+    await expect(project.openRecent(A.id)).resolves.toBe(true);
+    expect(project.notice).toBeNull();
+    expect(project.status).toBe('ready');
+  });
+
+  it('drops a project whose folder is gone if another was opened while it was read', async () => {
+    const { project, a } = await aOpenWithB();
+    a.failAll('not_found');
+    await project.refresh();
+    const release = a.hold();
+    const opening = project.openRecent(A.id);
+    await project.openRecent(B.id);
+    release();
+    await expect(opening).resolves.toBe(false);
+    expect(project.project?.id).toBe(B.id);
+    expect(project.recentProjects).toEqual([B]);
+  });
+
+  it("takes the message about a missing folder away when it's tried again", async () => {
+    const { project, a } = await aOpenWithB();
+    a.failAll('not_found');
+    await project.refresh();
+    await project.openRecent(A.id);
+    a.failAll(null);
+    await project.retry();
+    expect(project.status).toBe('ready');
+    expect(project.notice).toBeNull();
   });
 
   it('keeps a recent project it can only not read for now', async () => {

@@ -3,9 +3,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import twoSpeakers from '../../fixtures/elevenlabs/two-speakers-short.json';
 import foundryReply from '../../fixtures/foundry/two-speakers-de.json';
+import { GLOSSARY_FILE } from '../domain/projectGlossary';
+import { translateTranscript } from '../features/translation/translate';
 import { ProviderError, type ProviderErrorKind } from '../providers/errors';
 import { FOUNDRY_MESSAGES } from '../providers/foundry/errors';
 import { setTranscriptionProviderForTests, type EngineSetups } from '../providers/index';
+import type { LlmProvider } from '../providers/llm/types';
 import { ELEVENLABS_LIMITS } from '../providers/transcription/elevenlabs/limits';
 import { toNormalized } from '../providers/transcription/elevenlabs/mapper';
 import { CONVERTED_LIMITS, FOUNDRY_SPEECH_LIMITS } from '../providers/transcription/foundry/limits';
@@ -25,9 +28,14 @@ import { useGlossaryStore } from './glossary';
 import { useJobStore } from './job';
 import { useNavStore } from './nav';
 import { usePlaybackStore } from './playback';
+import { folderMocks, recentEntry, resetFolderMocks } from '../testing/folderMocks';
 import { setUpFoundry } from '../testing/foundry';
 import { TEST_PACK } from '../testing/localBridge';
+import { memoryFolder } from '../testing/memoryFolder';
+import { glossaryFileText, projectFiles } from '../testing/projectSeed';
 import { probedRecording } from '../testing/recording';
+import { useProjectStore } from './project';
+import { useProjectChoiceStore } from './projectChoice';
 import { useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
 import { useSpeechPackStore } from './speechPack';
@@ -38,6 +46,11 @@ vi.mock('../storage/idb', () => ({
   loadLastTranscript: vi.fn(() => Promise.resolve(null)),
   clearLastTranscript: vi.fn(() => Promise.resolve()),
 }));
+
+// No folders, and so no projects, unless a spec turns them on.
+vi.mock('../storage/folder', async (importOriginal) =>
+  (await import('../testing/folderMocks')).mockFolderModule(await importOriginal()),
+);
 
 interface Call<E extends TranscriptionProviderId> {
   input: TranscriptionInput;
@@ -96,6 +109,8 @@ describe('job store', () => {
     localStorage.clear();
     sessionStorage.clear();
     resetKeysForTests();
+    resetFolderMocks();
+    folderMocks.supported = false;
     setActivePinia(createPinia());
     fake = fakeProvider('elevenlabs');
     setTranscriptionProviderForTests(fake.provider);
@@ -402,6 +417,90 @@ describe('job store', () => {
     });
   });
 
+  describe("with a project's glossary (D97)", () => {
+    beforeEach(async () => {
+      const folder = memoryFolder('first', {
+        ...projectFiles([], { id: 'first', name: 'Project first' }),
+        [GLOSSARY_FILE]: glossaryFileText(['Oticon']),
+      });
+      folderMocks.supported = true;
+      folderMocks.recent = [recentEntry(folder, 'first', 'Project first')];
+      setActivePinia(createPinia());
+      await useProjectStore().init();
+      makeReady();
+      useProjectChoiceStore().choose('first');
+    });
+
+    afterEach(() => useProjectStore().$dispose());
+
+    async function openProject() {
+      await useProjectChoiceStore().open();
+      await vi.waitFor(() => expect(useGlossaryStore().state).toBe('ready'));
+    }
+
+    it('sends nothing while the project isn’t open, and Try again then starts afresh', async () => {
+      await openProject();
+      const job = useJobStore();
+      const first = job.start();
+      call(0).reject(new ProviderError('server', 'oops'));
+      await first;
+
+      useProjectStore().status = 'reconnect';
+      await job.start();
+      expect(job.status).toBe('error');
+      expect(job.error?.kind).toBe('validation');
+      expect(job.error?.userMessage).toBe('Open “Project first” to use its glossary.');
+      expect(fake.calls).toHaveLength(1);
+
+      await openProject();
+      useSettingsStore().languageHint = 'fr';
+      void job.retry();
+      expect(call(1).input).toMatchObject({ languageHint: 'fr', keyterms: ['Oticon'] });
+    });
+
+    it('sends nothing while no project is chosen, rather than the terms for none', async () => {
+      useProjectChoiceStore().choose(null);
+      const job = useJobStore();
+      await job.start();
+      expect(job.error?.userMessage).toBe(
+        'Choose a project, or No project, on the Setup tab first.',
+      );
+      expect(fake.calls).toHaveLength(0);
+    });
+
+    it('waits for the project on this computer too, as its terms are saved (D98)', async () => {
+      const local = fakeProvider('local', {
+        supports: { keyterms: false, zeroRetention: false, numSpeakers: false, autoDetect: false },
+      });
+      setTranscriptionProviderForTests(local.provider, 'local');
+      vi.stubGlobal('__DESKTOP__', true);
+      try {
+        useSpeechPackStore().status = { state: 'ready', pack: TEST_PACK };
+        useSettingsStore().setTranscriptionEngine('local');
+        const job = useJobStore();
+        await job.start();
+        expect(job.error?.userMessage).toBe('Open “Project first” to use its glossary.');
+        expect(local.calls).toHaveLength(0);
+      } finally {
+        setTranscriptionProviderForTests(null, 'local');
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('repeats a failed run with its own terms after the project was closed', async () => {
+      await openProject();
+      const job = useJobStore();
+      const first = job.start();
+      call(0).reject(new ProviderError('server', 'oops'));
+      await first;
+      useProjectStore().status = 'reconnect';
+      expect(useGlossaryStore().state).toBe('closed');
+      void job.retry();
+      expect(call(1).input).toEqual(call(0).input);
+      expect(call(1).input.keyterms).toEqual(['Oticon']);
+    });
+  });
+
   describe('leave-page confirmation', () => {
     it('is on while uploading and processing, and off once done', async () => {
       makeReady();
@@ -574,6 +673,32 @@ describe('job store', () => {
       expect(job.canContinue).toBe(false); // what is finished was asked for in German
       job.cancel();
       expect(job.canContinue).toBe(false);
+    });
+
+    it('counts the finished files that Run would send again, whatever changed', async () => {
+      const { settings, job } = await secondFails();
+      const glossary = useGlossaryStore();
+      const oticon = () => glossary.terms.find(({ text }) => text.startsWith('Oticon'))!.id;
+      expect(job.resendCount).toBe(0);
+
+      glossary.addFromText('Demant');
+      expect(job.resendCount).toBe(1);
+      glossary.removeTerm(glossary.terms.find(({ text }) => text === 'Demant')!.id);
+      expect(job.resendCount).toBe(0);
+      glossary.updateTerm(oticon(), 'Oticon A/S');
+      expect(job.resendCount).toBe(1);
+      glossary.updateTerm(oticon(), 'Oticon');
+      expect(job.resendCount).toBe(0);
+      settings.languageHint = 'fr';
+      expect(job.resendCount).toBe(1);
+      settings.languageHint = 'de';
+      glossary.removeTerm(oticon());
+      expect(job.resendCount).toBe(1);
+
+      choose(A, A, B);
+      expect(job.resendCount).toBe(1); // the same file twice is sent once
+      choose(B, C);
+      expect(job.resendCount).toBe(0);
     });
 
     it('is done when start() returns if every file is finished', async () => {
@@ -1084,6 +1209,73 @@ describe('job store', () => {
       useJobStore().clearLastLocalRun();
       setActivePinia(createPinia());
       expect(useJobStore().lastLocalRun).toBeNull();
+    });
+
+    it('translates with the glossary’s terms, though none was sent to transcribe', async () => {
+      makeLocalReady();
+      const done = useJobStore().start();
+      local.calls[0]!.resolve(RESULT);
+      await done;
+      expect(local.calls[0]!.input.keyterms).toEqual([]);
+      const doc = useTranscriptStore().doc!;
+      expect(doc.request.keyterms).toEqual([]);
+      expect(doc.translationTerms).toEqual(['Oticon']); // D98
+      const inputs: string[] = [];
+      const llm = {
+        generateStructured: ({ input }: { input: string }) => {
+          inputs.push(input);
+          const { segments } = JSON.parse(input) as { segments: { id: string }[] };
+          return Promise.resolve({ translations: segments.map(({ id }) => ({ id, text: 'x' })) });
+        },
+      } as unknown as LlmProvider;
+      await translateTranscript(doc, llm);
+      expect(JSON.parse(inputs[0]!)).toMatchObject({ glossary: ['Oticon'] });
+    });
+
+    it('saves no terms for translation from an empty glossary, or from an engine that was sent them', async () => {
+      makeLocalReady();
+      useGlossaryStore().clear();
+      const done = useJobStore().start();
+      local.calls[0]!.resolve(RESULT);
+      await done;
+      expect(useTranscriptStore().doc).not.toHaveProperty('translationTerms');
+
+      makeReady();
+      useSettingsStore().setTranscriptionEngine('elevenlabs');
+      const again = useJobStore().start();
+      fake.calls[0]!.resolve(RESULT);
+      await again;
+      expect(useTranscriptStore().doc!.request.keyterms).toEqual(['Oticon']);
+      expect(useTranscriptStore().doc).not.toHaveProperty('translationTerms');
+    });
+
+    it('goes on from the finished files with a term added since, and saves it with the session', async () => {
+      makeLocalReady();
+      const parts = [1, 2].map((n) => new File(['x'], `part${n}.mp3`));
+      useRecordingStore().setRecordings(
+        parts.map((file) => probedRecording(file)),
+        'Interview',
+      );
+      const language = useSettingsStore().languageHint;
+      const job = useJobStore();
+      void job.start();
+      local.calls[0]!.resolve(RESULT);
+      await flushPromises();
+      local.calls[1]!.reject(new ProviderError('server', 'stopped'));
+      await flushPromises();
+
+      useGlossaryStore().addFromText('Demant');
+      expect(job.resendCount).toBe(0);
+      useSettingsStore().languageHint = 'fr';
+      expect(job.resendCount).toBe(1);
+      useSettingsStore().languageHint = language;
+      void job.start();
+      expect(local.calls.map(({ input }) => input.file)).toEqual([parts[0], parts[1], parts[1]]);
+      local.calls[2]!.resolve(RESULT);
+      await flushPromises();
+      expect(job.status).toBe('done');
+      expect(useTranscriptStore().doc!.source.files).toHaveLength(2);
+      expect(useTranscriptStore().doc!.translationTerms).toEqual(['Oticon', 'Demant']);
     });
 
     it('tries again without asking for a key', async () => {

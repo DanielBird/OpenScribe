@@ -45,6 +45,25 @@ describe('finished files', () => {
     expect(finished.find(a, { ...ASKED, [key]: value })).toBeNull();
   });
 
+  it('finds a result with the same terms in another order, but not with another term', () => {
+    const finished = createFinishedFiles();
+    const a = file();
+    finished.remember(a, ASKED, RESULT);
+    expect(finished.find(a, { ...ASKED, keyterms: ['Widex', 'Oticon'] })).toBe(RESULT);
+    expect(finished.find(a, { ...ASKED, keyterms: ['Oticon', 'Demant'] })).toBeNull();
+  });
+
+  it('counts the finished files that were asked for in another way', () => {
+    const finished = createFinishedFiles();
+    const [a, b, c] = [file('a.mp3'), file('b.mp3'), file('c.mp3')];
+    finished.remember(a, ASKED, RESULT);
+    finished.remember(b, { ...ASKED, languageHint: 'fr' }, RESULT);
+    const all = new Set([a, b, c]); // c isn't finished
+    expect(finished.countOutdated(all, ASKED)).toBe(1);
+    expect(finished.countOutdated(all, { ...ASKED, keyterms: [] })).toBe(2);
+    expect(finished.countOutdated(new Set([a, c]), ASKED)).toBe(0);
+  });
+
   it('keeps one result for each file, the last', () => {
     const finished = createFinishedFiles();
     const a = file();

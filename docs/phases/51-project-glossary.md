@@ -49,16 +49,22 @@ tests pass. Nothing was run against a real API or a real OneDrive folder.
 **How it works, in short:**
 - What is in memory is always merged with what is read, never replaced by it. A late or repeated read does no harm.
 - Opening a project for Setup doesn't wait for its sessions (`{ wait: false }`): the glossary is read right after the project file.
-- Each rescan lists the project's root folder once, to find conflict copies.
+- Opening a project, and each rescan, lists its root folder once, for the conflict copies of both the glossary and the brief.
 - Terms are changed by id, not by position: a colleague's term can arrive while one is being edited.
 
 **Good to know:**
-- **A glossary's unsaved changes outlive their project.** If a save fails and another project is opened, they wait in memory and are
-  saved when the first is open again. Until then only the browser's "Leave site?" question, and **Clear saved data**'s, mention them.
+- **A glossary's unsaved changes outlive their project.** If another project is opened, they are written to their own folder at once.
+  If that fails, a notice on every page offers **Try again** and **Discard changes**.
 - **Deleted terms stay in the file** as an id and a time, so the file never shrinks. At about 90 bytes each, that doesn't matter.
 - **The old list** (`describe.v1.glossary`) is left alone until **Clear saved data**, so an older HTML file still shows it. Users of
   the Store app can't get theirs back after the update: tell them to use **Copy list** first. The CHANGELOG says so.
 
-**Found, not fixed (out of scope):** with **This computer**, the Glossary step and the User Guide say that the terms are used when you
-translate. They aren't: `job.ts` saves an empty `keyterms` for that engine, and translation reads only what was saved with the
-transcript. So a project's glossary doesn't help a session transcribed on the computer yet.
+**Found here, fixed afterwards (2027-01-01, D98):** with **This computer**, the Glossary step and the User Guide said that the terms
+are used when you translate, but they weren't: `job.ts` saved an empty `keyterms` for that engine, and translation read only that. The
+terms are now saved as the transcript's `translationTerms`, and **Run** waits for the project's glossary with every engine.
+Transcripts made on the computer before the fix have no terms.
+
+**Audited and fixed (2027-01-01):** [the audit](../audits/AUDIT-2027-01-01-project-glossary.md) found eleven problems, GLO-1 to GLO-11,
+all fixed the same day. Its **Status** lines say how. GLO-12, found during the fixes, is fixed too. Still open: manual row 34, which now also
+checks that the terms in a conflict copy reach the file. After the fixes, typecheck, lint, 4,995 unit tests, the build,
+`verify:single-file` and 293 e2e tests pass. `cargo test` wasn't run again, as nothing in `src-tauri/` changed.

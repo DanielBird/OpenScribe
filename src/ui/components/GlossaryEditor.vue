@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
-import type { TermIssue } from '../../domain/glossary';
+import { termKey, type TermIssue } from '../../domain/glossary';
 import type { GlossaryTerm } from '../../domain/projectGlossary';
 import { plural } from '../../domain/text';
 import { useGlossaryStore } from '../../stores/glossary';
@@ -106,6 +106,7 @@ const EDIT_ERRORS = {
 
 /** By id: a colleague's terms can arrive, and move the rows, while one is being edited (D97). */
 const editingId = ref<string | null>(null);
+/** The term as the list shows it, without what is being typed. */
 let editedText = '';
 const editValue = ref('');
 const editError = ref('');
@@ -161,13 +162,24 @@ async function cancelEdit(): Promise<void> {
   if (termId !== null) await focusRowButton(termId, 'edit');
 }
 
-// The field goes with the term when a colleague deletes it: say why.
+// A colleague's own version of the term can take its place, under another id: go on editing that one (D97). The field goes
+// only when the term does: say why.
 watch(
-  () => editingId.value !== null && !glossary.terms.some((term) => term.id === editingId.value),
-  (gone) => {
-    if (!gone) return;
-    stopEditing();
-    announce(`A colleague deleted ${editedText}.`);
+  () => glossary.terms,
+  (terms) => {
+    if (editingId.value === null) return;
+    const key = termKey(editedText);
+    const term =
+      terms.find((t) => t.id === editingId.value) ?? terms.find((t) => termKey(t.text) === key);
+    if (!term) {
+      stopEditing();
+      announce(`A colleague deleted ${editedText}.`);
+      return;
+    }
+    // Nothing typed yet: show their spelling, or leaving the field would undo it.
+    if (editValue.value === editedText) editValue.value = term.text;
+    editingId.value = term.id;
+    editedText = term.text;
   },
 );
 
@@ -298,10 +310,12 @@ async function clearAll(): Promise<void> {
         </div>
       </div>
 
+      <!-- The edited row's key stays the same when its id changes (see the watch above). A new key would make a new input,
+           and the old one's blur would save half-typed text. -->
       <ul class="chips">
         <li
           v-for="term in glossary.terms"
-          :key="term.id"
+          :key="editingId === term.id ? 'editing' : term.id"
           :data-id="term.id"
           class="chip"
           :class="{ skipped: skipReasons.has(term.text), editing: editingId === term.id }"

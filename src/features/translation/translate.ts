@@ -3,7 +3,12 @@
 // empty keeps its original text (D42). The result records the text each turn was translated from (D39), so
 // English that a later edit makes out of date can be found and translated again.
 import { languageName, normalizeLanguage, type TranscriptDoc } from '../../domain/transcript';
-import { currentTexts, turnSourceHashes, type TranslationTexts } from '../../domain/translation';
+import {
+  currentTexts,
+  termsForTranslation,
+  turnSourceHashes,
+  type TranslationTexts,
+} from '../../domain/translation';
 import { ProviderError } from '../../providers/errors';
 import type { LlmProvider } from '../../providers/llm/types';
 import { makeBatches, type Batch } from './batching';
@@ -58,7 +63,7 @@ export async function translateTranscript(
   const system = systemPrompt(
     normalizeLanguage(languageCode) === 'en' ? '' : languageName(languageCode),
   );
-  const glossary = doc.request.keyterms;
+  const glossary = termsForTranslation(doc);
   const labels = new Map(doc.speakers.map((s) => [s.id, s.label]));
 
   for (const batch of batches) {

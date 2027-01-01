@@ -5,9 +5,11 @@ import { useFooterSteps } from '../composables/useFooterSteps';
 // The step buttons (Back / Next / Run). They go in the app's footer, beside Settings, which App.vue pins to the bottom of
 // the window. Where there is no footer (on Settings), they are a bar of their own: the view fills the height of <main>,
 // so the bar sits at the bottom on short pages and stays pinned there while a long page scrolls. `missing` lists why the primary button is disabled; the `primary` slot gets
-// the list's id for aria-describedby.
-const props = withDefaults(defineProps<{ missing?: readonly string[] }>(), {
+// the list's id for aria-describedby. `note` is what to know before clicking that button. It takes the list's place when
+// nothing is missing.
+const props = withDefaults(defineProps<{ missing?: readonly string[]; note?: string }>(), {
   missing: () => [],
+  note: undefined,
 });
 defineSlots<{
   back?: () => unknown;
@@ -16,7 +18,12 @@ defineSlots<{
 
 const place = useFooterSteps();
 const missingId = `${useId()}-missing`;
-const describedBy = computed(() => (props.missing.length > 0 ? missingId : undefined));
+const noteId = `${useId()}-note`;
+const shownNote = computed(() => (props.missing.length > 0 ? '' : props.note));
+const describedBy = computed(() => {
+  if (props.missing.length > 0) return missingId;
+  return shownNote.value ? noteId : undefined;
+});
 </script>
 
 <template>
@@ -29,6 +36,8 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
         <ul v-if="missing.length > 0" :id="missingId" class="missing">
           <li v-for="reason in missing" :key="reason">{{ reason }}</li>
         </ul>
+        <!-- There even while empty, so that a screen reader announces what comes. -->
+        <p v-if="note !== undefined" :id="noteId" class="note" role="status">{{ shownNote }}</p>
         <slot name="primary" v-bind="{ describedBy }" />
       </div>
     </div>
@@ -117,7 +126,7 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
     display: contents;
   }
 
-  .step-footer:not(.bar) .missing {
+  .step-footer:not(.bar) :is(.missing, .note) {
     order: -1;
   }
 }
@@ -137,12 +146,22 @@ const describedBy = computed(() => (props.missing.length > 0 ? missingId : undef
   margin-left: auto;
 }
 
-.missing {
+.missing,
+.note {
   margin: -0.125rem 0; /* two lines are no taller than a button, so nothing beside them moves */
   padding: 0;
   list-style: none;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   text-align: right;
+}
+
+.note {
+  max-width: 28rem; /* two lines */
+}
+
+/* Out of the flow, or the gap beside it would show. Not `display: none`: a screen reader announces only what it knows of. */
+.note:empty {
+  position: absolute;
 }
 </style>

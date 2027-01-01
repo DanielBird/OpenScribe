@@ -55,6 +55,15 @@ export interface FileProblem {
   message: string;
 }
 
+/** Changes to a closed project's glossary that couldn't be saved there. */
+export interface UnsavedGlossary {
+  /** Stays the same until they are saved or dropped. */
+  key: number;
+  projectName: string;
+  /** Why, if that says more than that saving failed. */
+  reason: string | null;
+}
+
 export type SaveBriefResult =
   { ok: true } | { ok: false; reason: 'changed' | 'failed'; message: string };
 

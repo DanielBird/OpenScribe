@@ -85,6 +85,63 @@ describe('two people edit at the same time', () => {
   });
 });
 
+describe('a time that DeScribe did not write', () => {
+  const at = (time: string, text = 'Oticn'): GlossaryEntry => ({ id: 'a', text, at: time });
+
+  it.each([
+    ['not a time', 'yesterday'],
+    ['a date in words', 'Jan 1 2026'],
+    ['no zone', '2026-01-01T09:00:00'],
+    ['an offset', '2027-01-01T13:59:00+05:00'],
+    ['no milliseconds', '2099-01-01T00:00:00Z'],
+    ['the last one there is', '+275760-09-13T00:00:00.000Z'],
+  ])('lets the term be changed and deleted: %s', (_name, time) => {
+    const before = [at(time)];
+    expect(texts(merged(before, editTerm(before, 'a', 'Oticon', T0)))).toEqual(['Oticon']);
+    expect(texts(merged(before, removeTerm(before, 'a', T0)))).toEqual([]);
+  });
+
+  it('is older than any other when it has no zone, since computers would read it differently', () => {
+    const list = merged([at('2030-01-01T09:00:00', 'no zone')], [at(iso(T0), 'zone')]);
+    expect(texts(list)).toEqual(['zone']);
+  });
+
+  it('is compared as a time between two terms that are the same', () => {
+    const earlier = { ...at('2027-01-01T12:00:00+05:00', 'Oticon'), id: 'x' };
+    const later = { ...at('2027-01-01T09:00:00Z', 'oticon'), id: 'y' };
+    expect(texts([earlier, later])).toEqual(['oticon']);
+    expect(texts([later, earlier])).toEqual(['oticon']);
+
+    const undated = [earlier, later].map((term) => ({ ...term, at: 'yesterday' }));
+    expect(texts(undated)).toEqual(['Oticon']);
+    expect(texts(undated.reverse())).toEqual(['Oticon']);
+  });
+});
+
+it.each<[string, GlossaryEntry[]]>([
+  [
+    'one moment written in three ways',
+    ['2027-01-01T09:00:00Z', '2027-01-01T09:00:00.000Z', '2027-01-01T14:00:00+05:00'].map((at) => ({
+      id: 'a',
+      text: 'Oticon',
+      at,
+    })),
+  ],
+  ['no times', ['x', 'y', 'z'].map((at) => ({ id: 'a', text: 'Oticon', at }))],
+  ['only unknown fields that differ', [1, 2, 3].map((n) => ({ ...entry('a', 'Oticon'), n }))],
+])('keeps the same version in whatever order they are merged: %s', (_name, [a, b, c]) => {
+  const orders = [
+    [a!, b!, c!],
+    [a!, c!, b!],
+    [b!, a!, c!],
+    [b!, c!, a!],
+    [c!, a!, b!],
+    [c!, b!, a!],
+  ];
+  const kept = orders.map((order) => mergeEntries(order, []));
+  for (const result of kept) expect(result).toEqual(kept[0]);
+});
+
 describe('the same term added by two people', () => {
   const both = [entry('a', 'Oticon'), entry('b', 'oticon', T0 + 1), entry('c', 'Philips')];
 
@@ -154,6 +211,13 @@ describe('hasEveryEdit', () => {
     expect(hasEveryEdit(file, addTerms(file, ['x'], T0).entries)).toBe(false);
     expect(hasEveryEdit(file, removeTerm(file, 'a', T0))).toBe(false);
     expect(hasEveryEdit(editTerm(file, 'a', 'Oticon A/S', T0), file)).toBe(true);
+  });
+
+  it("doesn't mind the order of an entry's fields, which reading a file can change", () => {
+    const inMemory = { ...entry('a', ''), addedLater: 1, removed: true as const };
+    const read = { ...entry('a', ''), removed: true as const, addedLater: 1 };
+    expect(hasEveryEdit([read], [inMemory])).toBe(true);
+    expect(hasEveryEdit([inMemory], [read])).toBe(true);
   });
 });
 

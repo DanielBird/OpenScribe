@@ -37,11 +37,33 @@ export interface GlossaryTerm {
   text: string;
 }
 
+/** A whole ISO time with its zone. Without a zone, each computer would read it in its own. */
+const ISO_TIME = /^(\d{4}|[+-]\d{6})-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+/** The last time a `Date` can hold. An edit can't be dated after it, so it doesn't count as a time. */
+const LAST_TIME = 8.64e15;
+
+/** When `entry` was last edited: before everything else if `at`, perhaps written by hand, doesn't say. */
+function timeOf(entry: GlossaryEntry): number {
+  const time = ISO_TIME.test(entry.at) ? Date.parse(entry.at) : NaN;
+  return time < LAST_TIME ? time : -Infinity;
+}
+
+/**
+ * All of an entry, to tell two versions apart: they can have the same text, but differ in a field that a newer version of
+ * DeScribe wrote. Sorted, since reading a file can change the order of the fields.
+ */
+function asText(entry: GlossaryEntry): string {
+  const fields = Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify(Object.fromEntries(fields));
+}
+
 /** Whether `a` wins over `b`, another version of the same term. Every computer must come to the same answer. */
 function wins(a: GlossaryEntry, b: GlossaryEntry): boolean {
-  if (a.at !== b.at) return a.at > b.at;
+  const timeA = timeOf(a);
+  const timeB = timeOf(b);
+  if (timeA !== timeB) return timeA > timeB;
   if (a.removed !== b.removed) return a.removed === true;
-  return a.text > b.text;
+  return asText(a) > asText(b);
 }
 
 /**
@@ -74,6 +96,13 @@ export function hasEveryEdit(
 
 const keyOf = (entry: GlossaryEntry) => termKey(normalizeTerm(entry.text));
 
+/** The last one edited, so a change of case shows. By id if they are as old, the same on every computer. */
+function isShownOver(a: GlossaryEntry, b: GlossaryEntry): boolean {
+  const timeA = timeOf(a);
+  const timeB = timeOf(b);
+  return timeA === timeB ? a.id < b.id : timeA > timeB;
+}
+
 /** The terms to show and send: none that were removed, and one of those that two people added. */
 export function termsOf(entries: readonly GlossaryEntry[]): GlossaryTerm[] {
   const byKey = new Map<string, GlossaryEntry>();
@@ -81,17 +110,14 @@ export function termsOf(entries: readonly GlossaryEntry[]): GlossaryTerm[] {
     const key = keyOf(entry);
     if (entry.removed || key === '') continue;
     const other = byKey.get(key);
-    // The last one edited, so a change of case shows. By id if they are as old, the same on every computer.
-    if (!other || entry.at > other.at || (entry.at === other.at && entry.id < other.id))
-      byKey.set(key, entry);
+    if (!other || isShownOver(entry, other)) byKey.set(key, entry);
   }
   return [...byKey.values()].map(({ id, text }) => ({ id, text: normalizeTerm(text) }));
 }
 
 /** When an edit of `entry` was made: after the version it replaces, even if this computer's clock is behind. */
 function editTime(entry: GlossaryEntry, now: number): string {
-  const before = Date.parse(entry.at);
-  return new Date(Number.isNaN(before) ? now : Math.max(now, before + 1)).toISOString();
+  return new Date(Math.max(now, timeOf(entry) + 1)).toISOString();
 }
 
 // Spread, so fields a newer build wrote are kept (D38).

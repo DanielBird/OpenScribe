@@ -66,6 +66,9 @@ export function rememberFolder(
   folderMocks.permission = permission;
 }
 
+const folderOf = (handle: FileSystemDirectoryHandle) =>
+  (handle as unknown as { folder: MemoryFolder }).folder;
+
 export function mockFolderModule(actual: typeof FolderModule): typeof FolderModule {
   return {
     ...actual,
@@ -75,7 +78,9 @@ export function mockFolderModule(actual: typeof FolderModule): typeof FolderModu
       if (!folder) throw new actual.FolderError('cancelled', '');
       return handleFor(folder) as unknown as FileSystemDirectoryHandle;
     },
-    openFolder: (handle) => (handle as unknown as { folder: MemoryFolder }).folder,
+    openFolder: folderOf,
+    // `{ ...folder }` is the same folder opened again, as another object: the two share their methods.
+    isSameFolder: async (a, b) => folderOf(a).paths === folderOf(b).paths,
     folderPermission: async () => folderMocks.permission,
     requestFolderPermission: async () => {
       folderMocks.requests++;

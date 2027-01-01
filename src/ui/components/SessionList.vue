@@ -82,7 +82,7 @@ const copies = computed(() =>
   project.sessions.flatMap((s) => s.copies.map((copy) => ({ copy, of: s.transcriptFile.name }))),
 );
 
-/** A copy of the brief (D78) or of the glossary (D97) that can't be read is listed too. */
+/** The glossary (D97), and a copy of it or of the brief (D78), are listed too if they can't be read. */
 const unreadableFiles = computed(() => [
   ...project.briefProblems,
   ...project.glossaryProblems,

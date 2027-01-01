@@ -33,6 +33,16 @@ const missing = computed(() => [
 ]);
 const canRun = computed(() => missing.value.length === 0);
 
+/** What Run costs a second time, perhaps because of a colleague's change to the list (D97). */
+const resendNote = computed(() => {
+  const count = job.resendCount;
+  if (count === 0) return '';
+  const files = count === 1 ? '1 finished recording' : `${count} finished recordings`;
+  return local.value
+    ? `${files} will be transcribed again: an option has changed.`
+    : `${files} will be transcribed again, and billed: the glossary or an option has changed.`;
+});
+
 // Coming to this step doesn't fire `focus`, so look for colleagues' terms now (as ProjectView does for sessions).
 onMounted(() => {
   project.notice = null;
@@ -42,8 +52,11 @@ onMounted(() => {
 /** The button that was clicked goes away: focus moves to the top of the step, not of the page. */
 async function keepFocus(): Promise<void> {
   await nextTick();
-  if (!document.activeElement || document.activeElement === document.body)
-    document.getElementById('glossary-title')?.focus();
+  if (!document.activeElement || document.activeElement === document.body) focusTitle();
+}
+
+function focusTitle(): void {
+  document.getElementById('glossary-title')?.focus();
 }
 
 /** Opens the chosen project: access ended, or another one was opened in Analyse meanwhile. */
@@ -61,6 +74,7 @@ async function run(): Promise<void> {
   const last = transcript.autosaveInfo;
   // Changes the project's file doesn't have yet would be lost, as on Open transcript.
   const unsaved = transcript.unsavedInProject;
+  const resent = job.resendCount;
   if (
     last &&
     !(await confirm({
@@ -72,6 +86,14 @@ async function run(): Promise<void> {
       danger: unsaved,
     }))
   ) {
+    return;
+  }
+  // Something can have changed while the question was open: access to the project's folder ended, say, or a colleague's term
+  // has finished files sent again. Beside Run it says so by now. Run may not be able to take the focus back, and the closed
+  // question's button still has it, so keepFocus() would do nothing.
+  if (!canRun.value || job.resendCount > resent) {
+    await nextTick();
+    focusTitle();
     return;
   }
   // start() first: it leaves `idle` synchronously, which is what lets the nav guard open Output.
@@ -98,7 +120,6 @@ async function run(): Promise<void> {
       <p v-if="locked" class="hint">
         You can open it once the work in “{{ project.projectName }}” has finished.
       </p>
-      <p v-if="project.notice" class="notice" role="alert">{{ project.notice }}</p>
     </div>
     <p v-else-if="glossary.state === 'loading'" role="status">Reading the glossary…</p>
     <div v-else-if="glossary.state === 'error'" class="state">
@@ -116,8 +137,10 @@ async function run(): Promise<void> {
       </p>
       <GlossaryEditor :empty-hint="!local" />
     </template>
+    <!-- In every state: a project whose folder is gone is no longer chosen, so the button above is gone too. -->
+    <p v-if="project.notice" class="notice" role="alert">{{ project.notice }}</p>
 
-    <StepFooter :missing="missing">
+    <StepFooter :missing="missing" :note="resendNote">
       <template #back>
         <button type="button" class="button" @click="nav.goTo('setup')">
           <svg

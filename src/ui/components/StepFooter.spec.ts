@@ -36,6 +36,20 @@ describe('StepFooter', () => {
     expect(run.attributes('aria-describedby')).toBeUndefined();
   });
 
+  it('describes the primary button with a note, unless something is missing', async () => {
+    const wrapper = mount(StepFooter, { props: { note: '' }, slots });
+    const described = () => wrapper.findAll('button')[1]!.attributes('aria-describedby');
+    // There before it has text, so that a screen reader announces what comes.
+    const note = wrapper.get('[role="status"]');
+    expect(described()).toBeUndefined();
+    await wrapper.setProps({ note: 'It will be billed.' });
+    expect(note.text()).toBe('It will be billed.');
+    expect(described()).toBe(note.attributes('id'));
+    await wrapper.setProps({ missing: ['Choose a recording.'] });
+    expect(note.text()).toBe('');
+    expect(described()).toBe(wrapper.get('ul').attributes('id'));
+  });
+
   it('works without a back button', () => {
     const wrapper = mount(StepFooter, { slots: { primary: slots.primary } });
     expect(wrapper.findAll('button').map((b) => b.text())).toEqual(['Run']);

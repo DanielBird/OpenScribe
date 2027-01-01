@@ -18,7 +18,13 @@ import {
   type FileStat,
   type ProjectFolder,
 } from '../storage/folder';
-import { createProject, readProject, sameStat } from '../storage/projectFiles';
+import {
+  createProject,
+  listRootOnce,
+  readProject,
+  sameStat,
+  type ListRoot,
+} from '../storage/projectFiles';
 import { createBriefRepository } from './project/brief';
 import { createChatRepository } from './project/chats';
 import { createGlossaryRepository } from './project/glossary';
@@ -175,8 +181,9 @@ export const useProjectStore = defineStore('project', () => {
   // --- Loading -------------------------------------------------------------------------------------
 
   /**
-   * Reads the project file, the glossary and every session's files, with progress, then the chats. `fileRead`: the project file was
-   * read just now (`adopt`), so it isn't read again.
+   * Reads the project file, then the glossary and every session's files, with progress, side by side, then the chats.
+   * The project can be `ready` before its glossary is. `fileRead`: the project file was read just now (`adopt`), so it
+   * isn't read again.
    */
   async function load(fileRead = false): Promise<void> {
     const from = connection.value;
@@ -195,9 +202,12 @@ export const useProjectStore = defineStore('project', () => {
         id = opened.project.id;
         setProject(from, opened.project, opened.stat);
       }
-      // Before the sessions, which can take a minute the first time: a transcription only needs the glossary.
-      await scanGlossary(stale);
-      if (stale()) return;
+      // Side by side, as either can be slow: the sessions can take a minute the first time, and the listing for the
+      // glossary's copies about 11 s (Rule 7). The glossary starts first, since a transcription needs nothing else.
+      const listRoot = listRootOnce(f);
+      const glossaryRead = scanGlossary(stale, listRoot);
+      // Awaited below. It can fail before that, and would count as an error that nobody handles.
+      glossaryRead.catch(() => undefined);
       const scan = await sessionFiles.scan(f, id, stale, (done, total) => {
         progress.value = { done, total };
       });
@@ -206,9 +216,11 @@ export const useProjectStore = defineStore('project', () => {
       status.value = 'ready';
       await sessionFiles.pruneCache(id, scan);
       await recent.dropOldText();
-      // The sessions show first; the brief's copies and the chats follow. Other failures wait for the next rescan.
+      // The sessions show first; the rest follows. Other failures wait for the next rescan.
       try {
-        await brief.scanCopies(f, stale);
+        await glossaryRead;
+        if (stale()) return;
+        await brief.scanCopies(f, stale, listRoot);
         if (stale()) return;
         await chatFiles.scan(f, stale);
       } catch (err) {
@@ -251,7 +263,8 @@ export const useProjectStore = defineStore('project', () => {
           // Keep the brief that's shown; the next load reports the problem.
         }
       }
-      await scanGlossary(stale);
+      const listRoot = listRootOnce(f);
+      await scanGlossary(stale, listRoot);
       if (stale()) return;
 
       const scan = await sessionFiles.scan(f, id, stale);
@@ -265,7 +278,7 @@ export const useProjectStore = defineStore('project', () => {
         sessionFiles.publish(scan);
         await sessionFiles.pruneCache(id, scan);
       }
-      await brief.scanCopies(f, stale);
+      await brief.scanCopies(f, stale, listRoot);
       if (stale()) return;
       // Colleagues' chats arrive through OneDrive too.
       await chatFiles.scan(f, stale);
@@ -284,9 +297,9 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /** Reads the open project's glossary (D97). Only a lost permission is passed on. */
-  async function scanGlossary(stale: () => boolean): Promise<void> {
+  async function scanGlossary(stale: () => boolean, listRoot?: ListRoot): Promise<void> {
     const p = connection.value;
-    if (hasProject(p)) await glossary.scan(p, stale);
+    if (hasProject(p)) await glossary.scan(p, stale, listRoot ?? listRootOnce(p.folder));
   }
 
   /** **Try again**, when the glossary's file couldn't be read. */
@@ -469,8 +482,8 @@ export const useProjectStore = defineStore('project', () => {
 
   /**
    * Opens a project from the recent list, from a click (D49). If access is refused or the folder can't be read, `notice`
-   * says why and the open project stays; a folder that's gone also leaves the list. Resolves whether it's ready, or,
-   * without `wait`, whether it was opened.
+   * says why and the open project stays; a folder that's gone also leaves the list, unless its project is the open one.
+   * Resolves whether it's ready, or, without `wait`, whether it was opened.
    */
   async function openRecent(id: string, options: OpenOptions = {}): Promise<boolean> {
     notice.value = null;
@@ -487,7 +500,8 @@ export const useProjectStore = defineStore('project', () => {
       opened = await readProject(f);
     } catch (err) {
       if (err instanceof FolderError && err.kind === 'not_found') {
-        recent.remove(id);
+        // The open project stays in the list, as it can still be chosen: a later click tries its folder again.
+        if (project.value?.id !== id) recent.remove(id);
         notice.value = PROJECT_MESSAGES.projectGone(entry.projectName);
       } else {
         notice.value = pickedFolderMessage(err);
@@ -500,6 +514,7 @@ export const useProjectStore = defineStore('project', () => {
 
   /** **Try again** after an error. */
   function retry(): Promise<void> {
+    notice.value = null;
     return load();
   }
 
@@ -572,6 +587,9 @@ export const useProjectStore = defineStore('project', () => {
     glossaryProblems: glossary.glossaryProblems,
     glossaryUnsaved: glossary.glossaryUnsaved,
     glossaryNotice: glossary.glossaryNotice,
+    unsavedGlossaries: glossary.unsavedGlossaries,
+    retryUnsavedGlossary: glossary.retryUnsavedGlossary,
+    discardUnsavedGlossary: glossary.discardUnsavedGlossary,
     changeGlossary: glossary.changeGlossary,
     saveGlossary: glossary.saveGlossary,
     retryGlossary,

@@ -32,8 +32,9 @@ export type UpdateResult = { ok: true } | { ok: false; reason: 'empty' | 'duplic
  */
 export type GlossaryState = 'unchosen' | 'closed' | 'loading' | 'error' | 'ready';
 
-// The terms sent with the recording to an engine that takes them (DECISIONS.md D6): those of the project chosen on Setup,
-// kept in its folder for the whole team (D97), or, for no project, a list that starts blank and lasts until DeScribe closes.
+// The terms sent with the recording to an engine that takes them (DECISIONS.md D6), and used to translate it: those of the
+// project chosen on Setup, kept in its folder for the whole team (D97), or, for no project, a list that starts blank and lasts
+// until DeScribe closes.
 export const useGlossaryStore = defineStore('glossary', () => {
   const settings = useSettingsStore();
   const project = useProjectStore();
@@ -59,20 +60,22 @@ export const useGlossaryStore = defineStore('glossary', () => {
   });
   const texts = computed(() => terms.value.map((term) => term.text));
   const validation = computed(() => validateList(texts.value, limits.value));
-  /** What is sent: terms that break the engine's limits are left out (with ElevenLabs, one would fail the run). */
+  /** What is used: terms that break the engine's limits are left out (with ElevenLabs, one would fail the run). */
   const validTerms = computed(() => validation.value.valid);
   const count = computed(() => terms.value.length);
 
-  /** Why a recording can't be sent yet: its project's terms aren't known. Not for an engine that takes none. */
+  /**
+   * Why a run can't start yet: its project's terms aren't known. Also for an engine that takes none, as they are saved with
+   * the transcript for its translation (D98).
+   */
   const missingRequirements = computed(() => {
-    if (!settings.transcription.supports.keyterms) return [];
     switch (state.value) {
       case 'closed':
         return [`Open “${chosen.projectName}” to use its glossary.`];
       case 'loading':
         return ['Wait while the glossary is read.'];
       case 'error':
-        return ["The project's glossary can't be read."];
+        return ["To run without the project's terms, choose No project on Setup."];
       default:
         return [];
     }

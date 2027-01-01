@@ -171,8 +171,11 @@ The times run on from one file to the next. Output shows where each file starts.
 
 **If a file fails,** the finished ones are kept, and **Try again** goes on from the one that failed. After **Cancel**,
 **Continue** does the same. If a file can't be transcribed at all, click **Back to setup**, remove it under **Edit order…**, and run
-again. Only the missing files are sent, also if you change the order. If you change the language, the glossary or another option,
-all of them are sent again.
+again. Only the missing files are sent, also if you change the order.
+
+If the language, the glossary or another option has changed, **Run** transcribes all of them again, and ElevenLabs or Microsoft
+bills them again. A colleague can change a project's glossary too. Glossary says so beside **Run**. **Try again** and **Continue** on
+Output still use the options and terms that the run started with. On this computer, a change to the glossary doesn't count.
 
 **Keep DeScribe open until the transcript appears:** the finished files are lost if you close or reload it.
 
@@ -231,7 +234,7 @@ What's different on this computer:
   on your computer.
 - **Choose the language.** There's no Auto-detect: pick the recording's language under **Options**. The list has
   the 25 European languages the models know.
-- **No glossary for transcribing.** The terms are still used when you translate.
+- **No glossary for transcribing.** The terms are saved with the transcript and used when you translate it.
 - **Up to 8 speakers.** Number of speakers and Zero retention aren't offered.
 - **Ogg Opus files can't be read.** Convert them to MP3, or transcribe them with ElevenLabs or Microsoft Foundry.
 
@@ -306,14 +309,22 @@ Paste one term per line, or separate them with commas.
 
 ElevenLabs only accepts terms that are under 50 characters, have at most 5 words, and don't contain
 `< > { } [ ] \`. Terms that break these rules are marked **skipped** and aren't sent. Microsoft Foundry has none of these
-rules, but takes at most 10,000 words in all.
+rules, but takes at most 10,000 words in all. On this computer, ElevenLabs' rules decide which terms are used when you translate.
 
 **A project's glossary is shared.** It's saved in the project folder, so everyone who works on the project uses the same spelling.
 - Anyone can add, change or delete terms. Changes save by themselves, and colleagues get them once OneDrive has synced.
 - If two of you change the list at the same time, both changes are kept. If you both changed the same term, the later one counts.
 - **Clear all** clears it for everyone. There's no history to go back to.
+- To remove a term, delete it in DeScribe. Restoring an earlier version of the file isn't enough: a computer that has the list open
+  puts its terms back.
+- OneDrive can leave a copy after a conflict, such as `describe-glossary-LAPTOP.json`, and DeScribe adds its terms to the list by itself.
+  You can delete the copy once OneDrive has synced and the project has been open for five minutes on a computer that can change the folder.
 - Everyone who can open the folder can read the terms, so think before you add people's names.
 - If the project isn't open, click **Open "…"**. DeScribe doesn't run with another list instead.
+- If your changes can't be saved before you open another project, DeScribe keeps them until you close it, and says so on every page.
+  **Try again** saves them, and so does opening the project again. **Discard changes** drops them.
+- If DeScribe can't read the list's file, `describe-glossary.json`, it says whether to restore an earlier version (in OneDrive,
+  **Version history**) or to update DeScribe. Until then, choose **No project** on Setup to run without the terms.
 
 **With No project,** the list starts empty, and is gone when you close DeScribe. **Copy list** copies it, to paste in again next time.
 

@@ -166,6 +166,8 @@ two browsers behaved the same unless a point says otherwise.
   - On the next visit, `queryPermission` says `prompt`, and listing or reading throws `NotAllowedError`.
   - One click that calls `requestPermission` shows a two-button prompt. Allowing it gives `granted` again (F4).
   - **"Allow on every visit" isn't offered on `file://`.** So this happens once in every browser session.
+- *Pending:* `isSameEntry()` tells a project folder from a copy of it (Phase 51). It hasn't been tried on `file://`. If it fails
+  there, the two count as different folders, and nothing is lost.
 
 **Reading**
 - **Files on the device** (F7):

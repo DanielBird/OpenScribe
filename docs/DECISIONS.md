@@ -949,7 +949,8 @@ summarise them.
     it. Adding to another project makes that the one open in Analyse.
   - Choosing in the dropdown changes nothing until **Add**, so **Cancel** really cancels. **Add** is also the click the
     browser needs to ask for access (T14), which a dropdown's `change` event can't be relied on for.
-  - If access is refused or the folder can't be read, the open project stays. A folder that's gone leaves the list.
+  - If access is refused or the folder can't be read, the open project stays. A folder that's gone leaves the list,
+    unless its project is the open one: that can still be chosen, and a later click tries its folder again.
   - The dropdown and both buttons are disabled while the pipeline or a chat is running, because changing project
     cancels that work and neither is on screen on Output. **Change** isn't, as it's in the same view as the work.
   - Projects are told apart by the id in `describe-project.json`, as the text cache does, so a folder that moved
@@ -2085,6 +2086,8 @@ summarise them.
   - **The latest edit counts for each term,** not for the whole file. Each term has an id and the time of its last edit, and versions are
     always merged. A deleted term leaves its id and time, without its text, so an older copy can't bring it back.
   - **OneDrive's conflict copies** of the file are merged in on every read, and stay in the folder.
+  - **What the file lacks is written back.** If a copy or an open window has an edit that the file doesn't, DeScribe saves it without
+    being asked, after a random 30 to 150 seconds. It says nothing if that fails, and tries again after a later rescan.
 - **Why:**
   - Lists shared by copy and paste drifted apart, so names were spelled differently from one session to the next.
   - A file of its own, not a field in `describe-project.json`: there, every new term would count as a change to the brief and make
@@ -2096,7 +2099,37 @@ summarise them.
     made with the other in view.
   - Choosing a project in the list opens nothing. **Next** does, since the browser asks for folder access only after a click (D49).
   - If the chosen project isn't open, Glossary offers to open it and **Run** waits. It never uses another list instead.
-  - A file that can't be read is never written over (D18), and **Run** waits then too.
+  - A file that can't be read is never written over (D18), and **Run** waits then too. The message says whether the file is damaged
+    or from a newer version, and Analyse lists it.
+  - A file that was deleted, or restored to an earlier version, gets its terms back from any computer that has the project open, or
+    from a copy. Terms are removed in DeScribe, not in the file.
+  - An edit that only one open window still has, because its save was written over, is lost if the project is closed before it is
+    written back. Writing it on closing could put a file in a folder that was just emptied.
+  - Times are compared as instants. An `at` that isn't a full ISO time with its zone counts as older than any other, so a term edited
+    by hand can still be changed.
+  - Changes that are unsaved when another project is opened are written to their own folder. A copy of a project folder has the same
+    id, so the folders themselves are compared.
+  - A colleague's change to the terms has the finished files of a session transcribed, and billed, again (D92). Glossary says so beside
+    **Run**. The order of the terms doesn't count.
   - Names in a glossary are visible to everyone who can open the folder.
   - Adding the transcript to the project is still a click on **Add to project**.
   - Older versions ignore the file, and go on with their own list.
+
+### D98 — A transcript keeps its terms for translation when its engine takes none (2027-01-01; found in Phase 51)
+- **Decision:**
+  - A transcript from an engine that takes no terms (This computer) keeps the valid terms of the glossary in use in a new optional
+    field, `translationTerms`. Translation uses it if it's there, and otherwise `request.keyterms`, as before.
+  - **Run** waits for the project's glossary with every engine (D97), since the terms are saved when the run starts.
+- **Why:**
+  - Glossary and the user guide said that the terms were used when translating, but nothing saved them for such a transcript.
+  - `request.keyterms` stays exactly what was sent: the details on Output and the Word file count its terms.
+  - Translating with the glossary in use at that moment was the alternative. But a transcript can be translated later, by a colleague, or
+    while another project is chosen.
+  - Not in `request`: a finished file of several (D92) is used again only if its request is the same, so a new term would have the
+    others transcribed again for nothing.
+- **Consequences:**
+  - An optional field, so not a shape change (D18). Versions from D38 on keep it, but translate without the terms.
+  - Transcripts made on the computer before this have no terms saved. They are translated without, as before.
+  - A project's glossary that can't be read now stops a run on the computer too, until it can be, or **No project** is chosen.
+  - Without an engine's limits of its own, the list is held to ElevenLabs': what is marked **skipped** isn't saved.
+  - Names among the terms are saved in the transcript, as they are in `request.keyterms` (D59).

@@ -9,6 +9,7 @@ import {
   loadRecentFolders,
   saveRecentFolders,
   isFolderAccessSupported,
+  isSameFolder,
   loadFolderHandle,
   openFolder,
   pickFolder,
@@ -105,6 +106,10 @@ class FakeDirectoryHandle {
   async requestPermission() {
     this.permission = 'granted';
     return this.permission;
+  }
+
+  async isSameEntry(other: unknown) {
+    return other === this;
   }
 
   /** Seeds a file, creating its folders. */
@@ -361,6 +366,24 @@ describe('picking and permission', () => {
     } as unknown as FileSystemDirectoryHandle;
     await expect(folderPermission(broken)).resolves.toBe('prompt');
     await expect(requestFolderPermission(broken)).resolves.toBe(false);
+  });
+});
+
+describe('isSameFolder', () => {
+  const folder = asHandle(new FakeDirectoryHandle('P'));
+
+  it('goes by the folder, not its name', async () => {
+    await expect(isSameFolder(folder, folder)).resolves.toBe(true);
+    await expect(isSameFolder(folder, asHandle(new FakeDirectoryHandle('P')))).resolves.toBe(false);
+  });
+
+  it("takes folders that can't be compared for different ones", async () => {
+    const broken = {
+      isSameEntry: async () => {
+        throw new Error('x');
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    await expect(isSameFolder(broken, folder)).resolves.toBe(false);
   });
 });
 

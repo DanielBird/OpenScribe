@@ -23,6 +23,11 @@ export function originalLanguageName(doc: TranscriptDoc): string {
   return languageName(languageCode);
 }
 
+/** The glossary terms a translation of `doc` keeps as written: those saved for it (D98), or else those sent with the recording. */
+export function termsForTranslation(doc: TranscriptDoc): readonly string[] {
+  return doc.translationTerms ?? doc.request.keyterms;
+}
+
 /** The hash of each turn's text, by turn id: what a translation of these turns is made from. */
 export function turnSourceHashes(turns: readonly Turn[]): Record<string, string> {
   return Object.fromEntries(turns.map((turn) => [turn.id, hashText(turn.text)]));

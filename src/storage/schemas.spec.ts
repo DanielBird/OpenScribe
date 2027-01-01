@@ -30,6 +30,14 @@ describe('TranscriptDocSchema', () => {
     expect(after.translations.en?.sourceHashes).toBeDefined();
   });
 
+  it('reads a transcript with or without terms for its translation (D98)', () => {
+    const doc = makeDoc();
+    expect(TranscriptDocSchema.parse(structuredClone(doc))).not.toHaveProperty('translationTerms');
+    const withTerms = { ...doc, translationTerms: ['Oticon'] };
+    expect(TranscriptDocSchema.parse(structuredClone(withTerms))).toEqual(withTerms);
+    expect(TranscriptDocSchema.safeParse({ ...doc, translationTerms: [1] }).success).toBe(false);
+  });
+
   it('reads a transcript from any engine, known or not (D52)', () => {
     const doc = makeDoc();
     const by = (provider: string, model: string) => ({

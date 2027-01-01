@@ -69,6 +69,7 @@ export const TranscriptDocSchema = z.looseObject({
     zeroRetention: z.boolean(),
     keyterms: z.array(z.string()),
   }),
+  translationTerms: z.array(z.string()).optional(), // DECISIONS.md D98
   result: z.looseObject({
     providerTranscriptId: z.string().nullable(),
     languageCode: z.string(),

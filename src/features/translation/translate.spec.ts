@@ -90,6 +90,14 @@ describe('translateTranscript', () => {
     });
   });
 
+  it('sends the terms saved for translation when none was sent to transcribe (D98)', async () => {
+    const { provider, requests } = fakeProvider();
+    const local = { ...makeDoc(), translationTerms: ['Oticon'] };
+    expect(local.request.keyterms).toEqual([]);
+    await translateTranscript(local, provider);
+    expect(requests[0]!.parsed.glossary).toEqual(['Oticon']);
+  });
+
   it('names no source language for a transcript reported as English (D68)', async () => {
     const doc = makeDoc();
     const { provider, requests } = fakeProvider();

@@ -232,6 +232,31 @@ describe('when a save fails', () => {
     expect(saver.unsaved.value).toBe(false);
   });
 
+  it('takes the error away once the file has it all after all', async () => {
+    edit('a');
+    await afterDelay();
+    started[0]!.fail(folderError('io'));
+    await settle();
+    expect(saver.error.value).not.toBeNull();
+    onFile = 'a';
+    await saver.save();
+    expect(saver.error.value).toBeNull();
+    expect(saver.unsaved.value).toBe(false);
+    expect(started).toHaveLength(1);
+  });
+
+  it('keeps the error of a failed Reload during a conflict', async () => {
+    edit('a');
+    await afterDelay();
+    started[0]!.fail(folderError('changed'));
+    await settle();
+    saver.fail(folderError('io'));
+    onFile = 'a';
+    await saver.save();
+    expect(saver.conflict.value).toBe(true);
+    expect(saver.error.value).not.toBeNull();
+  });
+
   it('starts afresh after a reset', async () => {
     edit('a');
     await afterDelay();

@@ -112,6 +112,11 @@ export interface TranscriptDoc {
   createdAt: string; // ISO
   source: SourceInfo;
   request: TranscriptionRequestInfo;
+  /**
+   * The glossary's terms when the transcript was made, for translating it, if its engine takes none: they weren't sent, so
+   * `request.keyterms` is empty (DECISIONS.md D98). Absent otherwise. Read it with `termsForTranslation()`.
+   */
+  translationTerms?: string[];
   result: TranscriptionResultInfo;
   speakers: Speaker[]; // in order of first appearance
   turns: Turn[]; // chronological

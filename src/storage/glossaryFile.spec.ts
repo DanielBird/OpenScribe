@@ -43,6 +43,24 @@ describe('the glossary file', () => {
     await expect(readGlossary(folder)).rejects.toMatchObject({ kind: 'invalid' });
   });
 
+  const NEWER = JSON.stringify({ kind: 'describe.glossary', schemaVersion: 2, terms: {} });
+  const COPY = 'describe-glossary-LAPTOP.json';
+  const UPDATE = "It's from a newer version of DeScribe. Update DeScribe.";
+
+  it.each([
+    ['damaged', GLOSSARY_FILE, 'x', "It's damaged. Restore an earlier version of it in OneDrive."],
+    ['from a newer version', GLOSSARY_FILE, NEWER, UPDATE],
+    ['a damaged copy', COPY, 'x', "This file isn't one DeScribe can read."],
+    ['a copy from a newer version', COPY, NEWER, UPDATE],
+  ])('says what to do when it is %s (GLO-9)', async (_name, name, text, userMessage) => {
+    const folder = memoryFolder('P', { [name]: text });
+    await expect(readGlossary(folder, name)).rejects.toMatchObject({
+      kind: 'invalid',
+      userMessage,
+      path: name,
+    });
+  });
+
   it('lists its copies, and no other file', async () => {
     const folder = memoryFolder('P', {
       [GLOSSARY_FILE]: glossaryFileText([]),
@@ -51,7 +69,7 @@ describe('the glossary file', () => {
       'describe-project.json': '{}',
       'describe-glossary.json.crswap': '',
     });
-    expect((await listGlossaryCopies(folder)).map((c) => c.name)).toEqual([
+    expect((await listGlossaryCopies(folder, await folder.list())).map((c) => c.name)).toEqual([
       'describe-glossary - Copy.json',
       'describe-glossary-LAPTOP.json',
     ]);

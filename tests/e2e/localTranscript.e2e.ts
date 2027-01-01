@@ -5,6 +5,7 @@ import {
   enterProject,
   expect,
   goToGlossary,
+  mockAnthropic,
   mockElevenLabs,
   ok,
   openApp,
@@ -54,6 +55,30 @@ test('a transcript made on this computer opens on Output and exports with its en
     .async('string');
   expect(xml).toContain('On this computer (NVIDIA Parakeet, Nemotron Diarization)');
   expect(xml).toContain('Thanks for joining the review today.');
+});
+
+test('a transcript made on this computer is translated with its terms, and claims none was sent', async ({
+  page,
+}) => {
+  await mockElevenLabs(page, () => ok());
+  const calls = await mockAnthropic(page);
+  await openApp(page);
+  await goToGlossary(page);
+  await run(page);
+  await expect(page.locator('li.turn').first()).toBeVisible();
+  await expect.poll(() => setSavedEngine(page, LOCAL, ['Oticon', 'Demant'])).toBe(true);
+  await reloadApp(page);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.transcript-header')).toContainText('On this computer');
+  await expect(page.locator('.transcript-header')).not.toContainText('glossary');
+
+  await page.getByRole('button', { name: 'Translate to English' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Translate to English' });
+  await dialog.getByRole('radio', { name: 'Claude', exact: true }).check();
+  await dialog.getByLabel('Claude (Anthropic) API key').fill('test-key');
+  await dialog.getByRole('button', { name: 'Translate', exact: true }).click();
+  await expect(page.locator('li.turn .text').first()).toHaveText('English t1.');
+  expect(calls.map((call) => call.input.glossary)).toEqual([['Oticon', 'Demant']]);
 });
 
 test('a project session made on this computer is read, not reported as unreadable', async ({

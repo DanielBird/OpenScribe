@@ -135,12 +135,32 @@ export async function readProject(
   return { project: parseJsonFile(ProjectFileSchema, text, PROJECT_FILE), stat };
 }
 
-/** The copies of the project file beside it, such as OneDrive's conflict copies (D78), sorted by name. */
+/** Lists the project folder itself, where the copies of the project file and of the glossary are. */
+export type ListRoot = () => Promise<FolderEntry[]>;
+
+/**
+ * Lists the project folder once, however often it is asked, as a listing can be slow (Rule 7). For one scan only. A
+ * failure isn't kept: the next to ask tries again.
+ */
+export function listRootOnce(folder: ProjectFolder): ListRoot {
+  let entries: Promise<FolderEntry[]> | null = null;
+  return () =>
+    (entries ??= folder.list().catch((err: unknown) => {
+      entries = null;
+      throw err;
+    }));
+}
+
+/**
+ * The copies of the project file among the project folder's entries, such as OneDrive's conflict copies (D78), sorted by
+ * name.
+ */
 export async function listProjectCopies(
   folder: ProjectFolder,
+  entries: readonly FolderEntry[],
 ): Promise<{ name: string; stat: FileStat }[]> {
   const copies: { name: string; stat: FileStat }[] = [];
-  for (const entry of await folder.list()) {
+  for (const entry of entries) {
     if (entry.kind !== 'file' || !isProjectFileCopy(entry.name)) continue;
     const stat = await folder.stat(entry.name);
     if (stat !== null) copies.push({ name: entry.name, stat });

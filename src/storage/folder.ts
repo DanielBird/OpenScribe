@@ -267,6 +267,18 @@ export async function requestFolderPermission(handle: FileSystemDirectoryHandle)
   }
 }
 
+/** Whether two handles are for the same folder on disk. `false` if the browser can't say. */
+export async function isSameFolder(
+  a: FileSystemDirectoryHandle,
+  b: FileSystemDirectoryHandle,
+): Promise<boolean> {
+  try {
+    return await a.isSameEntry(b);
+  } catch {
+    return false;
+  }
+}
+
 // --- Saving a file where the user chooses (the desktop app's Save as, DECISIONS.md D61) ---------------
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';

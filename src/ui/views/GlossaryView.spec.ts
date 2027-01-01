@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 import { resetKeysForTests } from '../../storage/secrets';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
@@ -190,6 +191,23 @@ describe('GlossaryView', () => {
       expect(useNavStore().step).toBe('output');
     });
 
+    it('stays, with the reason beside Run, when the key goes while it asks', async () => {
+      const { start, dialog } = await clickRun();
+      useSettingsStore().elevenLabsKey = '';
+      await flushPromises();
+      await dialog
+        .findAll('button')
+        .find((b) => b.text() === 'Run')!
+        .trigger('click');
+      await flushPromises();
+      expect(start).not.toHaveBeenCalled();
+      expect(useNavStore().step).toBe('glossary');
+      expect(button('Run').attributes('disabled')).toBeDefined();
+      expect(wrapper!.get('[data-testid="step-footer"]').text()).toContain(
+        'Add your ElevenLabs API key in Settings.',
+      );
+    });
+
     it("warns, in red, when its latest changes aren't saved in its project", async () => {
       const { start, dialog } = await clickRun({ unsaved: true });
       expect(dialog.get('p').text()).toBe(
@@ -212,6 +230,40 @@ describe('GlossaryView', () => {
       expect(start).not.toHaveBeenCalled();
       expect(useTranscriptStore().projectLink).not.toBeNull();
     });
+  });
+
+  it('says beside Run that finished recordings will be transcribed again, and billed', async () => {
+    const settings = makeReady();
+    const count = ref(0);
+    vi.spyOn(useJobStore(), 'resendCount', 'get').mockImplementation(() => count.value);
+    wrapper = mount(GlossaryView);
+    const note = () => wrapper!.get('[data-testid="step-footer"] [role="status"]').text();
+    expect(note()).toBe('');
+    count.value = 1;
+    await flushPromises();
+    expect(note()).toBe(
+      '1 finished recording will be transcribed again, and billed: the glossary or an option has changed.',
+    );
+    count.value = 2;
+    await flushPromises();
+    expect(note()).toContain('2 finished recordings will be');
+    settings.elevenLabsKey = '';
+    await flushPromises();
+    expect(note()).toBe('');
+  });
+
+  it('names neither the cost nor the glossary for finished recordings on this computer', () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    setActivePinia(createPinia());
+    useSpeechPackStore().status = { state: 'ready', pack: TEST_PACK };
+    makeReady().setTranscriptionEngine('local');
+    useSettingsStore().languageHint = 'de';
+    vi.spyOn(useJobStore(), 'resendCount', 'get').mockReturnValue(2);
+    wrapper = mount(GlossaryView);
+    expect(wrapper.get('[data-testid="step-footer"] [role="status"]').text()).toBe(
+      '2 finished recordings will be transcribed again: an option has changed.',
+    );
+    vi.unstubAllGlobals();
   });
 
   it('disables Run while a transcription is running, and says why', () => {

@@ -10,6 +10,7 @@ import {
   recentEntry,
   resetFolderMocks,
 } from '../testing/folderMocks';
+import { TEST_PACK } from '../testing/localBridge';
 import { memoryFolder } from '../testing/memoryFolder';
 import { glossaryFileText, glossaryTexts, projectFiles } from '../testing/projectSeed';
 import { useGlossaryStore } from './glossary';
@@ -17,6 +18,7 @@ import { useProjectStore } from './project';
 import { NO_PROJECT, useProjectChoiceStore } from './projectChoice';
 import { useRecordingStore } from './recording';
 import { useSettingsStore } from './settings';
+import { useSpeechPackStore } from './speechPack';
 
 vi.mock('../storage/folder', async (importOriginal) =>
   (await import('../testing/folderMocks')).mockFolderModule(await importOriginal()),
@@ -242,6 +244,40 @@ describe('for a project (D97)', () => {
     expect(glossary.texts).toEqual(['Oticon']);
     await project.saveGlossary();
     expect(a.writes).toEqual([]);
+  });
+
+  it('has to be open for This computer too, as its terms are saved for the translation (D98)', async () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    try {
+      const { chosen, glossary } = await started();
+      const settings = useSettingsStore();
+      useSpeechPackStore().status = { state: 'ready', pack: TEST_PACK };
+      settings.setTranscriptionEngine('local');
+      expect(settings.transcription.supports.keyterms).toBe(false);
+      chosen.choose('first');
+      expect(glossary.missingRequirements).toEqual(['Open “Project first” to use its glossary.']);
+      await chosen.open();
+      await vi.waitFor(() => expect(glossary.missingRequirements).toEqual([]));
+      expect(glossary.validTerms).toEqual(['Oticon']);
+      chosen.choose(NO_PROJECT);
+      expect(glossary.missingRequirements).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers No project when the project's glossary can't be read (GLO-9)", async () => {
+    const a = first();
+    a.put(GLOSSARY_FILE, 'x');
+    const { chosen, glossary } = await started(a);
+    chosen.choose('first');
+    await chosen.open();
+    await vi.waitFor(() => expect(glossary.state).toBe('error'));
+    expect(glossary.missingRequirements).toEqual([
+      "To run without the project's terms, choose No project on Setup.",
+    ]);
+    chosen.choose(NO_PROJECT);
+    expect(glossary.missingRequirements).toEqual([]);
   });
 
   it("never takes another project's terms when that one is opened in Analyse", async () => {

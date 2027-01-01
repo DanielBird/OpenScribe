@@ -12,7 +12,8 @@ const addBox = (page: Page) => page.getByLabel('Add terms');
 const addButton = (page: Page) => page.getByRole('button', { name: 'Add', exact: true });
 const termTexts = (page: Page) => page.locator('li.chip .chip-term');
 const editBox = (page: Page) => page.getByRole('textbox', { name: 'Edit term' });
-const status = (page: Page) => page.getByRole('status');
+/** The editor's own: the step's footer has one too. */
+const status = (page: Page) => page.locator('.glossary-editor').getByRole('status');
 const emptyState = (page: Page) => page.getByText('A glossary is optional');
 
 /** Completes Setup for no project (the key survives a reload; the rest has to be chosen again) and opens Glossary. */

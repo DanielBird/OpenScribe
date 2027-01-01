@@ -266,6 +266,13 @@ describe('SessionList', () => {
     ]);
   });
 
+  it("lists the project's glossary when it can't be read (GLO-9)", () => {
+    const project = withSessions(...plain(makeSessionText(1)));
+    project.glossaryProblems = [{ file: 'describe-glossary.json', message: "It's damaged." }];
+    wrapper = mount(SessionList);
+    expect(wrapper.get('details li').text()).toBe("describe-glossary.json: It's damaged.");
+  });
+
   it('drops the selection when its session is gone', async () => {
     const project = withSessions(...plain(makeSessionText(1), makeSessionText(2)));
     const ui = useProjectUi();

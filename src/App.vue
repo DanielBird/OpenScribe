@@ -4,6 +4,7 @@ import { useNavStore, type Mode, type Step } from './stores/nav';
 import { useProjectStore } from './stores/project';
 import AppHeader from './ui/components/AppHeader.vue';
 import SettingsButton from './ui/components/SettingsButton.vue';
+import UnsavedGlossaryNotice from './ui/components/UnsavedGlossaryNotice.vue';
 import UnsavedSummaryNotice from './ui/components/UnsavedSummaryNotice.vue';
 import { provideFooterSteps } from './ui/composables/useFooterSteps';
 import { useBrowserHistory } from './ui/composables/useBrowserHistory';
@@ -49,6 +50,7 @@ watch(view, async () => {
     <AppHeader />
     <main ref="main" class="app-main" :class="{ column: nav.mode === 'transcribe' }">
       <UnsavedSummaryNotice />
+      <UnsavedGlossaryNotice />
       <component :is="views[view]" />
     </main>
     <!-- Not on Home, which has its own Settings button, nor on Settings itself: the top row already names it. -->

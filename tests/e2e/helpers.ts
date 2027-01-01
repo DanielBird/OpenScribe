@@ -91,10 +91,14 @@ export const savedTurnText = (page: Page, turnId: string) =>
     turnId,
   );
 
-/** Rewrites the autosaved transcript's engine, as a desktop build would have saved it. */
-export const setSavedEngine = (page: Page, engine: { provider: string; model: string }) =>
+/** Rewrites the autosaved transcript's engine, and its terms for translation (D98), as a desktop build would have saved it. */
+export const setSavedEngine = (
+  page: Page,
+  engine: { provider: string; model: string },
+  translationTerms?: string[],
+) =>
   page.evaluate(
-    (saved) =>
+    ({ saved, terms }) =>
       new Promise<boolean>((resolve) => {
         const open = indexedDB.open('describe-v1');
         open.onerror = () => resolve(false);
@@ -104,9 +108,11 @@ export const setSavedEngine = (page: Page, engine: { provider: string; model: st
           const key = 'describe.v1.lastTranscript';
           const get = store.get(key);
           get.onsuccess = () => {
-            const doc = get.result as { request: Record<string, unknown> } | undefined;
+            const doc = get.result as
+              { request: Record<string, unknown>; translationTerms?: string[] } | undefined;
             if (!doc) return resolve(false);
             doc.request = { ...doc.request, ...saved, zeroRetention: false, keyterms: [] };
+            if (terms) doc.translationTerms = terms;
             const put = store.put(doc, key);
             put.onsuccess = () => {
               db.close();
@@ -117,7 +123,7 @@ export const setSavedEngine = (page: Page, engine: { provider: string; model: st
           get.onerror = () => resolve(false);
         };
       }),
-    engine,
+    { saved: engine, terms: translationTerms },
   );
 
 /** The 5-second test recording (`node scripts/make-test-audio.mjs`). */

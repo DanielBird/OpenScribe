@@ -140,10 +140,16 @@ disk, and OneDrive shares it outside DeScribe.
     mentions the other copy in a `<details>`.
   - A conflict copy of the project file (`describe-project-LAPTOP-123.json`) isn't settled by date, since the brief guides
     every summary: the user compares the two and chooses (D78).
-- **The glossary** (Phase 51, D97) is the one file that everyone writes. Versions are merged term by term, the latest edit of each
-  counting (`domain/projectGlossary.ts`), so nobody is asked anything. A save reads the file again, merges and writes, and starts
-  again if the file changed meanwhile. Conflict copies (`describe-glossary-LAPTOP-123.json`) are merged on every read and stay in the
-  folder.
+- **The glossary** (Phase 51, D97) is the one file that everyone writes. Versions are merged term by term, the latest
+  edit of each counting (`domain/projectGlossary.ts`), so nobody is asked anything. A save reads the file again,
+  merges and writes, and starts again if the file changed meanwhile. Conflict copies
+  (`describe-glossary-LAPTOP-123.json`) are merged on every read and stay in the folder. If the file lacks a term that
+  a copy or an open window has, DeScribe writes it back by itself after 30 to 150 seconds. The wait is random, so that
+  two computers seldom write at once. It reads the file again first, and writes only if something is still missing.
+  Changes that are unsaved when another project is opened are still written to their own folder; if that fails, a
+  notice on every page offers **Try again**. A copied project folder has the same project id, but its glossary never
+  gets the original's unsaved changes: the folders themselves are compared. A glossary that can't be read is listed
+  with the project's other unreadable files. If it was read before, its terms stay in use meanwhile.
 
 **Contracts.** The zod schemas live in `storage/projectFiles.ts`. `TranscriptDocSchema` moves from
 `storage/idb.ts` to `storage/schemas.ts` so both files can use it.
@@ -172,7 +178,8 @@ interface GlossaryFile {
   terms: {
     id: string;
     text: string;                 // empty once deleted
-    at: string;                   // when it was last edited (ISO): the later version of a term counts
+    at: string;                   // when it was last edited (ISO, with its zone): the later version of a term
+                                  // counts, and one without such a time is the oldest
     removed?: true;               // deleted: kept, so that an older copy can't bring it back
   }[];
 }
@@ -296,7 +303,10 @@ when it changes.
 - The first time a project opens on a computer, DeScribe reads every file once and shows progress ("Reading 120
   of 300 sessions").
 - When the window gets focus, and every two minutes while it is visible (D43), DeScribe rescans the folder, which
-  picks up colleagues' new sessions. A rescan costs one listing plus the files' sizes and dates.
+  picks up colleagues' new sessions. A rescan costs one listing each of the project folder, `sessions/` and `chats/`,
+  plus the files' sizes and dates.
+- The glossary is read beside the sessions, and neither waits for the other: a listing can take about 11 s. So a project
+  can show its sessions while **Run** still waits for the glossary and its copies.
 - The corpus is held in a `shallowRef` (AGENTS.md rule 8).
 
 **Search** lives in `domain/corpus/search.ts`, which is pure TypeScript. Each turn's text is normalised once:

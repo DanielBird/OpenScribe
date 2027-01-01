@@ -20,6 +20,7 @@ import {
   readProjectCopy,
   sameStat,
   writeProject,
+  type ListRoot,
 } from '../../storage/projectFiles';
 import { isPermissionError, messageOf, PROJECT_MESSAGES, sameProblems } from './messages';
 import { hasProject, type ProjectAccess, type ProjectConnection } from './openProject';
@@ -61,8 +62,12 @@ export function createBriefRepository(
   }
 
   /** Looks for copies of the project file (D78), and reads those that are new or changed. A lost permission is passed on. */
-  async function scanCopies(f: ProjectFolder, stale: () => boolean): Promise<void> {
-    const files = await listProjectCopies(f);
+  async function scanCopies(
+    f: ProjectFolder,
+    stale: () => boolean,
+    listRoot: ListRoot,
+  ): Promise<void> {
+    const files = await listProjectCopies(f, await listRoot());
     if (stale()) return;
     const before = projectCopies.value;
     const next: BriefCopy[] = [];

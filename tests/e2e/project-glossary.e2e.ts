@@ -91,6 +91,35 @@ test("a colleague's term arrives while another is being edited, and both are kep
     .toEqual(['Oticon', 'Philips', 'Widex']);
 });
 
+test("a colleague's own version of the term being edited takes its place, and the edit goes on", async ({
+  page,
+}) => {
+  const folder = await useProjectFolder(page, { [ROOT]: withGlossary(['Oticon', 'Philips']) });
+  await openGlossary(page);
+  await page.getByRole('button', { name: 'Edit term Oticon' }).click();
+  const box = page.getByRole('textbox', { name: 'Edit term' });
+  await box.fill('Oticon A');
+
+  const now = JSON.parse(folder.files(ROOT)[GLOSSARY_FILE]!) as GlossaryFile;
+  const at = '2026-10-02T09:00:00.000Z';
+  const theirs = [
+    { id: 'theirs', text: 'Oticon', at },
+    { id: 'new', text: 'Widex', at },
+  ];
+  await folder.put(ROOT, GLOSSARY_FILE, glossaryFileText([...now.terms, ...theirs]));
+  await rescan(page);
+  await expect(page.getByRole('button', { name: 'Edit term Widex' })).toBeVisible();
+  // Chromium blurs an input that is taken out of the page, and blur saves: the field must be the same one.
+  await expect(box).toBeFocused();
+  await page.keyboard.type('/S');
+  await expect(box).toHaveValue('Oticon A/S');
+  await box.press('Enter');
+  await expect(termTexts(page)).toHaveText(['Philips', 'Oticon A/S', 'Widex']);
+  await expect
+    .poll(() => glossaryTexts(folder.files(ROOT)[GLOSSARY_FILE]))
+    .toEqual(['Philips', 'Oticon A/S', 'Widex']);
+});
+
 test("OneDrive's conflict copy is merged, and stays in the folder", async ({ page }) => {
   const folder = await useProjectFolder(page, {
     [ROOT]: withGlossary(['Oticon'], { [COPY]: glossaryFileText(['Widex']) }),

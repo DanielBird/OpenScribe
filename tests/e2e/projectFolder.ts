@@ -358,6 +358,14 @@ function installFakeFolder(): void {
       for await (const handle of this.values()) yield [handle.name, handle] as const;
     }
 
+    async isSameEntry(other: unknown): Promise<boolean> {
+      return (
+        other instanceof FakeDirectoryHandle &&
+        other.__fakeRoot === this.__fakeRoot &&
+        other.__fakeDir === this.__fakeDir
+      );
+    }
+
     // Methods, not fields: a handle must survive the structured clone into IndexedDB.
     queryPermission(): Promise<PermissionState> {
       return permission();

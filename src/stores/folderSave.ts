@@ -16,7 +16,7 @@ export type FolderNotice =
 
 const SAVE_FAILED = "DeScribe couldn't save this file. Try again.";
 
-function asFolderError(err: unknown): FolderError {
+export function asFolderError(err: unknown): FolderError {
   return err instanceof FolderError ? err : new FolderError('io', SAVE_FAILED);
 }
 
@@ -115,8 +115,13 @@ export function createFolderSave(options: FolderSaveOptions): FolderSave {
   async function saveOnce(): Promise<void> {
     if (conflict.value) return;
     const next = options.next();
-    if (next === 'saved') markSaved();
-    if (next === null || next === 'saved') return;
+    if (next === null) return;
+    if (next === 'saved') {
+      // Also after a save that failed: the file can have got the change, or a later one, in another way (GLO-12).
+      error.value = null;
+      markSaved();
+      return;
+    }
     try {
       const stat = await next.write('check');
       if (!next.isOpen()) return;

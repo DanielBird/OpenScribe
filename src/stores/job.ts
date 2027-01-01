@@ -60,6 +60,11 @@ interface RunSnapshot {
   sessionName: string;
   /** The same for every file. */
   request: TranscriptionRequestInfo;
+  /**
+   * The glossary's terms, if the engine takes none. Not in `request`: a finished file doesn't depend on them, so a change
+   * to the glossary never has it transcribed again (D98).
+   */
+  translationTerms: readonly string[];
 }
 
 const askedBy = ({ request, engine }: RunSnapshot): Asked => ({
@@ -75,13 +80,17 @@ function inputFor(file: File, request: TranscriptionRequestInfo): TranscriptionI
 /** One recording's transcript is as it always was; several are joined. */
 function transcriptOf(snap: RunSnapshot, results: readonly TranscribedFile[]): TranscriptDoc {
   const [only] = results;
-  return only && results.length === 1
-    ? buildTranscriptDoc(only.result, only.source, snap.request)
-    : buildJoinedTranscriptDoc(snap.sessionName, results, snap.request);
+  const doc =
+    only && results.length === 1
+      ? buildTranscriptDoc(only.result, only.source, snap.request)
+      : buildJoinedTranscriptDoc(snap.sessionName, results, snap.request);
+  const { translationTerms } = snap;
+  return translationTerms.length > 0 ? { ...doc, translationTerms: [...translationTerms] } : doc;
 }
 
 const MESSAGES = {
   noFile: 'Choose a recording on the Setup tab first.',
+  noProject: 'Choose a project, or No project, on the Setup tab first.',
   unexpected: 'Something went wrong while transcribing. Try again.',
 } as const;
 
@@ -143,6 +152,17 @@ export const useJobStore = defineStore('job', () => {
     return snap.files.some((entry) => finished.find(entry.file, asked) !== null);
   });
 
+  /** How many finished files on Setup **Run** would send again. It means something only while Run is possible. */
+  const resendCount = computed(() => {
+    if (!finished.waiting.value) return 0;
+    const settings = useSettingsStore();
+    const { setup } = setupFor(settings.transcriptionEngine, settings);
+    if (!setup) return 0;
+    const snap = snapshot(setup);
+    // A file chosen twice is sent once.
+    return finished.countOutdated(new Set(snap.files.map((entry) => entry.file)), askedBy(snap));
+  });
+
   // A result is kept while its file is on Setup, or in the run that Output shows: Try again there still needs it, also once
   // Setup has the next recording. `flush: 'sync'`, so that the guard below is never late.
   const neededFiles = computed(() => {
@@ -202,6 +222,7 @@ export const useJobStore = defineStore('job', () => {
     const settings = useSettingsStore();
     const recording = useRecordingStore();
     const provider = getTranscriptionProvider(engine.id);
+    const terms = [...useGlossaryStore().validTerms];
     return {
       engine,
       files: recording.recordings.map(({ file, durationSec }) => ({
@@ -222,8 +243,9 @@ export const useJobStore = defineStore('job', () => {
         languageHint: settings.languageHint,
         numSpeakers: recording.takesNumSpeakers ? recording.numSpeakers : null,
         zeroRetention: provider.supports.zeroRetention && settings.zeroRetention,
-        keyterms: provider.supports.keyterms ? [...useGlossaryStore().validTerms] : [],
+        keyterms: provider.supports.keyterms ? terms : [],
       },
+      translationTerms: provider.supports.keyterms ? [] : terms,
     };
   }
 
@@ -360,6 +382,14 @@ export const useJobStore = defineStore('job', () => {
       runEngine.value = transcriptionEngine;
       return refuse(transcriptionMissingError(missing));
     }
+    const glossary = useGlossaryStore();
+    if (glossary.state !== 'ready') {
+      // A safeguard too, as Glossary waits for it: a run never goes without its project's terms (D97).
+      lastSnapshot.value = null;
+      runEngine.value = transcriptionEngine;
+      const message = glossary.missingRequirements[0] ?? MESSAGES.noProject;
+      return refuse(new ProviderError('validation', message));
+    }
     return run(snapshot(setup));
   }
 
@@ -433,6 +463,7 @@ export const useJobStore = defineStore('job', () => {
     file,
     part,
     canContinue,
+    resendCount,
     askToMatch,
     matchAsked,
     forgetFinished,

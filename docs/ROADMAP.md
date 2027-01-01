@@ -446,6 +446,7 @@ export interface TranscriptDoc {
   createdAt: string;           // ISO
   source: SourceInfo;
   request: TranscriptionRequestInfo;
+  translationTerms?: string[]; // the glossary's terms, if the engine takes none (D98)
   result: TranscriptionResultInfo;
   speakers: Speaker[];         // in order of first appearance
   turns: Turn[];               // chronological

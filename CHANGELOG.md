@@ -107,6 +107,9 @@ The HTML file still keeps remembered keys in the browser.
 
 ### Fixed
 
+- **Desktop app:** the glossary wasn't used when you translated a recording transcribed on **This computer**, although DeScribe said
+  it was. Its terms are now saved with the transcript and used. Transcripts you already have don't have them: transcribe the
+  recording again if you need the terms.
 - **Lists in summaries and chat answers** could run together on one line, as in "We need: - more time - more help". Each item
   now has its own line, and numbered lists keep their numbers. Editing a summary, or replacing a word in it, keeps its
   lists. Summaries you already have are shown this way too.
