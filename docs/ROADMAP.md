@@ -101,6 +101,8 @@ src-tauri/                      the desktop app (D35): tauri.conf.json (window, 
                                 worker.rs), and the worker (`describe.exe --llm-worker`): llama.cpp's C API (llama.rs),
                                 the file's header (gguf.rs), placement, tokens, prefix reuse with checkpoints,
                                 generate.rs, the fake worker for debug builds (fake.rs)
+  src/launch.rs                 from the splash to the window: waits for the page and its theme (T20)
+  src/window_theme.rs           the window's theme: the title bar and the colour behind the page (D99)
   src/dll.rs                    loading an engine's DLLs from its folder (both workers)
   speech-pack/pack.json         the model files this build works with: pinned URLs, sizes, SHA-256, licences
   llm-pack/pack.json            Gemma's file, the same way, with its context and reply caps
@@ -116,7 +118,8 @@ src/
     desktopRecording.ts         the desktop app's Choose file (Windows' dialog) and native drops (D53)
     settings.ts                 the saved choices: engine and language rules, Foundry's setup, chat limits, chat author. Put
                                 together from settings/ (D87): keys.ts (API keys, via storage/secrets, + Verify key),
-                                devices.ts (graphics cards, desktop), prefs.ts (every preference: load, save, reset)
+                                devices.ts (graphics cards, desktop), prefs.ts (every preference: load, save, reset),
+                                theme.ts (the theme on the page, D99)
     recording.ts                the chosen recordings, the session's name, the number of speakers, what Setup still needs
                                 (one run, not saved). recording/probedRecordings.ts: a list that reads each file's
                                 length and checks it (D92)
@@ -229,7 +232,8 @@ src/
                                 askProject, compactChat, a question's note of the sessions it names)
   desktop/                      the desktop app's Rust side, behind __DESKTOP__ (D53): ipc.ts (the only importer of
                                 @tauri-apps/api), recordings.ts (files handed over by Rust), closeGuard.ts, keys.ts (the
-                                commands for the API keys, D67; only secrets.ts uses it)
+                                commands for the API keys, D67; only secrets.ts uses it), windowTheme.ts (the window's
+                                theme, D99)
   lib/
     zod.ts                      the only `zod` import: jitless config for the CSP + re-export (DECISIONS T8)
   media/
@@ -248,7 +252,7 @@ src/
     chatFiles.ts                chats/*.chat.json: schema, list, read, write with the change check
     glossaryFile.ts             describe-glossary.json and its conflict copies: schema, read, write (D97)
   ui/
-    styles/tokens.css           colours, spacing, typography, speaker palette
+    styles/tokens.css           colours (light and dark, D99), spacing, typography, speaker palette
     styles/base.css             global styles + shared classes (.button, .control, .hint, .visually-hidden, …)
     views/                      HomeView, SetupView, GlossaryView, OutputView, ProjectView, SettingsView
     components/                 AppHeader, StepFooter, ProjectField (Setup, D97), ApiKeyField, FileDrop, LastTranscriptBanner, GlossaryEditor,
@@ -277,6 +281,7 @@ src/
                                 list (useCopies: SessionSearch)
     composables/useOpenQuote.ts which search hit shows its whole turn, and the motion of opening and closing it (D89)
     composables/useMentionList.ts  when the `@` list is open, its keys, and the choice put in the question box (D94)
+    composables/useLightCopy.ts  text copied from a dark page gets the light colours (D99)
     insertText.ts               text put in a box as if typed, so Ctrl+Z works (TurnItem, useMentionList)
     motion.ts                   animations measured by hand (useOpenQuote, SessionSearch's Show all)
     clipboard.ts                writeClipboard (Copy buttons)
@@ -519,7 +524,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ◐ Built (2026-12-29, D94); the maintainer's checks SM1–SM3 and manual row 33 open |
 | 50 | [Make a model update routine](phases/50-model-updates.md) | 41, 42, 44 | – | ◐ Built (2026-12-31, D95). Checked with mocks only: nothing has run against a real API |
 | 51 | [A shared project glossary](phases/51-project-glossary.md) | 3, 14, 15 | – | ◐ Built (2027-01-01, D97); manual row 34, two computers on one OneDrive project, open |
-| 52 | [A dark theme](phases/52-dark-theme.md) | 0, 24, 32, 43 | – | ☐ Not started |
+| 52 | [A dark theme](phases/52-dark-theme.md) | 0, 24, 32, 43 | – | ◐ Built (2027-01-01, D99); the maintainer's checks DT1–DT3 open |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

@@ -24,7 +24,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 
 ### D3 — API keys: "Remember keys on this computer" opt-in
 - **Decision:** Ticked → the keys are stored in `localStorage`. Unticked → they are stored in `sessionStorage`
-  (survives a reload, cleared when the tab closes or goes to another page). One checkbox, at the top of Settings (D27),
+  (survives a reload, cleared when the tab closes or goes to another page). One checkbox, under **Key storage** in Settings (D27),
   applies to the ElevenLabs, Claude, Gemini and Foundry (D70) keys together. A key typed in the Translate dialog follows it.
 - **A tab uses one place** (2026-12-26; security audit SEC-1): if its `sessionStorage` has any key, it reads only that and
   the box starts unticked. Otherwise it reads `localStorage`, and the box starts ticked if a key is there. Starting moves no
@@ -452,8 +452,8 @@ summarise them.
   between Setup and a dialog. Asking in place keeps a dialog's work when only its key is missing.
 - **Consequence:** messages about a rejected key say "Check it in Settings". The About section on Settings is the
   data-flow text that AGENTS.md rule 2 refers to.
-- **Sections (2026-12-16):** **Key storage** (the checkbox and **Forget all keys**) and **Saved data** come first and are
-  always open. The rest is an accordion: API keys, Microsoft Foundry, the speech models, Gemma, Chats and About. All of
+- **Sections (2026-12-16):** **Appearance** (D99), **Key storage** (the checkbox and **Forget all keys**) and **Saved data** come
+  first and are always open. The rest is an accordion: API keys, Microsoft Foundry, the speech models, Gemma, Chats and About. All of
   it is closed each time Settings opens. Each section opens on its own, so opening one never closes another. A model
   download that fails while Settings is open opens its section.
 
@@ -961,16 +961,17 @@ summarise them.
 
 ### T20 — The desktop app opens behind a native splash (2026-11-08; Phase 32)
 - **Decision:** the main window starts hidden (`visible: false`) and is shown when the page has loaded
-  (`on_page_load`, `PageLoadEvent::Finished`). Until then `src-tauri/src/splash.rs` shows the DeScribe mark in a small
+  (`on_page_load`, `PageLoadEvent::Finished`). *Changed by D99: and when it has the page's theme, or 1 s after the load
+  (`src-tauri/src/launch.rs`).* Until then `src-tauri/src/splash.rs` shows the DeScribe mark in a small
   borderless window, drawn with Win32 on its own thread. If the page hasn't reported after 15 s, the window is shown
   anyway and the splash closes.
 - **Why:** the window used to appear at 1280 × 860, jump to maximised and stay blank while WebView2 started. Tauri's
   documented splash is a second WebView2 window, which can't draw before WebView2 has started either. Hiding the window
   alone would leave nothing on screen during the wait, and the app doesn't limit itself to one instance, so a second
   click would open a second window.
-- **Consequences:** no IPC, commands, plugins or permissions, so `capabilities/default.json` still grants nothing. The
-  mark's geometry is in `splash.rs` as well as `icons/source.svg`, so a new mark means changing both. The HTML build is
-  unchanged.
+- **Consequences:** the splash itself needs no IPC, command, plugin or permission. Since D99 the window waits for one command,
+  `set_window_theme`. The mark's geometry is in `splash.rs` as well as `icons/source.svg`, so a new mark means changing
+  both. The HTML build is unchanged.
 
 ### D50 — Transcribing on the computer, with NVIDIA models the app downloads (2026-11-14; Phases 33–36)
 - **Decision** (maintainer): the desktop app can transcribe with speaker labels on the computer, as an alternative to
@@ -2133,3 +2134,25 @@ summarise them.
   - A project's glossary that can't be read now stops a run on the computer too, until it can be, or **No project** is chosen.
   - Without an engine's limits of its own, the list is held to ElevenLabs': what is marked **skipped** isn't saved.
   - Names among the terms are saved in the transcript, as they are in `request.keyterms` (D59).
+
+### D99 — A dark theme, chosen in Settings (2027-01-01; Phase 52, at the maintainer's request)
+- **Decision:**
+  - **System**, **Light** or **Dark**, under **Appearance** in Settings, in both builds. **System** follows Windows, also while
+    DeScribe is open.
+  - **Light is the default,** also after an update and after **Clear saved data**.
+  - The choice is a preference (`theme`, D87). Other open tabs or windows take it when they are reloaded or restarted.
+  - **Text copied with Ctrl+C, and a printed page, have the light colours** whatever the theme.
+  - **Each colour token has both values,** `light-dark(<light>, <dark>)` in `tokens.css`.
+  - **The desktop app's window follows the page,** and is shown once it has the page's theme (T20).
+- **Why:**
+  - Dark is for those who ask for it: an update changes nothing for anyone.
+  - The browser writes the page's colours into copied text, so a dark passage would be pale text on a dark block in Word. Printing
+    leaves backgrounds out, so a dark page would be pale text on white paper.
+- **Consequences:**
+  - **A new colour needs a value for each theme,** and its contrast checked in `tokens.spec.ts`. `light-dark()` takes only colours, so
+    a percentage in `color-mix()` is the same in both.
+  - In dark, the page is darker than a grey panel. What is lifted off a panel uses `--color-raised`, not `--color-bg`.
+  - The speaker colours (D15) are the same in both themes.
+  - The HTML file can be white for a moment when it opens in dark: its script runs after the page is parsed, and the CSP allows no
+    earlier one (T1).
+  - The `.docx`, the launch splash and Windows' own dialogs don't follow the theme.

@@ -17,6 +17,8 @@ All notable changes to DeScribe are recorded here. The format follows
     version you have now, and paste it into the project's glossary afterwards. With the HTML file you can still open the old version to
     do so, until you choose **Clear saved data**. **The Windows app can't go back** once it has updated.
   - Everyone who can open the project folder can read its glossary.
+- **A dark theme:** in Settings, under **Appearance**, choose **Dark**, or **System** to follow Windows. DeScribe stays light until you
+  do. Text you copy with **Ctrl+C**, printed pages and Word files are dark on white as before.
 - **Name a session in the chat:** in Analyse, type `@` in a question and choose a session from the list, so the model knows
   exactly which one you mean. Type on to find it by title, recording file name or respondent. In the question you sent, the
   name is a button that shows the session's summary.
@@ -75,8 +77,8 @@ All notable changes to DeScribe are recorded here. The format follows
   the name (duration, language and so on) are there when you scroll back up.
 - **A summary's buttons stay in reach:** in Analyse, **Open transcript**, **Edit** and **Find and replace** stay at the top
   while you scroll.
-- **Remember keys on this computer** and **Forget all keys** now have their own section at the top of Settings,
-  followed by **Clear saved data**. The other sections now open and close, and start closed.
+- **Remember keys on this computer** and **Forget all keys** now have their own section, **Key storage**, near the top
+  of Settings, followed by **Clear saved data**. The other sections now open and close, and start closed.
 - **Desktop app:** the **Gemma on this computer** section in Settings is now called **Analyse on this computer**.
 - **Desktop app: Remember keys on this computer is now ticked from the start,** so you enter a key once. This also applies
   after updating, if you had no saved keys. Untick it on a shared computer. If your organisation blocks Windows Credential

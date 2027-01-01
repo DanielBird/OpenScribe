@@ -14,12 +14,12 @@ Official docs: [Tauri 2](https://v2.tauri.app/) ·
 
 The same Vue app as the HTML file, in a Tauri 2 window, which draws with WebView2 (the Edge engine). `vite build
 --mode desktop` writes a normal multi-file build to `dist-desktop/`, and Tauri embeds it in `describe.exe`.
-`__DESKTOP__` is the only switch in `src/`. The Rust side is configuration, the launch splash, the close guard and
-transcription on the computer ([below](#transcribing-on-this-computer-phase-34)) with its speech models' download
+`__DESKTOP__` is the only switch in `src/`. The Rust side is configuration, the launch splash, the window's theme, the close
+guard and transcription on the computer ([below](#transcribing-on-this-computer-phase-34)) with its speech models' download
 ([below](#the-speech-models-download-phase-35)), and Gemma on the computer
 ([below](#gemma-on-this-computer-phase-40)), and the conversion of a recording for Microsoft Foundry
 ([below](#the-recording-converted-for-microsoft-foundry-phase-42)), and the API keys in Windows Credential Manager
-([below](#api-keys-in-windows-credential-manager-phase-43)): twenty-two commands of its own, no plugins, and a capability that grants
+([below](#api-keys-in-windows-credential-manager-phase-43)): twenty-three commands of its own, no plugins, and a capability that grants
 only those. The app is packed as MSIX with Microsoft's `winapp` CLI,
 not Tauri's bundler, and the Store signs, hosts and updates it.
 
@@ -119,23 +119,37 @@ Made by `winapp manifest generate`, then edited:
   - **Why it's set:** WebView2's `msedgewebview2.exe` runs outside the package, so Windows doesn't redirect its
     writes. Installed 1.0.0, without `data_directory`, kept its profile in the unpackaged folder, shared with
     `tauri dev`, where an uninstall would have left it (keys included).
-- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's twenty-two commands and nothing else
+- **Capabilities:** `src-tauri/capabilities/default.json` grants the app's twenty-three commands and nothing else
   (`build.rs` lists them with `AppManifest::commands`, so each needs its `allow-…` permission). Any other call is
   denied: `plugin:opener|open_url` ("opener.open_url not allowed"), `plugin:window|close`, an unknown command.
 - **DevTools:** debug builds have them. Release builds don't, because the `devtools` feature isn't enabled
   (Tauri's `devtools` window option: "requires `devtools` feature flag to enable it in release builds").
 - **Drag and drop:** since Phase 34 the window sets `dragDropEnabled: true`: Tauri takes a dropped file natively and
   WebView2's own HTML drop no longer reaches the page. Rust hands the file to `FileDrop` with where it landed (D53).
-- **Window:** titled DeScribe, opens maximised (1280 × 860 when restored), at least 800 × 600. `"theme": "Light"`
-  keeps Windows' title bar light to match the app, which is light-only (`color-scheme: light`); by default it follows
-  Windows' dark mode. `create` is false in
+- **Window:** titled DeScribe, opens maximised (1280 × 860 when restored), at least 800 × 600. It starts
+  light, with a white background (`"theme"` and `"backgroundColor"`), as the default theme is. `create` is false in
   `tauri.conf.json`: `src-tauri/src/lib.rs` builds the window from that config, with an `on_new_window` handler.
+- **Theme (D99):** the page sends its choice with `set_window_theme { theme }` (`system`, `light` or `dark`;
+  `src-tauri/src/window_theme.rs`) whenever it loads and on every change.
+  - The command sets the window's theme, and with it the title bar and the page's `prefers-color-scheme`, which **System**
+    follows. `ThemeChanged` then sets the colour behind the page to that theme's `--color-bg`. It also comes when Windows
+    changes under **System**.
+  - It is a sync command, so it runs on the main thread. The page sends one at a time, and the last choice wins
+    (`src/desktop/windowTheme.ts`).
+  - **Two open windows share one WebView2 profile,** and so one `prefers-color-scheme`. In a dark Windows, a page on **System**
+    turns light for about 130 ms when a second window opens. If the second is on **Light**, it stays light under a dark title
+    bar until the theme is chosen again.
+  - Under **System** with Windows' high contrast on, the window is light (from tao's source, not tried).
 - **Launch (DECISIONS T20):** `src-tauri/src/splash.rs` shows the mark in a borderless window, 128 px at 100 % and
-  scaled for the monitor under the pointer, as soon as the exe starts. The main window is built hidden and shown by
-  `on_page_load` when the page has finished loading, or by a watchdog after 15 s. tao records "maximised" on a hidden
+  scaled for the monitor under the pointer, as soon as the exe starts. The main window is built hidden.
+  `src-tauri/src/launch.rs` shows it when the page has finished loading (`on_page_load`) and the window has the page's
+  theme, at most 1 s after the load. A watchdog shows it after 15 s whatever happens. tao records "maximised" on a hidden
   window and applies it on show, so the window never appears at 1280 × 860. WebView2 doesn't paint while its window is
-  hidden, so the first paint comes after the window appears; `backgroundColor` matches the page's white, so that moment
-  is blank white during Windows' own open animation.
+  hidden, so the first paint comes after the window appears. That moment is blank, in the theme's background colour, during
+  Windows' own open animation.
+  - **Why it waits for the theme:** without that, the window was shown before its theme was set in all 100 measured warm
+    starts, by 7–8 ms (median). In dark, a light title bar was seen for 14–44 ms in all 12 starts that were filmed. With it,
+    none of 100 was shown early, none of 24 filmed looked light, and the start was no slower.
 - **Folder access:** WebView2's File System Access prompts name the origin ("http://tauri.localhost will be able to
   edit files in …") and come twice, view then edit (W10, 1.0.0); their wording can't be set. The window's
   `on_permission_request` answers `PermissionKind::FileSystemAccess` (WebView2's `FILE_READ_WRITE`) with **Allow**,
@@ -232,7 +246,7 @@ link.
 | W13 | Debug build: the CSP the web view reports, and the Network panel shows only the three API hosts (plus Tauri's `ipc`), and the user's own Foundry resource once it's set up (Phase 42). | **Pass.** The CSP is [above](#the-csp). Requests over a whole run went to `http://tauri.localhost` and the three API hosts only, with no `ipc` traffic (the app makes no IPC calls). No console errors. | *not run* |
 | W14 | **Update:** submit a second version. It updates and keeps keys, glossary and the last transcript. | *Store only* | *not run* |
 | W15 | **Uninstall:** saved data goes too. Record where it lived. | **Failed in 1.0.0, fixed.** Installed 1.0.0 kept its data outside the package, in `%LOCALAPPDATA%\io.github.danielbird.describe\EBWebView`. With `data_directory`, a side-by-side test package (`DeScribe.Test`) kept it in `Packages\DeScribe.Test_gsbrz2a1s0qx4\LocalState\EBWebView` (7.6 MB on first launch), and uninstalling removed that folder. **Confirmed by the maintainer** on the installed build: after uninstalling, `PackagesDeScribe_gsbrz2a1s0qx4` was gone. | *not run* |
-| W16 | **Launch:** the mark appears at once and looks sharp, with no taskbar button. The app then appears already maximised, with no blank window or jump, and Tab works without a click. Check after a reboot (a cold start), at 100 % and 150 %, on a second monitor and on a blue wallpaper. | **Order and timing pass** (the agent, release exe, an empty profile). The splash was up within about 60 ms in four of five runs. The window appeared maximised at 600–730 ms and was never visible at 1280 × 860. Tab reached **Transcribe** with no click. With the page-load reveal disabled, the watchdog opened the window at 15.2 s. **How the mark looks on screen is still to check:** a full-screen, always-on-top window covered it in the agent's runs. *Cold start, 150 % and the second monitor: not run.* | *not run* |
+| W16 | **Launch:** the mark appears at once and looks sharp, with no taskbar button. The app then appears already maximised, with no blank window or jump, and Tab works without a click. In **Dark**, the title bar and the blank moment are dark (DT2). Check after a reboot (a cold start), at 100 % and 150 %, on a second monitor and on a blue wallpaper. | **Order and timing pass** (the agent, release exe, an empty profile). The splash was up within about 60 ms in four of five runs. The window appeared maximised at 600–730 ms and was never visible at 1280 × 860. Tab reached **Transcribe** with no click. With the page-load reveal disabled, the watchdog opened the window at 15.2 s. **How the mark looks on screen is still to check:** a full-screen, always-on-top window covered it in the agent's runs. *Cold start, 150 %, the second monitor and **Dark**: not run.* | *not run* |
 
 **How my rows ran:** the debug exe was built with `CARGO_TARGET_DIR=src-tauri/target/cdp npx tauri build --debug
 --no-bundle`. It was started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and
@@ -679,4 +693,5 @@ localStorage in the app's own profile, the keys' Remember setting, and Clear sav
 | 2026-12-16 | Work laptop (the maintainer) | Phase 43's CM4 in part, with `cmdkey` | `DisableDomainCreds` is 0. A generic entry is saved, and is still there after signing out and in. |
 | 2026-12-25 | Maintainer's PC, a debug exe on a scratch profile over CDP (the agent) | Navigation (security audit, SEC-4): a script's, a link without `target="_blank"` and a `blob:` page; F5, a download, and read-write access to a file | All three refused; the rest work, access without a prompt. An exe from 2026-12-16 followed all three. |
 | 2026-12-28 | Maintainer's PC, a scratch Tauri app with the real `recording.rs` and `recordings.ts`, WebView2 159 (the agent) | Phase 48: one message with 1, 3 and 20 file handles | All arrive in order, each with its token. A file deleted after Rust's check fails in `getFile()`; one that another program has locked arrives, but can't be read. |
+| 2027-01-01 | Maintainer's PC, a patched scratch copy with a small window and no splash (the agent) | Phase 52: 100 warm starts without the wait for the theme and 100 with it (in each, 80 dark and 20 light), some of them filmed; two windows at once | As under **Launch** and **Theme** in [the window and the web view](#the-window-and-the-web-view). Not tried: a real change of Windows' theme, the installed MSIX, a cold start, a maximised window after the splash. |
 | – | Work laptop | W1–W16 from the direct link | Not run |

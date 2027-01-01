@@ -175,14 +175,16 @@ Record these in DECISIONS.md as the next free number (D99 when this was written)
 ## Acceptance criteria
 
 - [ ] Settings has **System**, **Light** and **Dark**. A choice applies at once and is there after a restart, in both builds.
-- [ ] **System** follows Windows, also when Windows changes while DeScribe is open.
-- [ ] Nobody gets the dark theme without choosing **Dark** or **System**, whatever Windows is set to.
-- [ ] The light theme looks as it did before.
-- [ ] Every contrast check in `tokens.spec.ts` passes in both themes, and axe finds nothing serious in dark.
-- [ ] No text, border, selection, shadow or focus ring is lost in dark on any page or dialog, looked at one by one.
-- [ ] In the desktop app the title bar matches the page, for all three choices and both Windows settings.
+      (DT2: the installed app. The HTML file passes in the e2e tests.)
+- [ ] **System** follows Windows, also when Windows changes while DeScribe is open. (DT1, DT2: only simulated so far.)
+- [x] Nobody gets the dark theme without choosing **Dark** or **System**, whatever Windows is set to.
+- [x] The light theme looks as it did before.
+- [x] Every contrast check in `tokens.spec.ts` passes in both themes, and axe finds nothing serious in dark.
+- [ ] No text, border, selection, shadow or focus ring is lost in dark on any page or dialog, looked at one by one. (DT3)
+- [ ] In the desktop app the title bar matches the page, for all three choices and both Windows settings. (DT2)
 - [ ] An exported `.docx` is the same whichever theme is on. Text copied from a dark page, and a printed page, are dark on white.
-- [ ] The checks in AGENTS.md's Definition of Done pass.
+      (DT1: Word and the print preview. The e2e tests pass.)
+- [x] The checks in AGENTS.md's Definition of Done pass.
 
 **The maintainer's checks**
 
@@ -194,4 +196,38 @@ Record these in DECISIONS.md as the next free number (D99 when this was written)
 
 ## Handoff
 
-*To be written when the phase is built.*
+Built on 2027-01-01 on `phase-52-dark-theme`. Typecheck, lint, 5,086 unit tests, the build,
+`verify:single-file`, 298 e2e tests and 338 `cargo` tests pass.
+
+**For the maintainer:** DT1–DT3 (manual row 35 in TESTING.md). Not tried yet: a real change of Windows' theme, the installed app, a
+cold start, a maximised window after the splash, and pasting into Word.
+
+**Where it differs from the tasks above:**
+- **Four more tokens:** `--color-raised`, `--color-track`, `--color-placeholder` and `--color-shadow`. Dark `--color-disabled` is
+  `#7a8591`. The faint tints, the rings and the fields stayed as they were.
+- **Copied text:** taking `data-theme` away and putting it back in a `setTimeout` copied text pale where its colour was still fading,
+  and could show a light frame. `useLightCopy.ts` sets `data-copying` instead, ends the fades, and puts the page back before the next
+  frame.
+- **The window waits for its theme** (`launch.rs`). Without that, it was shown before its theme was set in all 100 measured starts, and
+  a light title bar was seen in all 12 dark ones that were filmed
+  ([desktop.md](../reference/desktop.md#the-window-and-the-web-view), **Launch**).
+- **Axe in dark** ends the fades instead of waiting for them. It checks every state.
+- **The `.docx`** has no test of its own: the export never reads the page or the theme.
+
+**Looked at in dark:** every page and dialog that `a11y.e2e.ts` reaches, at full size, with hover, focus and selection, open lists,
+tips, a file dragged over and the ten playing tints; the **Appearance** band; and the desktop app's own parts of Settings and Setup, in
+its page with a fake Rust side.
+
+**Known limits:**
+- Text **dragged** from a dark page into Word probably keeps its dark colours (not tried).
+- Copying in dark takes about 0.2 s with about 3,000 turns.
+- Two open windows of the desktop app affect each other's **System** (desktop.md, **Theme**).
+
+**For the next agent:**
+- `a11y.e2e.ts` now waits for three still frames, because "Setup, empty and filled in" failed now and then in light. The probable cause
+  is a check made just before Vue starts a fade; it isn't proven.
+- Axe couldn't judge 206 nodes in dark, counted over all states. Look at borders, shadows and tints after a change.
+
+**Seen, not changed** (in light too):
+- In "Output, adding failed", the error squeezes the recording's name into a narrow column.
+- A printed primary icon button is an empty box.

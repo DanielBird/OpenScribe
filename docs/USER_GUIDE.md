@@ -22,6 +22,10 @@ questions there, with Google's Gemma: see [Gemma on this computer](#gemma-on-thi
 
 Use Edge or Chrome on Windows, and Chrome on a Mac. Safari and Firefox aren't supported.
 
+**Dark colours:** on **Settings**, under **Appearance**, choose **Dark**, or **System** to use the same as your computer. DeScribe starts
+in **Light**. Text you copy with Ctrl+C and pages you print are always dark on white. Other open DeScribe tabs or windows change when
+you reload or restart them.
+
 ## 2. Get your API keys
 
 ### ElevenLabs (unless you transcribe another way)
@@ -79,7 +83,7 @@ Everything is billed to the Azure subscription.
 
 ### Remember keys on this computer
 
-This checkbox is at the top of Settings, and applies to all your keys.
+This checkbox is under **Key storage** on Settings, and applies to all your keys.
 
 - **Ticked:** the keys are saved on this computer until you forget them.
 - **Unticked:** the keys are kept only until you close the tab, or the Windows app.

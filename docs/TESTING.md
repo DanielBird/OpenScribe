@@ -32,7 +32,8 @@ The e2e specs in `tests/e2e/`:
 | `chat-history` | Saved chats (Phases 21 and 22): saved, listed, opened again after a reload and continued in the same file; a colleague's chat, and the copy that asking in it saves; what a colleague added since; a compacted chat. Phase 49: a session named with `@`, after a reload: its button, and its note in the follow-up. |
 | `settings` | Settings from Home and the footer, and Back to Home, a Transcribe step and Analyse; Setup's **Open Settings** while the key is missing; keys kept across a reload or a new tab (remembered or not); a key planted by another local file, in either storage, which is neither used nor exposes an unticked one (SEC-1); remembered keys that a tab doesn't show, kept when the box is ticked and deleted by Forget all keys; Verify key; Forget all keys; Clear saved data (including the project and its text cache, never the folder's files). |
 | `multi-file` | Phase 48 (D92), one session from several recordings: the order window (dragging, its scrolling, Escape, the name, a cancelled picker, a drop on it); the files sent one at a time and joined, with a line where each starts; **Try again** and **Continue** from the file that stopped; playback across the break, attaching in any order after a reload, and a file that can't be played; **Match speakers across files**, its samples, and **Undo matching**; the `.docx`; in a project, the saved `source.files`, a summary, and a search hit and a quote opened at a turn of the second file. |
-| `a11y` | axe-core (WCAG 2.2 A/AA rules) on Home (idle, transcribing, with a project), every step, Setup with Microsoft Foundry (not set up, set up, and a file it can't take; Phase 44), every dialog, Output with Edit text on, selecting turns to delete and its confirmation (D77), the Find and replace dialog and its Replace all confirmation (Phase 38), every Analyse state (unsupported, none, loading, ready, Search empty and with results, a bad query, Change, error, reconnect), the Brief dialog, and Phase 15's: the Add to project dialog (no project; open, key missing), the actions row adding and failed, the folder notice, a summary with its details open, the same summary being edited, as one document, with a quote's line open (Phases 39 and 46), Find and replace in it (D74), and the Summarise all confirmation; and the chat: empty, the key dialog, answering, an answer with quotes, an error, and the notices; with a Gemini model (Phases 19 and 20), the grouped select, the chat's key dialog and the Summarise dialog asking for the Gemini key. Serious or critical violations fail. Phase 48's: the order window, Setup with several recordings, and **Match speakers across files**. Phase 49's: the chat with the `@` list open, and with a session named in a sent question. |
+| `a11y` | axe-core (WCAG 2.2 A/AA rules) on Home (idle, transcribing, with a project), every step, Setup with Microsoft Foundry (not set up, set up, and a file it can't take; Phase 44), every dialog, Output with Edit text on, selecting turns to delete and its confirmation (D77), the Find and replace dialog and its Replace all confirmation (Phase 38), every Analyse state (unsupported, none, loading, ready, Search empty and with results, a bad query, Change, error, reconnect), the Brief dialog, and Phase 15's: the Add to project dialog (no project; open, key missing), the actions row adding and failed, the folder notice, a summary with its details open, the same summary being edited, as one document, with a quote's line open (Phases 39 and 46), Find and replace in it (D74), and the Summarise all confirmation; and the chat: empty, the key dialog, answering, an answer with quotes, an error, and the notices; with a Gemini model (Phases 19 and 20), the grouped select, the chat's key dialog and the Summarise dialog asking for the Gemini key. Serious or critical violations fail. Phase 48's: the order window, Setup with several recordings, and **Match speakers across files**. Phase 49's: the chat with the `@` list open, and with a session named in a sent question. Each state's colours are checked in dark as well (Phase 52). |
+| `theme` | Phase 52 (D99): with Windows light and dark, Light at first, and only **System** follows Windows, also while the page is open; the choice after a reload, and **Clear saved data** back to Light; a dark page printed as in light; text copied in dark (a colour that fades, a summary, inside the summary editor). Don't run it headed: it would use your own clipboard. |
 | `keyboard` | The whole flow with the keyboard only, with a visible focus indicator at every Tab stop, and focus returning to dialog triggers and moving to the view heading on a step or mode change. Home's two buttons and **Home**. The engine on Setup, also while Foundry is chosen and not set up (Phase 44). Analyse: open, the Brief, the model (the arrow keys across its Claude and Gemini groups), **Search** under the chat's box (focus moves into its box), Copy and Change; the summaries list (one Tab stop, arrow keys, Enter), a summary, Summarise all and Open transcript. Add to project: the dialog (Escape returns focus), and focus kept in the actions row while it works and after. The chat: Enter and Shift+Enter, **Stop** (focus stays on it as it turns back into **Send**), the details, **Copy**, and Escape from a summary back to the question box. Several recordings ordered, removed and named, and **Match speakers…** (Phase 48). |
 | `robustness` | A 50 ms recording, silence, one speaker, 32 speakers, a long unicode file name, blocked `localStorage`/`sessionStorage`, IndexedDB full, offline (ElevenLabs and Claude). |
 
@@ -43,6 +44,9 @@ and then: *Project: every state…*, *Output with a playing transcript…* and *
   agent session beside them slows them further. Axe also opened a second page for every check.
 - **Fix:** all three have `test.slow()` (90 s), and `expectAccessible` uses axe's legacy mode, which stays in the page.
   Legacy mode can't check cross-origin iframes: if the app ever gets one, take it out.
+- **Dark (Phase 52)** adds a second, smaller check to each of the 82 states: only axe's two rules about colour, about 0.2 s each. In
+  the full suite the longest test takes 30 to 40 of its 90 s. Axe checks text only and can't judge some backgrounds, so look at
+  borders, shadows and tints yourself.
 - **Don't run e2e tests while something else builds in the same folder:** `dist/describe.html` is missing for a moment, and
   the specs may not match the build.
 
@@ -236,6 +240,21 @@ Phase 43, the desktop app only. Every key is fake. The specs use `src/testing/ke
 rules with a fake store, and real entries under a random `Dtype.DeScribe.test/…` name, deleted at the end.
 `npm run verify:single-file` fails if the HTML file contains any of it, or if a text it looks for is no longer in the source.
 
+### The theme
+
+Phase 52 (D99). A spec that changes the theme removes `data-theme` from `<html>` afterwards.
+
+| Spec | Covers |
+|---|---|
+| `ui/styles/tokens` | The contrast checks in both themes; in dark also text and outlines on grey panels, and the speaker colours; the order of the `color-scheme` rules. |
+| `stores/settings/theme`, `main` | The saved theme applied before the keys are read, without creating the settings store; Light when nothing is saved or storage is blocked; the desktop app's window told, and nothing told in the HTML file. |
+| `stores/settings`, `stores/settings/prefs`, `SettingsView` | The default, a bad value, saving and resetting; the **Appearance** radios. |
+| `ui/composables/useLightCopy` | A dark page made light for a copy or a cut and put back, with its fades ended; what it leaves alone. |
+| `desktop/windowTheme` | One command at a time, the last choice winning, and a failure logged. |
+
+`npm run desktop:test` covers the three choices and wrong ones, the background colours against `tokens.css` and `tauri.conf.json`
+(`window_theme.rs`), and the window waiting for both the page and its theme (`launch.rs`).
+
 ### Project chat
 
 Phase 17's specs run the chat store against a fake `AgentProvider` (`setAgentProviderFactoryForTests`), with
@@ -361,7 +380,7 @@ Vue skips a turn whose props haven't changed by itself, so the times are about t
 
 At 1×, renames were the same too (mean about 26 ms, in four alternating runs of each). Find's list misses its target before and after.
 
-With Playwright's default 12 workers on this PC, the long `a11y` tests can run into the 30 s limit (they take about 9 s alone).
+With Playwright's default 12 workers on this PC, the long `a11y` tests can run into the 30 s limit (they take about 9 s alone, up to 12 s since Phase 52).
 `npx playwright test --project=chromium --workers=6` passes.
 
 ### Corpus search
@@ -457,6 +476,7 @@ below the table.
 | 32 | Phase 48 (D92), with a real interview in two files: choose both with ElevenLabs → the turns at the break are right, and nothing is lost there → the samples played in **Match speakers across files** are enough to recognise each person (**MS1**) → an M4A and an MP3 as one session → playback runs on from one to the other (**MS4**) | ☐ | ☐ |
 | 33 | Phase 49 (D94), and in the desktop app too, where the list hasn't been tried: in a real project, type `@` in the chat → the list opens right above the box → choose a session with **Enter** → **Ctrl+Z** takes it back → type `@` with a Japanese input method on: the list opens → "What did @… say about …?": the activity shows that session first (**SM1**) → "Compare @… and @… on …": both sides are given (**SM2**) → "Is @… unusual in this?": others are read too (**SM3**) → click a name in a sent question: its summary opens, and **Esc** goes back. SM1 to SM3 with Claude and Gemini, and SM1 with Gemma | ☐ | ☐ |
 | 34 | Phase 51 (D97), with two computers on one OneDrive project: on both, **Setup** → choose the project → **Next** → add a different term on each at the same moment → once OneDrive has synced, both terms are on both → take one offline, add a term on each and edit the same third term on both → back online, both new terms are there, and the later edit of the third → delete a term on one: it goes on the other and doesn't come back → a `describe-glossary-….json` copy, if OneDrive made one, changes nothing → after five minutes with the project open and OneDrive synced, delete the copy and restart DeScribe on both: every term is still there, and no new copies keep appearing → then **Run**: a name from the list is spelled right | ☐ | ☐ |
+| 35 | Phase 52 (D99): with Windows light, then dark, choose **System**, **Light** and **Dark** in Settings: the page follows, and **System** changes with Windows while DeScribe is open → close and open it in **Dark**: note any white flash → in **Dark**, copy a passage from a summary into Word, and look at the print preview: both are dark on white (**DT1**) → the same in the installed desktop app, also as the first start after a reboot: the title bar matches the page, with no flash between the splash and the page (**DT2**) → an hour of real work in **Dark**: read a transcript, edit a summary, use the chat, open Settings, and note anything hard to see (**DT3**) | ☐ | ☐ |
 
 Where results go:
 - **Scenario 31:** how long each length took, and whether it worked, go into the FH3 and FH4 rows of
@@ -488,7 +508,7 @@ LM1–LM13 (Gemma, [reference/desktop.md](reference/desktop.md#gemma-on-this-com
 MF1–MF8 (Microsoft Foundry, [reference/desktop.md](reference/desktop.md#microsoft-foundry-phase-42)),
 MS2 and MS3 (several recordings, [reference/desktop.md](reference/desktop.md#several-recordings-in-one-session-phase-48)),
 CM1–CM9 (the API keys, [reference/desktop.md](reference/desktop.md#api-keys-in-windows-credential-manager-phase-43))
-and W1–W15 in [reference/desktop.md](reference/desktop.md#checklist), on the maintainer's PC and on the work laptop.
+and W1–W16 in [reference/desktop.md](reference/desktop.md#checklist), on the maintainer's PC and on the work laptop.
 
 **Before the first desktop release with Microsoft Foundry,** live checks FY1–FY4 must pass with a real resource
 ([reference/foundry.md](reference/foundry.md#live-checks)).

@@ -55,8 +55,8 @@ in one Foundry resource whose endpoint and key the user enters in Settings.
 **Only in the Windows app,** on the computer: transcription with NVIDIA's speech models (D50), and text with Google's Gemma 4
 (D63).
 
-**Settings:** API keys (with **Verify key** and **Remember keys on this computer**), your name on chats, **Clear
-saved data**, and where data goes.
+**Settings:** the theme (System, Light or Dark), API keys (with **Verify key** and **Remember keys on this computer**),
+your name on chats, **Clear saved data**, and where data goes.
 
 The user-facing description is [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 

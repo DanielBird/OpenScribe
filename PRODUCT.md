@@ -84,8 +84,7 @@ this computer*; *Zero retention*; *Download .docx*.
 
 **Not decided** (ideas in [docs/phases/future.md](docs/phases/future.md), not commitments): AI audit of the
 transcript, other transcription providers, splitting/merging/reassigning turns, several files in a queue, saving
-and opening transcript files, `.txt` and subtitle export, word-level highlighting, a UI in German and French, a
-dark theme.
+and opening transcript files, `.txt` and subtitle export, word-level highlighting, a UI in German and French.
 
 ## Brand Commitments
 
