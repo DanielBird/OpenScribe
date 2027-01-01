@@ -2,6 +2,9 @@ import { getActivePinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applySavedTheme, applyTheme } from './theme';
 
+const desktop = vi.hoisted(() => ({ setWindowTheme: vi.fn<(theme: string) => void>() }));
+vi.mock('../../desktop/windowTheme', () => desktop);
+
 const KEY = 'describe.v1.prefs';
 const root = document.documentElement;
 const shown = () => root.getAttribute('data-theme');
@@ -10,9 +13,11 @@ describe('the theme', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(undefined);
+    desktop.setWindowTheme.mockReset();
   });
   afterEach(() => {
     delete root.dataset.theme;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -53,5 +58,18 @@ describe('the theme', () => {
     });
     applySavedTheme();
     expect(shown()).toBeNull();
+  });
+
+  it('tells the desktop app’s window each theme, and Light at the start too', () => {
+    vi.stubGlobal('__DESKTOP__', true);
+    applySavedTheme();
+    for (const theme of ['dark', 'system', 'light'] as const) applyTheme(theme);
+    expect(desktop.setWindowTheme.mock.calls).toEqual([['light'], ['dark'], ['system'], ['light']]);
+  });
+
+  it('tells nothing in the HTML file', () => {
+    applySavedTheme();
+    for (const theme of ['dark', 'system', 'light'] as const) applyTheme(theme);
+    expect(desktop.setWindowTheme).not.toHaveBeenCalled();
   });
 });

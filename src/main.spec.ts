@@ -5,6 +5,14 @@ const COPY = 'describe.v1.key.foundry';
 const shown = () => document.querySelector('#app')?.textContent;
 const theme = () => document.documentElement.dataset.theme;
 const saveDark = () => localStorage.setItem('describe.v1.prefs', JSON.stringify({ theme: 'dark' }));
+/** Rust, which answers nothing but the theme: the speech models' and Gemma's status can't be read. */
+const ipc = vi.hoisted(() => ({
+  invokeCommand: vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(),
+}));
+vi.mock('./desktop/ipc', async (original) => ({
+  ...(await original<typeof import('./desktop/ipc')>()),
+  ...ipc,
+}));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** In place of App.vue: creates the settings store, as the real app does, and shows the key it found. */
@@ -37,7 +45,13 @@ describe('main.ts', () => {
     sessionStorage.clear();
     delete document.documentElement.dataset.theme;
     document.body.innerHTML = '<div id="app"></div>';
-    // Without Tauri, the speech models' and Gemma's status can't be read.
+    ipc.invokeCommand
+      .mockReset()
+      .mockImplementation((command) =>
+        command === 'set_window_theme'
+          ? Promise.resolve(null)
+          : Promise.reject(new Error('no Rust')),
+      );
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => {
@@ -72,6 +86,7 @@ describe('main.ts', () => {
       const release = bridge.hold();
       await run();
       expect(theme()).toBe('dark');
+      expect(ipc.invokeCommand.mock.calls).toEqual([['set_window_theme', { theme: 'dark' }]]);
       expect(shown()).toBe('');
 
       release();
@@ -120,5 +135,6 @@ describe('main.ts', () => {
     const { run } = await page();
     await run();
     expect(theme()).toBe('dark');
+    expect(ipc.invokeCommand).not.toHaveBeenCalled();
   });
 });

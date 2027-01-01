@@ -1,7 +1,7 @@
 fn main() {
   // Each of the app's commands needs a permission, which `capabilities/default.json` grants. Without this list Tauri
-  // would allow every app command. Keep it in step with COMMANDS in `src/shared/recording.rs`, `src/close_guard.rs` and
-  // each feature's `commands.rs` (`the_command_lists_match` in `src/lib.rs` checks).
+  // would allow every app command. Keep it in step with COMMANDS in `src/shared/recording.rs`, `src/close_guard.rs`,
+  // `src/window_theme.rs` and each feature's `commands.rs` (`the_command_lists_match` in `src/lib.rs` checks).
   let commands: &'static [&'static str] = &[
     "stt_choose_recording",
     "stt_status",
@@ -9,6 +9,7 @@ fn main() {
     "stt_start",
     "stt_cancel",
     "set_close_guard",
+    "set_window_theme",
     "stt_download",
     "stt_download_cancel",
     "stt_remove_models",

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), for downloading and running Gemma on this computer (Phase 40), for converting a recording for Microsoft Foundry (Phase 42), and for keeping the API keys in Windows Credential Manager (D67), and nothing from Tauri's plugins.",
+  "description": "The app's own commands for transcribing on this computer and downloading its speech models (DECISIONS.md D53, D54), for downloading and running Gemma on this computer (Phase 40), for converting a recording for Microsoft Foundry (Phase 42), for keeping the API keys in Windows Credential Manager (D67), and for the window's theme (Phase 52), and nothing from Tauri's plugins.",
   "windows": ["main"],
   "permissions": [
     "allow-stt-choose-recording",
@@ -10,6 +10,7 @@
     "allow-stt-start",
     "allow-stt-cancel",
     "allow-set-close-guard",
+    "allow-set-window-theme",
     "allow-stt-download",
     "allow-stt-download-cancel",
     "allow-stt-remove-models",

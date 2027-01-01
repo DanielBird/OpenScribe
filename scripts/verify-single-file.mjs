@@ -35,6 +35,7 @@ const TAURI_MARKERS = [
 // on this computer" aren't markers, since both builds name it.
 // The API keys in Windows Credential Manager (D67): the command that reads them, what Settings says when Windows refuses,
 // and About's words. The recording converted for Microsoft Foundry (D66): the HTML file has Foundry too (D70), but not that.
+// The command for the window's theme (Phase 52).
 const DESKTOP_MARKERS = [
   'stt_start',
   'stt_download',
@@ -51,6 +52,7 @@ const DESKTOP_MARKERS = [
   'organisation blocks Windows Credential Manager',
   'Remembered API keys are in',
   'foundry_prepare',
+  'set_window_theme',
 ];
 const EXPECTED_FILE = 'describe.html';
 const WARN_BYTES = 3 * 1024 * 1024;

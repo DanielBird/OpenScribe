@@ -3,8 +3,10 @@ mod close_guard;
 // First, so its `sym!` macro is in scope in the engines' modules below.
 #[macro_use]
 mod dll;
+mod launch;
 mod own_page;
 mod splash;
+mod window_theme;
 pub mod foundry;
 pub mod keys;
 pub mod llm;
@@ -12,40 +14,18 @@ pub mod packs;
 pub mod shared;
 pub mod stt;
 
+use launch::Launch;
 use own_page::OwnPage;
 use shared::recording::Recordings;
 use splash::Splash;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, WebviewWindowBuilder};
-use tauri::{Manager, Runtime, WebviewWindow, WindowEvent};
+use tauri::{Manager, WindowEvent};
 
 /// How long the splash may stay up if the page never reports that it has loaded.
 const REVEAL_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// The handover from the splash to the main window, which stays hidden until the page has loaded (DECISIONS.md T20).
-struct Launch {
-  splash: Option<Splash>,
-  shown: AtomicBool,
-}
-
-impl Launch {
-  /// Shows the main window the first time only (F5 loads the page again), then closes the splash.
-  fn reveal<R: Runtime>(&self, window: &WebviewWindow<R>) {
-    if !self.shown.swap(true, Ordering::SeqCst) {
-      let _ = window.show();
-    }
-    self.close_splash();
-  }
-
-  fn close_splash(&self) {
-    if let Some(splash) = &self.splash {
-      splash.close();
-    }
-  }
-}
 
 /// The installed (MSIX) app's own data folder, `%LOCALAPPDATA%\Packages\<family name>\LocalState`, which uninstalling
 /// removes. `None` without package identity (`tauri dev`, the bare exe): the web view then keeps Tauri's default,
@@ -63,7 +43,7 @@ fn package_data_dir() -> Option<PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  let launch = Arc::new(Launch { splash: Splash::show(), shown: AtomicBool::new(false) });
+  let launch = Arc::new(Launch::new(Splash::show()));
   let stt = Arc::new(stt::Stt::default());
   let transcribing = Arc::clone(&stt);
   let recordings = Arc::new(Recordings::default());
@@ -81,6 +61,7 @@ pub fn run() {
   let keys = Arc::new(keys::Keys::new(keys::credentials::CredentialManager, keys::credentials::is_packaged()));
   let saving = Arc::clone(&keys);
   tauri::Builder::default()
+    .manage(Arc::clone(&launch))
     .manage(stt)
     .manage(recordings)
     .manage(before_card)
@@ -94,6 +75,7 @@ pub fn run() {
       stt::commands::stt_start,
       stt::commands::stt_cancel,
       close_guard::set_close_guard,
+      window_theme::set_window_theme,
       stt::commands::stt_download,
       stt::commands::stt_download_cancel,
       stt::commands::stt_remove_models,
@@ -120,6 +102,7 @@ pub fn run() {
       }
       let Some(webview) = window.app_handle().get_webview_window(window.label()) else { return };
       match event {
+        WindowEvent::ThemeChanged(theme) => window_theme::on_theme_changed(&webview, *theme),
         WindowEvent::DragDrop(drop) => shared::recording::on_drag_drop(&webview, &dropped, drop),
         // Closing while DeScribe works asks first (close_guard.rs): a run, a download, a Gemma request running or
         // waiting (Phase 40, decision 14), a conversion for Foundry, or work the page reports. The workers die with
@@ -170,7 +153,7 @@ pub fn run() {
         // The window shows only the app's own page. A link out has target="_blank" and goes through on_new_window.
         .on_navigation(move |url| own.is(url))
         .on_page_load(move |window, payload| match payload.event() {
-          PageLoadEvent::Finished => launch.reveal(&window),
+          PageLoadEvent::Finished => launch.page_loaded(&window),
           // F5 or a navigation: the page that held the close guard, and owned any local run, download, Gemma request
           // or converted recording, is gone. Gemma's model stays loaded, and an unticked API key stays in memory.
           PageLoadEvent::Started => {
@@ -216,6 +199,7 @@ mod tests {
     let modules = [
       ("shared::recording", shared::recording::COMMANDS),
       ("close_guard", close_guard::COMMANDS),
+      ("window_theme", window_theme::COMMANDS),
       ("stt::commands", stt::commands::COMMANDS),
       ("llm::commands", llm::commands::COMMANDS),
       ("foundry::commands", foundry::commands::COMMANDS),
