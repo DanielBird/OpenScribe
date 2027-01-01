@@ -9,6 +9,13 @@ import { STRONG_CLAUDE } from '../../src/testing/modelRoles';
 /** The built single file, opened the way colleagues open it: over file://. */
 export const APP_URL = new URL('../../dist/describe.html', import.meta.url).href;
 
+/** The page's background in each theme: `--color-bg` in `src/ui/styles/tokens.css`, as the browser reports it. */
+const BACKGROUND = { light: 'rgb(255, 255, 255)', dark: 'rgb(21, 25, 30)' };
+
+/** Waits until the page is shown in `theme`, whichever choice in Settings that comes from. */
+export const expectTheme = (page: Page, theme: keyof typeof BACKGROUND): Promise<void> =>
+  expect(page.locator('body')).toHaveCSS('background-color', BACKGROUND[theme]);
+
 /**
  * Playwright's `test`, plus an automatic guard that fails the test if the page logs a console
  * error (this includes CSP violations) or throws an uncaught error. Import `test` from here, not

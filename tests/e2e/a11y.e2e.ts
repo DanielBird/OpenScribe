@@ -5,6 +5,7 @@ import type { TranscriptDoc } from '../../src/domain/transcript';
 import {
   clickInHeader,
   expect,
+  expectTheme,
   fixture,
   goToGlossary,
   goToGlossaryWithFiles,
@@ -47,37 +48,89 @@ import { DEFAULT_FOUNDRY, DEFAULT_GEMINI, STRONG_CLAUDE } from '../../src/testin
 import { germanSession, translated } from './sessionDocs';
 
 // axe-core on Home, every step, every dialog, every Project state and the chat (Phases 8, 11, 14 and 17). Serious and critical violations fail the test;
-// moderate and minor ones are attached to the report for a look.
+// moderate and minor ones are attached to the report for a look. Each state's colours are checked in dark as well
+// (Phase 52).
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+/** What axe says about colours: all that a theme can change. */
+const COLOR_RULES = ['color-contrast', 'link-in-text-block'];
+
+type Violation = Awaited<ReturnType<AxeBuilder['analyze']>>['violations'][number];
+const describe = (v: Violation) =>
+  `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`;
+const isSerious = (v: Violation) => v.impact === 'serious' || v.impact === 'critical';
+
+/**
+ * Waits until nothing moves: a name still fading in the top row, or a quote still growing, fails checks it passes once
+ * still. The spinner's endless animation doesn't count.
+ */
+async function atRest(page: Page) {
+  await page.evaluate(async () => {
+    const isMoving = (a: Animation) =>
+      a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime);
+    // Three frames in a row, since Vue starts a fade a frame or two after the change that it belongs to.
+    for (let still = 0; still < 3;) {
+      await new Promise(requestAnimationFrame);
+      still = document.getAnimations().some(isMoving) ? 0 : still + 1;
+    }
+  });
+}
+
+/** Sets `data-theme`, or removes it for null, and returns what it was. The fades this starts are ended at once. */
+function setTheme(page: Page, theme: string | null) {
+  return page.evaluate((value) => {
+    const root = document.documentElement;
+    const before = root.getAttribute('data-theme');
+    if (value === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', value);
+    const fades = () =>
+      document
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition && a.playState !== 'finished');
+    // Again and again: the end of an element's fade can start one in the elements inside it.
+    for (let now = fades(); now.length > 0; now = fades()) for (const fade of now) fade.finish();
+    return before;
+  }, theme);
+}
+
+/** Checks the page as it is (every state is reached in light), and its colours in dark. */
 async function expectAccessible(page: Page, testInfo: TestInfo, state: string) {
-  // Checked at rest: a name still fading in the top row, or a quote still growing, fails checks it passes once
-  // still. The spinner's endless animation doesn't count.
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (a) => a.playState !== 'running' || !Number.isFinite(a.effect?.getComputedTiming().endTime),
-      ),
-  );
+  await atRest(page);
   // Legacy mode runs axe in the page alone. The default opens a second page for every check, which took up to
   // half of the longest tests' time; it is only needed for cross-origin iframes, and the app has none.
   const { violations } = await new AxeBuilder({ page })
     .withTags(WCAG_TAGS)
     .setLegacyMode()
     .analyze();
-  const describe = (v: (typeof violations)[number]) =>
-    `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`;
-  const minor = violations.filter((v) => v.impact !== 'serious' && v.impact !== 'critical');
+  const minor = violations.filter((v) => !isSerious(v));
   if (minor.length > 0) {
     testInfo.annotations.push({
       type: `axe: ${state}`,
       description: minor.map(describe).join('\n'),
     });
   }
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(serious.map(describe), `serious or critical axe violations: ${state}`).toEqual([]);
+  expect(
+    violations.filter(isSerious).map(describe),
+    `serious or critical axe violations: ${state}`,
+  ).toEqual([]);
+
+  const before = await setTheme(page, 'dark');
+  let dark: Violation[];
+  try {
+    await atRest(page);
+    await expectTheme(page, 'dark');
+    ({ violations: dark } = await new AxeBuilder({ page })
+      .withRules(COLOR_RULES)
+      .setLegacyMode()
+      .analyze());
+  } finally {
+    await setTheme(page, before);
+  }
+  expect(
+    dark.filter(isSerious).map(describe),
+    `serious or critical axe violations in dark: ${state}`,
+  ).toEqual([]);
 }
 
 /**
