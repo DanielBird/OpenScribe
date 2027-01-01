@@ -69,7 +69,7 @@ Turn text became editable in Phase 9 (DECISIONS D19), and a turn can be given to
 - Detect silent playback in Chrome (AC-3 audio in an MP4, reference V6). Chromium's `webkitAudioDecodedByteCount`
   stays at 0 while `currentTime` advances, which could show the existing format message. This is a non-standard API,
   so try it on real files in Edge and Chrome before relying on it.
-- A dark theme (tokens are ready for it; contrast is checked in `tokens.spec.ts`).
+- A dark theme: now [Phase 52](52-dark-theme.md).
 - **Right-to-left transcripts** (Arabic, Hebrew, Persian, Urdu; Auto-detect transcribes them since Phase 26): `dir="auto"`
   on each turn's text, the edit box and search snippets, and right-to-left paragraphs in the `.docx` (`docx` 9.11 has
   `bidirectional` on paragraphs and `rightToLeft` on runs).
