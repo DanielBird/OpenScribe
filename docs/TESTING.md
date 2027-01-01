@@ -15,6 +15,7 @@ The e2e specs in `tests/e2e/`:
 |---|---|
 | `shell` | Loads from `file://` with no network requests; the CSP is first in `<head>`, allows exactly the five API hosts, and blocks other hosts and other inline scripts. Opens on Home; **Transcribe** returns to the step left, and **Home** leads back. |
 | `setup`, `glossary` | The Setup and Glossary steps, including keyboard use. A language chosen from the list goes to ElevenLabs as its ISO 639-3 code (Phase 26). Both engines are offered (Phase 44). |
+| `project-glossary` | Phase 51 (D97), on the fake folder: the chosen project's terms sent, and a new one saved in its file; a colleague's term arriving while another is edited; a conflict copy merged; **No project** blank; access asked for by **Next**, and **Open “…”** when access ends, with **Run** waiting. |
 | `transcribe` | Run, progress, errors (401, 429), Cancel, rename, reload and autosave. A run carries on while Home is shown. |
 | `export` | `.docx` downloads (Original, English, renamed speakers). |
 | `edit` | Edit text: nothing moves when it turns on or off (1280 and 375 px), saved across a reload, Enter then Tab, Escape, a multi-line paste and Ctrl+Z, the `.docx`, and an English translation left unchanged. |
@@ -116,6 +117,20 @@ Phase 15's specs run the stores against `memoryFolder` behind `src/testing/folde
 | `stores/transcriptLink` | The link set, dropped and remembered; saves debounced and in order; a conflict with Reload and Keep mine; lost access and Reconnect; after a reload: Reconnect without a false conflict, missed changes saved, a colleague's change, the same text with a new stat, relinking by id; the link dropped when its file is deleted (on a rescan and after a reload), and kept for a file that is there but unreadable; changes, another transcript and **Add to project** while a save is still being written; a change while **Keep mine** writes; a save that failed, and Try again; a file or project that was renamed. |
 | `ui/composables/useOpenTranscript` | When **Open transcript** asks before it replaces the one on Output, and Cancel; a session that is open already, or open from another project; one that can't be read. |
 | Components | `OutputView` (**Open summary**: shown with a summary in the open project, opening it in Analyse mode), `AddToProjectDialog` (each project state, the key, the data line, the model select: its groups, a switch to Gemini asking for that key or not; choosing the project: one known or two, **Add** opening the choice, **Cancel**, refused and missing folders, locked while work runs, no choice for a linked or failed transcript), `ProjectView` (the recent projects under **Change**), `PipelineStatus`, `FolderNotice`, `SessionList` (selection, arrow keys, status marks, Summarise all), `SessionSummary` (each status, every section, quotes checked again, Copy all, Open transcript), `QuoteCard`, `SummariseDialog`. |
+
+### The project's glossary
+
+Phase 51 (D97):
+
+| Spec | Covers |
+|---|---|
+| `domain/projectGlossary` | Merging in any order gives the same list; adding, editing and deleting the same term on two computers; a slow clock; the same word added twice. |
+| `storage/glossaryFile` | Reading, unknown fields kept, conflict copies, the change check. |
+| `stores/projectGlossary` | A file that can't be read is never written over; a save that meets a colleague's change keeps both; a save that fails, and is tried again after **Reconnect**; another project opened with terms unsaved; **Clear saved data** leaves the file alone. |
+| `stores/glossary`, `ui/projectGlossaryFlow` | Which list is in use, and what **Next** and **Run** wait for; Setup's **Project** and the Glossary step's states, with the real stores. |
+
+E2e specs that aren't about projects choose **No project**: `goToGlossary` and `goToGlossaryWithFiles` do so unless something is chosen.
+Use `projectField(page)` to choose, and `chooseNoProject(page)` before clicking **Next** yourself.
 
 ### Gemini for projects
 
@@ -438,6 +453,7 @@ below the table.
 | 31 | Phase 44, with a real Microsoft Foundry resource: set it up in Settings and **Verify** → on Setup, **Resource** names it → transcribe a WAV or MP3 interview of 30 min, one of 1 h and one of just under 2 h with **Microsoft Foundry**: the speakers are right (FH3) → translate it, **Add to project** with a summary, and ask a question and a follow-up with Claude in Foundry (FH4) → choose an M4A: Setup refuses it | ☐ | ☐ |
 | 32 | Phase 48 (D92), with a real interview in two files: choose both with ElevenLabs → the turns at the break are right, and nothing is lost there → the samples played in **Match speakers across files** are enough to recognise each person (**MS1**) → an M4A and an MP3 as one session → playback runs on from one to the other (**MS4**) | ☐ | ☐ |
 | 33 | Phase 49 (D94), and in the desktop app too, where the list hasn't been tried: in a real project, type `@` in the chat → the list opens right above the box → choose a session with **Enter** → **Ctrl+Z** takes it back → type `@` with a Japanese input method on: the list opens → "What did @… say about …?": the activity shows that session first (**SM1**) → "Compare @… and @… on …": both sides are given (**SM2**) → "Is @… unusual in this?": others are read too (**SM3**) → click a name in a sent question: its summary opens, and **Esc** goes back. SM1 to SM3 with Claude and Gemini, and SM1 with Gemma | ☐ | ☐ |
+| 34 | Phase 51 (D97), with two computers on one OneDrive project: on both, **Setup** → choose the project → **Next** → add a different term on each at the same moment → once OneDrive has synced, both terms are on both → take one offline, add a term on each and edit the same third term on both → back online, both new terms are there, and the later edit of the third → delete a term on one: it goes on the other and doesn't come back → a `describe-glossary-….json` copy, if OneDrive made one, changes nothing → then **Run**: a name from the list is spelled right | ☐ | ☐ |
 
 Where results go:
 - **Scenario 31:** how long each length took, and whether it worked, go into the FH3 and FH4 rows of

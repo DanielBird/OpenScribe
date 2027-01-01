@@ -197,15 +197,14 @@ const licencesOpen = ref(false);
           <dt>{{ SAVED_HERE ? 'On this computer' : 'In this browser' }}</dt>
           <dd>
             <p v-if="SAVED_HERE">
-              Your glossary, settings and last transcript, links to your recent project folders, and
-              a copy of the projects' transcript text {{ SAVED_HERE }}
+              Your settings and last transcript, links to your recent project folders, and a copy of
+              the projects' transcript text {{ SAVED_HERE }}
             </p>
             <p v-else>
-              Your API keys (when remember keys is selected), glossary, settings and last
-              transcript, links to your recent project folders, and a copy of the projects'
-              transcript text are saved on this computer in your browser's storage. Any web page you
-              open from a file on this computer can read it. For sensitive interviews, use the
-              desktop app.
+              Your API keys (when remember keys is selected), settings and last transcript, links to
+              your recent project folders, and a copy of the projects' transcript text are saved on
+              this computer in your browser's storage. Any web page you open from a file on this
+              computer can read it. For sensitive interviews, use the desktop app.
             </p>
           </dd>
         </div>
@@ -213,8 +212,8 @@ const licencesOpen = ref(false);
           <dt>In the project folder</dt>
           <dd>
             <p>
-              The transcripts you add to a project, and its brief, summaries and chats. Everyone who
-              can open the folder can read them.
+              The transcripts you add to a project, and its brief, glossary, summaries and chats.
+              Everyone who can open the folder can read them.
             </p>
           </dd>
         </div>

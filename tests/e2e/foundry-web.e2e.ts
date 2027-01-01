@@ -11,6 +11,7 @@ import {
 } from '../../src/testing/projectSeed';
 import { DEFAULT_FOUNDRY, PROJECT_LABELS, STRONG_FOUNDRY } from '../../src/testing/modelRoles';
 import {
+  chooseNoProject,
   enterProject,
   expect,
   goToGlossary,
@@ -302,7 +303,7 @@ test('a recording goes to the resource alone, as it is, and its transcript names
   expect([...hosts]).toEqual([SPEECH]);
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('li.turn')).toHaveCount(4);
   await expect(page.locator('.transcript-header')).toContainText(
     'Microsoft Foundry MAI-Transcribe-2.5',
@@ -315,6 +316,7 @@ test('an M4A or a video is refused with Foundry and taken with ElevenLabs', asyn
 }) => {
   await startWithFoundry(page);
   await openApp(page);
+  await chooseNoProject(page);
   const m4a = { name: 'interview.m4a', mimeType: 'audio/mp4', buffer: readFileSync(VIDEO) };
   for (const file of [m4a, VIDEO]) {
     await page.locator('input[type="file"]').setInputFiles(file);

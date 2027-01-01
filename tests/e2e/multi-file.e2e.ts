@@ -298,7 +298,7 @@ async function transcribeTwo(page: Page, second = SHORT): Promise<void> {
 
 async function reloadAndOpen(page: Page): Promise<void> {
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('li.turn')).toHaveCount(6);
 }
 

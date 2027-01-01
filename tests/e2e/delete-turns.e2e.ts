@@ -75,7 +75,7 @@ test('a range is ticked with Shift, deleted, and stays gone after a reload and i
   for (const gone of before.slice(1, 4)) expect(xml).not.toContain(gone);
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(turns(page)).toHaveCount(after.length);
   expect(await texts(page)).toEqual(after);
 });

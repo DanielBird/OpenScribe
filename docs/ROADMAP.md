@@ -21,7 +21,7 @@ with WebView2, packed as MSIX. The HTML file stays.
 - Transcription via ElevenLabs Speech-to-Text (`scribe_v2`), with speaker diarization and word timestamps
 - Setup: API key, file selection, language (auto/EN/DE/FR; 36 languages since Phase 26), optional number of
   speakers, zero-retention toggle
-- A glossary of project terms, saved locally and sent as ElevenLabs `keyterms`
+- A glossary of project terms, sent as ElevenLabs `keyterms` (saved locally at first; the project's own since Phase 51, D97)
 - Output view: speaker turns with timestamps, renameable speaker labels, autosave of the latest transcript
 - `.docx` export (original or English)
 - On-demand English translation via Claude or Gemini
@@ -120,7 +120,8 @@ src/
     recording.ts                the chosen recordings, the session's name, the number of speakers, what Setup still needs
                                 (one run, not saved). recording/probedRecordings.ts: a list that reads each file's
                                 length and checks it (D92)
-    glossary.ts                 term list, persisted on every change
+    projectChoice.ts            the project chosen on Setup, or none; opening it (D97). Not saved
+    glossary.ts                 the glossary in use: the chosen project's, or a blank one that isn't saved (D97)
     finishedFiles.ts            the files of an unfinished session that are transcribed, by File and what was asked (D92)
     localRun.ts                 how long the last run on this computer took
     transcriptionRequest.ts     each engine's setup from Settings, or what it still needs before a run
@@ -136,7 +137,7 @@ src/
     playback.ts                 attached files + source match, current time on the running clock, active turn, follow.
                                 playback/player.ts: the <audio> element with one file: src, play, pause and its events
     export.ts                   builds the .docx (busy + error state) and starts the download
-    savedData.ts                "Clear saved data" (About): glossary, prefs, last transcript, project folder + text cache
+    savedData.ts                "Clear saved data" (About): prefs, last transcript, project folder + text cache
     modelPack.ts                what the next two share (D88): a pack's status, download, Cancel, Remove
     speechPack.ts               the speech models (desktop): status, Download with progress, Cancel, Remove (D54)
     localModel.ts               Gemma (desktop): status, Download, Cancel, Remove, the last request's timings (D63)
@@ -168,6 +169,7 @@ src/
     speakerMatching.ts          who is who across a session's recordings: whom to ask about, and what the answers come to (D92)
     speakerSamples.ts           a few lines of a speaker, to recognise them by
     glossary.ts                 parse / merge / validate terms
+    projectGlossary.ts          a project's shared terms: ids, edit times, deletions, merging two versions (D97)
     filecheck.ts                size / duration validation against provider limits
     playback.ts                 findActiveTurnIndex (binary search)
     hash.ts                     hashText / hashParts (cyrb53, change detection only)
@@ -244,11 +246,12 @@ src/
     projectFiles.ts             describe-project.json and sessions/*.transcript.json: schemas, read, write, list
     corpusCache.ts              SessionText cache per file (IndexedDB `describe-v1-corpus`)
     chatFiles.ts                chats/*.chat.json: schema, list, read, write with the change check
+    glossaryFile.ts             describe-glossary.json and its conflict copies: schema, read, write (D97)
   ui/
     styles/tokens.css           colours, spacing, typography, speaker palette
     styles/base.css             global styles + shared classes (.button, .control, .hint, .visually-hidden, …)
     views/                      HomeView, SetupView, GlossaryView, OutputView, ProjectView, SettingsView
-    components/                 AppHeader, StepFooter, ApiKeyField, FileDrop, LastTranscriptBanner, GlossaryEditor,
+    components/                 AppHeader, StepFooter, ProjectField (Setup, D97), ApiKeyField, FileDrop, LastTranscriptBanner, GlossaryEditor,
                                 SetupRecordings (what Setup shows of them), RecordingOrderDialog and MatchSpeakersDialog (D92),
                                 ConfirmDialog, JobStatus, TranscriptHeader, SpeakerPanel, TurnList, TurnItem,
                                 VersionToggle, TranslateButton, TranslateDialog, ExportButton, ExportDialog, AudioBar,
@@ -342,7 +345,7 @@ graph TD
 ### Data flow of a run
 
 1. `GlossaryView` "Run" → `job.start()`.
-2. `job` reads settings (key, File, language, speakers, zero retention) and the glossary's valid terms. It then calls
+2. `job` reads settings (key, File, language, speakers, zero retention) and the valid terms of the glossary in use (D97). It then calls
    `ElevenLabsProvider.transcribe()` with an `AbortSignal` and an `onProgress` callback.
 3. The provider POSTs multipart to ElevenLabs via XHR (for upload progress), maps the response, and returns a
    `NormalizedTranscription`.
@@ -514,6 +517,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 48 | [One session from several recordings](phases/48-multi-file-session.md) | 34, 42, 44, 45 | – | ◐ Built (2026-12-28, D92); the maintainer's checks MS1–MS4 open |
 | 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ◐ Built (2026-12-29, D94); the maintainer's checks SM1–SM3 and manual row 33 open |
 | 50 | [Make a model update routine](phases/50-model-updates.md) | 41, 42, 44 | – | ◐ Built (2026-12-31, D95). Checked with mocks only: nothing has run against a real API |
+| 51 | [A shared project glossary](phases/51-project-glossary.md) | 3, 14, 15 | – | ◐ Built (2027-01-01, D97); manual row 34, two computers on one OneDrive project, open |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 

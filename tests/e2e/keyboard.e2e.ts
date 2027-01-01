@@ -22,6 +22,7 @@ import {
   TONE_WAV,
   useProjectFolder,
   modeButton,
+  projectField,
 } from './helpers';
 import { PROJECT_FILE } from '../../src/domain/sessionFiles';
 import { agentMessage, textBlock, toolUseBlock } from '../../src/testing/agent';
@@ -85,6 +86,13 @@ test('the full flow works from the keyboard, with visible focus throughout', asy
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Setup' })).toBeFocused();
   await expect(page.getByText('00:00:05')).toBeVisible();
+  // The project: the list opens with Enter, and its last option is No project.
+  await tabTo(page, projectField(page));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(projectField(page)).toHaveValue('none');
+  await expect(projectField(page)).toBeFocused();
   await tabTo(page, page.getByRole('button', { name: 'Next' }));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
@@ -571,7 +579,7 @@ test('several recordings are matched, attached and played from the keyboard', as
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Match speakers…' })).toBeFocused();
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
 
   const choose = page.getByTestId('audio-bar').getByRole('button', { name: 'Choose files…' });
   await tabTo(page, choose, { maxStops: 60 });

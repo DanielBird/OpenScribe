@@ -51,10 +51,12 @@ describe('savedData store', () => {
 
   it('clears the glossary, prefs and last transcript, and keeps the keys', async () => {
     const { glossary, settings, transcript } = await withEverythingSaved();
+    // The list an earlier version saved here (D97).
+    localStorage.setItem('describe.v1.glossary', '["Anna Jensen"]');
     await useSavedDataStore().clearSavedData();
 
     expect(glossary.terms).toEqual([]);
-    expect(stored('glossary')).toBe('[]');
+    expect(stored('glossary')).toBeNull();
     expect(settings.languageHint).toBe('auto');
     expect(stored('prefs')).toBeNull();
     expect(transcript.doc).toBeNull();

@@ -26,7 +26,7 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
   transcribes most accurately, optional number of speakers, zero retention. Recordings up to 3 GB and 10 hours. Or with
   Microsoft Foundry (below).
 - One transcript from up to 20 recordings of one session, put in order on Setup (D92).
-- A glossary of project terms, sent with the recording as key terms.
+- A glossary of project terms, shared by everyone in the project (D97) and sent with the recording as key terms.
 - The transcript by speaker turn: rename speakers, merge one person reported as several, give a turn to another
   speaker, edit the text, click a turn to play the recording from there.
 - Translation to English with Claude or Gemini, and `.docx` export of the original or the English version.
@@ -35,7 +35,7 @@ DeScribe opens on **Home**, with two modes and a **Settings** page.
 
 **Analyse** (projects):
 - A project is a shared folder, for example in OneDrive, opened through the File System Access API. It holds a brief
-  (`describe-project.json`), each session's transcript and summary (`sessions/`) and saved chats (`chats/`).
+  (`describe-project.json`), a glossary (`describe-glossary.json`), each session's transcript and summary (`sessions/`) and saved chats (`chats/`).
 - Session summaries are guided by the project brief: synopsis, respondents, research questions and themes, with
   quotes checked against the transcript. They are regenerated, not edited.
 - Keyword search across every transcript, in English and the original language, with **Copy** with citation.
@@ -68,7 +68,7 @@ The user-facing description is [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 - A Content Security Policy limits both pages: injected into the HTML file at build time, and in
   `src-tauri/tauri.conf.json` for the desktop app. `npm run verify:single-file` fails if the two lists, and its own,
   disagree, or if the HTML file contains any of the desktop app's code.
-- There is no backend. Keys, the glossary, settings and the last transcript stay in the browser's (or the desktop
+- There is no backend. Keys, settings and the last transcript stay in the browser's (or the desktop
   app's own) storage. The desktop app keeps remembered keys in Windows Credential Manager instead, unless the user's
   organisation blocks it (D67). Project files live in the folder the user picks.
 

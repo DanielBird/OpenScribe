@@ -434,8 +434,8 @@ describe('refresh', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS + 10);
     vi.useRealTimers();
     await vi.waitFor(() => expect(project.sessions).toHaveLength(2));
-    // One listing of sessions/, one of the project folder (copies of the brief) and one of chats/.
-    expect(folder.listCount).toBe(lists + 3);
+    // One listing of sessions/, two of the project folder (copies of the glossary and of the brief) and one of chats/.
+    expect(folder.listCount).toBe(lists + 4);
   });
 
   describe('a conflict copy of the brief (D78)', () => {

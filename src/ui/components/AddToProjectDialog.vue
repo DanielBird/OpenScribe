@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
-import { useChatStore } from '../../stores/chat';
 import { usePipelineStore } from '../../stores/pipeline';
 import { useProjectStore } from '../../stores/project';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
+import { useProjectLock } from '../composables/useProjectLock';
 import { useProjectUi } from '../composables/useProjectUi';
 import { isCloudLlmProvider } from '../../domain/transcript';
 import { needsTranslation } from '../../domain/translation';
@@ -24,7 +24,6 @@ const emit = defineEmits<{ add: [options: { summarise: boolean }]; cancel: [] }>
 
 const project = useProjectStore();
 const pipeline = usePipelineStore();
-const chat = useChatStore();
 const settings = useSettingsStore();
 const transcript = useTranscriptStore();
 const ui = useProjectUi();
@@ -62,7 +61,7 @@ const canChoose = computed(() => {
   return !transcript.projectLink && !(doc && pipeline.failureFor(doc.id));
 });
 /** Changing project cancels this work: the pipeline and the chat belong to the project they started in. */
-const locked = computed(() => pipeline.isBusy || chat.running);
+const locked = useProjectLock();
 const showSelect = computed(() => canChoose.value && project.recentProjects.length > 1);
 /**
  * **Summarise** (D62): ticked when the dialog opens if the model can be used. Offered only for a new add: when the dialog is

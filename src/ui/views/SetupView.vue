@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue';
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
 import { useNavStore } from '../../stores/nav';
+import { useProjectStore } from '../../stores/project';
+import { useProjectChoiceStore } from '../../stores/projectChoice';
 import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useSpeechPackStore } from '../../stores/speechPack';
 import LastTranscriptBanner from '../components/LastTranscriptBanner.vue';
+import ProjectField from '../components/ProjectField.vue';
 import SetupRecordings from '../components/SetupRecordings.vue';
 import StepFooter from '../components/StepFooter.vue';
+import { useProjectLock } from '../composables/useProjectLock';
 
 const settings = useSettingsStore();
 const recording = useRecordingStore();
 const nav = useNavStore();
+const project = useProjectStore();
+const chosen = useProjectChoiceStore();
+const locked = useProjectLock();
 const id = useId();
 const ids = {
   language: `${id}-language`,
@@ -92,6 +99,30 @@ const optionsSummary = computed(() => {
   if (supports.value.zeroRetention && settings.zeroRetention) parts.push('Zero retention');
   return parts.join(' · ');
 });
+
+/** The chosen project isn't the open one, and work in that one would be cancelled. */
+const blocked = computed(() => locked.value && chosen.projectId !== null && !chosen.isOpen);
+const missing = computed(() =>
+  blocked.value
+    ? [
+        ...recording.missingRequirements,
+        `Wait until the work in “${project.projectName}” has finished.`,
+      ]
+    : recording.missingRequirements,
+);
+
+let left = false;
+onUnmounted(() => (left = true));
+const opening = ref(false);
+
+/** **Next** opens the chosen project if it isn't open: this is the click the browser needs to ask for access. */
+async function next(): Promise<void> {
+  if (opening.value) return;
+  opening.value = true;
+  const ready = await chosen.open();
+  opening.value = false;
+  if (ready && !left) nav.goTo('glossary');
+}
 </script>
 
 <template>
@@ -105,6 +136,13 @@ const optionsSummary = computed(() => {
         <div class="band-content recording">
           <SetupRecordings />
           <LastTranscriptBanner />
+        </div>
+      </section>
+
+      <section v-if="project.status !== 'unsupported'" class="band" aria-labelledby="setup-project">
+        <h2 id="setup-project">Project</h2>
+        <div class="band-content">
+          <ProjectField labelledby="setup-project" />
         </div>
       </section>
 
@@ -239,14 +277,15 @@ const optionsSummary = computed(() => {
       </section>
     </div>
 
-    <StepFooter :missing="recording.missingRequirements">
+    <StepFooter :missing="missing">
       <template #primary="{ describedBy }">
         <button
           type="button"
           class="button button-primary"
-          :disabled="!recording.isReady"
+          :disabled="!recording.isReady || blocked"
+          :aria-busy="opening"
           :aria-describedby="describedBy"
-          @click="nav.goTo('glossary')"
+          @click="next"
         >
           Next
           <svg

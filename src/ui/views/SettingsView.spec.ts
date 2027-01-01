@@ -10,6 +10,7 @@ import {
 import * as idb from '../../storage/idb';
 import { openKeys, resetKeysForTests } from '../../storage/secrets';
 import { useGlossaryStore } from '../../stores/glossary';
+import { useProjectStore } from '../../stores/project';
 import { useNavStore } from '../../stores/nav';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
@@ -219,7 +220,7 @@ describe('SettingsView', () => {
         .find((b) => b.text() === 'Cancel')!
         .trigger('click');
       await flushPromises();
-      expect(useGlossaryStore().terms).toEqual(['Oticon']);
+      expect(useGlossaryStore().texts).toEqual(['Oticon']);
       expect(useTranscriptStore().doc).not.toBeNull();
       expect(document.activeElement).toBe(trigger.element);
     });
@@ -261,6 +262,17 @@ describe('SettingsView', () => {
           "Your last transcript's latest changes aren't saved in its project.",
       );
     });
+
+    it("warns when changes to a project's glossary aren't saved in it", async () => {
+      await withSavedData();
+      vi.spyOn(useProjectStore(), 'glossaryUnsaved', 'get').mockReturnValue(true);
+      mountView();
+      await buttonNamed('Clear saved data…')!.trigger('click');
+      await flushPromises();
+      expect(confirmDialog().text()).toContain(
+        "Your changes to a project's glossary aren't saved in it.",
+      );
+    });
   });
 
   describe('About', () => {
@@ -289,10 +301,10 @@ describe('SettingsView', () => {
       expect(text).toContain('its text and the project brief are sent');
       expect(text).toContain('your question, the brief, the summaries and the transcript passages');
       expect(text).toContain(
-        'The transcripts you add to a project, and its brief, summaries and chats. Everyone who can open the folder can read them.',
+        'The transcripts you add to a project, and its brief, glossary, summaries and chats. Everyone who can open the folder can read them.',
       );
       expect(text.replace(/\s+/g, ' ')).toContain(
-        "Your API keys (when remember keys is selected), glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop app.",
+        "Your API keys (when remember keys is selected), settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop app.",
       );
     });
 
@@ -456,7 +468,7 @@ describe('SettingsView', () => {
       );
       expect(text).toContain('On this computer');
       expect(text.replace(/\s+/g, ' ')).toContain(
-        "Your glossary, settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved in DeScribe's own storage. Remembered API keys are in Windows Credential Manager, or unencrypted in that storage if your organisation blocks it.",
+        "Your settings and last transcript, links to your recent project folders, and a copy of the projects' transcript text are saved in DeScribe's own storage. Remembered API keys are in Windows Credential Manager, or unencrypted in that storage if your organisation blocks it.",
       );
       expect(text).not.toContain('browser');
     });

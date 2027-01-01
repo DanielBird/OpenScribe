@@ -69,6 +69,7 @@ decision changes, add an entry that replaces the earlier one and mark the earlie
 - **Decision:** A single list, saved to `localStorage` after every edit. Users can paste, edit inline, delete,
   clear all, and copy the list. Terms are sent as ElevenLabs `keyterms` and given to the translation step.
 - **Consequence:** Colleagues share glossaries by copy and paste (hence the "Copy list" button).
+- *Replaced by D97: a project has its own list, in its folder, and no list is saved on the computer.*
 
 ### D7 — Translation on demand from the Output tab
 - **Decision:** A "Translate to English" button on the Output tab. The user picks **Claude or Gemini**. A switch
@@ -2073,3 +2074,29 @@ summarise them.
   - A session moves down once it is summarised, and up when its summary goes out of date. Keyboard focus follows it.
   - A dismissed out-of-date notice (D73) doesn't move the session: **Summarise all** still includes it.
   - **Summarise all** scrolls away with a long list.
+
+### D97 — A project's glossary is a shared file in its folder (2027-01-01; Phase 51, at the maintainer's request)
+- **Decision:**
+  - **One list per project,** in `describe-glossary.json` in the project folder. Everyone who can write to the folder can change it, and
+    no history is kept. It replaces the list on each computer (D6): `describe.v1.glossary` is no longer read or written, and
+    **Clear saved data** deletes it.
+  - **The project is chosen on Setup,** before the glossary. Nothing is preselected, and **Next** waits for a project or **No project**.
+    With **No project** the list starts blank and is never saved.
+  - **The latest edit counts for each term,** not for the whole file. Each term has an id and the time of its last edit, and versions are
+    always merged. A deleted term leaves its id and time, without its text, so an older copy can't bring it back.
+  - **OneDrive's conflict copies** of the file are merged in on every read, and stay in the folder.
+- **Why:**
+  - Lists shared by copy and paste drifted apart, so names were spelled differently from one session to the next.
+  - A file of its own, not a field in `describe-project.json`: there, every new term would count as a change to the brief and make
+    conflict copies that someone must settle (D78).
+  - The latest whole file winning was simpler, but would lose a colleague's new terms when two people edit before OneDrive has synced.
+- **Consequences:**
+  - There is nothing to ask when two people change the list, unlike a transcript or the brief.
+  - "Latest" goes by each computer's clock. An edit is always dated after the version it replaces, so a slow clock can't undo an edit
+    made with the other in view.
+  - Choosing a project in the list opens nothing. **Next** does, since the browser asks for folder access only after a click (D49).
+  - If the chosen project isn't open, Glossary offers to open it and **Run** waits. It never uses another list instead.
+  - A file that can't be read is never written over (D18), and **Run** waits then too.
+  - Names in a glossary are visible to everyone who can open the folder.
+  - Adding the transcript to the project is still a click on **Add to project**.
+  - Older versions ignore the file, and go on with their own list.

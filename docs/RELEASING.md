@@ -120,11 +120,12 @@ reads and writes the same saved data:
 | What | Where |
 |---|---|
 | API keys | `localStorage` (remembered) or `sessionStorage` (this tab): `describe.v1.key.elevenlabs`, `describe.v1.key.claude`, `describe.v1.key.gemini`, `describe.v1.key.foundry`. In the desktop app: see below |
-| Glossary | `localStorage`: `describe.v1.glossary` |
+| Glossary (versions before Phase 51 only; D97) | `localStorage`: `describe.v1.glossary` |
 | Settings | `localStorage`: `describe.v1.prefs` |
 | Last transcript | IndexedDB database `describe-v1`, store `keyval`, key `describe.v1.lastTranscript` |
 
-So colleagues' glossaries, settings and remembered keys carry over to a new version. They also stay visible to an
+So colleagues' settings and remembered keys carry over to a new version, but not a glossary from before Phase 51, which new versions
+don't show. It stays for the older version until **Clear saved data**. They also stay visible to an
 older version that someone opens again.
 
 Two consequences:

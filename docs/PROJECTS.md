@@ -105,6 +105,7 @@ disk, and OneDrive shares it outside DeScribe.
 ```
 <project folder>/                     chosen by the researcher, inside their OneDrive
   describe-project.json               name and brief (rarely edited)
+  describe-glossary.json              the glossary everyone shares (D97, Phase 51); made with the first term
   sessions/
     P07-Hamburg-home-visit--3f9a1c2e.transcript.json
     P07-Hamburg-home-visit--3f9a1c2e.summary.json
@@ -139,6 +140,10 @@ disk, and OneDrive shares it outside DeScribe.
     mentions the other copy in a `<details>`.
   - A conflict copy of the project file (`describe-project-LAPTOP-123.json`) isn't settled by date, since the brief guides
     every summary: the user compares the two and chooses (D78).
+- **The glossary** (Phase 51, D97) is the one file that everyone writes. Versions are merged term by term, the latest edit of each
+  counting (`domain/projectGlossary.ts`), so nobody is asked anything. A save reads the file again, merges and writes, and starts
+  again if the file changed meanwhile. Conflict copies (`describe-glossary-LAPTOP-123.json`) are merged on every read and stay in the
+  folder.
 
 **Contracts.** The zod schemas live in `storage/projectFiles.ts`. `TranscriptDocSchema` moves from
 `storage/idb.ts` to `storage/schemas.ts` so both files can use it.
@@ -158,6 +163,18 @@ interface ProjectFile {
     metadataFields: string[];     // respondent details to extract, e.g. 'Age', 'Country', 'Hearing aids used'
   };
   settledCopies?: string[];       // the conflict copies someone has chosen about (D78)
+}
+
+// describe-glossary.json (D97)
+interface GlossaryFile {
+  kind: 'describe.glossary';
+  schemaVersion: 1;
+  terms: {
+    id: string;
+    text: string;                 // empty once deleted
+    at: string;                   // when it was last edited (ISO): the later version of a term counts
+    removed?: true;               // deleted: kept, so that an older copy can't bring it back
+  }[];
 }
 
 // sessions/<base>.transcript.json
@@ -729,7 +746,7 @@ The questions about the search box, the model and the caps were answered on 2026
 
 - Recordings in the project folder, so anyone can play a quote. Opening a quote at its turn in the transcript.
 - Quote collections and .docx export of an answer. (Chat history: Phase 21, D29.)
-- A project glossary in the folder, instead of copy and paste (D6).
+- ~~A project glossary in the folder, instead of copy and paste (D6).~~ Now Phase 51 (D97).
 - A themes overview: how often each theme appears in each session, from the summaries.
 - A quote-recall eval set, built with the `claude-api` skill's `build-eval` flow, for tuning prompts and effort.
 - ~~Gemini for the agent.~~ Now Phase 20 (D26).

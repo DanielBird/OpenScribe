@@ -513,12 +513,27 @@ export async function enterKey(page: Page, label = 'ElevenLabs API key', value =
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toHaveCount(0);
 }
 
-/** Completes Setup with a key and a test recording (by default the 5-second one), and opens Glossary. */
+/** Setup's Project dropdown (D97). */
+export const projectField = (page: Page) =>
+  page.getByRole('combobox', { name: 'Project', exact: true });
+
+/**
+ * Chooses **No project** on Setup, unless something is chosen: a spec about projects chooses one first. A browser without
+ * folder access has no such choice.
+ */
+export async function chooseNoProject(page: Page) {
+  const field = projectField(page);
+  if ((await field.count()) > 0 && (await field.inputValue()) === '')
+    await field.selectOption({ label: 'No project' });
+}
+
+/** Completes Setup with a key and a test recording (by default the 5-second one), for no project unless one is chosen, and opens Glossary. */
 export async function goToGlossary(page: Page, recording = TONE_WAV, duration = '00:00:05') {
   // Setup offers Settings only while the ElevenLabs key is missing.
   if (await page.getByRole('button', { name: 'Open Settings' }).isVisible()) await enterKey(page);
   await page.locator('input[type="file"]').setInputFiles(recording);
   await expect(page.getByText(duration)).toBeVisible();
+  await chooseNoProject(page);
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
 }
@@ -533,6 +548,7 @@ export async function goToGlossaryWithFiles(
   const orderWindow = page.getByRole('dialog', { name: 'Order the recordings' });
   await expect(orderWindow.locator('.row')).toHaveCount(files.length);
   await orderWindow.getByRole('button', { name: 'Done' }).click();
+  await chooseNoProject(page);
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
 }

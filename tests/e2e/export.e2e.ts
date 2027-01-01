@@ -92,7 +92,7 @@ async function openTranslatedTranscript(page: Page) {
   await transcribe(page, 'two-speakers-short');
   await expect.poll(() => addSavedTranslation(page)).toBe(true);
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
 }
 

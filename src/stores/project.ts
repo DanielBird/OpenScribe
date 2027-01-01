@@ -21,6 +21,7 @@ import {
 import { createProject, readProject, sameStat } from '../storage/projectFiles';
 import { createBriefRepository } from './project/brief';
 import { createChatRepository } from './project/chats';
+import { createGlossaryRepository } from './project/glossary';
 import { isPermissionError, messageOf, PROJECT_MESSAGES } from './project/messages';
 import {
   hasProject,
@@ -41,6 +42,11 @@ export type ProjectStatus = 'unsupported' | 'none' | 'reconnect' | 'loading' | '
 export const REFRESH_DELAY_MS = 300;
 /** A window that stays in front never gets focus again: it rescans this often while it is visible (D43). */
 export const RESCAN_INTERVAL_MS = 120_000;
+
+export interface OpenOptions {
+  /** `false`: don't wait for the sessions to be read, only until the project is the open one. */
+  wait?: boolean;
+}
 
 /** The project file is gone, and with it, usually, the whole folder: it was moved, renamed or deleted. */
 const isProjectGone = (err: unknown) =>
@@ -64,7 +70,7 @@ function pickedFolderMessage(err: unknown): string {
 
 // The project folder in Project mode (PROJECTS.md §5.2, §5.4): connecting, loading, and the rescans (on focus, and every
 // two minutes while the window is visible). What it holds is split over ./project/: the sessions and their files, the
-// chats, the brief and the recent list, which this store puts together and hands on. It is the only store that holds the
+// chats, the brief, the glossary and the recent list, which this store puts together and hands on. It is the only store that holds the
 // folder, as one value with the project read from it (openProject.ts).
 export const useProjectStore = defineStore('project', () => {
   const status = ref<ProjectStatus>(isFolderAccessSupported() ? 'none' : 'unsupported');
@@ -127,6 +133,7 @@ export const useProjectStore = defineStore('project', () => {
   const recent = createRecentProjects(() => project.value?.id);
   const sessionFiles = createSessionRepository(access, () => currentBriefHash.value);
   const chatFiles = createChatRepository(access);
+  const glossary = createGlossaryRepository(access);
   const brief = createBriefRepository(access, {
     connection: () => connection.value,
     isLoading: () => status.value === 'loading',
@@ -155,6 +162,7 @@ export const useProjectStore = defineStore('project', () => {
     sessionFiles.clear();
     chatFiles.clear();
     brief.clear();
+    glossary.clear();
   }
 
   /** The project file of `from`, as just read or written. */
@@ -167,7 +175,7 @@ export const useProjectStore = defineStore('project', () => {
   // --- Loading -------------------------------------------------------------------------------------
 
   /**
-   * Reads the project file and every session's files, with progress, then the chats. `fileRead`: the project file was
+   * Reads the project file, the glossary and every session's files, with progress, then the chats. `fileRead`: the project file was
    * read just now (`adopt`), so it isn't read again.
    */
   async function load(fileRead = false): Promise<void> {
@@ -187,6 +195,9 @@ export const useProjectStore = defineStore('project', () => {
         id = opened.project.id;
         setProject(from, opened.project, opened.stat);
       }
+      // Before the sessions, which can take a minute the first time: a transcription only needs the glossary.
+      await scanGlossary(stale);
+      if (stale()) return;
       const scan = await sessionFiles.scan(f, id, stale, (done, total) => {
         progress.value = { done, total };
       });
@@ -240,6 +251,8 @@ export const useProjectStore = defineStore('project', () => {
           // Keep the brief that's shown; the next load reports the problem.
         }
       }
+      await scanGlossary(stale);
+      if (stale()) return;
 
       const scan = await sessionFiles.scan(f, id, stale);
       if (!scan) return;
@@ -267,6 +280,22 @@ export const useProjectStore = defineStore('project', () => {
       // Anything else: keep what's shown, and try again on the next focus.
     } finally {
       refreshing = false;
+    }
+  }
+
+  /** Reads the open project's glossary (D97). Only a lost permission is passed on. */
+  async function scanGlossary(stale: () => boolean): Promise<void> {
+    const p = connection.value;
+    if (hasProject(p)) await glossary.scan(p, stale);
+  }
+
+  /** **Try again**, when the glossary's file couldn't be read. */
+  async function retryGlossary(): Promise<void> {
+    const run = seq;
+    try {
+      await scanGlossary(() => run !== seq);
+    } catch {
+      if (run === seq && status.value === 'ready') status.value = 'reconnect';
     }
   }
 
@@ -340,11 +369,13 @@ export const useProjectStore = defineStore('project', () => {
   /**
    * Makes the picked folder's project the open one, remembers it, and loads it. The folder, its project and `loading`
    * change in one step, which also makes older work stale: nothing sees one project with the other's folder.
+   * Resolves when it is loaded, or at once without `wait`.
    */
   async function adopt(
     handle: FileSystemDirectoryHandle,
     folder: ProjectFolder,
     { project: file, stat }: { project: ProjectFile; stat: FileStat },
+    { wait = true }: OpenOptions,
   ): Promise<void> {
     const opened: OpenProject = {
       handle,
@@ -355,7 +386,8 @@ export const useProjectStore = defineStore('project', () => {
     setConnection(opened);
     const loading = load(true);
     recent.remember(opened, true);
-    await Promise.all([loading, saveFolderHandle(handle, file.name)]);
+    const done = Promise.all([loading, saveFolderHandle(handle, file.name)]);
+    if (wait) await done;
   }
 
   /** Asks for a folder. `null` if the picker was dismissed or failed (then `notice` says why). */
@@ -374,7 +406,7 @@ export const useProjectStore = defineStore('project', () => {
    * **Open project…**, from a click. A folder without a project file is refused with a notice, and the current
    * project, if any, stays. Resolves whether a project was opened.
    */
-  async function openProject(): Promise<boolean> {
+  async function openProject(options: OpenOptions = {}): Promise<boolean> {
     notice.value = null;
     const picked = await pick();
     if (!picked) return false;
@@ -389,7 +421,7 @@ export const useProjectStore = defineStore('project', () => {
           : pickedFolderMessage(err);
       return false;
     }
-    await adopt(picked, f, opened);
+    await adopt(picked, f, opened, options);
     return true;
   }
 
@@ -397,7 +429,7 @@ export const useProjectStore = defineStore('project', () => {
    * **New project…**, from a click. A folder that's already a project simply opens. Resolves `{ created }`, or
    * `null` if nothing was opened.
    */
-  async function newProject(): Promise<{ created: boolean } | null> {
+  async function newProject(options: OpenOptions = {}): Promise<{ created: boolean } | null> {
     notice.value = null;
     const picked = await pick();
     if (!picked) return null;
@@ -417,7 +449,7 @@ export const useProjectStore = defineStore('project', () => {
       } else {
         opened = await readProject(f);
       }
-      await adopt(picked, f, opened);
+      await adopt(picked, f, opened, options);
       return { created };
     } catch (err) {
       notice.value = pickedFolderMessage(err);
@@ -437,9 +469,10 @@ export const useProjectStore = defineStore('project', () => {
 
   /**
    * Opens a project from the recent list, from a click (D49). If access is refused or the folder can't be read, `notice`
-   * says why and the open project stays; a folder that's gone also leaves the list. Resolves whether it's ready.
+   * says why and the open project stays; a folder that's gone also leaves the list. Resolves whether it's ready, or,
+   * without `wait`, whether it was opened.
    */
-  async function openRecent(id: string): Promise<boolean> {
+  async function openRecent(id: string, options: OpenOptions = {}): Promise<boolean> {
     notice.value = null;
     const entry = recent.find(id);
     if (!entry) return false;
@@ -461,8 +494,8 @@ export const useProjectStore = defineStore('project', () => {
       }
       return false;
     }
-    await adopt(entry.handle, f, opened);
-    return status.value === 'ready';
+    await adopt(entry.handle, f, opened, options);
+    return options.wait === false || status.value === 'ready';
   }
 
   /** **Try again** after an error. */
@@ -479,6 +512,7 @@ export const useProjectStore = defineStore('project', () => {
     refreshTimer = null;
     setConnection(null);
     clearFiles();
+    glossary.forget();
     error.value = null;
     notice.value = null;
     progress.value = { done: 0, total: 0 };
@@ -532,6 +566,15 @@ export const useProjectStore = defineStore('project', () => {
     saveBrief: brief.saveBrief,
     settleBriefCopy: brief.settleBriefCopy,
     reloadProject: brief.reloadProject,
+    glossaryEntries: glossary.entries,
+    glossaryStatus: glossary.glossaryStatus,
+    glossaryError: glossary.glossaryError,
+    glossaryProblems: glossary.glossaryProblems,
+    glossaryUnsaved: glossary.glossaryUnsaved,
+    glossaryNotice: glossary.glossaryNotice,
+    changeGlossary: glossary.changeGlossary,
+    saveGlossary: glossary.saveGlossary,
+    retryGlossary,
     forget,
   };
 });

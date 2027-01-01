@@ -128,7 +128,7 @@ test('a renamed speaker updates every turn and survives a reload', async ({ page
   await reloadApp(page);
   const banner = page.getByText('Last transcript: tone-5s.wav · ');
   await expect(banner).toBeVisible();
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
   await expect(speakerLabels(page).first()).toHaveText('Interviewer');
   // With a speaker named, the panel starts collapsed.

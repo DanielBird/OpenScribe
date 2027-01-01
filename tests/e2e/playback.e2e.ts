@@ -51,7 +51,7 @@ async function transcribe(page: Page) {
 /** Reloads, so the audio is gone, and opens the saved transcript. */
 async function reloadAndOpen(page: Page) {
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('li.turn')).toHaveCount(4);
 }
 

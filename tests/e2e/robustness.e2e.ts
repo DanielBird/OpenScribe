@@ -136,7 +136,7 @@ test.describe('storage', () => {
     await goToGlossary(page);
     await page.getByLabel('Add terms').fill('Oticon');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(page.getByText(/isn.t saving/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit term Oticon' })).toBeVisible();
     await run(page);
     await expect(turns(page)).toHaveCount(5);
 

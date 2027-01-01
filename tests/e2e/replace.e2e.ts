@@ -204,7 +204,7 @@ test('step through with Next and Replace, then Replace all; it is saved, and in 
   expect(wordsOf(saved)).toContain('Annabel');
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(shownTexts(page)).toHaveText([...replaced, /^Was war bisher/]);
 
   const xml = await downloadDocx(page, testInfo);

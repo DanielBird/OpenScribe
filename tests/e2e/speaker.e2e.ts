@@ -54,7 +54,7 @@ test('a click on the name opens the speakers, and the one chosen is saved and ex
   expect(xml.match(/Dr\. Schmidt: /g)).toHaveLength(3);
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(speakerName(page, 0)).toHaveText('Dr. Schmidt');
 });
 
@@ -253,7 +253,7 @@ test('speakers given the same name are merged, undone, merged by keyboard, saved
   expect(xml).toContain('Anna, Speaker 3');
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('li.turn')).toHaveCount(8);
   expect(await turnNames(page)).toEqual(mergedNames);
   expect((await turnColors(page))[names.indexOf('Speaker 3')]).toBe(

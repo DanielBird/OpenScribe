@@ -99,7 +99,7 @@ test('an edit is saved and still there after a reload', async ({ page }) => {
   await expect.poll(() => savedTurnText(page, 't1')).toBe('Guten Tag und willkommen bei Oticon.');
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(shownTexts(page).first()).toHaveText('Guten Tag und willkommen bei Oticon.');
   await expect(editButton(page)).toBeVisible();
 });
@@ -110,7 +110,7 @@ test("a change made just before a reload isn't lost", async ({ page }) => {
   await expect.poll(() => savedTurnText(page, 't1')).toBe(T1);
   await page.getByRole('textbox', { name: 'Name for Speaker 1' }).fill('Anna');
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('li.turn .speaker').first()).toHaveText('Anna');
 });
 

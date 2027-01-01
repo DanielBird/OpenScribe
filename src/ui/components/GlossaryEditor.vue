@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 import type { TermIssue } from '../../domain/glossary';
+import type { GlossaryTerm } from '../../domain/projectGlossary';
 import { plural } from '../../domain/text';
 import { useGlossaryStore } from '../../stores/glossary';
 import { writeClipboard } from '../clipboard';
@@ -103,27 +104,32 @@ const EDIT_ERRORS = {
   duplicate: 'That term is already in the list.',
 } as const;
 
-const editingIndex = ref<number | null>(null);
+/** By id: a colleague's terms can arrive, and move the rows, while one is being edited (D97). */
+const editingId = ref<string | null>(null);
+let editedText = '';
 const editValue = ref('');
 const editError = ref('');
 
 /** Focuses a row's Edit or Delete button after the DOM has updated. */
-async function focusRowButton(index: number, action: 'edit' | 'delete'): Promise<void> {
+async function focusRowButton(termId: string, action: 'edit' | 'delete'): Promise<void> {
   await nextTick();
   root.value
-    ?.querySelector<HTMLButtonElement>(`[data-index="${index}"] [data-action="${action}"]`)
+    ?.querySelector<HTMLButtonElement>(
+      `[data-id="${CSS.escape(termId)}"] [data-action="${action}"]`,
+    )
     ?.focus();
 }
 
 function stopEditing(): void {
-  editingIndex.value = null;
+  editingId.value = null;
   editError.value = '';
 }
 
-async function startEdit(index: number): Promise<void> {
+async function startEdit({ id: termId, text }: GlossaryTerm): Promise<void> {
   // Starting on another row drops an edit that was left open with an error.
-  editingIndex.value = index;
-  editValue.value = glossary.terms[index] ?? '';
+  editingId.value = termId;
+  editedText = text;
+  editValue.value = text;
   editError.value = '';
   await nextTick();
   const input = root.value?.querySelector<HTMLInputElement>('.edit-input');
@@ -133,9 +139,9 @@ async function startEdit(index: number): Promise<void> {
 
 /** Saves the edit. Returns false, and keeps editing with an error, if the value is rejected. */
 function commitEdit(): boolean {
-  const index = editingIndex.value;
-  if (index === null) return true;
-  const result = glossary.updateTerm(index, editValue.value);
+  const termId = editingId.value;
+  if (termId === null) return true;
+  const result = glossary.updateTerm(termId, editValue.value);
   if (!result.ok) {
     editError.value = EDIT_ERRORS[result.reason];
     return false;
@@ -145,33 +151,43 @@ function commitEdit(): boolean {
 }
 
 async function onEditEnter(): Promise<void> {
-  const index = editingIndex.value;
-  if (index !== null && commitEdit()) await focusRowButton(index, 'edit');
+  const termId = editingId.value;
+  if (termId !== null && commitEdit()) await focusRowButton(termId, 'edit');
 }
 
 async function cancelEdit(): Promise<void> {
-  const index = editingIndex.value;
+  const termId = editingId.value;
   stopEditing();
-  if (index !== null) await focusRowButton(index, 'edit');
+  if (termId !== null) await focusRowButton(termId, 'edit');
 }
+
+// The field goes with the term when a colleague deletes it: say why.
+watch(
+  () => editingId.value !== null && !glossary.terms.some((term) => term.id === editingId.value),
+  (gone) => {
+    if (!gone) return;
+    stopEditing();
+    announce(`A colleague deleted ${editedText}.`);
+  },
+);
 
 // Enter and Escape end editing first, so the blur that follows when the input disappears is a no-op.
 // A rejected value keeps the row in edit mode, but focus is not pulled back.
 function onEditBlur(): void {
-  if (editingIndex.value !== null) commitEdit();
+  if (editingId.value !== null) commitEdit();
 }
 
-async function remove(index: number): Promise<void> {
-  const term = glossary.terms[index];
-  if (term === undefined) return;
-  stopEditing(); // indexes shift
-  glossary.removeTerm(index);
-  announce(`Deleted ${term}.`);
-  if (glossary.count === 0) {
+async function remove({ id: termId, text }: GlossaryTerm): Promise<void> {
+  const index = glossary.terms.findIndex((term) => term.id === termId);
+  stopEditing();
+  glossary.removeTerm(termId);
+  announce(`Deleted ${text}.`);
+  const next = glossary.terms[Math.min(index, glossary.count - 1)];
+  if (!next) {
     await nextTick();
     addInput.value?.focus();
   } else {
-    await focusRowButton(Math.min(index, glossary.count - 1), 'delete');
+    await focusRowButton(next.id, 'delete');
   }
 }
 
@@ -179,7 +195,7 @@ async function remove(index: number): Promise<void> {
 
 /** Shown when the clipboard can't be written: the list, selected, for Ctrl+C. */
 const showCopyFallback = ref(false);
-const listText = computed(() => glossary.terms.join('\n'));
+const listText = computed(() => glossary.texts.join('\n'));
 
 async function copyList(): Promise<void> {
   if (await writeClipboard(listText.value)) {
@@ -204,7 +220,7 @@ async function clearAll(): Promise<void> {
   const n = glossary.count;
   const ok = await confirm({
     title: 'Clear the glossary?',
-    message: `${n === 1 ? 'Remove the 1 term' : `Remove all ${n} terms`}? This can't be undone.`,
+    message: `${n === 1 ? 'Remove the 1 term' : `Remove all ${n} terms`}${glossary.isShared ? ' for everyone in the project' : ''}? This can't be undone.`,
     confirmLabel: 'Remove all',
     danger: true,
   });
@@ -242,9 +258,10 @@ async function clearAll(): Promise<void> {
       <p class="status" :class="{ 'visually-hidden': !status.visible }" role="status">
         {{ status.text }}
       </p>
-      <p v-if="glossary.saveFailed" class="notice-warning">
-        This browser isn't saving the glossary, so it will be lost when you close the tab.
-      </p>
+      <div v-if="glossary.saveError" class="save-error" role="alert">
+        <p>{{ glossary.saveError }}</p>
+        <button type="button" class="button" @click="glossary.retrySave()">Try again</button>
+      </div>
     </div>
 
     <section v-if="glossary.count > 0" class="terms" :aria-labelledby="ids.listTitle">
@@ -283,13 +300,13 @@ async function clearAll(): Promise<void> {
 
       <ul class="chips">
         <li
-          v-for="(term, index) in glossary.terms"
-          :key="term"
-          :data-index="index"
+          v-for="term in glossary.terms"
+          :key="term.id"
+          :data-id="term.id"
           class="chip"
-          :class="{ skipped: skipReasons.has(term), editing: editingIndex === index }"
+          :class="{ skipped: skipReasons.has(term.text), editing: editingId === term.id }"
         >
-          <template v-if="editingIndex === index">
+          <template v-if="editingId === term.id">
             <label :for="ids.edit" class="visually-hidden">Edit term</label>
             <input
               :id="ids.edit"
@@ -309,11 +326,11 @@ async function clearAll(): Promise<void> {
               type="button"
               class="chip-term"
               data-action="edit"
-              :aria-label="`Edit term ${term}${skipReasons.has(term) ? ' (skipped)' : ''}`"
-              @click="startEdit(index)"
+              :aria-label="`Edit term ${term.text}${skipReasons.has(term.text) ? ' (skipped)' : ''}`"
+              @click="startEdit(term)"
             >
               <svg
-                v-if="skipReasons.has(term)"
+                v-if="skipReasons.has(term.text)"
                 viewBox="0 0 16 16"
                 fill="none"
                 stroke="currentColor"
@@ -326,14 +343,14 @@ async function clearAll(): Promise<void> {
                 <path d="M8 6.75v3" />
                 <path d="M8 11.75v0.01" />
               </svg>
-              {{ term }}
+              {{ term.text }}
             </button>
             <button
               type="button"
               class="chip-remove"
               data-action="delete"
-              :aria-label="`Delete term ${term}`"
-              @click="remove(index)"
+              :aria-label="`Delete term ${term.text}`"
+              @click="remove(term)"
             >
               <svg
                 viewBox="0 0 16 16"
@@ -450,9 +467,12 @@ kbd {
   display: none;
 }
 
-.notice-warning {
-  color: var(--color-warning);
-  font-weight: 600;
+.save-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  color: var(--color-danger);
 }
 
 /* --- Terms ------------------------------------------------------------------------------------- */

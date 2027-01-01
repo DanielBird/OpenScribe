@@ -281,7 +281,7 @@ test('Cancel aborts the request and saves nothing', async ({ page }) => {
   await expect(turnTexts(page).first()).toHaveText('Guten Tag und willkommen zu unserem Gespräch.');
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(translateButton(page)).toBeVisible();
   await expect(versions(page)).toHaveCount(0);
 });
@@ -293,7 +293,7 @@ test('the translation survives a reload', async ({ page }) => {
   await expect(turnTexts(page).first()).toHaveText('English t1.');
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(turnTexts(page).first()).toHaveText('Guten Tag und willkommen zu unserem Gespräch.');
   await versions(page).getByRole('button', { name: 'English' }).click();
   await expect(turnTexts(page).first()).toHaveText('English t1.');
@@ -316,7 +316,7 @@ test('editing a turn marks its English out of date; Update English translates on
 
   // It survives a reload: the translation records what each turn said when it was translated.
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await versions(page).getByRole('button', { name: 'English' }).click();
   const outdated = page.locator('li.turn .outdated');
   await expect(outdated).toHaveCount(1);

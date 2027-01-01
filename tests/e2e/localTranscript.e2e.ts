@@ -33,7 +33,7 @@ test('a transcript made on this computer opens on Output and exports with its en
   await expect.poll(() => setSavedEngine(page, LOCAL)).toBe(true);
 
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Output' })).toBeFocused();
   await expect(page.locator('li.turn').first()).toContainText(
     'Thanks for joining the review today.',

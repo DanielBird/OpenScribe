@@ -29,7 +29,7 @@ names, and anything said in a conversation. DeScribe handles:
 | Data | Where it goes |
 |---|---|
 | **Audio and video recordings** you choose to transcribe | Sent to ElevenLabs for transcription, or to your Microsoft Foundry resource if you choose it. In the desktop app, you can also transcribe on your computer, and then it isn't sent anywhere. Not saved by DeScribe, apart from a temporary copy in the desktop app while Microsoft Foundry transcribes ([below](#data-stored-on-your-computer)). If a session has several recordings, each is sent by itself. |
-| **Glossary terms** (for example names and product terms) | Sent to ElevenLabs or Microsoft, whichever transcribes, with each recording, and to Anthropic, Google or Microsoft when you translate (not with Gemma, which runs on your computer). Saved on your computer, and with each transcript you add to a project. |
+| **Glossary terms** (for example names and product terms) | Sent to ElevenLabs or Microsoft, whichever transcribes, with each recording, and to Anthropic, Google or Microsoft when you translate (not with Gemma, which runs on your computer). A project's glossary is saved in its folder, where everyone who can open the folder can read it. Terms for a recording without a project are kept only until you close DeScribe. The terms sent with a recording are also saved with its transcript. |
 | **Transcripts** (the text, speaker labels, timestamps and the recording's file name; for a session of several recordings, its name and each file's name) | The last transcript is saved on your computer. While a session of several recordings is being transcribed, the finished ones are kept in memory only, until the transcript is made, you replace or remove the recordings, or you close DeScribe. Sent to Anthropic or Google only when you translate or analyse it with Claude or Gemini, and to Microsoft Foundry only when you do so with Claude in Foundry; with Gemma, in the desktop app, not sent anywhere. Of several recordings, their file names aren't sent with it, only the session's name, which starts as the first file's. Saved in your project folder if you add it to a project. |
 | **Project briefs, summaries, questions and chats** | Sent to the provider chosen for the project (Anthropic, Google or Microsoft) when you analyse a project or ask about it, or, with Gemma chosen in the desktop app, not sent anywhere. Saved in your project folder. |
 | **Your name** (optional, in Settings) | Saved on your computer, and shown on the chats you save in a project. If you leave it empty, DeScribe uses a random name. |
@@ -119,8 +119,9 @@ Whoever manages the resource can tell you how Claude was deployed.
   it, but not your API keys (below).
 - **The single-file version** keeps its data in your browser's storage for that file.
 
-This storage holds your settings, glossary, name, last transcript, links to your recent project folders, and a copy of
-your project's transcript text so it opens quickly. **In the single-file version, other web pages that you open from files
+This storage holds your settings, name, last transcript, links to your recent project folders, and a copy of
+your project's transcript text so it opens quickly. If you used an earlier version, it may still hold the glossary you saved
+there, which DeScribe no longer uses, until you choose **Clear saved data**. **In the single-file version, other web pages that you open from files
 on your computer can read all of it:** see [Security](#security).
 
 **API keys** are saved only while **Remember keys on this computer** is ticked. It starts ticked in the desktop app, and
@@ -142,7 +143,7 @@ close the app. If the app stops unexpectedly, the copy is deleted the next time 
 no copy.
 
 **Project folders** are ordinary folders that you choose, for example on OneDrive or SharePoint. DeScribe saves
-transcripts, summaries and chats there. Anyone who can open the folder can read them, so choose a folder that only
+transcripts, summaries, chats and the project's glossary there. Anyone who can open the folder can read them, so choose a folder that only
 the right people can access.
 
 **Word documents** that you export are ordinary files on your computer.
@@ -150,9 +151,9 @@ the right people can access.
 ## How to see, export and delete your data
 
 - **Settings → Forget all keys** deletes your saved API keys, also from Windows Credential Manager.
-- **Settings → Clear saved data** deletes your glossary, settings (including your name and the name of your Microsoft
+- **Settings → Clear saved data** deletes your settings (including your name and the name of your Microsoft
   Foundry resource), last transcript, the link to your project, the copy of its text and the list of out-of-date
-  notices you dismissed, all from this computer. It doesn't touch your project folder, the speech models or Gemma.
+  notices you dismissed, all from this computer, and a glossary saved by an earlier version. It doesn't touch your project folder, the speech models or Gemma.
 - **Settings → Transcribe on this computer → Remove** deletes the speech models.
 - **Settings → Analyse on this computer → Remove Gemma** deletes Gemma.
 - **Your project folder** is yours to manage. Delete or move its files as you would any others.
@@ -196,7 +197,7 @@ it. API keys are never written to logs, web addresses or error messages.
 
 **The single-file version and other files:** browsers give all web pages opened from files on your computer the same
 storage. A harmful one, such as an attachment, could therefore:
-- read your last transcript, the copy of your projects' transcript text, your glossary and your settings, whether or not
+- read your last transcript, the copy of your projects' transcript text and your settings, whether or not
   **Remember keys on this computer** is ticked;
 - change your settings, such as the name of your Microsoft Foundry resource. Your recordings, text and Foundry key would then
   go to someone else's resource. **Endpoint** in Settings shows the name, and so does Setup while **Microsoft Foundry** is

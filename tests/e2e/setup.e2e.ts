@@ -7,6 +7,7 @@ import {
   ok,
   openApp,
   reloadApp,
+  projectField,
   run,
   test,
   TONE_WAV,
@@ -30,6 +31,9 @@ test('a key and a valid recording enable Next, which leads to Glossary', async (
   await expect(page.getByText('00:00:05')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /Error|Warning/ })).toHaveCount(0);
 
+  await expect(nextButton(page)).toBeDisabled();
+  await expect(page.getByText('Choose a project, or No project.')).toBeVisible();
+  await projectField(page).selectOption({ label: 'No project' });
   await expect(nextButton(page)).toBeEnabled();
   await nextButton(page).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeVisible();
@@ -48,6 +52,7 @@ test('Next stays disabled with the reasons listed, and again after Remove', asyn
   await enterKey(page);
   await expect(page.getByText('Add your ElevenLabs API key in Settings.')).toHaveCount(0);
   await fileInput(page).setInputFiles(TONE_WAV);
+  await projectField(page).selectOption({ label: 'No project' });
   await expect(nextButton(page)).toBeEnabled();
 
   await page.getByRole('button', { name: 'Remove' }).click();
@@ -93,15 +98,15 @@ test('every control is labelled and the form works from the keyboard', async ({ 
 
   const controls = page.locator('main').locator('input:not([type="file"]), select');
   const shown = controls.locator('visible=true');
-  await expect(shown).toHaveCount(2); // the engines
+  await expect(shown).toHaveCount(3); // the project and the engines
   await expect(page.getByRole('radio', { name: 'ElevenLabs' })).toBeChecked();
 
   // Options opens with the keyboard.
   await optionsToggle(page).focus();
   await page.keyboard.press('Enter');
   await expect(optionsToggle(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(shown).toHaveCount(4); // and language + speakers
-  for (let i = 0; i < 4; i++) await expect(shown.nth(i)).toHaveAccessibleName(/\S/);
+  await expect(shown).toHaveCount(5); // and language + speakers
+  for (let i = 0; i < 5; i++) await expect(shown.nth(i)).toHaveAccessibleName(/\S/);
   await expect(page.getByRole('switch', { name: /Zero retention/ })).toBeVisible();
 
   // Tab from the top of the view reaches "Choose files…", and Enter opens the file chooser.

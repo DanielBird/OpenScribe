@@ -8,6 +8,7 @@ import {
   type ChatFile,
 } from '../domain/chat';
 import { toSessionText } from '../domain/corpus/sessionText';
+import type { GlossaryEntry, GlossaryFile } from '../domain/projectGlossary';
 import { briefHash, EMPTY_BRIEF, type ProjectBrief, type ProjectFile } from '../domain/project';
 import {
   PROJECT_FILE,
@@ -176,6 +177,27 @@ export function chatPath(file: ChatFile): string {
 
 export function chatFileText(file: ChatFile): string {
   return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+/** `describe-glossary.json` with these terms, or entries, as a colleague might have saved it. */
+export function glossaryFileText(
+  terms: readonly (string | GlossaryEntry)[],
+  at = '2026-10-01T09:00:00.000Z',
+): string {
+  const file: GlossaryFile = {
+    kind: 'describe.glossary',
+    schemaVersion: 1,
+    terms: terms.map((term) =>
+      typeof term === 'string' ? { id: `id-${term}`, text: term, at } : term,
+    ),
+  };
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+/** The terms a glossary file holds, without the ones that were deleted. */
+export function glossaryTexts(text: string | undefined): string[] {
+  const file = JSON.parse(text ?? '{"terms":[]}') as GlossaryFile;
+  return file.terms.filter((term) => !term.removed).map((term) => term.text);
 }
 
 /** A project folder's files: the project file and one transcript file per doc. */

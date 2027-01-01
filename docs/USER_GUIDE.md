@@ -124,7 +124,9 @@ move between pages.
 2. Choose the recording, or drop it on the page. If a session was recorded in several files, choose them together: see
    [A session in several files](#a-session-in-several-files). Audio and video files work, up to 3 GB and 10 hours each. With Microsoft
    Foundry, the HTML file takes [fewer formats, and shorter recordings](#transcribe-with-microsoft-foundry).
-3. Options:
+3. Choose the **Project** the recording is for, so its [shared glossary](#5-glossary-tips) is used. **Open project…** and
+   **New project…** are for one that isn't in the list ([Projects](#8-projects)). If it's for none, choose **No project**.
+4. Options:
    - **Language:** pick it if you know it. Auto-detect works for most recordings. With an interpreter, pick the language
      that isn't English: **Add to project** then translates the transcript before summarising it. The list has the 36 languages
      ElevenLabs transcribes most accurately. Recordings in other languages work with Auto-detect, but expect more
@@ -132,9 +134,10 @@ move between pages.
    - **Number of speakers:** set it if you know it (for example 2 for an interview). It improves speaker separation.
      Not offered with several files.
    - **Zero retention:** see [Privacy](#9-privacy).
-4. Click **Next**.
+5. Click **Next**. If the browser asks for access to the project's folder, allow it.
 
-**Glossary:** add project terms (optional; see the tips below). Then click **Run**.
+**Glossary:** the project's terms are there already. Add what is missing (optional; see [Glossary tips](#5-glossary-tips)), then click
+**Run**.
 
 **Output**
 - The page shows the upload, then the transcription time. Long recordings take several minutes. **Keep the tab
@@ -305,7 +308,14 @@ ElevenLabs only accepts terms that are under 50 characters, have at most 5 words
 `< > { } [ ] \`. Terms that break these rules are marked **skipped** and aren't sent. Microsoft Foundry has none of these
 rules, but takes at most 10,000 words in all.
 
-The glossary is saved in this browser. To share it, use **Copy list**, and your colleague pastes it.
+**A project's glossary is shared.** It's saved in the project folder, so everyone who works on the project uses the same spelling.
+- Anyone can add, change or delete terms. Changes save by themselves, and colleagues get them once OneDrive has synced.
+- If two of you change the list at the same time, both changes are kept. If you both changed the same term, the later one counts.
+- **Clear all** clears it for everyone. There's no history to go back to.
+- Everyone who can open the folder can read the terms, so think before you add people's names.
+- If the project isn't open, click **Open "…"**. DeScribe doesn't run with another list instead.
+
+**With No project,** the list starts empty, and is gone when you close DeScribe. **Copy list** copies it, to paste in again next time.
 
 ## 6. Translate to English
 
@@ -564,7 +574,7 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   project folder you chose. To translate and summarise a session, its text and the project brief are sent to the
   provider chosen for the project, one of the same three. When you ask about a project, your
   question, the brief, the summaries and the transcript passages the model reads are sent to the same provider.
-  Chats are saved in the project folder, where everyone who can open it can read them. Nothing is sent anywhere
+  Chats and the project's glossary are saved in the project folder, where everyone who can open it can read them. Nothing is sent anywhere
   else. The About section on Settings says the same and links to each
   provider's privacy and terms pages.
 - **Names:** to keep people's names from Anthropic, Google and Microsoft, [replace them](#replace-a-name) **before** you
@@ -573,14 +583,14 @@ what it finds, and uses the summaries for an overview. Then it answers in Englis
   have the names. With several files, the Word file and the project's file list each file's name.
 - **Zero retention** asks ElevenLabs not to store your audio or transcript. Only ElevenLabs Enterprise plans can use
   it. With another plan, the run stops with a message that tells you to switch it off.
-- Your glossary, settings and last transcript are saved in this browser. **Settings → Clear saved data** deletes them.
+- Your settings and last transcript are saved in this browser. **Settings → Clear saved data** deletes them.
   Your API keys stay until you choose **Forget all keys**, also if you uninstall the Windows app.
 - If you open a project, DeScribe reads and writes only the folder you chose. This browser keeps a link to it, a
   copy of the transcripts' text (so the project opens quickly), which project file the last transcript belongs
   to, and which out-of-date notices you dismissed. **Clear saved data** removes them, never the files in the folder.
 - **For sensitive interviews, use the Windows app.** The HTML file shares its storage with every web page you open from a file
-  on this computer, such as an attachment. Such a page can read your last transcript, the copy of your projects' text, your
-  glossary and your settings. While you have a project open, it can also read the project's folder, and may be able to change
+  on this computer, such as an attachment. Such a page can read your last transcript, the copy of your projects' text and your
+  settings. While you have a project open, it can also read the project's folder, and may be able to change
   it.
   - It can also change your settings, such as the name of your Foundry resource. Your recordings, text and Foundry key would
     then go to someone else's. **Endpoint** in Settings shows the name, and so does Setup while **Microsoft Foundry** is

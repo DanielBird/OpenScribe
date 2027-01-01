@@ -17,6 +17,8 @@ export const PROJECT_MESSAGES = {
   summaryUnread:
     "This session's summary file is new or has changed, so DeScribe didn't replace it. Look at the summary again " +
     'before you make a new one.',
+  glossaryBusy:
+    "DeScribe couldn't save the glossary, because someone else kept changing it. Try again.",
   unexpected: 'Something went wrong. Try again.',
 } as const;
 

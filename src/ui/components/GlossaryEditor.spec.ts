@@ -5,15 +5,15 @@ import { useGlossaryStore } from '../../stores/glossary';
 import { useSettingsStore } from '../../stores/settings';
 import GlossaryEditor from './GlossaryEditor.vue';
 
-const STORAGE_KEY = 'describe.v1.glossary';
-const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown;
+/** The list as the store has it, and sends it. */
+const listed = () => useGlossaryStore().texts;
 
 describe('GlossaryEditor', () => {
   let wrapper: VueWrapper | null = null;
 
-  /** Mounts the editor with `terms` already saved, as after a reload. */
+  /** Mounts the editor with `terms` already in the list. */
   function mountEditor(terms: string[] = []) {
-    if (terms.length > 0) localStorage.setItem(STORAGE_KEY, JSON.stringify(terms));
+    if (terms.length > 0) useGlossaryStore().addFromText(terms.join('\n'));
     wrapper = mount(GlossaryEditor, { attachTo: document.body });
     return wrapper;
   }
@@ -72,7 +72,7 @@ describe('GlossaryEditor', () => {
       expect(addInput().element.value).toBe('');
       expect(wrapper!.get('h2').text()).toBe('4 terms');
       expect(rowTerms()).toEqual(['Oticon', 'Philips', 'hearing aid', 'Hörgerät']);
-      expect(stored()).toEqual(['Oticon', 'Philips', 'hearing aid', 'Hörgerät']);
+      expect(listed()).toEqual(['Oticon', 'Philips', 'hearing aid', 'Hörgerät']);
     });
 
     it('adds with Ctrl+Enter', async () => {
@@ -131,7 +131,7 @@ describe('GlossaryEditor', () => {
 
       expect(editInput().exists()).toBe(false);
       expect(rowTerms()).toEqual(['Oticon', 'Philips Hue']);
-      expect(stored()).toEqual(['Oticon', 'Philips Hue']);
+      expect(listed()).toEqual(['Oticon', 'Philips Hue']);
       expect(document.activeElement).toBe(byLabel('Edit term Philips Hue').element);
     });
 
@@ -149,7 +149,7 @@ describe('GlossaryEditor', () => {
       await editInput().setValue('Oticon Intent');
       await editInput().trigger('blur');
       expect(editInput().exists()).toBe(false);
-      expect(stored()).toEqual(['Oticon Intent']);
+      expect(listed()).toEqual(['Oticon Intent']);
     });
 
     it('keeps editing with an error for a duplicate', async () => {
@@ -163,13 +163,13 @@ describe('GlossaryEditor', () => {
       expect(editInput().attributes('aria-invalid')).toBe('true');
       const errorId = editInput().attributes('aria-describedby');
       expect(wrapper!.get(`#${errorId}`).text()).toBe('That term is already in the list.');
-      expect(stored()).toEqual(['Oticon', 'Philips']);
+      expect(listed()).toEqual(['Oticon', 'Philips']);
 
       // Fixing the value saves it.
       await editInput().setValue('Philips Hue');
       await editInput().trigger('keydown', { key: 'Enter' });
       expect(editInput().exists()).toBe(false);
-      expect(stored()).toEqual(['Oticon', 'Philips Hue']);
+      expect(listed()).toEqual(['Oticon', 'Philips Hue']);
     });
 
     it('keeps editing with an error for an empty value, also on blur', async () => {
@@ -180,7 +180,7 @@ describe('GlossaryEditor', () => {
       await editInput().trigger('blur');
       expect(editInput().exists()).toBe(true);
       expect(wrapper!.text()).toContain("A term can't be empty.");
-      expect(stored()).toEqual(['Oticon']);
+      expect(listed()).toEqual(['Oticon']);
     });
 
     it('cancels with Escape and returns focus to the Edit button', async () => {
@@ -193,7 +193,7 @@ describe('GlossaryEditor', () => {
 
       expect(editInput().exists()).toBe(false);
       expect(rowTerms()).toEqual(['Oticon', 'Philips']);
-      expect(stored()).toEqual(['Oticon', 'Philips']);
+      expect(listed()).toEqual(['Oticon', 'Philips']);
       expect(document.activeElement).toBe(byLabel('Edit term Oticon').element);
     });
   });
@@ -204,7 +204,7 @@ describe('GlossaryEditor', () => {
       await byLabel('Delete term b').trigger('click');
       await flushPromises();
       expect(rowTerms()).toEqual(['a', 'c']);
-      expect(stored()).toEqual(['a', 'c']);
+      expect(listed()).toEqual(['a', 'c']);
       expect(status()).toBe('Deleted b.');
       expect(document.activeElement).toBe(byLabel('Delete term c').element);
     });
@@ -217,11 +217,11 @@ describe('GlossaryEditor', () => {
 
       await byLabel('Delete term a').trigger('click');
       await flushPromises();
-      expect(stored()).toEqual([]);
+      expect(listed()).toEqual([]);
       expect(document.activeElement).toBe(addInput().element);
     });
 
-    it('drops an open edit, since the rows shift', async () => {
+    it('drops an open edit', async () => {
       mountEditor(['a', 'b', 'c', 'd']);
       await byLabel('Edit term c').trigger('click');
       await flushPromises();
@@ -229,7 +229,6 @@ describe('GlossaryEditor', () => {
       await editInput().trigger('blur'); // stays open with an error
       await byLabel('Delete term a').trigger('click');
       await flushPromises();
-      // Otherwise the edit would jump to "d", which now has c's old index.
       expect(editInput().exists()).toBe(false);
       expect(rowTerms()).toEqual(['b', 'c', 'd']);
     });
@@ -250,7 +249,7 @@ describe('GlossaryEditor', () => {
         .trigger('click');
       await flushPromises();
       expect(dialog.element.open).toBe(false);
-      expect(stored()).toEqual([]);
+      expect(listed()).toEqual([]);
       expect(wrapper!.text()).toContain('A glossary is optional');
       expect(status()).toBe('Removed all terms.');
       expect(document.activeElement).toBe(addInput().element);
@@ -268,7 +267,7 @@ describe('GlossaryEditor', () => {
         .trigger('click');
       await flushPromises();
       expect(dialog.element.open).toBe(false);
-      expect(stored()).toEqual(['a', 'b']);
+      expect(listed()).toEqual(['a', 'b']);
       expect(rowTerms()).toEqual(['a', 'b']);
       expect(document.activeElement).toBe(button('Clear all')!.element);
     });
@@ -380,23 +379,22 @@ describe('GlossaryEditor', () => {
     });
   });
 
-  it('warns when the browser does not save the list', async () => {
-    const real = window.localStorage;
-    const failing = {
-      getItem: (key: string) => real.getItem(key),
-      setItem: () => {
-        throw new DOMException('Quota exceeded', 'QuotaExceededError');
-      },
-      removeItem: (key: string) => real.removeItem(key),
-    } as unknown as Storage;
-    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(failing);
+  it('says when a term being edited is deleted elsewhere, and keeps an edit when rows move', async () => {
+    mountEditor(['a', 'b', 'c']);
+    const glossary = useGlossaryStore();
+    const idOf = (text: string) => glossary.terms.find((term) => term.text === text)!.id;
+    await byLabel('Edit term b').trigger('click');
+    await flushPromises();
+    await editInput().setValue('b, edited');
 
-    mountEditor();
-    expect(wrapper!.text()).not.toContain("isn't saving");
-    await addInput().setValue('Oticon');
-    await button('Add')!.trigger('click');
-    expect(wrapper!.text()).toContain(
-      "This browser isn't saving the glossary, so it will be lost when you close the tab.",
-    );
+    glossary.removeTerm(idOf('a'));
+    await flushPromises();
+    expect(editInput().element.value).toBe('b, edited');
+
+    glossary.removeTerm(idOf('b'));
+    await flushPromises();
+    expect(editInput().exists()).toBe(false);
+    expect(rowTerms()).toEqual(['c']);
+    expect(status()).toBe('A colleague deleted b.');
   });
 });

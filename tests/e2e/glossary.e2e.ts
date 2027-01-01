@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
-import { enterKey, expect, openApp, reloadApp, test } from './helpers';
+import { chooseNoProject, enterKey, expect, openApp, reloadApp, test } from './helpers';
 
 const TONE_WAV = fileURLToPath(new URL('../../fixtures/audio/tone-5s.wav', import.meta.url));
 
@@ -14,16 +14,13 @@ const termTexts = (page: Page) => page.locator('li.chip .chip-term');
 const editBox = (page: Page) => page.getByRole('textbox', { name: 'Edit term' });
 const status = (page: Page) => page.getByRole('status');
 const emptyState = (page: Page) => page.getByText('A glossary is optional');
-const storedTerms = (page: Page) =>
-  page.evaluate(
-    () => JSON.parse(localStorage.getItem('describe.v1.glossary') ?? 'null') as unknown,
-  );
 
-/** Completes Setup (the key survives a reload; the file has to be chosen again) and opens Glossary. */
+/** Completes Setup for no project (the key survives a reload; the rest has to be chosen again) and opens Glossary. */
 async function goToGlossary(page: Page) {
   if (await page.getByRole('button', { name: 'Open Settings' }).isVisible()) await enterKey(page);
   await page.locator('input[type="file"]').setInputFiles(TONE_WAV);
   await expect(page.getByText('00:00:05')).toBeVisible();
+  await chooseNoProject(page);
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Glossary' })).toBeFocused();
 }
@@ -33,7 +30,9 @@ async function addTerms(page: Page, text: string) {
   await addButton(page).click();
 }
 
-test('pasted terms are added, saved, and identical after a reload', async ({ page }) => {
+test('pasted terms are added; for no project, the list starts blank again after a reload', async ({
+  page,
+}) => {
   await openApp(page);
   await goToGlossary(page);
   await expect(emptyState(page)).toBeVisible();
@@ -44,14 +43,14 @@ test('pasted terms are added, saved, and identical after a reload', async ({ pag
   await expect(addBox(page)).toHaveValue('');
   await expect(page.getByRole('heading', { name: '4 terms' })).toBeVisible();
   await expect(termTexts(page)).toHaveText(TERMS);
-  expect(await storedTerms(page)).toEqual(TERMS);
+  await expect(page.getByText("These terms aren't saved.")).toBeVisible();
 
   await reloadApp(page);
   await goToGlossary(page);
-  await expect(termTexts(page)).toHaveText(TERMS);
+  await expect(emptyState(page)).toBeVisible();
 });
 
-test('mouse edits, deletes and Clear all are saved at once', async ({ page }) => {
+test('mouse edits, deletes and Clear all change the list at once', async ({ page }) => {
   await openApp(page);
   await goToGlossary(page);
   await addTerms(page, PASTE);
@@ -62,7 +61,7 @@ test('mouse edits, deletes and Clear all are saved at once', async ({ page }) =>
   await editBox(page).fill('hearing aids');
   await page.getByRole('heading', { name: '4 terms' }).click();
   await expect(editBox(page)).toHaveCount(0);
-  expect(await storedTerms(page)).toEqual(['Oticon', 'Philips', 'hearing aids', 'Hörgerät']);
+  await expect(termTexts(page)).toHaveText(['Oticon', 'Philips', 'hearing aids', 'Hörgerät']);
 
   // A duplicate keeps the row in edit mode with an error.
   await page.getByRole('button', { name: 'Edit term Philips' }).click();
@@ -74,7 +73,7 @@ test('mouse edits, deletes and Clear all are saved at once', async ({ page }) =>
   await expect(editBox(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Delete term Oticon' }).click();
-  expect(await storedTerms(page)).toEqual(['Philips', 'hearing aids', 'Hörgerät']);
+  await expect(termTexts(page)).toHaveText(['Philips', 'hearing aids', 'Hörgerät']);
 
   await page.getByRole('button', { name: 'Clear all' }).click();
   const dialog = page.getByRole('dialog', { name: 'Clear the glossary?' });
@@ -82,7 +81,7 @@ test('mouse edits, deletes and Clear all are saved at once', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Remove all' }).click();
   await expect(dialog).toBeHidden();
   await expect(emptyState(page)).toBeVisible();
-  expect(await storedTerms(page)).toEqual([]);
+  await expect(termTexts(page)).toHaveText([]);
 });
 
 test('works from the keyboard: add, edit, delete and clear', async ({ page }) => {
@@ -104,7 +103,7 @@ test('works from the keyboard: add, edit, delete and clear', async ({ page }) =>
   await expect(editBox(page)).toHaveCount(0);
   const editHue = page.getByRole('button', { name: 'Edit term Philips Hue' });
   await expect(editHue).toBeFocused();
-  expect(await storedTerms(page)).toEqual(['Oticon', 'Philips Hue', 'Demant']);
+  await expect(termTexts(page)).toHaveText(['Oticon', 'Philips Hue', 'Demant']);
 
   // Escape cancels the edit.
   await page.keyboard.press('Enter');
@@ -119,7 +118,7 @@ test('works from the keyboard: add, edit, delete and clear', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Delete term Philips Hue' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Delete term Demant' })).toBeFocused();
-  expect(await storedTerms(page)).toEqual(['Oticon', 'Demant']);
+  await expect(termTexts(page)).toHaveText(['Oticon', 'Demant']);
 
   // Clear all: Escape cancels and returns focus to the button.
   const clearAll = page.getByRole('button', { name: 'Clear all' });
@@ -131,7 +130,7 @@ test('works from the keyboard: add, edit, delete and clear', async ({ page }) =>
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(clearAll).toBeFocused();
-  expect(await storedTerms(page)).toEqual(['Oticon', 'Demant']);
+  await expect(termTexts(page)).toHaveText(['Oticon', 'Demant']);
 
   // …and confirming removes everything.
   await page.keyboard.press('Enter');
@@ -142,7 +141,7 @@ test('works from the keyboard: add, edit, delete and clear', async ({ page }) =>
   await expect(dialog).toBeHidden();
   await expect(emptyState(page)).toBeVisible();
   await expect(addBox(page)).toBeFocused();
-  expect(await storedTerms(page)).toEqual([]);
+  await expect(termTexts(page)).toHaveText([]);
 });
 
 test('terms ElevenLabs would reject are marked as skipped', async ({ page }) => {

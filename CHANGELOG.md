@@ -8,6 +8,15 @@ All notable changes to DeScribe are recorded here. The format follows
 
 ### Added
 
+- **A glossary for the whole project:** everyone in a project now uses the same list of terms, saved in the project folder, so names
+  are spelled the same in every session. Anyone can change it. If two people do so at once, both changes are kept, or the later one
+  for the same term.
+  - **Choose the project on Setup,** before the glossary. For a recording without one, choose **No project**: its glossary starts
+    empty and isn't saved.
+  - **Before you update, copy your own list:** DeScribe no longer uses the glossary saved on your computer. Click **Copy list** in the
+    version you have now, and paste it into the project's glossary afterwards. With the HTML file you can still open the old version to
+    do so, until you choose **Clear saved data**. **The Windows app can't go back** once it has updated.
+  - Everyone who can open the project folder can read its glossary.
 - **Name a session in the chat:** in Analyse, type `@` in a question and choose a session from the list, so the model knows
   exactly which one you mean. Type on to find it by title, recording file name or respondent. In the question you sent, the
   name is a button that shows the session's summary.

@@ -6,6 +6,7 @@ import {
   newRecording,
   type ChosenRecording,
 } from './recording/probedRecordings';
+import { useProjectChoiceStore } from './projectChoice';
 import { useSettingsStore } from './settings';
 import { TRANSCRIPTION_MISSING_MESSAGES } from './transcriptionRequest';
 
@@ -16,6 +17,7 @@ export { newRecording, type ChosenRecording };
 // uses this store (D87).
 export const useRecordingStore = defineStore('recording', () => {
   const settings = useSettingsStore();
+  const project = useProjectChoiceStore();
 
   /** Per run, not persisted. `null` = Auto. An entry that isn't a number is stored as `NaN`. */
   const numSpeakers = ref<number | null>(null);
@@ -70,6 +72,7 @@ export const useRecordingStore = defineStore('recording', () => {
     } else if (recordings.value.some((entry) => entry.probing)) {
       missing.push(`Wait while the ${several ? 'recordings are' : 'recording is'} checked.`);
     }
+    if (project.choice === null) missing.push('Choose a project, or No project.');
     if (settings.engineChecking) missing.push('Wait while the speech models are checked.');
     else {
       const needs = settings.transcriptionMissing(settings.transcriptionEngine);

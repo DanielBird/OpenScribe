@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef } from 'vue';
 import { useNavStore } from '../../stores/nav';
+import { useProjectStore } from '../../stores/project';
 import { useSavedDataStore } from '../../stores/savedData';
 import { useSettingsStore, type KeyNotice, type KeyProvider } from '../../stores/settings';
 import { useSummaryEditStore } from '../../stores/summaryEdit';
@@ -20,6 +21,7 @@ const settings = useSettingsStore();
 const savedData = useSavedDataStore();
 const transcript = useTranscriptStore();
 const summaryEdit = useSummaryEditStore();
+const project = useProjectStore();
 const nav = useNavStore();
 const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -110,12 +112,13 @@ async function clearSavedData(): Promise<void> {
   const ok = await confirm({
     title: 'Clear saved data?',
     message:
-      'This deletes your glossary, settings, last transcript and the link to your project from this ' +
+      'This deletes your settings, last transcript and the link to your project from this ' +
       `${desktop ? 'app' : 'browser'}. Your API keys stay, and so do the project's files.` +
       (transcript.unsavedInProject
         ? " Your last transcript's latest changes aren't saved in its project."
         : '') +
-      (summaryEdit.unsaved ? " Your changes to a summary aren't saved in its project." : ''),
+      (summaryEdit.unsaved ? " Your changes to a summary aren't saved in its project." : '') +
+      (project.glossaryUnsaved ? " Your changes to a project's glossary aren't saved in it." : ''),
     confirmLabel: 'Clear',
     danger: true,
   });

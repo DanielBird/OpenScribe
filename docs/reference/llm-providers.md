@@ -542,12 +542,13 @@ The HTML file says:
 >
 > **What is saved**
 >
-> **In this browser.** Your API keys (when remember keys is selected), glossary, settings and last transcript, links to
-> your recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's
-> storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop app.
+> **In this browser.** Your API keys (when remember keys is selected), settings and last transcript, links to your
+> recent project folders, and a copy of the projects' transcript text are saved on this computer in your browser's
+> storage. Any web page you open from a file on this computer can read it. For sensitive interviews, use the desktop
+> app.
 >
-> **In the project folder.** The transcripts you add to a project, and its brief, summaries and chats. Everyone who can
-> open the folder can read them.
+> **In the project folder.** The transcripts you add to a project, and its brief, glossary, summaries and chats. Everyone
+> who can open the folder can read them.
 
 Above it, **Services and API keys** lists ElevenLabs, Anthropic (Claude), Google (Gemini) and Microsoft (Foundry), each with where
 to get its key, its privacy policy and its terms. Microsoft's says that Claude in Foundry is a service that Anthropic operates

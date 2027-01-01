@@ -8,6 +8,7 @@ import {
   fixture,
   goToGlossary,
   goToGlossaryWithFiles,
+  projectField,
   isSummaryCall,
   matchDialog,
   mockAnthropic,
@@ -29,10 +30,12 @@ import {
   withoutFolderAccess,
   openSearch,
 } from './helpers';
+import { GLOSSARY_FILE } from '../../src/domain/projectGlossary';
 import { PROJECT_FILE } from '../../src/domain/sessionFiles';
 import { agentMessage, apiError, textBlock } from '../../src/testing/agent';
 import { makeCorpus } from '../../src/testing/corpus';
 import {
+  glossaryFileText,
   projectFiles,
   projectFileText,
   summaryFileText,
@@ -192,6 +195,25 @@ test('Glossary with valid and invalid terms', async ({ page }, testInfo) => {
   await expectAccessible(page, testInfo, 'Glossary with terms');
 });
 
+test("A project's glossary: chosen on Setup, open, and closed again", async ({
+  page,
+}, testInfo) => {
+  const folder = await useProjectFolder(page, {
+    Hearing: { ...projectFiles([]), [GLOSSARY_FILE]: glossaryFileText(['Oticon']) },
+  });
+  await openApp(page);
+  await page.getByRole('button', { name: 'Open project…' }).click();
+  await expect(projectField(page)).not.toHaveValue('');
+  await expectAccessible(page, testInfo, 'Setup, a project chosen');
+  await goToGlossary(page);
+  await expect(page.getByRole('button', { name: 'Edit term Oticon' })).toBeVisible();
+  await expectAccessible(page, testInfo, "Glossary, a project's");
+  await folder.setPermission('prompt');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: /^Open “/ })).toBeVisible();
+  await expectAccessible(page, testInfo, 'Glossary, its project closed');
+});
+
 test('Output with a playing transcript and a translation, and its dialogs', async ({
   page,
 }, testInfo) => {
@@ -326,7 +348,7 @@ test('the Run confirmation and a failed run', async ({ page, consoleErrors }, te
 test('attaching a different recording after a reload asks first', async ({ page }, testInfo) => {
   await transcribe(page, false);
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expectAccessible(page, testInfo, 'Output, no audio');
 
   await page.getByTestId('audio-bar').locator('input[type="file"]').setInputFiles(TONE_WAV);
@@ -355,7 +377,7 @@ test('Output with several recordings, one attached and one not part of it', asyn
   await skipMatching(page);
   await expect(page.locator('li.turn')).toHaveCount(8);
   await reloadApp(page);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   const bar = page.getByTestId('audio-bar');
   await bar.locator('input[type="file"]').setInputFiles([part1, wav('notes.wav', TONE_WAV)]);
   await expect(bar.getByRole('alert')).toBeVisible();

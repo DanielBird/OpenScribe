@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onMounted } from 'vue';
+import { useGlossaryStore } from '../../stores/glossary';
 import { useJobStore } from '../../stores/job';
 import { useNavStore } from '../../stores/nav';
+import { useProjectStore } from '../../stores/project';
+import { useProjectChoiceStore } from '../../stores/projectChoice';
 import { useRecordingStore } from '../../stores/recording';
 import { useSettingsStore } from '../../stores/settings';
 import { useTranscriptStore } from '../../stores/transcript';
 import { useConfirm } from '../composables/useConfirm';
+import { useProjectLock } from '../composables/useProjectLock';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import GlossaryEditor from '../components/GlossaryEditor.vue';
 import StepFooter from '../components/StepFooter.vue';
@@ -15,15 +19,43 @@ const recording = useRecordingStore();
 const nav = useNavStore();
 const job = useJobStore();
 const transcript = useTranscriptStore();
+const glossary = useGlossaryStore();
+const project = useProjectStore();
+const chosen = useProjectChoiceStore();
+const locked = useProjectLock();
 const { confirm, dialog } = useConfirm();
 const local = computed(() => settings.transcriptionEngine === 'local');
 
-const missing = computed(() =>
-  job.isActive
-    ? [...recording.missingRequirements, 'A transcription is already running.']
-    : recording.missingRequirements,
-);
+const missing = computed(() => [
+  ...recording.missingRequirements,
+  ...glossary.missingRequirements,
+  ...(job.isActive ? ['A transcription is already running.'] : []),
+]);
 const canRun = computed(() => missing.value.length === 0);
+
+// Coming to this step doesn't fire `focus`, so look for colleagues' terms now (as ProjectView does for sessions).
+onMounted(() => {
+  project.notice = null;
+  if (glossary.isShared && project.status === 'ready') project.scheduleRefresh();
+});
+
+/** The button that was clicked goes away: focus moves to the top of the step, not of the page. */
+async function keepFocus(): Promise<void> {
+  await nextTick();
+  if (!document.activeElement || document.activeElement === document.body)
+    document.getElementById('glossary-title')?.focus();
+}
+
+/** Opens the chosen project: access ended, or another one was opened in Analyse meanwhile. */
+async function openProject(): Promise<void> {
+  await chosen.open();
+  await keepFocus();
+}
+
+async function readAgain(): Promise<void> {
+  await glossary.retryRead();
+  await keepFocus();
+}
 
 async function run(): Promise<void> {
   const last = transcript.autosaveInfo;
@@ -57,7 +89,33 @@ async function run(): Promise<void> {
     <p v-if="local" class="hint">
       Used when you translate. Transcribing on this computer doesn't use terms.
     </p>
-    <GlossaryEditor :empty-hint="!local" />
+    <div v-if="glossary.state === 'closed'" class="state">
+      <div>
+        <button type="button" class="button" :disabled="locked" @click="openProject">
+          Open “{{ chosen.projectName }}”
+        </button>
+      </div>
+      <p v-if="locked" class="hint">
+        You can open it once the work in “{{ project.projectName }}” has finished.
+      </p>
+      <p v-if="project.notice" class="notice" role="alert">{{ project.notice }}</p>
+    </div>
+    <p v-else-if="glossary.state === 'loading'" role="status">Reading the glossary…</p>
+    <div v-else-if="glossary.state === 'error'" class="state">
+      <p class="notice" role="alert">{{ project.glossaryError }}</p>
+      <div>
+        <button type="button" class="button" @click="readAgain">Try again</button>
+      </div>
+    </div>
+    <template v-else-if="glossary.state === 'ready'">
+      <p v-if="glossary.isShared" class="hint">
+        Shared with everyone in “{{ chosen.projectName }}”.
+      </p>
+      <p v-else-if="glossary.count > 0" class="hint">
+        These terms aren't saved. They last until you close DeScribe.
+      </p>
+      <GlossaryEditor :empty-hint="!local" />
+    </template>
 
     <StepFooter :missing="missing">
       <template #back>
@@ -113,5 +171,14 @@ async function run(): Promise<void> {
   flex: 1;
   flex-direction: column;
   gap: var(--space-6);
+}
+
+.state {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.notice {
+  color: var(--color-danger);
 }
 </style>
