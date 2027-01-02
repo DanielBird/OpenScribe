@@ -174,16 +174,17 @@ Record these in DECISIONS.md as the next free number (D99 when this was written)
 
 ## Acceptance criteria
 
-- [ ] Settings has **System**, **Light** and **Dark**. A choice applies at once and is there after a restart, in both builds.
-      (DT2: the installed app. The HTML file passes in the e2e tests.)
-- [ ] **System** follows Windows, also when Windows changes while DeScribe is open. (DT1, DT2: only simulated so far.)
+- [x] Settings has **System**, **Light** and **Dark**. A choice applies at once and is there after a restart, in both builds.
+      (The maintainer, in the desktop app, 2027-01-02. The HTML file passes in the e2e tests.)
+- [ ] **System** follows Windows, also when Windows changes while DeScribe is open. (The desktop app passes, 2027-01-02.
+      DT1: the HTML file, only simulated so far.)
 - [x] Nobody gets the dark theme without choosing **Dark** or **System**, whatever Windows is set to.
 - [x] The light theme looks as it did before.
 - [x] Every contrast check in `tokens.spec.ts` passes in both themes, and axe finds nothing serious in dark.
 - [ ] No text, border, selection, shadow or focus ring is lost in dark on any page or dialog, looked at one by one. (DT3)
-- [ ] In the desktop app the title bar matches the page, for all three choices and both Windows settings. (DT2)
+- [x] In the desktop app the title bar matches the page, for all three choices and both Windows settings. (The maintainer, 2027-01-02)
 - [ ] An exported `.docx` is the same whichever theme is on. Text copied from a dark page, and a printed page, are dark on white.
-      (DT1: Word and the print preview. The e2e tests pass.)
+      (Pasted text passes, 2027-01-02. DT1: the print preview. The e2e tests pass.)
 - [x] The checks in AGENTS.md's Definition of Done pass.
 
 **The maintainer's checks**
@@ -199,8 +200,11 @@ Record these in DECISIONS.md as the next free number (D99 when this was written)
 Built on 2027-01-01 on `phase-52-dark-theme`. Typecheck, lint, 5,086 unit tests, the build,
 `verify:single-file`, 298 e2e tests and 338 `cargo` tests pass.
 
-**For the maintainer:** DT1–DT3 (manual row 35 in TESTING.md). Not tried yet: a real change of Windows' theme, the installed app, a
-cold start, a maximised window after the splash, and pasting into Word.
+**The maintainer's checks, 2027-01-02:** in the desktop app, **System** follows a real change of Windows' theme, the choice is kept, the
+title bar matches the page, and it opens in **Dark** with no flash. Text copied from a dark page pastes dark on white.
+
+**Still open** (manual row 35 in TESTING.md): the HTML file by hand in Edge and Chrome, the print preview, the first start after a reboot,
+and DT3.
 
 **Where it differs from the tasks above:**
 - **Four more tokens:** `--color-raised`, `--color-track`, `--color-placeholder` and `--color-shadow`. Dark `--color-disabled` is

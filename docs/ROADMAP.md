@@ -524,7 +524,7 @@ MVP = Phases 0–5. Each phase is sized for one agent session (or a few) and end
 | 49 | [Name a session with `@` in the chat](phases/49-session-mentions.md) | 17, 21, 22, 29 | – | ◐ Built (2026-12-29, D94); the maintainer's checks SM1–SM3 and manual row 33 open |
 | 50 | [Make a model update routine](phases/50-model-updates.md) | 41, 42, 44 | – | ◐ Built (2026-12-31, D95). Checked with mocks only: nothing has run against a real API |
 | 51 | [A shared project glossary](phases/51-project-glossary.md) | 3, 14, 15 | – | ◐ Built (2027-01-01, D97); manual row 34, two computers on one OneDrive project, open |
-| 52 | [A dark theme](phases/52-dark-theme.md) | 0, 24, 32, 43 | – | ◐ Built (2027-01-01, D99); the maintainer's checks DT1–DT3 open |
+| 52 | [A dark theme](phases/52-dark-theme.md) | 0, 24, 32, 43 | – | ◐ Built (2027-01-01, D99); the maintainer's checks DT1 and DT3 open, and DT2's start after a reboot |
 
 Status values: ☐ Not started · ◐ In progress · ☑ Done.
 
