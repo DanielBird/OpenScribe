@@ -112,6 +112,7 @@ npx playwright install chromium
 | `npm run test:e2e` | Builds, then runs Playwright against `dist/describe.html` over `file://`, with the APIs and the project folder mocked (includes axe accessibility checks) |
 | `npm run test:perf` | Builds, then times a generated 3-hour transcript and a generated 300-hour project (opt-in; see [docs/TESTING.md](docs/TESTING.md)) |
 | `npm run notices` | Regenerates the two `THIRD-PARTY-NOTICES` files from the build and `cargo metadata`; run it after a dependency change |
+| `npm version <major\|minor\|patch> --no-git-tag-version` | Sets the release number, in `package.json` and `package-lock.json`; an exact number such as `3.1.0` works too (see [docs/RELEASING.md](docs/RELEASING.md)) |
 | `npm run release` | On a clean tree: runs every check, then writes `release/DeScribe-v<version>.html` and its `.sha256` (see [docs/RELEASING.md](docs/RELEASING.md)) |
 
 ### Desktop app

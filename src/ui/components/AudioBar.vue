@@ -222,10 +222,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 </template>
 
 <style scoped>
-/* Pinned to the bottom of the window like StepFooter, so it stays in reach while the list scrolls. */
+/* Pinned to the bottom of the window, so it stays in reach while the list scrolls. In a narrow window it is above the
+   footer's Settings (base.css). */
 .audio-bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--footer-height, 0);
   z-index: 1;
   display: grid;
   gap: var(--space-2);
@@ -233,6 +234,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   padding-block: var(--space-3);
   border-top: 1px solid var(--color-border);
   background: var(--color-bg);
+}
+
+/* In a wider window Settings is on this row, at the window's left edge (App.vue). The bar covers the page's bottom padding
+   too, and its content starts clear of Settings where the centred column doesn't. */
+@media not (max-width: 48rem) {
+  .audio-bar {
+    --column-side: max(
+      0px,
+      (100vw - 2 * var(--page-gutter) - var(--content-width) + 2 * var(--space-4)) / 2
+    );
+    margin-bottom: calc(-1 * var(--space-5));
+    padding-bottom: var(--space-5);
+    padding-left: max(0px, var(--sidebar-width) + var(--space-6) - var(--column-side));
+  }
 }
 
 .player {

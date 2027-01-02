@@ -1925,6 +1925,8 @@ summarise them.
   The Transcribe steps' **Back**, **Next** and **Run** share its row, or sit above it in a narrow window, and stay pinned to
   the bottom of the window (2026-12-28). **Back** keeps to the page's column: at its left edge, or beside **Run** where Settings
   covers that edge.
+  On Output, **Settings** is pinned too, on the player's row: the player's content starts clear of it. In a narrow window it
+  has its own row under the player, pinned except in a low window (2027-01-02).
 - **Why:** the small link was easy to miss, and Settings holds the keys a new user needs first.
 - **Consequence:** the bar ranks below the tiles: smaller text, less height, and a pale blue on hover where they fill with
   the accent.

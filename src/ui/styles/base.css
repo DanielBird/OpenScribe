@@ -6,10 +6,24 @@
 
 /* Elements scrolled into view (e.g. by Tab) stay clear of the sticky StepFooter (WCAG 2.4.11). */
 html {
-  scroll-padding-bottom: 6rem;
+  scroll-padding-bottom: calc(6rem + var(--footer-height, 0rem));
   /* Always reserve the scrollbar's width, so the layout doesn't shift sideways when one step
      is tall enough to scroll and another isn't. */
   scrollbar-gutter: stable;
+}
+
+/* …and of Settings, pinned under the player on Output in a narrow window (App.vue): the row's height, with its padding. */
+@media (min-height: 30rem) and (max-width: 48rem) {
+  html:has(.app-footer.pinned):not(:has(.step-footer)) {
+    --footer-height: calc(2.25rem + var(--space-2) + var(--space-5));
+  }
+}
+
+/* …and of the player in a wider window, where it covers the page's bottom padding too (AudioBar). */
+@media not (max-width: 48rem) {
+  html:has(.audio-bar) {
+    scroll-padding-bottom: 7rem;
+  }
 }
 
 /* …and clear of the top row, which is pinned on Output, and of the recording's name and actions under it (OutputView).

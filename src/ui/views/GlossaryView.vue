@@ -129,13 +129,13 @@ async function run(): Promise<void> {
       </div>
     </div>
     <template v-else-if="glossary.state === 'ready'">
-      <p v-if="glossary.isShared" class="hint">
-        Shared with everyone in “{{ chosen.projectName }}”.
-      </p>
-      <p v-else-if="glossary.count > 0" class="hint">
+      <p v-if="!glossary.isShared && glossary.count > 0" class="hint">
         These terms aren't saved. They last until you close DeScribe.
       </p>
       <GlossaryEditor :empty-hint="!local" />
+      <p v-if="glossary.isShared" class="hint">
+        Shared with everyone in “{{ chosen.projectName }}”.
+      </p>
     </template>
     <!-- In every state: a project whose folder is gone is no longer chosen, so the button above is gone too. -->
     <p v-if="project.notice" class="notice" role="alert">{{ project.notice }}</p>

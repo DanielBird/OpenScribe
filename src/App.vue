@@ -58,7 +58,11 @@ watch(view, async () => {
       <component :is="views[view]" />
     </main>
     <!-- Not on Home, which has its own Settings button, nor on Settings itself: the top row already names it. -->
-    <footer v-if="nav.mode !== 'home' && nav.mode !== 'settings'" class="app-footer">
+    <footer
+      v-if="nav.mode !== 'home' && nav.mode !== 'settings'"
+      class="app-footer"
+      :class="{ pinned: view === 'output' }"
+    >
       <!-- A view's StepFooter puts its buttons here: first, so Tab goes from the page to them, then to Settings. -->
       <div ref="footerSteps" class="footer-steps" />
       <SettingsButton small class="settings" />
@@ -138,6 +142,37 @@ watch(view, async () => {
 
 .app-footer:has(.step-footer) .settings {
   flex: none;
+}
+
+/*
+ * On Output, Settings is pinned, so that it is in reach from anywhere in a long transcript. In a narrow window it has its
+ * own row, with the player pinned above it: --footer-height (base.css) is this row's height. Not in a low window, as for
+ * the actions at the top.
+ */
+@media (min-height: 30rem) {
+  .app-footer.pinned:not(:has(.step-footer)) {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-block: calc(-1 * var(--space-5));
+    padding-block: var(--space-2) var(--space-5);
+    background: var(--color-bg);
+  }
+}
+
+/*
+ * In a wider window it shares the player's row. It lies over the page, in the space the player leaves for it (AudioBar),
+ * and takes no height of its own, so the player reaches the bottom of the window. In a low window too: it costs no room.
+ */
+@media not (max-width: 48rem) {
+  .app:has(.audio-bar) .app-footer.pinned:not(:has(.step-footer)) {
+    position: sticky;
+    bottom: var(--space-5);
+    z-index: 1;
+    width: var(--sidebar-width);
+    margin-block: calc(-1 * (2.25rem + var(--space-5))) 0;
+    padding-block: 0;
+  }
 }
 
 /* Analyse's sidebar takes the window's width here, with the chat below it. */

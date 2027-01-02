@@ -181,3 +181,51 @@ test('Space and K play and pause, but not while typing a speaker name', async ({
   await expect(name).toHaveValue('Kim k ');
   expect(await media(page)).toEqual({ time: pausedAt, paused: true });
 });
+
+test('Settings stays in reach while the transcript scrolls, on the row of the player', async ({
+  page,
+}) => {
+  await transcribe(page);
+  const settings = page
+    .getByRole('contentinfo')
+    .getByRole('button', { name: 'Settings', exact: true });
+  const scrollTo = (y: number) => page.evaluate((top) => window.scrollTo(0, top), y);
+
+  // The player reaches the bottom of the window, and its content is clear of Settings. In a narrow window it is above it.
+  for (const width of [2200, 1280, 800, 700]) {
+    await page.setViewportSize({ width, height: 500 });
+    for (const y of [0, 100_000]) {
+      await scrollTo(y);
+      const button = (await settings.boundingBox())!;
+      const player = (await bar(page).boundingBox())!;
+      expect(Math.abs(500 - 24 - button.y - button.height)).toBeLessThan(2);
+      if (width === 700) {
+        expect(player.y + player.height).toBeLessThanOrEqual(button.y);
+        continue;
+      }
+      expect(Math.abs(500 - player.y - player.height)).toBeLessThan(1);
+      expect(player.y).toBeLessThan(button.y);
+      const content = (await audio(page).boundingBox())!;
+      expect(content.x).toBeGreaterThan(button.x + button.width);
+    }
+  }
+
+  // Tab brings a turn's button clear of both.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await scrollTo(0);
+  await playFrom(page, '00:00:06').focus();
+  await page.keyboard.press('Tab');
+  const focused = await page.evaluate(() => document.activeElement!.getBoundingClientRect().bottom);
+  expect(focused).toBeLessThanOrEqual((await bar(page).boundingBox())!.y);
+
+  // In a low window it is at the page's end where it has its own row, to leave room for the transcript.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await scrollTo(0);
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 700, height: 420 });
+  await expect(settings).not.toBeInViewport();
+
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await settings.click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+});
